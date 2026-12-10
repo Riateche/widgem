@@ -8,6 +8,7 @@ mod app;
 mod app_builder;
 mod callback;
 mod child_key;
+pub mod declarative;
 mod draw;
 pub mod event;
 mod event_loop;
