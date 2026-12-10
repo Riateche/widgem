@@ -1,7 +1,7 @@
 //! The `Widget` trait and the type-erased widget container.
 
 use {
-    crate::declarative::render_context::RenderContext,
+    crate::declarative::{children::Children, render_context::RenderContext},
     std::{
         any::Any,
         fmt::{self, Debug},
@@ -41,6 +41,15 @@ pub trait Widget: Any + Debug {
 
     /// Returns a copy of this widget.
     fn clone_box(&self) -> WidgetBox;
+
+    /// Moves the children out of this widget, leaving it without children.
+    ///
+    /// Only atomic widgets that can have children return `Some`
+    /// (even if there are currently no children). The render pass uses it to turn
+    /// the children of a persistent widget into separate persistent widgets.
+    fn take_children(&mut self) -> Option<Children> {
+        None
+    }
 
     /// Erases the type of the widget.
     fn boxed(self) -> WidgetBox

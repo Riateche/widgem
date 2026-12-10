@@ -65,3 +65,10 @@ fn debug_shows_inner_widget() {
     assert_eq!(format!("{:?}", text.boxed()), expected);
     assert!(expected.starts_with("Text"));
 }
+
+#[test]
+fn leaf_widgets_have_no_children() {
+    assert!(Text::new("a").take_children().is_none());
+    assert!(Image::new("a.png").take_children().is_none());
+    assert!(Line::new().take_children().is_none());
+}
