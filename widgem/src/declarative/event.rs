@@ -7,7 +7,6 @@ use {
     std::{
         any::type_name,
         fmt::{self, Debug},
-        marker::PhantomData,
         sync::Arc,
     },
     tracing::{error, warn},
@@ -191,11 +190,34 @@ impl<E> EventEmitter<E> {
     /// Registers `handler` for this event.
     ///
     /// `ctx` identifies the widget being rendered, which is the one that receives the event.
-    /// The handler is either a method of that widget (`Self::handler`,
-    /// taking `Event<E>` and returning `anyhow::Result<()>`)
-    /// or another event of that widget (`EventEmitter::forward(|this: &Self| &this.event)`).
-    pub fn add_handler<M>(&mut self, ctx: &RenderContext<'_>, handler: impl Handler<E, M>) {
-        self.receivers.extend(handler.into_receivers(ctx));
+    /// The handler is normally a method of that widget (`Self::handler`,
+    /// taking `Event<E>` and returning `anyhow::Result<()>`).
+    ///
+    /// When the event is emitted, a call of the handler on that widget is scheduled.
+    /// If the handler returns an error, it is logged as a warning.
+    pub fn add_handler<W: Widget>(&mut self, ctx: &RenderContext<'_>, handler: impl Handler<W, E>)
+    where
+        E: 'static,
+    {
+        let id = ctx.target();
+        let call = move |widget: &mut dyn Widget, event: Event<E>| {
+            let Some(widget) = widget.downcast_mut::<W>() else {
+                error!(
+                    %id,
+                    "event handler expects a widget of type {}, got {widget:?}",
+                    type_name::<W>()
+                );
+                return;
+            };
+            if let Err(error) = handler(widget, event) {
+                warn!(%id, "event handler failed: {error:#}");
+            }
+        };
+        self.receivers.push(Receiver {
+            target: id,
+            queue: ctx.queue().clone(),
+            call: Arc::new(call),
+        });
     }
 
     /// Replaces the receivers with the receivers of `new`.
@@ -204,16 +226,6 @@ impl<E> EventEmitter<E> {
     /// its render cannot depend on the receivers.
     pub fn update(&mut self, new: &Self) {
         self.receivers.clone_from(&new.receivers);
-    }
-
-    /// Returns a handler that emits another event of the widget being rendered
-    /// with the same data.
-    ///
-    /// `emitter` returns that event from the widget. The handler is called
-    /// on the widget like any other handler and emits the event the widget has
-    /// at that moment, so it never uses outdated receivers.
-    pub fn forward<W>(emitter: fn(&W) -> &EventEmitter<E>) -> Forward<E, W> {
-        Forward(emitter)
     }
 
     /// For debug output and tests only: widgets must not depend on their receivers.
@@ -257,66 +269,29 @@ impl<E> Debug for EventEmitter<E> {
     }
 }
 
-/// Something that can be registered as a handler of an event with data `E`.
+/// A handler of an event with data `E`, called on a widget of type `W`:
+/// a method of the widget or any function with the same signature.
 ///
-/// `M` only tells the implementations apart; it is always inferred.
-pub trait Handler<E, M> {
-    fn into_receivers(self, ctx: &RenderContext<'_>) -> Vec<Receiver<E>>;
+/// To pass an event of a rendered widget on as an event of the widget being rendered,
+/// use a handler that emits it. By convention a widget offers such a handler
+/// for each of its events from an associated function:
+///
+/// ```text
+/// fn forward_triggered() -> impl Handler<Self, TriggeredData> {
+///     |this, event| {
+///         this.triggered.emit(event.into_data());
+///         Ok(())
+///     }
+/// }
+/// ```
+///
+/// and uses it as `on_triggered(ctx, Self::forward_triggered())`.
+pub trait Handler<W, E>:
+    Fn(&mut W, Event<E>) -> anyhow::Result<()> + Send + Sync + 'static
+{
 }
 
-/// Marks the `Handler` implementation for functions taking `&mut W` and the event.
-pub struct MethodMarker<W>(PhantomData<fn(W)>);
-
-/// A method of the widget being rendered (or any function with the same signature).
-///
-/// If the handler returns an error, it is logged as a warning.
-impl<E, W, F> Handler<E, MethodMarker<W>> for F
-where
-    E: 'static,
-    W: Widget,
-    F: Fn(&mut W, Event<E>) -> anyhow::Result<()> + Send + Sync + 'static,
+impl<W, E, F> Handler<W, E> for F where
+    F: Fn(&mut W, Event<E>) -> anyhow::Result<()> + Send + Sync + 'static
 {
-    fn into_receivers(self, ctx: &RenderContext<'_>) -> Vec<Receiver<E>> {
-        let id = ctx.target();
-        let call = move |widget: &mut dyn Widget, event: Event<E>| {
-            let Some(widget) = widget.downcast_mut::<W>() else {
-                error!(
-                    %id,
-                    "event handler expects a widget of type {}, got {widget:?}",
-                    type_name::<W>()
-                );
-                return;
-            };
-            if let Err(error) = self(widget, event) {
-                warn!(%id, "event handler failed: {error:#}");
-            }
-        };
-        vec![Receiver {
-            target: id,
-            queue: ctx.queue().clone(),
-            call: Arc::new(call),
-        }]
-    }
-}
-
-/// A handler that emits another event of the widget being rendered with the same data.
-/// See `EventEmitter::forward`.
-pub struct Forward<E, W>(fn(&W) -> &EventEmitter<E>);
-
-/// Marks the `Handler` implementation for `Forward`.
-pub struct ForwardMarker;
-
-impl<E, W> Handler<E, ForwardMarker> for Forward<E, W>
-where
-    E: Clone + Send + 'static,
-    W: Widget,
-{
-    fn into_receivers(self, ctx: &RenderContext<'_>) -> Vec<Receiver<E>> {
-        let emitter = self.0;
-        let handler = move |widget: &mut W, event: Event<E>| {
-            emitter(widget).emit(event.into_data());
-            Ok(())
-        };
-        Handler::<E, MethodMarker<W>>::into_receivers(handler, ctx)
-    }
 }

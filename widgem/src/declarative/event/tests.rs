@@ -22,7 +22,11 @@ impl Source {
         Self::default()
     }
 
-    fn on_triggered<M>(mut self, ctx: &RenderContext<'_>, handler: impl Handler<u32, M>) -> Self {
+    fn on_triggered<W: Widget>(
+        mut self,
+        ctx: &RenderContext<'_>,
+        handler: impl Handler<W, u32>,
+    ) -> Self {
         self.triggered.add_handler(ctx, handler);
         self
     }
@@ -59,16 +63,30 @@ impl Relay {
         Self::default()
     }
 
-    fn on_triggered<M>(mut self, ctx: &RenderContext<'_>, handler: impl Handler<u32, M>) -> Self {
+    fn on_triggered<W: Widget>(
+        mut self,
+        ctx: &RenderContext<'_>,
+        handler: impl Handler<W, u32>,
+    ) -> Self {
         self.triggered.add_handler(ctx, handler);
         self
+    }
+}
+
+impl Relay {
+    /// Returns a handler that emits `triggered` with the same data.
+    fn forward_triggered() -> impl Handler<Self, u32> {
+        |this, event| {
+            this.triggered.emit(event.into_data());
+            Ok(())
+        }
     }
 }
 
 impl Widget for Relay {
     fn render(&self, ctx: &mut RenderContext<'_>) -> anyhow::Result<WidgetArc> {
         Ok(Source::new()
-            .on_triggered(ctx, EventEmitter::forward(|this: &Self| &this.triggered))
+            .on_triggered(ctx, Self::forward_triggered())
             .arc())
     }
 
@@ -481,7 +499,7 @@ fn relay(queue: &EventQueueSender, targets: &[u64]) -> (Relay, EventEmitter<u32>
     let mut inner = EventEmitter::new();
     inner.add_handler(
         &RenderContext::new(id(5), queue),
-        EventEmitter::forward(|relay: &Relay| &relay.triggered),
+        Relay::forward_triggered(),
     );
     (relay, inner)
 }

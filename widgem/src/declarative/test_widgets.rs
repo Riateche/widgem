@@ -268,7 +268,11 @@ impl Clicker {
         }
     }
 
-    pub fn on_clicked<M>(mut self, ctx: &RenderContext<'_>, handler: impl Handler<u32, M>) -> Self {
+    pub fn on_clicked<W: Widget>(
+        mut self,
+        ctx: &RenderContext<'_>,
+        handler: impl Handler<W, u32>,
+    ) -> Self {
         self.clicked.add_handler(ctx, handler);
         self
     }

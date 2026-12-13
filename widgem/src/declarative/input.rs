@@ -94,10 +94,10 @@ impl Debug for MouseEvents {
 macro_rules! mouse_events_methods {
     ($field:ident) => {
         /// Registers a handler of mouse button presses and releases over this widget.
-        pub fn on_mouse_input<M>(
+        pub fn on_mouse_input<W: $crate::declarative::widget::Widget>(
             mut self,
             ctx: &$crate::declarative::render_context::RenderContext<'_>,
-            handler: impl $crate::declarative::event::Handler<$crate::declarative::input::MouseInput, M>,
+            handler: impl $crate::declarative::event::Handler<W, $crate::declarative::input::MouseInput>,
         ) -> Self {
             self.$field.mouse_input.add_handler(ctx, handler);
             self
@@ -143,12 +143,12 @@ impl Debug for KeyEvents {
 macro_rules! key_events_methods {
     ($field:ident) => {
         /// Registers a handler of key presses and releases received by this widget.
-        pub fn on_keyboard_input<M>(
+        pub fn on_keyboard_input<W: $crate::declarative::widget::Widget>(
             mut self,
             ctx: &$crate::declarative::render_context::RenderContext<'_>,
             handler: impl $crate::declarative::event::Handler<
+                W,
                 $crate::declarative::input::KeyboardInput,
-                M,
             >,
         ) -> Self {
             self.$field.keyboard_input.add_handler(ctx, handler);
