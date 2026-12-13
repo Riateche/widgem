@@ -2,7 +2,7 @@ use {
     super::*,
     crate::declarative::{
         key::KeyPath,
-        test_widgets::{Broken, Flaky, Label, Nest, Proxy},
+        test_widgets::{new_tree, Broken, Flaky, Label, Nest, Proxy},
         tree::Tree,
         widget::{Widget, WidgetArc},
         widgets::{Image, Layout, Text, WidgetVec, Window},
@@ -11,7 +11,7 @@ use {
 };
 
 fn build(root: impl Widget) -> Tree {
-    let mut tree = Tree::new(root.boxed());
+    let mut tree = new_tree(root.boxed());
     let root = tree.root();
     tree.expand(root).unwrap();
     tree

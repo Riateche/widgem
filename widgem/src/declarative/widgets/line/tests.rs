@@ -1,4 +1,7 @@
-use {super::*, crate::declarative::widgets::Text};
+use {
+    super::*,
+    crate::declarative::{test_widgets::render_standalone, widgets::Text},
+};
 
 #[test]
 fn new_uses_defaults() {
@@ -18,7 +21,7 @@ fn with_orientation() {
 fn is_atomic() {
     let line = Line::new();
     assert!(!line.can_render());
-    let error = line.render(&mut RenderContext::new()).unwrap_err();
+    let error = render_standalone(&line).unwrap_err();
     assert_eq!(
         error.to_string(),
         "Line is an atomic widget and cannot be rendered"

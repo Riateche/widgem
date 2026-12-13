@@ -1,4 +1,7 @@
-use {super::*, crate::declarative::widgets::Text};
+use {
+    super::*,
+    crate::declarative::{test_widgets::render_standalone, widgets::Text},
+};
 
 #[test]
 fn new() {
@@ -9,7 +12,7 @@ fn new() {
 fn is_atomic() {
     let image = Image::new("icon.png");
     assert!(!image.can_render());
-    let error = image.render(&mut RenderContext::new()).unwrap_err();
+    let error = render_standalone(&image).unwrap_err();
     assert_eq!(
         error.to_string(),
         "Image is an atomic widget and cannot be rendered"

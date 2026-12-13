@@ -1,7 +1,7 @@
 use {
     super::*,
     crate::declarative::{
-        test_widgets::Label,
+        test_widgets::{new_tree, Label},
         widgets::{Image, Layout, Text, Window},
     },
 };
@@ -64,7 +64,7 @@ struct Sample {
 /// /@.form@.icon  Image
 /// ```
 fn sample() -> Sample {
-    let mut tree = Tree::new(Label::new("root").boxed());
+    let mut tree = new_tree(Label::new("root").boxed());
     let root = tree.root();
     let window = tree
         .reconcile_rendered(root, &Window::new("window").arc())
@@ -94,7 +94,7 @@ fn sample() -> Sample {
 
 #[test]
 fn new_contains_only_root() {
-    let tree = Tree::new(Text::new("root").boxed());
+    let tree = new_tree(Text::new("root").boxed());
     let root = tree.root();
     assert_eq!(tree.len(), 1);
     assert!(!tree.is_empty());
@@ -215,7 +215,7 @@ fn dump() {
 
 #[test]
 fn dump_shows_widget_debug() {
-    let mut tree = Tree::new(Label::new("root").boxed());
+    let mut tree = new_tree(Label::new("root").boxed());
     tree.reconcile_rendered(tree.root(), &Image::new("a.png").arc())
         .unwrap();
     assert_eq!(
@@ -418,7 +418,7 @@ fn reconcile_rendered_replaces_widget_of_another_type() {
 
 #[test]
 fn reconcile_rendered_adds_missing_successor() {
-    let mut tree = Tree::new(Label::new("root").boxed());
+    let mut tree = new_tree(Label::new("root").boxed());
     let root = tree.root();
     let id = tree
         .reconcile_rendered(root, &Text::new("leaf").arc())
@@ -452,7 +452,7 @@ fn atomic_children_flattens_widget_vec() {
     // /.2.3      WidgetVec
     // /.2.4      Text("e")
     // /.3        Text("f")
-    let mut tree = Tree::new(Layout::new().boxed());
+    let mut tree = new_tree(Layout::new().boxed());
     let root = tree.root();
     tree.add_child(root, "1", Text::new("a").boxed()).unwrap();
     let vec = tree.add_child(root, "2", WidgetVec::new().boxed()).unwrap();
@@ -493,7 +493,7 @@ fn add_successor(tree: &mut Tree, id: WidgetId) -> WidgetId {
 fn deep_tree_does_not_overflow_stack() {
     const DEPTH: usize = 100_000;
     // Alternates between the two kinds of edges.
-    let mut tree = Tree::new(Label::new("root").boxed());
+    let mut tree = new_tree(Label::new("root").boxed());
     let mut id = tree.root();
     let mut ids = vec![id];
     for _ in 0..DEPTH {
@@ -595,7 +595,7 @@ fn reconcile_children_of_widget_without_children() {
     assert_eq!(s.tree.len(), 2);
 
     // A widget that cannot have children has nothing to reconcile.
-    let mut tree = Tree::new(Text::new("leaf").boxed());
+    let mut tree = new_tree(Text::new("leaf").boxed());
     let root = tree.root();
     assert!(tree.reconcile_children(root).unwrap().is_empty());
     assert_eq!(tree.len(), 1);

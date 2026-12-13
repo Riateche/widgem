@@ -1,18 +1,28 @@
 //! Context passed to `Widget::render`.
 
-use std::marker::PhantomData;
+use crate::declarative::{event::EventQueueSender, tree::WidgetId};
 
 /// Context of a single `Widget::render` call.
 ///
 /// It identifies the widget being rendered without exposing its id or key path.
+/// Event handlers registered using this context are called on that widget.
 pub struct RenderContext<'a> {
-    _marker: PhantomData<&'a ()>,
+    target: WidgetId,
+    queue: &'a EventQueueSender,
 }
 
-impl RenderContext<'_> {
-    pub(crate) fn new() -> Self {
-        Self {
-            _marker: PhantomData,
-        }
+impl<'a> RenderContext<'a> {
+    pub(crate) fn new(target: WidgetId, queue: &'a EventQueueSender) -> Self {
+        Self { target, queue }
+    }
+
+    /// The widget being rendered.
+    pub(crate) fn target(&self) -> WidgetId {
+        self.target
+    }
+
+    /// The queue that receives handler calls when an event is emitted.
+    pub(crate) fn queue(&self) -> &EventQueueSender {
+        self.queue
     }
 }

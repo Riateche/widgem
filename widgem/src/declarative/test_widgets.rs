@@ -2,13 +2,27 @@
 
 use {
     crate::declarative::{
+        event::event_queue,
         property::Property,
         render_context::RenderContext,
+        tree::{Tree, WidgetId},
         widget::{TypeMismatch, Widget, WidgetArc, WidgetBox},
         widgets::{Layout, Text},
     },
     anyhow::bail,
 };
+
+/// Calls `render` of a widget that is not in a tree.
+pub fn render_standalone(widget: &dyn Widget) -> anyhow::Result<WidgetArc> {
+    let (sender, _receiver) = event_queue(1);
+    widget.render(&mut RenderContext::new(WidgetId::for_tests(0), &sender))
+}
+
+/// Creates a tree whose event queue is not processed.
+pub fn new_tree(root: WidgetBox) -> Tree {
+    let (sender, _receiver) = event_queue(1);
+    Tree::new(root, sender)
+}
 
 /// Renders a copy of the widget stored in `content`.
 ///

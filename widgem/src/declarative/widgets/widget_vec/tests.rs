@@ -1,6 +1,9 @@
 use {
     super::*,
-    crate::declarative::widgets::{Layout, Text},
+    crate::declarative::{
+        test_widgets::render_standalone,
+        widgets::{Layout, Text},
+    },
 };
 
 fn keys(children: &Children) -> Vec<&str> {
@@ -23,7 +26,7 @@ fn builders() {
 fn is_atomic() {
     let widget_vec = WidgetVec::new();
     assert!(!widget_vec.can_render());
-    let error = widget_vec.render(&mut RenderContext::new()).unwrap_err();
+    let error = render_standalone(&widget_vec).unwrap_err();
     assert_eq!(
         error.to_string(),
         "WidgetVec is an atomic widget and cannot be rendered"

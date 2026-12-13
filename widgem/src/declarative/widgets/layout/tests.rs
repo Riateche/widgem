@@ -1,6 +1,9 @@
 use {
     super::*,
-    crate::declarative::widgets::{Image, Text},
+    crate::declarative::{
+        test_widgets::render_standalone,
+        widgets::{Image, Text},
+    },
 };
 
 fn keys(children: &Children) -> Vec<&str> {
@@ -55,7 +58,7 @@ fn nested_children_are_plain_values() {
 fn is_atomic() {
     let layout = Layout::new();
     assert!(!layout.can_render());
-    let error = layout.render(&mut RenderContext::new()).unwrap_err();
+    let error = render_standalone(&layout).unwrap_err();
     assert_eq!(
         error.to_string(),
         "Layout is an atomic widget and cannot be rendered"

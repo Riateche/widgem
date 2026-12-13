@@ -8,6 +8,7 @@ mod expand;
 use {
     crate::declarative::{
         children::Children,
+        event::EventQueueSender,
         key::{Key, KeyPath, KeyPathSegment},
         widget::{TypeMismatch, Widget, WidgetArc, WidgetBox},
         widgets::WidgetVec,
@@ -26,6 +27,13 @@ use {
 /// The id stays the same for as long as the widget persists.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct WidgetId(u64);
+
+impl WidgetId {
+    #[cfg(test)]
+    pub(crate) fn for_tests(value: u64) -> Self {
+        Self(value)
+    }
+}
 
 impl Display for WidgetId {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -153,16 +161,19 @@ pub struct Tree {
     nodes: HashMap<WidgetId, Node>,
     root: WidgetId,
     next_id: u64,
+    /// Receives handler calls for events emitted by the widgets of this tree.
+    event_queue: EventQueueSender,
 }
 
 impl Tree {
     /// Creates a tree containing only the root widget.
-    pub fn new(root: WidgetBox) -> Self {
+    pub fn new(root: WidgetBox, event_queue: EventQueueSender) -> Self {
         let root_id = WidgetId(0);
         let mut tree = Self {
             nodes: HashMap::new(),
             root: root_id,
             next_id: 1,
+            event_queue,
         };
         tree.insert_node(root_id, root, None, 0);
         tree
