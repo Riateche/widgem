@@ -51,6 +51,7 @@ objc2-app-kit = { workspace = true }
 
 [dev-dependencies]
 tracing-subscriber = { workspace = true }
+tracing-test = { workspace = true }
 
 [lints]
 workspace = true

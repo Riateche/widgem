@@ -19,6 +19,10 @@ mod tests;
 /// that have the same type.
 pub trait Widget: Any + Debug {
     /// Returns `false` for atomic widgets, i.e. widgets that are not expanded any further.
+    ///
+    /// The result may only depend on the type of the widget: it must be the same
+    /// for all values of the type and must not change over time.
+    /// It is read once, when the widget is added to the persistent tree.
     fn can_render(&self) -> bool {
         true
     }
@@ -28,7 +32,10 @@ pub trait Widget: Any + Debug {
     /// The implementation should be deterministic
     /// and should only use the widget's fields and the context.
     ///
-    /// Atomic widgets return an error.
+    /// If an error is returned, it is logged as a warning, and the widgets
+    /// previously derived from this widget are left unchanged.
+    ///
+    /// Atomic widgets are never rendered; their implementation returns an error.
     fn render(&self, ctx: &mut RenderContext<'_>) -> anyhow::Result<WidgetBox>;
 
     /// Updates this persistent widget from a newly rendered widget.

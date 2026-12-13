@@ -10,8 +10,6 @@ pub struct RenderContext<'a> {
 }
 
 impl RenderContext<'_> {
-    // Only used in tests until the render pass is implemented.
-    #[cfg_attr(not(test), expect(dead_code))]
     pub(crate) fn new() -> Self {
         Self {
             _marker: PhantomData,

@@ -89,3 +89,12 @@ fn reconcile_sequence() {
     property.reconcile(Property::default());
     assert_eq!(property.get(), "typed again");
 }
+
+#[test]
+fn debug() {
+    assert_eq!(format!("{:?}", Property::specified(5)), "Specified(5)");
+    assert_eq!(
+        format!("{:?}", Property::unspecified("a")),
+        r#"Unspecified("a")"#
+    );
+}

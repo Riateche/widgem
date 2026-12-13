@@ -23,7 +23,7 @@ impl WidgetVec {
         Self::default()
     }
 
-    /// Appends a child. Returns an error if a child with this key already exists.
+    /// Adds a child. Returns an error if a child with this key already exists.
     pub fn with_child(mut self, key: impl Into<Key>, widget: WidgetBox) -> anyhow::Result<Self> {
         self.children.add(key, widget)?;
         Ok(self)

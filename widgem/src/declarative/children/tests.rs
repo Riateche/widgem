@@ -29,19 +29,23 @@ fn new_is_empty() {
 }
 
 #[test]
-fn add_preserves_insertion_order() {
+fn children_are_ordered_by_key() {
+    // Added in the order "b", "a", "c".
     let children = sample();
     assert!(!children.is_empty());
     assert_eq!(children.len(), 3);
-    assert_eq!(keys(&children), ["b", "a", "c"]);
+    assert_eq!(keys(&children), ["a", "b", "c"]);
 }
 
 #[test]
 fn iter() {
     let children = sample();
     let (key, widget) = children.iter().next().unwrap();
-    assert_eq!(key.as_str(), "b");
-    assert_eq!(widget.downcast_ref::<Text>().unwrap().text(), "first");
+    assert_eq!(key.as_str(), "a");
+    assert_eq!(
+        widget.downcast_ref::<Image>().unwrap().source(),
+        "second.png"
+    );
 
     let mut count = 0;
     for (_key, _widget) in &children {
@@ -96,7 +100,7 @@ fn take_leaves_empty() {
     let mut children = sample();
     let taken = children.take();
     assert!(children.is_empty());
-    assert_eq!(keys(&taken), ["b", "a", "c"]);
+    assert_eq!(keys(&taken), ["a", "b", "c"]);
 }
 
 #[test]
@@ -113,6 +117,18 @@ fn clone_is_independent() {
     let copy = original.clone();
     original.add("d", Text::new("fourth").boxed()).unwrap();
     assert_eq!(original.len(), 4);
-    assert_eq!(keys(&copy), ["b", "a", "c"]);
+    assert_eq!(keys(&copy), ["a", "b", "c"]);
     assert!(!copy.contains_key(&Key::new("d")));
+}
+
+#[test]
+fn debug() {
+    assert_eq!(format!("{:?}", Children::new()), "{}");
+    let mut children = Children::new();
+    children.add("b", Text::new("first").boxed()).unwrap();
+    children.add("a", Text::new("second").boxed()).unwrap();
+    assert_eq!(
+        format!("{children:?}"),
+        r#"{"a": Text { text: "second" }, "b": Text { text: "first" }}"#
+    );
 }

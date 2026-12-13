@@ -30,7 +30,8 @@ fn builders() {
     assert!(layout.direction.is_specified());
     assert_eq!(layout.padding(), 10);
     assert!(layout.padding.is_specified());
-    assert_eq!(keys(layout.children()), ["b", "a"]);
+    // Ordered by key, not by insertion.
+    assert_eq!(keys(layout.children()), ["a", "b"]);
 }
 
 #[test]
@@ -103,7 +104,7 @@ fn update_replaces_children() {
                 .boxed(),
         )
         .unwrap();
-    assert_eq!(keys(layout.children()), ["c", "a"]);
+    assert_eq!(keys(layout.children()), ["a", "c"]);
     assert!(layout.children().get(&Key::new("a")).unwrap().is::<Image>());
 
     layout.update(Layout::new().boxed()).unwrap();

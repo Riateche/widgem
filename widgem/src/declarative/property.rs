@@ -1,5 +1,7 @@
 //! Optional widget properties.
 
+use std::fmt::{self, Debug};
+
 #[cfg(test)]
 mod tests;
 
@@ -11,10 +13,22 @@ mod tests;
 ///
 /// An *unspecified* property starts with its default value
 /// and may be changed by the widget in response to events.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
 pub struct Property<T> {
     value: T,
     is_specified: bool,
+}
+
+/// Formats as `Specified(value)` or `Unspecified(value)`.
+impl<T: Debug> Debug for Property<T> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let name = if self.is_specified {
+            "Specified"
+        } else {
+            "Unspecified"
+        };
+        f.debug_tuple(name).field(&self.value).finish()
+    }
 }
 
 impl<T> Property<T> {

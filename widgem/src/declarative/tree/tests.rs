@@ -1,0 +1,615 @@
+use {
+    super::*,
+    crate::declarative::{
+        test_widgets::Label,
+        widgets::{Image, Layout, Text, Window},
+    },
+};
+
+fn path(text: &str) -> KeyPath {
+    text.parse().unwrap()
+}
+
+fn text(tree: &Tree, id: WidgetId) -> &str {
+    tree.widget(id)
+        .unwrap()
+        .downcast_ref::<Text>()
+        .unwrap()
+        .text()
+}
+
+fn texts(tree: &Tree, ids: &[WidgetId]) -> Vec<String> {
+    ids.iter().map(|id| text(tree, *id).to_owned()).collect()
+}
+
+fn child_keys(tree: &Tree, id: WidgetId) -> Vec<&str> {
+    tree.children(id).unwrap().keys().map(Key::as_str).collect()
+}
+
+fn child_ids(tree: &Tree, id: WidgetId) -> Vec<WidgetId> {
+    tree.children(id).unwrap().values().copied().collect()
+}
+
+/// Stores new children in the `Window` widget of the sample tree, as an update
+/// from a newly rendered widget would do, and reconciles its child widgets with them.
+/// Returns the ids reported by `reconcile_children`.
+fn reconcile_window_children(s: &mut Sample, items: Vec<(&str, WidgetBox)>) -> Vec<WidgetId> {
+    let mut window = Window::new("window");
+    for (key, widget) in items {
+        window = window.with_child(key, widget).unwrap();
+    }
+    let persistent = s.tree.widget_mut(s.window).unwrap();
+    persistent.update(window.boxed()).unwrap();
+    let children = s.tree.reconcile_children(s.window).unwrap();
+    children.values().copied().collect()
+}
+
+struct Sample {
+    tree: Tree,
+    root: WidgetId,
+    window: WidgetId,
+    title: WidgetId,
+    form: WidgetId,
+    form_layout: WidgetId,
+    name: WidgetId,
+}
+
+/// ```text
+/// /            Label("root")
+/// /@           Window
+/// /@.title     Text("title")
+/// /@.form      Label("form")
+/// /@.form@     Layout
+/// /@.form@.name  Text("name")
+/// /@.form@.icon  Image
+/// ```
+fn sample() -> Sample {
+    let mut tree = Tree::new(Label::new("root").boxed());
+    let root = tree.root();
+    let window = tree
+        .reconcile_rendered(root, Window::new("window").boxed())
+        .unwrap();
+    let title = tree
+        .add_child(window, "title", Text::new("title").boxed())
+        .unwrap();
+    let form = tree
+        .add_child(window, "form", Label::new("form").boxed())
+        .unwrap();
+    let form_layout = tree
+        .reconcile_rendered(form, Layout::new().boxed())
+        .unwrap();
+    let name = tree
+        .add_child(form_layout, "name", Text::new("name").boxed())
+        .unwrap();
+    tree.add_child(form_layout, "icon", Image::new("icon.png").boxed())
+        .unwrap();
+    Sample {
+        tree,
+        root,
+        window,
+        title,
+        form,
+        form_layout,
+        name,
+    }
+}
+
+#[test]
+fn new_contains_only_root() {
+    let tree = Tree::new(Text::new("root").boxed());
+    let root = tree.root();
+    assert_eq!(tree.len(), 1);
+    assert!(!tree.is_empty());
+    assert!(tree.contains(root));
+    assert_eq!(text(&tree, root), "root");
+    assert_eq!(tree.parent(root).unwrap(), None);
+    assert_eq!(tree.depth(root).unwrap(), 0);
+    assert_eq!(tree.rendered(root).unwrap(), None);
+    assert!(tree.children(root).unwrap().is_empty());
+    assert_eq!(tree.path_of(root).unwrap(), KeyPath::root());
+    assert_eq!(tree.find(&KeyPath::root()), Some(root));
+}
+
+#[test]
+fn structure() {
+    let s = sample();
+    let tree = &s.tree;
+    assert_eq!(tree.len(), 7);
+    assert_eq!(tree.rendered(s.root).unwrap(), Some(s.window));
+    assert_eq!(tree.parent(s.window).unwrap(), Some(s.root));
+    assert_eq!(child_keys(tree, s.window), ["form", "title"]);
+    assert_eq!(tree.parent(s.form).unwrap(), Some(s.window));
+    assert_eq!(tree.rendered(s.form).unwrap(), Some(s.form_layout));
+    assert_eq!(child_keys(tree, s.form_layout), ["icon", "name"]);
+
+    assert_eq!(tree.depth(s.root).unwrap(), 0);
+    assert_eq!(tree.depth(s.window).unwrap(), 1);
+    assert_eq!(tree.depth(s.title).unwrap(), 2);
+    assert_eq!(tree.depth(s.form_layout).unwrap(), 3);
+    assert_eq!(tree.depth(s.name).unwrap(), 4);
+}
+
+#[test]
+fn find_and_path_of_round_trip() {
+    let s = sample();
+    let cases = [
+        ("/", s.root),
+        ("/@", s.window),
+        ("/@.title", s.title),
+        ("/@.form", s.form),
+        ("/@.form@", s.form_layout),
+        ("/@.form@.name", s.name),
+    ];
+    for (text, id) in cases {
+        assert_eq!(s.tree.find(&path(text)), Some(id), "{text}");
+        assert_eq!(s.tree.path_of(id).unwrap().to_string(), text);
+    }
+}
+
+#[test]
+fn find_missing() {
+    let s = sample();
+    for text in [
+        "/.title",
+        "/@@",
+        "/@.missing",
+        "/@.title@",
+        "/@.form@.name.x",
+    ] {
+        assert_eq!(s.tree.find(&path(text)), None, "{text}");
+    }
+}
+
+#[test]
+fn widget_at() {
+    let s = sample();
+    let name = s.tree.widget_at::<Text>(&path("/@.form@.name")).unwrap();
+    assert_eq!(name.text(), "name");
+
+    let error = s.tree.widget_at::<Text>(&path("/@.nope")).unwrap_err();
+    assert_eq!(error.to_string(), "no widget at /@.nope");
+
+    let error = s.tree.widget_at::<Image>(&path("/@.title")).unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        r#"widget at /@.title is not widgem::declarative::widgets::image::Image: Text { text: "title" }"#
+    );
+}
+
+#[test]
+fn widget_mut() {
+    let mut s = sample();
+    s.tree
+        .widget_mut(s.title)
+        .unwrap()
+        .update(Text::new("new title").boxed())
+        .unwrap();
+    assert_eq!(text(&s.tree, s.title), "new title");
+}
+
+#[test]
+fn dump() {
+    let s = sample();
+    let lines: Vec<String> = s
+        .tree
+        .dump()
+        .lines()
+        .map(|line| {
+            // Keep only the path and the widget type.
+            let (path, widget) = line.split_once(' ').unwrap();
+            let name_end = widget.find([' ', '{']).unwrap_or(widget.len());
+            format!("{path} {}", &widget[..name_end])
+        })
+        .collect();
+    assert_eq!(
+        lines,
+        [
+            "/ Label",
+            "/@ Window",
+            "/@.form Label",
+            "/@.form@ Layout",
+            "/@.form@.icon Image",
+            "/@.form@.name Text",
+            "/@.title Text",
+        ]
+    );
+}
+
+#[test]
+fn dump_shows_widget_debug() {
+    let mut tree = Tree::new(Label::new("root").boxed());
+    tree.reconcile_rendered(tree.root(), Image::new("a.png").boxed())
+        .unwrap();
+    assert_eq!(
+        tree.dump(),
+        "/ Label { text: \"root\", highlighted: Unspecified(false), clicks: 0 }\n\
+         /@ Image { source: \"a.png\" }\n"
+    );
+}
+
+#[test]
+fn add_child_rejects_duplicate_key() {
+    let mut s = sample();
+    let error = s
+        .tree
+        .add_child(s.window, "title", Text::new("other").boxed())
+        .unwrap_err();
+    assert_eq!(error.to_string(), r#"duplicate child key "title""#);
+    assert_eq!(s.tree.len(), 7);
+    assert_eq!(text(&s.tree, s.title), "title");
+}
+
+#[test]
+fn remove_subtree_of_child() {
+    let mut s = sample();
+    s.tree.remove_subtree(s.form).unwrap();
+    assert_eq!(s.tree.len(), 3);
+    assert!(!s.tree.contains(s.form));
+    assert!(!s.tree.contains(s.form_layout));
+    assert!(!s.tree.contains(s.name));
+    assert_eq!(child_keys(&s.tree, s.window), ["title"]);
+    assert_eq!(s.tree.find(&path("/@.form")), None);
+    assert_eq!(s.tree.find(&path("/@.title")), Some(s.title));
+}
+
+#[test]
+fn remove_subtree_of_rendered() {
+    let mut s = sample();
+    s.tree.remove_subtree(s.window).unwrap();
+    assert_eq!(s.tree.len(), 1);
+    assert_eq!(s.tree.rendered(s.root).unwrap(), None);
+    assert!(s.tree.contains(s.root));
+}
+
+#[test]
+fn remove_subtree_errors() {
+    let mut s = sample();
+    let error = s.tree.remove_subtree(s.root).unwrap_err();
+    assert_eq!(error.to_string(), "cannot remove the root widget");
+    assert_eq!(s.tree.len(), 7);
+
+    s.tree.remove_subtree(s.name).unwrap();
+    let error = s.tree.remove_subtree(s.name).unwrap_err();
+    assert_eq!(error.to_string(), format!("widget {} not found", s.name));
+}
+
+#[test]
+fn removed_ids_are_not_reused() {
+    let mut s = sample();
+    s.tree.remove_subtree(s.title).unwrap();
+    let new_title = s
+        .tree
+        .add_child(s.window, "title", Text::new("title").boxed())
+        .unwrap();
+    assert_ne!(new_title, s.title);
+    assert!(s.tree.widget(s.title).is_err());
+    assert!(s.tree.path_of(s.title).is_err());
+}
+
+#[test]
+fn child_and_key() {
+    let s = sample();
+    let tree = &s.tree;
+    assert_eq!(
+        tree.child(s.window, &Key::new("title")).unwrap(),
+        Some(s.title)
+    );
+    assert_eq!(
+        tree.child(s.window, &Key::new("form")).unwrap(),
+        Some(s.form)
+    );
+    assert_eq!(tree.child(s.window, &Key::new("missing")).unwrap(), None);
+    assert_eq!(tree.child(s.form, &Key::new("title")).unwrap(), None);
+
+    assert_eq!(tree.key(s.title).unwrap(), Some(&Key::new("title")));
+    assert_eq!(tree.key(s.root).unwrap(), None);
+    assert_eq!(tree.key(s.window).unwrap(), None);
+}
+
+#[test]
+fn reconcile_children_keeps_adds_and_removes() {
+    let mut s = sample();
+    let ids = reconcile_window_children(
+        &mut s,
+        vec![
+            ("new", Text::new("new").boxed()),
+            ("form", Label::new("form 2").boxed()),
+        ],
+    );
+    assert_eq!(child_keys(&s.tree, s.window), ["form", "new"]);
+    assert_eq!(child_ids(&s.tree, s.window), ids);
+    // The children were moved out of the widget.
+    let window = s.tree.widget_at::<Window>(&path("/@")).unwrap();
+    assert!(window.children().is_empty());
+
+    // "form" is updated and keeps its id and its subtree.
+    assert_eq!(
+        s.tree.child(s.window, &Key::new("form")).unwrap(),
+        Some(s.form)
+    );
+    let form = s.tree.widget_at::<Label>(&path("/@.form")).unwrap();
+    assert_eq!(form.text, "form 2");
+    assert_eq!(s.tree.find(&path("/@.form@.name")), Some(s.name));
+
+    // "new" is added.
+    let new = s.tree.find(&path("/@.new")).unwrap();
+    assert_eq!(text(&s.tree, new), "new");
+    assert_eq!(s.tree.path_of(new).unwrap().to_string(), "/@.new");
+    assert_eq!(s.tree.depth(new).unwrap(), 2);
+    assert_eq!(s.tree.parent(new).unwrap(), Some(s.window));
+    assert_eq!(child_ids(&s.tree, s.window), [s.form, new]);
+
+    // "title" is removed.
+    assert!(!s.tree.contains(s.title));
+    assert_eq!(s.tree.child(s.window, &Key::new("title")).unwrap(), None);
+    assert_eq!(s.tree.len(), 7);
+}
+
+#[test]
+fn reconcile_children_replaces_child_of_another_type() {
+    let mut s = sample();
+    let ids = reconcile_window_children(
+        &mut s,
+        vec![
+            ("title", Text::new("title 2").boxed()),
+            ("form", Text::new("not a label").boxed()),
+        ],
+    );
+    assert_eq!(child_ids(&s.tree, s.window), ids);
+    assert_eq!(child_keys(&s.tree, s.window), ["form", "title"]);
+    assert_eq!(s.tree.find(&path("/@.title")), Some(s.title));
+    assert_eq!(text(&s.tree, s.title), "title 2");
+
+    // The old "form" is deleted with its subtree; the new one takes its place.
+    let form = s.tree.find(&path("/@.form")).unwrap();
+    assert_ne!(form, s.form);
+    assert!(!s.tree.contains(s.form));
+    assert!(!s.tree.contains(s.form_layout));
+    assert!(!s.tree.contains(s.name));
+    assert_eq!(text(&s.tree, form), "not a label");
+    assert_eq!(s.tree.path_of(form).unwrap().to_string(), "/@.form");
+    assert_eq!(s.tree.depth(form).unwrap(), 2);
+    assert_eq!(s.tree.parent(form).unwrap(), Some(s.window));
+    assert!(!s.tree.can_render(form).unwrap());
+    assert_eq!(s.tree.len(), 4);
+}
+
+#[test]
+fn reconcile_children_empty_removes_all() {
+    let mut s = sample();
+    let ids = reconcile_window_children(&mut s, Vec::new());
+    assert!(ids.is_empty());
+    assert!(s.tree.children(s.window).unwrap().is_empty());
+    assert_eq!(s.tree.child(s.window, &Key::new("title")).unwrap(), None);
+    assert_eq!(s.tree.len(), 2);
+}
+
+#[test]
+fn reconcile_rendered_updates_widget_of_same_type() {
+    let mut s = sample();
+    let id = s
+        .tree
+        .reconcile_rendered(s.form, Layout::new().with_padding(3).boxed())
+        .unwrap();
+    assert_eq!(id, s.form_layout);
+    assert_eq!(s.tree.rendered(s.form).unwrap(), Some(s.form_layout));
+    let layout = s.tree.widget_at::<Layout>(&path("/@.form@")).unwrap();
+    assert_eq!(layout.padding(), 3);
+    // The subtree is intact.
+    assert_eq!(s.tree.find(&path("/@.form@.name")), Some(s.name));
+    assert_eq!(s.tree.len(), 7);
+}
+
+#[test]
+fn reconcile_rendered_replaces_widget_of_another_type() {
+    let mut s = sample();
+    let id = s
+        .tree
+        .reconcile_rendered(s.form, Text::new("plain").boxed())
+        .unwrap();
+    assert_ne!(id, s.form_layout);
+    assert_eq!(s.tree.rendered(s.form).unwrap(), Some(id));
+    assert_eq!(s.tree.find(&path("/@.form@")), Some(id));
+    assert_eq!(s.tree.path_of(id).unwrap().to_string(), "/@.form@");
+    assert_eq!(s.tree.depth(id).unwrap(), 3);
+    assert_eq!(text(&s.tree, id), "plain");
+    assert!(!s.tree.contains(s.form_layout));
+    assert!(!s.tree.contains(s.name));
+    assert_eq!(s.tree.len(), 5);
+}
+
+#[test]
+fn reconcile_rendered_adds_missing_successor() {
+    let mut tree = Tree::new(Label::new("root").boxed());
+    let root = tree.root();
+    let id = tree
+        .reconcile_rendered(root, Text::new("leaf").boxed())
+        .unwrap();
+    assert_eq!(tree.rendered(root).unwrap(), Some(id));
+    assert_eq!(text(&tree, id), "leaf");
+    assert_eq!(tree.len(), 2);
+}
+
+#[test]
+fn atomic_children_follows_rendering_sequence() {
+    let s = sample();
+    // "form" is replaced by the layout it renders.
+    assert_eq!(
+        s.tree.atomic_children(s.window).unwrap(),
+        [s.form_layout, s.title]
+    );
+    assert!(s.tree.atomic_children(s.title).unwrap().is_empty());
+}
+
+#[test]
+fn atomic_children_flattens_widget_vec() {
+    // /          Layout
+    // /.1        Text("a")
+    // /.2        WidgetVec
+    // /.2.1      Text("b")
+    // /.2.2      Label("composite")
+    // /.2.2@     WidgetVec
+    // /.2.2@.1   Text("c")
+    // /.2.2@.2   Text("d")
+    // /.2.3      WidgetVec
+    // /.2.4      Text("e")
+    // /.3        Text("f")
+    let mut tree = Tree::new(Layout::new().boxed());
+    let root = tree.root();
+    tree.add_child(root, "1", Text::new("a").boxed()).unwrap();
+    let vec = tree.add_child(root, "2", WidgetVec::new().boxed()).unwrap();
+    tree.add_child(root, "3", Text::new("f").boxed()).unwrap();
+    tree.add_child(vec, "1", Text::new("b").boxed()).unwrap();
+    let inner = tree
+        .add_child(vec, "2", Label::new("composite").boxed())
+        .unwrap();
+    tree.add_child(vec, "3", WidgetVec::new().boxed()).unwrap();
+    tree.add_child(vec, "4", Text::new("e").boxed()).unwrap();
+    let inner_vec = tree
+        .reconcile_rendered(inner, WidgetVec::new().boxed())
+        .unwrap();
+    tree.add_child(inner_vec, "1", Text::new("c").boxed())
+        .unwrap();
+    tree.add_child(inner_vec, "2", Text::new("d").boxed())
+        .unwrap();
+
+    let children = tree.atomic_children(root).unwrap();
+    assert_eq!(texts(&tree, &children), ["a", "b", "c", "d", "e", "f"]);
+
+    // A `WidgetVec` queried directly reports its own children.
+    let children = tree.atomic_children(inner_vec).unwrap();
+    assert_eq!(texts(&tree, &children), ["c", "d"]);
+}
+
+/// Adds a successor to `id`: a rendered `Layout` if it can be rendered, a `Label` child otherwise.
+fn add_successor(tree: &mut Tree, id: WidgetId) -> WidgetId {
+    if tree.can_render(id).unwrap() {
+        tree.reconcile_rendered(id, Layout::new().boxed()).unwrap()
+    } else {
+        tree.add_child(id, "child", Label::new("label").boxed())
+            .unwrap()
+    }
+}
+
+#[test]
+fn deep_tree_does_not_overflow_stack() {
+    const DEPTH: usize = 100_000;
+    // Alternates between the two kinds of edges.
+    let mut tree = Tree::new(Label::new("root").boxed());
+    let mut id = tree.root();
+    let mut ids = vec![id];
+    for _ in 0..DEPTH {
+        id = add_successor(&mut tree, id);
+        ids.push(id);
+    }
+    assert_eq!(tree.len(), DEPTH + 1);
+    assert_eq!(tree.depth(id).unwrap(), DEPTH);
+
+    let deepest_path = tree.path_of(id).unwrap();
+    assert_eq!(deepest_path.segments().len(), DEPTH);
+    assert_eq!(tree.find(&deepest_path), Some(id));
+
+    // Remove everything below the first few levels.
+    tree.remove_subtree(ids[10]).unwrap();
+    assert_eq!(tree.len(), 10);
+    assert!(!tree.contains(id));
+
+    // Rebuild and drop the whole tree.
+    let mut id = ids[9];
+    for _ in 0..DEPTH {
+        id = add_successor(&mut tree, id);
+    }
+    assert_eq!(tree.len(), DEPTH + 10);
+    drop(tree);
+}
+
+#[test]
+fn can_render_is_remembered_from_widget() {
+    let s = sample();
+    assert!(s.tree.can_render(s.root).unwrap());
+    assert!(!s.tree.can_render(s.window).unwrap());
+    assert!(!s.tree.can_render(s.title).unwrap());
+    assert!(s.tree.can_render(s.form).unwrap());
+    assert!(!s.tree.can_render(s.form_layout).unwrap());
+}
+
+#[test]
+fn non_atomic_widget_has_no_children() {
+    let mut s = sample();
+    let before = s.tree.dump();
+    let expected = format!("widget {} is not atomic and cannot have children", s.form);
+
+    assert!(s.tree.children(s.form).unwrap().is_empty());
+    let error = s
+        .tree
+        .add_child(s.form, "a", Text::new("a").boxed())
+        .unwrap_err();
+    assert_eq!(error.to_string(), expected);
+    let error = s.tree.reconcile_children(s.form).map(|_| ()).unwrap_err();
+    assert_eq!(error.to_string(), expected);
+    assert_eq!(s.tree.dump(), before);
+}
+
+#[test]
+fn atomic_widget_has_no_rendered_successor() {
+    let mut s = sample();
+    let before = s.tree.dump();
+
+    assert_eq!(s.tree.rendered(s.window).unwrap(), None);
+    let expected = format!(
+        "widget {} is atomic and cannot have a rendered successor",
+        s.window
+    );
+    let error = s
+        .tree
+        .reconcile_rendered(s.window, Text::new("a").boxed())
+        .unwrap_err();
+    assert_eq!(error.to_string(), expected);
+    let error = s
+        .tree
+        .reconcile_rendered(s.window, Text::new("a").boxed())
+        .unwrap_err();
+    assert_eq!(error.to_string(), expected);
+    assert_eq!(s.tree.dump(), before);
+}
+
+#[test]
+fn reconcile_children_without_new_children_keeps_nothing() {
+    // The children of the persistent widget were already moved out,
+    // so reconciling again without an update removes all child widgets.
+    let mut s = sample();
+    assert!(s.tree.reconcile_children(s.window).unwrap().is_empty());
+    assert_eq!(s.tree.len(), 2);
+
+    // A widget that cannot have children has nothing to reconcile.
+    assert!(s.tree.reconcile_children(s.window).unwrap().is_empty());
+    let mut tree = Tree::new(Text::new("leaf").boxed());
+    let root = tree.root();
+    assert!(tree.reconcile_children(root).unwrap().is_empty());
+    assert_eq!(tree.len(), 1);
+}
+
+#[test]
+fn node() {
+    let s = sample();
+    let node = s.tree.node(s.form).unwrap();
+    assert_eq!(node.widget().downcast_ref::<Label>().unwrap().text, "form");
+    assert_eq!(node.parent(), Some(s.window));
+    assert_eq!(node.depth(), 2);
+    assert!(node.can_render());
+    assert_eq!(node.rendered(), Some(s.form_layout));
+    assert!(node.children().is_empty());
+    assert_eq!(node.key(), Some(&Key::new("form")));
+
+    let node = s.tree.node(s.window).unwrap();
+    assert!(!node.can_render());
+    assert_eq!(node.rendered(), None);
+    assert_eq!(
+        node.children().values().copied().collect::<Vec<_>>(),
+        [s.form, s.title]
+    );
+    assert_eq!(node.id(), s.window);
+    assert_eq!(node.child(&Key::new("title")), Some(s.title));
+    assert_eq!(node.key(), None);
+    assert_eq!(s.tree.node(s.root).unwrap().parent(), None);
+}
