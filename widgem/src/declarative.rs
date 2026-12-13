@@ -10,4 +10,6 @@ pub mod widget;
 pub mod widgets;
 
 #[cfg(test)]
+mod my_app;
+#[cfg(test)]
 mod test_widgets;

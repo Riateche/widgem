@@ -1,0 +1,293 @@
+use {
+    super::*,
+    crate::declarative::{
+        app::App,
+        input::{Action, KeyCode, KeyboardInput, MouseButton, MouseInput},
+        key::KeyPath,
+        test_widgets::{log_events, log_renders},
+        tree::WidgetId,
+    },
+};
+
+const FORM: &str = "/@.form";
+const NAME: &str = "/@.form@.name";
+const COMMENT: &str = "/@.form@.comment";
+const SUBMIT: &str = "/@.form@.submit";
+const RESET: &str = "/@.form@.reset";
+const GREETING: &str = "/@.form@.greeting";
+const STATUS: &str = "/@.form@.status";
+
+fn new_app() -> App {
+    App::new(MyApp::new()).unwrap()
+}
+
+fn path(path: &str) -> KeyPath {
+    path.parse().unwrap()
+}
+
+fn id(app: &App, at: &str) -> WidgetId {
+    app.tree().find(&path(at)).unwrap()
+}
+
+fn exists(app: &App, at: &str) -> bool {
+    app.tree().find(&path(at)).is_some()
+}
+
+/// Returns the path and the type of each widget, one per line.
+fn outline(app: &App) -> Vec<String> {
+    let dump = app.tree().dump();
+    let lines = dump.lines();
+    lines
+        .map(|line| {
+            let end = line.find(" {").unwrap_or(line.len());
+            line[..end].to_owned()
+        })
+        .collect()
+}
+
+fn form(app: &App) -> &MyForm {
+    app.tree().widget_at(&path(FORM)).unwrap()
+}
+
+fn title(app: &App) -> &str {
+    app.tree().widget_at::<Window>(&path("/@")).unwrap().title()
+}
+
+/// Text of the `Text` widget at the path.
+fn text<'a>(app: &'a App, at: &str) -> &'a str {
+    app.tree().widget_at::<Text>(&path(at)).unwrap().text()
+}
+
+/// Text displayed by the text input at the path.
+fn input_text<'a>(app: &'a App, input: &str) -> &'a str {
+    text(app, &format!("{input}@.text"))
+}
+
+/// Presses a key in the text input or button at the path.
+fn press(app: &mut App, widget: &str, key: KeyCode) {
+    let layout = path(&format!("{widget}@"));
+    app.keyboard_input(&layout, KeyboardInput::new(key, Action::Down))
+        .unwrap();
+}
+
+fn type_text(app: &mut App, input: &str, text: &str) {
+    for char in text.chars() {
+        press(app, input, KeyCode::Char(char));
+    }
+}
+
+/// Presses the left mouse button over the button at the path.
+fn click(app: &mut App, button: &str) {
+    let layout = path(&format!("{button}@"));
+    app.mouse_input(&layout, MouseInput::new(MouseButton::Left, Action::Down))
+        .unwrap();
+}
+
+#[test]
+fn initial_tree() {
+    let app = new_app();
+    assert_eq!(
+        outline(&app),
+        [
+            "/ MyApp",
+            "/@ Window",
+            "/@.form MyForm",
+            "/@.form@ Layout",
+            "/@.form@.comment TextInput",
+            "/@.form@.comment@ Layout",
+            "/@.form@.comment@.cursor Line",
+            "/@.form@.comment@.text Text",
+            "/@.form@.name TextInput",
+            "/@.form@.name@ Layout",
+            "/@.form@.name@.cursor Line",
+            "/@.form@.name@.text Text",
+            "/@.form@.status Text",
+            "/@.form@.submit Button",
+            "/@.form@.submit@ Layout",
+            "/@.form@.submit@.text Text",
+        ]
+    );
+    assert_eq!(title(&app), "My app");
+    assert_eq!(input_text(&app, NAME), "");
+    assert_eq!(input_text(&app, COMMENT), "");
+    assert_eq!(text(&app, STATUS), "Submitted 0 times");
+    assert_eq!(text(&app, "/@.form@.submit@.text"), "Submit");
+}
+
+#[test]
+fn typing_name_updates_form_and_displayed_text() {
+    let mut app = new_app();
+    let (form_id, name) = (id(&app, FORM), id(&app, NAME));
+    type_text(&mut app, NAME, "A");
+    let events = log_events(app.tree_mut());
+    let renders = log_renders(app.tree_mut());
+
+    type_text(&mut app, NAME, "n");
+    assert_eq!(form(&app).name(), "An");
+    assert_eq!(input_text(&app, NAME), "An");
+    // The input reports the edit to the form, which gives the new value to the input.
+    assert_eq!(events.take(), [name, form_id]);
+    assert_eq!(renders.take(), [form_id, name]);
+    // The widgets are the same persistent widgets.
+    assert_eq!(id(&app, FORM), form_id);
+    assert_eq!(id(&app, NAME), name);
+
+    press(&mut app, NAME, KeyCode::Space);
+    type_text(&mut app, NAME, "B");
+    press(&mut app, NAME, KeyCode::Backspace);
+    assert_eq!(form(&app).name(), "An ");
+    assert_eq!(input_text(&app, NAME), "An ");
+}
+
+#[test]
+fn greeting_is_displayed_while_name_is_not_empty() {
+    let mut app = new_app();
+    assert!(!exists(&app, GREETING));
+    assert_eq!(app.tree().len(), 16);
+
+    type_text(&mut app, NAME, "A");
+    assert_eq!(text(&app, GREETING), "Hello, A!");
+    assert_eq!(app.tree().len(), 17);
+    let greeting = id(&app, GREETING);
+
+    type_text(&mut app, NAME, "n");
+    assert_eq!(text(&app, GREETING), "Hello, An!");
+    assert_eq!(id(&app, GREETING), greeting);
+
+    press(&mut app, NAME, KeyCode::Backspace);
+    press(&mut app, NAME, KeyCode::Backspace);
+    assert!(!exists(&app, GREETING));
+    assert!(!app.tree().contains(greeting));
+    assert_eq!(app.tree().len(), 16);
+}
+
+#[test]
+fn typing_comment_changes_only_the_input() {
+    let mut app = new_app();
+    let comment = id(&app, COMMENT);
+    let events = log_events(app.tree_mut());
+    let renders = log_renders(app.tree_mut());
+
+    type_text(&mut app, COMMENT, "hi");
+    assert_eq!(input_text(&app, COMMENT), "hi");
+    let input = app.tree().widget_at::<TextInput>(&path(COMMENT)).unwrap();
+    assert_eq!(input.value(), "hi");
+    // Nobody else is called or rendered.
+    assert_eq!(events.take(), [comment, comment]);
+    assert_eq!(renders.take(), [comment, comment]);
+    assert_eq!(form(&app).name(), "");
+    assert_eq!(input_text(&app, NAME), "");
+}
+
+#[test]
+fn comment_survives_render_of_form() {
+    let mut app = new_app();
+    let comment = id(&app, COMMENT);
+    type_text(&mut app, COMMENT, "hi");
+
+    type_text(&mut app, NAME, "Ann");
+    click(&mut app, SUBMIT);
+    click(&mut app, RESET);
+    assert_eq!(input_text(&app, COMMENT), "hi");
+    assert_eq!(id(&app, COMMENT), comment);
+
+    type_text(&mut app, COMMENT, "!");
+    assert_eq!(input_text(&app, COMMENT), "hi!");
+}
+
+#[test]
+fn click_on_submit_calls_handlers_once() {
+    let mut app = new_app();
+    let (root, form_id, submit) = (id(&app, "/"), id(&app, FORM), id(&app, SUBMIT));
+    type_text(&mut app, NAME, "Ann");
+    let events = log_events(app.tree_mut());
+
+    click(&mut app, SUBMIT);
+    // The button, then the form, then the application that handles `submitted`.
+    assert_eq!(events.take(), [submit, form_id, root]);
+    assert_eq!(form(&app).submit_count(), 1);
+    assert_eq!(text(&app, STATUS), "Submitted 1 times");
+    assert_eq!(title(&app), "My app: Ann");
+    // The form keeps its state when the application is rendered again.
+    assert_eq!(id(&app, FORM), form_id);
+    assert_eq!(form(&app).name(), "Ann");
+
+    click(&mut app, SUBMIT);
+    assert_eq!(form(&app).submit_count(), 2);
+    assert_eq!(text(&app, STATUS), "Submitted 2 times");
+}
+
+#[test]
+fn space_key_on_submit_submits() {
+    let mut app = new_app();
+    press(&mut app, SUBMIT, KeyCode::Space);
+    assert_eq!(form(&app).submit_count(), 1);
+    assert_eq!(title(&app), "My app: ");
+
+    press(&mut app, SUBMIT, KeyCode::Enter);
+    let release = MouseInput::new(MouseButton::Left, Action::Up);
+    app.mouse_input(&path("/@.form@.submit@"), release).unwrap();
+    assert_eq!(form(&app).submit_count(), 1);
+}
+
+#[test]
+fn reset_button_appears_after_submit_and_disappears_after_reset() {
+    let mut app = new_app();
+    assert!(!exists(&app, RESET));
+    type_text(&mut app, NAME, "Ann");
+    assert_eq!(app.tree().len(), 17);
+
+    click(&mut app, SUBMIT);
+    assert_eq!(text(&app, "/@.form@.reset@.text"), "Reset");
+    // The button, its layout and its text.
+    assert_eq!(app.tree().len(), 20);
+    let reset = id(&app, RESET);
+    let reset_layout = id(&app, "/@.form@.reset@");
+    click(&mut app, SUBMIT);
+    assert_eq!(id(&app, RESET), reset);
+
+    click(&mut app, RESET);
+    assert_eq!(form(&app).name(), "");
+    assert_eq!(form(&app).submit_count(), 0);
+    assert_eq!(input_text(&app, NAME), "");
+    assert_eq!(text(&app, STATUS), "Submitted 0 times");
+    assert!(!exists(&app, RESET));
+    assert!(!exists(&app, GREETING));
+    assert!(!app.tree().contains(reset));
+    assert!(!app.tree().contains(reset_layout));
+    assert_eq!(app.tree().len(), 16);
+    // The application was not told about the reset.
+    assert_eq!(title(&app), "My app: Ann");
+}
+
+#[test]
+fn name_can_be_typed_again_after_reset() {
+    let mut app = new_app();
+    let name = id(&app, NAME);
+    type_text(&mut app, NAME, "Ann");
+    click(&mut app, SUBMIT);
+    click(&mut app, RESET);
+
+    type_text(&mut app, NAME, "Bo");
+    assert_eq!(id(&app, NAME), name);
+    assert_eq!(input_text(&app, NAME), "Bo");
+    assert_eq!(text(&app, GREETING), "Hello, Bo!");
+    click(&mut app, SUBMIT);
+    assert_eq!(title(&app), "My app: Bo");
+    assert_eq!(form(&app).submit_count(), 1);
+}
+
+#[test]
+fn input_sent_to_other_widgets_is_rejected_or_ignored() {
+    let mut app = new_app();
+    let events = log_events(app.tree_mut());
+    let key = KeyboardInput::new(KeyCode::Char('a'), Action::Down);
+    // Composite widgets and texts do not take keyboard input.
+    assert!(app.keyboard_input(&path(NAME), key).is_err());
+    assert!(app.keyboard_input(&path(STATUS), key).is_err());
+    // The layout of the form and the window have no handlers.
+    app.keyboard_input(&path("/@.form@"), key).unwrap();
+    app.keyboard_input(&path("/@"), key).unwrap();
+    assert_eq!(events.take(), []);
+    assert_eq!(form(&app).name(), "");
+}
