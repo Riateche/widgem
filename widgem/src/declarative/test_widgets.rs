@@ -2,15 +2,51 @@
 
 use {
     crate::declarative::{
-        event::event_queue,
+        event::{event_queue, Event, EventEmitter, Handler},
+        input::{Action, KeyCode, KeyboardInput, MouseInput},
         property::Property,
         render_context::RenderContext,
         tree::{Tree, WidgetId},
-        widget::{TypeMismatch, Widget, WidgetArc, WidgetBox},
+        widget::{update_field, TypeMismatch, Widget, WidgetArc, WidgetBox},
         widgets::{Layout, Text},
     },
     anyhow::bail,
+    std::{
+        mem,
+        sync::{Arc, Mutex},
+    },
 };
+
+/// List of widgets reported by a hook of a `Tree`. Clones share the list.
+#[derive(Debug, Clone, Default)]
+pub struct IdLog(Arc<Mutex<Vec<WidgetId>>>);
+
+impl IdLog {
+    /// Returns the widgets reported since the previous call, in the order of the reports.
+    pub fn take(&self) -> Vec<WidgetId> {
+        mem::take(&mut *self.0.lock().unwrap())
+    }
+
+    fn push(&self, id: WidgetId) {
+        self.0.lock().unwrap().push(id);
+    }
+}
+
+/// Starts recording the widgets rendered by `tree`.
+pub fn log_renders(tree: &mut Tree) -> IdLog {
+    let log = IdLog::default();
+    let hook_log = log.clone();
+    tree.on_render(move |id| hook_log.push(id));
+    log
+}
+
+/// Starts recording the widgets whose event handlers are called by `tree`.
+pub fn log_events(tree: &mut Tree) -> IdLog {
+    let log = IdLog::default();
+    let hook_log = log.clone();
+    tree.on_event(move |id| hook_log.push(id));
+    log
+}
 
 /// Calls `render` of a widget that is not in a tree.
 pub fn render_standalone(widget: &dyn Widget) -> anyhow::Result<WidgetArc> {
@@ -44,10 +80,13 @@ impl Widget for Proxy {
         Ok(self.content.clone())
     }
 
-    fn update(&mut self, new: &dyn Widget) -> Result<(), TypeMismatch> {
+    fn update(&mut self, new: &dyn Widget) -> Result<bool, TypeMismatch> {
         let Self { content } = new.downcast_ref::<Self>().ok_or(TypeMismatch)?;
+        if self.content.ptr_eq(content) {
+            return Ok(false);
+        }
         self.content = content.clone();
-        Ok(())
+        Ok(true)
     }
 
     fn clone_box(&self) -> WidgetBox {
@@ -91,15 +130,16 @@ impl Widget for Label {
         Ok(Text::new(text).arc())
     }
 
-    fn update(&mut self, new: &dyn Widget) -> Result<(), TypeMismatch> {
+    fn update(&mut self, new: &dyn Widget) -> Result<bool, TypeMismatch> {
         let Self {
             text,
             highlighted,
             clicks: _,
         } = new.downcast_ref::<Self>().ok_or(TypeMismatch)?;
-        self.text.clone_from(text);
-        self.highlighted.reconcile(*highlighted);
-        Ok(())
+        let mut modified = false;
+        modified |= update_field(&mut self.text, text);
+        modified |= self.highlighted.reconcile(*highlighted);
+        Ok(modified)
     }
 
     fn clone_box(&self) -> WidgetBox {
@@ -130,10 +170,9 @@ impl Widget for Nest {
             .arc())
     }
 
-    fn update(&mut self, new: &dyn Widget) -> Result<(), TypeMismatch> {
+    fn update(&mut self, new: &dyn Widget) -> Result<bool, TypeMismatch> {
         let Self { depth } = new.downcast_ref::<Self>().ok_or(TypeMismatch)?;
-        self.depth = *depth;
-        Ok(())
+        Ok(update_field(&mut self.depth, depth))
     }
 
     fn clone_box(&self) -> WidgetBox {
@@ -153,9 +192,9 @@ impl Widget for Broken {
             .arc())
     }
 
-    fn update(&mut self, new: &dyn Widget) -> Result<(), TypeMismatch> {
+    fn update(&mut self, new: &dyn Widget) -> Result<bool, TypeMismatch> {
         new.downcast_ref::<Self>().ok_or(TypeMismatch)?;
-        Ok(())
+        Ok(false)
     }
 
     fn clone_box(&self) -> WidgetBox {
@@ -164,7 +203,7 @@ impl Widget for Broken {
 }
 
 /// Renders a `Text` showing `text`, or fails if `fail` is set.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Flaky {
     pub text: String,
     pub fail: bool,
@@ -195,9 +234,148 @@ impl Widget for Flaky {
         Ok(Text::new(&self.text).arc())
     }
 
-    fn update(&mut self, new: &dyn Widget) -> Result<(), TypeMismatch> {
-        self.clone_from(new.downcast_ref::<Self>().ok_or(TypeMismatch)?);
+    fn update(&mut self, new: &dyn Widget) -> Result<bool, TypeMismatch> {
+        let new = new.downcast_ref::<Self>().ok_or(TypeMismatch)?;
+        Ok(update_field(self, new))
+    }
+
+    fn clone_box(&self) -> WidgetBox {
+        self.clone().boxed()
+    }
+}
+
+/// Renders a `Layout` with a `text` child that shows the number of clicks
+/// and the typed characters.
+///
+/// A mouse button press on the layout is a click; it emits `clicked` with the new number
+/// of clicks. Clicks are handled only until `max_clicks` is reached.
+/// Keys pressed on the layout are typed; the Enter key makes the keyboard handler fail.
+#[derive(Debug, Clone)]
+pub struct Clicker {
+    pub max_clicks: u32,
+    pub clicked: EventEmitter<u32>,
+    pub clicks: u32,
+    pub typed: String,
+}
+
+impl Clicker {
+    pub fn new(max_clicks: u32) -> Self {
+        Self {
+            max_clicks,
+            clicked: EventEmitter::new(),
+            clicks: 0,
+            typed: String::new(),
+        }
+    }
+
+    pub fn on_clicked<M>(mut self, ctx: &RenderContext<'_>, handler: impl Handler<u32, M>) -> Self {
+        self.clicked.add_handler(ctx, handler);
+        self
+    }
+
+    fn mouse_input(&mut self, event: Event<MouseInput>) -> anyhow::Result<()> {
+        if event.data().action == Action::Down {
+            self.clicks += 1;
+            self.clicked.emit(self.clicks);
+        }
         Ok(())
+    }
+
+    fn keyboard_input(&mut self, event: Event<KeyboardInput>) -> anyhow::Result<()> {
+        let KeyboardInput { key, action } = event.into_data();
+        if action == Action::Down {
+            match key {
+                KeyCode::Char(char) => self.typed.push(char),
+                KeyCode::Space => self.typed.push(' '),
+                KeyCode::Backspace => {
+                    self.typed.pop();
+                }
+                KeyCode::Enter => bail!("Enter is not supported"),
+            }
+        }
+        Ok(())
+    }
+}
+
+impl Widget for Clicker {
+    fn render(&self, ctx: &mut RenderContext<'_>) -> anyhow::Result<WidgetArc> {
+        let text = Text::new(format!("clicks={} typed={:?}", self.clicks, self.typed));
+        let mut layout = Layout::new()
+            .on_keyboard_input(ctx, Self::keyboard_input)
+            .with_child("text", text.arc())?;
+        if self.clicks < self.max_clicks {
+            layout = layout.on_mouse_input(ctx, Self::mouse_input);
+        }
+        Ok(layout.arc())
+    }
+
+    fn update(&mut self, new: &dyn Widget) -> Result<bool, TypeMismatch> {
+        let Self {
+            max_clicks,
+            clicked,
+            clicks: _,
+            typed: _,
+        } = new.downcast_ref::<Self>().ok_or(TypeMismatch)?;
+        let mut modified = false;
+        modified |= update_field(&mut self.max_clicks, max_clicks);
+        self.clicked.update(clicked);
+        Ok(modified)
+    }
+
+    fn clone_box(&self) -> WidgetBox {
+        self.clone().boxed()
+    }
+}
+
+/// Renders a `Layout` with a `summary` text and a `clicker` child.
+///
+/// The summary shows the number of clicks reported by the clicker's `clicked` event.
+/// A key press on the layout hides the clicker, the next one shows it again.
+/// `render` fails while `fail` is set.
+#[derive(Debug, Clone, Default)]
+pub struct Panel {
+    pub clicker_clicks: u32,
+    pub clicker_hidden: bool,
+    pub fail: bool,
+}
+
+impl Panel {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    fn clicker_clicked(&mut self, event: Event<u32>) -> anyhow::Result<()> {
+        self.clicker_clicks = event.into_data();
+        Ok(())
+    }
+
+    fn keyboard_input(&mut self, event: Event<KeyboardInput>) -> anyhow::Result<()> {
+        if event.data().action == Action::Down {
+            self.clicker_hidden = !self.clicker_hidden;
+        }
+        Ok(())
+    }
+}
+
+impl Widget for Panel {
+    fn render(&self, ctx: &mut RenderContext<'_>) -> anyhow::Result<WidgetArc> {
+        if self.fail {
+            bail!("panel failed");
+        }
+        let summary = Text::new(format!("clicker clicks={}", self.clicker_clicks));
+        let mut layout = Layout::new()
+            .on_keyboard_input(ctx, Self::keyboard_input)
+            .with_child("summary", summary.arc())?;
+        if !self.clicker_hidden {
+            let clicker = Clicker::new(10).on_clicked(ctx, Self::clicker_clicked);
+            layout = layout.with_child("clicker", clicker.arc())?;
+        }
+        Ok(layout.arc())
+    }
+
+    fn update(&mut self, new: &dyn Widget) -> Result<bool, TypeMismatch> {
+        new.downcast_ref::<Self>().ok_or(TypeMismatch)?;
+        Ok(false)
     }
 
     fn clone_box(&self) -> WidgetBox {

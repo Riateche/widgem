@@ -1,7 +1,10 @@
 use {
     super::*,
     crate::declarative::{
+        event::{event_queue, Event},
+        input::{Action, KeyCode, KeyboardInput, MouseButton, MouseInput},
         test_widgets::render_standalone,
+        tree::WidgetId,
         widgets::{Layout, Text},
     },
 };
@@ -95,4 +98,101 @@ fn with_child_rejects_duplicate_key() {
         .with_child("a", Text::new("second").arc())
         .unwrap_err();
     assert_eq!(error.to_string(), r#"duplicate child key "a""#);
+}
+
+#[test]
+fn mouse_events_are_registered_and_replaced_by_update() {
+    let (sender, queue) = event_queue(10);
+    let ctx = RenderContext::new(WidgetId::for_tests(1), &sender);
+    let handler = |_: &mut Window, _: Event<MouseInput>| Ok(());
+    assert_eq!(
+        Window::new("a")
+            .mouse_events()
+            .unwrap()
+            .mouse_input
+            .receiver_count(),
+        0
+    );
+
+    // Registering a handler does not modify the widget.
+    let mut persistent = Window::new("a");
+    assert!(!persistent
+        .update(&Window::new("a").on_mouse_input(&ctx, handler))
+        .unwrap());
+    let events = persistent.mouse_events().unwrap();
+    assert_ne!(events.mouse_input.receiver_count(), 0);
+    // Emitting schedules a call of the handler on the widget of the context.
+    events
+        .mouse_input
+        .emit(MouseInput::new(MouseButton::Left, Action::Down));
+    assert_eq!(queue.pop().unwrap().target(), WidgetId::for_tests(1));
+
+    // Replacing or removing handlers does not modify the widget.
+    assert!(!persistent
+        .update(&Window::new("a").on_mouse_input(&ctx, handler))
+        .unwrap());
+    assert!(!persistent.update(&Window::new("a")).unwrap());
+    assert_eq!(
+        persistent
+            .mouse_events()
+            .unwrap()
+            .mouse_input
+            .receiver_count(),
+        0
+    );
+}
+
+#[test]
+fn key_events_are_registered_and_replaced_by_update() {
+    let (sender, queue) = event_queue(10);
+    let ctx = RenderContext::new(WidgetId::for_tests(1), &sender);
+    let handler = |_: &mut Window, _: Event<KeyboardInput>| Ok(());
+    assert_eq!(
+        Window::new("a")
+            .key_events()
+            .unwrap()
+            .keyboard_input
+            .receiver_count(),
+        0
+    );
+
+    // Registering a handler does not modify the widget.
+    let mut persistent = Window::new("a");
+    assert!(!persistent
+        .update(&Window::new("a").on_keyboard_input(&ctx, handler))
+        .unwrap());
+    let events = persistent.key_events().unwrap();
+    assert_ne!(events.keyboard_input.receiver_count(), 0);
+    // Emitting schedules a call of the handler on the widget of the context.
+    events
+        .keyboard_input
+        .emit(KeyboardInput::new(KeyCode::Space, Action::Down));
+    assert_eq!(queue.pop().unwrap().target(), WidgetId::for_tests(1));
+
+    // Replacing or removing handlers does not modify the widget.
+    assert!(!persistent
+        .update(&Window::new("a").on_keyboard_input(&ctx, handler))
+        .unwrap());
+    assert!(!persistent.update(&Window::new("a")).unwrap());
+    assert_eq!(
+        persistent
+            .key_events()
+            .unwrap()
+            .keyboard_input
+            .receiver_count(),
+        0
+    );
+}
+
+#[test]
+fn update_reports_modification() {
+    let mut window = Window::new("a");
+    assert!(!window.update(&Window::new("a")).unwrap());
+    assert!(window.update(&Window::new("b")).unwrap());
+    let new = Window::new("b")
+        .with_child("a", Text::new("a").arc())
+        .unwrap();
+    assert!(window.update(&new).unwrap());
+    assert!(!window.update(&new).unwrap());
+    assert!(window.update(&Window::new("b")).unwrap());
 }

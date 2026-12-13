@@ -1,7 +1,11 @@
 //! The `Widget` trait and the type-erased widget containers.
 
 use {
-    crate::declarative::{children::Children, render_context::RenderContext},
+    crate::declarative::{
+        children::Children,
+        input::{KeyEvents, MouseEvents},
+        render_context::RenderContext,
+    },
     std::{
         any::Any,
         error::Error,
@@ -46,8 +50,12 @@ pub trait Widget: Any + Debug + Send + Sync {
     /// Required properties are overwritten, optional properties are reconciled,
     /// internal state is retained.
     ///
+    /// Returns `true` if `self` should be re-rendered, i.e. if anything that can affect
+    /// the output of `render` or the children of this widget is not the same as before.
+    /// The render pass does not process a widget that has not been modified.
+    ///
     /// If `new` has a different type, an error is returned and `self` is unchanged.
-    fn update(&mut self, new: &dyn Widget) -> Result<(), TypeMismatch>;
+    fn update(&mut self, new: &dyn Widget) -> Result<bool, TypeMismatch>;
 
     /// Returns a new persistent widget that is a copy of this widget.
     fn clone_box(&self) -> WidgetBox;
@@ -58,6 +66,20 @@ pub trait Widget: Any + Debug + Send + Sync {
     /// (even if there are currently no children). The render pass creates
     /// or updates a separate persistent widget for each of the children.
     fn children(&self) -> Option<Children> {
+        None
+    }
+
+    /// Returns the mouse events of this widget.
+    ///
+    /// Only atomic widgets that are visible return `Some`.
+    fn mouse_events(&self) -> Option<&MouseEvents> {
+        None
+    }
+
+    /// Returns the keyboard events of this widget.
+    ///
+    /// Only atomic widgets that handle the keyboard return `Some`.
+    fn key_events(&self) -> Option<&KeyEvents> {
         None
     }
 
@@ -94,6 +116,17 @@ impl dyn Widget {
         let any: &mut dyn Any = self;
         any.downcast_mut()
     }
+}
+
+/// Sets `current` to `new` if they differ. Returns `true` if `current` was modified.
+///
+/// This is a helper for implementing `Widget::update`.
+pub fn update_field<T: Clone + PartialEq>(current: &mut T, new: &T) -> bool {
+    if current == new {
+        return false;
+    }
+    current.clone_from(new);
+    true
 }
 
 /// Error of `Widget::update`: the new widget has a different type.

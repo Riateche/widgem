@@ -123,3 +123,12 @@ fn persistent_widget_is_created_from_rendered_one() {
     persistent.update(&*rendered).unwrap();
     assert_eq!(text_of(&*persistent), "a");
 }
+
+#[test]
+fn update_field_reports_modification() {
+    let mut value = String::from("a");
+    assert!(!update_field(&mut value, &String::from("a")));
+    assert!(update_field(&mut value, &String::from("b")));
+    assert_eq!(value, "b");
+    assert!(!update_field(&mut value, &String::from("b")));
+}

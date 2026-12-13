@@ -91,3 +91,21 @@ fn with_child_rejects_duplicate_key() {
         .unwrap_err();
     assert_eq!(error.to_string(), r#"duplicate child key "a""#);
 }
+
+#[test]
+fn has_no_events() {
+    assert!(WidgetVec::new().mouse_events().is_none());
+    assert!(WidgetVec::new().key_events().is_none());
+}
+
+#[test]
+fn update_reports_modification() {
+    let mut widget_vec = WidgetVec::new();
+    assert!(!widget_vec.update(&WidgetVec::new()).unwrap());
+    let new = WidgetVec::new()
+        .with_child("a", Text::new("a").arc())
+        .unwrap();
+    assert!(widget_vec.update(&new).unwrap());
+    assert!(!widget_vec.update(&new).unwrap());
+    assert!(widget_vec.update(&WidgetVec::new()).unwrap());
+}

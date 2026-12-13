@@ -1,7 +1,10 @@
 use {
     super::*,
     crate::declarative::{
+        event::{event_queue, Event},
+        input::{Action, KeyCode, KeyboardInput, MouseButton, MouseInput},
         test_widgets::render_standalone,
+        tree::WidgetId,
         widgets::{Image, Text},
     },
 };
@@ -158,4 +161,114 @@ fn with_child_rejects_duplicate_key() {
         .with_child("a", Text::new("second").arc())
         .unwrap_err();
     assert_eq!(error.to_string(), r#"duplicate child key "a""#);
+}
+
+#[test]
+fn mouse_events_are_registered_and_replaced_by_update() {
+    let (sender, queue) = event_queue(10);
+    let ctx = RenderContext::new(WidgetId::for_tests(1), &sender);
+    let handler = |_: &mut Layout, _: Event<MouseInput>| Ok(());
+    assert_eq!(
+        Layout::new()
+            .mouse_events()
+            .unwrap()
+            .mouse_input
+            .receiver_count(),
+        0
+    );
+
+    // Registering a handler does not modify the widget.
+    let mut persistent = Layout::new();
+    assert!(!persistent
+        .update(&Layout::new().on_mouse_input(&ctx, handler))
+        .unwrap());
+    let events = persistent.mouse_events().unwrap();
+    assert_ne!(events.mouse_input.receiver_count(), 0);
+    // Emitting schedules a call of the handler on the widget of the context.
+    events
+        .mouse_input
+        .emit(MouseInput::new(MouseButton::Left, Action::Down));
+    assert_eq!(queue.pop().unwrap().target(), WidgetId::for_tests(1));
+
+    // Replacing or removing handlers does not modify the widget.
+    assert!(!persistent
+        .update(&Layout::new().on_mouse_input(&ctx, handler))
+        .unwrap());
+    assert!(!persistent.update(&Layout::new()).unwrap());
+    assert_eq!(
+        persistent
+            .mouse_events()
+            .unwrap()
+            .mouse_input
+            .receiver_count(),
+        0
+    );
+}
+
+#[test]
+fn key_events_are_registered_and_replaced_by_update() {
+    let (sender, queue) = event_queue(10);
+    let ctx = RenderContext::new(WidgetId::for_tests(1), &sender);
+    let handler = |_: &mut Layout, _: Event<KeyboardInput>| Ok(());
+    assert_eq!(
+        Layout::new()
+            .key_events()
+            .unwrap()
+            .keyboard_input
+            .receiver_count(),
+        0
+    );
+
+    // Registering a handler does not modify the widget.
+    let mut persistent = Layout::new();
+    assert!(!persistent
+        .update(&Layout::new().on_keyboard_input(&ctx, handler))
+        .unwrap());
+    let events = persistent.key_events().unwrap();
+    assert_ne!(events.keyboard_input.receiver_count(), 0);
+    // Emitting schedules a call of the handler on the widget of the context.
+    events
+        .keyboard_input
+        .emit(KeyboardInput::new(KeyCode::Space, Action::Down));
+    assert_eq!(queue.pop().unwrap().target(), WidgetId::for_tests(1));
+
+    // Replacing or removing handlers does not modify the widget.
+    assert!(!persistent
+        .update(&Layout::new().on_keyboard_input(&ctx, handler))
+        .unwrap());
+    assert!(!persistent.update(&Layout::new()).unwrap());
+    assert_eq!(
+        persistent
+            .key_events()
+            .unwrap()
+            .keyboard_input
+            .receiver_count(),
+        0
+    );
+}
+
+#[test]
+fn update_reports_modification() {
+    let mut layout = Layout::new();
+    assert!(!layout.update(&Layout::new()).unwrap());
+    assert!(layout.update(&Layout::new().with_padding(5)).unwrap());
+    assert!(!layout.update(&Layout::new().with_padding(5)).unwrap());
+    let row = Layout::new().with_padding(5).with_direction(Direction::Row);
+    assert!(layout.update(&row).unwrap());
+    assert!(!layout.update(&row).unwrap());
+}
+
+#[test]
+fn update_reports_new_children_as_modification() {
+    let with_child = || Layout::new().with_child("a", Text::new("a").arc()).unwrap();
+    let mut layout = Layout::new();
+    let new = with_child();
+    assert!(layout.update(&new).unwrap());
+    // The same children.
+    assert!(!layout.update(&new).unwrap());
+    assert!(!layout.update(&new.clone()).unwrap());
+    // Equal children that are created separately are not compared.
+    assert!(layout.update(&with_child()).unwrap());
+    assert!(layout.update(&Layout::new()).unwrap());
+    assert!(!layout.update(&Layout::new()).unwrap());
 }

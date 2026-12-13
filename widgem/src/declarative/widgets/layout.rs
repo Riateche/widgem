@@ -1,6 +1,7 @@
 use {
     crate::declarative::{
         children::Children,
+        input::{key_events_methods, mouse_events_methods, KeyEvents, MouseEvents},
         key::Key,
         property::Property,
         render_context::RenderContext,
@@ -26,6 +27,8 @@ pub struct Layout {
     direction: Property<Direction>,
     padding: Property<u32>,
     children: Children,
+    mouse_events: MouseEvents,
+    key_events: KeyEvents,
 }
 
 impl Layout {
@@ -56,6 +59,9 @@ impl Layout {
     pub fn padding(&self) -> u32 {
         *self.padding.get()
     }
+
+    mouse_events_methods!(mouse_events);
+    key_events_methods!(key_events);
 }
 
 impl Widget for Layout {
@@ -67,16 +73,21 @@ impl Widget for Layout {
         bail!("Layout is an atomic widget and cannot be rendered")
     }
 
-    fn update(&mut self, new: &dyn Widget) -> Result<(), TypeMismatch> {
+    fn update(&mut self, new: &dyn Widget) -> Result<bool, TypeMismatch> {
         let Self {
             direction,
             padding,
             children,
+            mouse_events,
+            key_events,
         } = new.downcast_ref::<Self>().ok_or(TypeMismatch)?;
-        self.direction.reconcile(*direction);
-        self.padding.reconcile(*padding);
-        self.children = children.clone();
-        Ok(())
+        let mut modified = false;
+        modified |= self.direction.reconcile(*direction);
+        modified |= self.padding.reconcile(*padding);
+        modified |= self.children.update(children);
+        self.mouse_events.update(mouse_events);
+        self.key_events.update(key_events);
+        Ok(modified)
     }
 
     fn clone_box(&self) -> WidgetBox {
@@ -85,5 +96,13 @@ impl Widget for Layout {
 
     fn children(&self) -> Option<Children> {
         Some(self.children.clone())
+    }
+
+    fn mouse_events(&self) -> Option<&MouseEvents> {
+        Some(&self.mouse_events)
+    }
+
+    fn key_events(&self) -> Option<&KeyEvents> {
+        Some(&self.key_events)
     }
 }

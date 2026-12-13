@@ -98,3 +98,22 @@ fn debug() {
         r#"Unspecified("a")"#
     );
 }
+
+#[test]
+fn reconcile_reports_modification() {
+    let mut property = Property::unspecified(1);
+    // Both unspecified: retained.
+    assert!(!property.reconcile(Property::unspecified(2)));
+    assert!(property.reconcile(Property::specified(2)));
+    assert!(!property.reconcile(Property::specified(2)));
+    assert!(property.reconcile(Property::specified(3)));
+    // No longer specified: reset to the default value.
+    assert!(property.reconcile(Property::unspecified(0)));
+    assert_eq!(*property.get(), 0);
+    assert!(!property.reconcile(Property::unspecified(0)));
+
+    // Becoming specified with the same value is a modification.
+    let mut property = Property::unspecified(1);
+    assert!(property.reconcile(Property::specified(1)));
+    assert!(property.is_specified());
+}

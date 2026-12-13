@@ -1,6 +1,12 @@
 use {
     super::*,
-    crate::declarative::{test_widgets::render_standalone, widgets::Text},
+    crate::declarative::{
+        event::{event_queue, Event},
+        input::{Action, MouseButton, MouseInput},
+        test_widgets::render_standalone,
+        tree::WidgetId,
+        widgets::Text,
+    },
 };
 
 #[test]
@@ -37,4 +43,59 @@ fn update_rejects_other_type() {
 fn clone_box() {
     let copy = Image::new("icon.png").clone_box();
     assert_eq!(copy.downcast_ref::<Image>().unwrap().source(), "icon.png");
+}
+
+#[test]
+fn mouse_events_are_registered_and_replaced_by_update() {
+    let (sender, queue) = event_queue(10);
+    let ctx = RenderContext::new(WidgetId::for_tests(1), &sender);
+    let handler = |_: &mut Image, _: Event<MouseInput>| Ok(());
+    assert_eq!(
+        Image::new("a.png")
+            .mouse_events()
+            .unwrap()
+            .mouse_input
+            .receiver_count(),
+        0
+    );
+
+    // Registering a handler does not modify the widget.
+    let mut persistent = Image::new("a.png");
+    assert!(!persistent
+        .update(&Image::new("a.png").on_mouse_input(&ctx, handler))
+        .unwrap());
+    let events = persistent.mouse_events().unwrap();
+    assert_ne!(events.mouse_input.receiver_count(), 0);
+    // Emitting schedules a call of the handler on the widget of the context.
+    events
+        .mouse_input
+        .emit(MouseInput::new(MouseButton::Left, Action::Down));
+    assert_eq!(queue.pop().unwrap().target(), WidgetId::for_tests(1));
+
+    // Replacing or removing handlers does not modify the widget.
+    assert!(!persistent
+        .update(&Image::new("a.png").on_mouse_input(&ctx, handler))
+        .unwrap());
+    assert!(!persistent.update(&Image::new("a.png")).unwrap());
+    assert_eq!(
+        persistent
+            .mouse_events()
+            .unwrap()
+            .mouse_input
+            .receiver_count(),
+        0
+    );
+}
+
+#[test]
+fn has_no_key_events() {
+    assert!(Image::new("a.png").key_events().is_none());
+}
+
+#[test]
+fn update_reports_modification() {
+    let mut image = Image::new("a.png");
+    assert!(!image.update(&Image::new("a.png")).unwrap());
+    assert!(image.update(&Image::new("b.png")).unwrap());
+    assert!(!image.update(&Image::new("b.png")).unwrap());
 }

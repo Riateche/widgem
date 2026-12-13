@@ -1,9 +1,12 @@
 use {
     super::*,
     crate::declarative::{
-        test_widgets::{Broken, Label, Proxy},
-        widgets::{Layout, Text, Window},
+        input::{Action, KeyCode, MouseButton},
+        test_widgets::{log_events, log_renders, Broken, Clicker, IdLog, Label, Panel, Proxy},
+        tree::WidgetId,
+        widgets::{Layout, Text, WidgetVec, Window},
     },
+    tracing_test::traced_test,
 };
 
 #[test]
@@ -33,7 +36,10 @@ fn new_expands_root() {
 #[test]
 fn new_with_atomic_root() {
     let app = App::new(Text::new("only")).unwrap();
-    assert_eq!(app.tree().dump(), "/ Text { text: \"only\" }\n");
+    assert_eq!(
+        app.tree().dump(),
+        "/ Text { text: \"only\", mouse_events: [] }\n"
+    );
 }
 
 #[test]
@@ -41,4 +47,262 @@ fn new_tolerates_render_error() {
     // The root renders fine; the widget it renders fails and gets no successor.
     let app = App::new(Proxy::new(Broken.arc())).unwrap();
     assert_eq!(app.tree().len(), 2);
+}
+
+fn path(path: &str) -> KeyPath {
+    path.parse().unwrap()
+}
+
+fn text<'a>(app: &'a App, at: &str) -> &'a str {
+    app.tree().widget_at::<Text>(&path(at)).unwrap().text()
+}
+
+fn mouse_down() -> MouseInput {
+    MouseInput::new(MouseButton::Left, Action::Down)
+}
+
+fn click(app: &mut App, at: &str) {
+    app.mouse_input(&path(at), mouse_down()).unwrap();
+}
+
+fn press(app: &mut App, at: &str, key: KeyCode) {
+    let input = KeyboardInput::new(key, Action::Down);
+    app.keyboard_input(&path(at), input).unwrap();
+}
+
+/// An application of a `Panel`:
+///
+/// ```text
+/// /                  Panel
+/// /@                 Layout
+/// /@.clicker         Clicker
+/// /@.clicker@        Layout
+/// /@.clicker@.text   Text
+/// /@.summary         Text
+/// ```
+struct PanelApp {
+    app: App,
+    panel: WidgetId,
+    clicker: WidgetId,
+    /// Widgets rendered after the creation of the application.
+    renders: IdLog,
+    /// Widgets whose event handlers were called.
+    events: IdLog,
+}
+
+fn panel_app() -> PanelApp {
+    let mut app = App::new(Panel::new()).unwrap();
+    assert_eq!(app.tree().len(), 6);
+    PanelApp {
+        panel: app.tree().root(),
+        clicker: app.tree().find(&path("/@.clicker")).unwrap(),
+        renders: log_renders(app.tree_mut()),
+        events: log_events(app.tree_mut()),
+        app,
+    }
+}
+
+#[test]
+fn mouse_input_calls_handler_and_rerenders() {
+    let mut app = App::new(Clicker::new(10)).unwrap();
+    assert_eq!(text(&app, "/@.text"), r#"clicks=0 typed="""#);
+    click(&mut app, "/@");
+    assert_eq!(text(&app, "/@.text"), r#"clicks=1 typed="""#);
+    click(&mut app, "/@");
+    assert_eq!(text(&app, "/@.text"), r#"clicks=2 typed="""#);
+
+    // The handler ignores button releases.
+    let release = MouseInput::new(MouseButton::Left, Action::Up);
+    app.mouse_input(&path("/@"), release).unwrap();
+    assert_eq!(text(&app, "/@.text"), r#"clicks=2 typed="""#);
+}
+
+#[test]
+fn keyboard_input_calls_handler_and_rerenders() {
+    let mut app = App::new(Clicker::new(10)).unwrap();
+    press(&mut app, "/@", KeyCode::Char('h'));
+    press(&mut app, "/@", KeyCode::Char('i'));
+    press(&mut app, "/@", KeyCode::Space);
+    assert_eq!(text(&app, "/@.text"), r#"clicks=0 typed="hi ""#);
+    press(&mut app, "/@", KeyCode::Backspace);
+    assert_eq!(text(&app, "/@.text"), r#"clicks=0 typed="hi""#);
+}
+
+#[test]
+fn input_keeps_persistent_widgets() {
+    let mut app = App::new(Clicker::new(10)).unwrap();
+    let ids = |app: &App| ["/", "/@", "/@.text"].map(|at| app.tree().find(&path(at)).unwrap());
+    let before = ids(&app);
+    click(&mut app, "/@");
+    assert_eq!(ids(&app), before);
+    assert_eq!(app.tree().len(), 3);
+}
+
+#[test]
+fn handler_is_not_called_after_it_is_no_longer_registered() {
+    let mut app = App::new(Clicker::new(2)).unwrap();
+    let events = log_events(app.tree_mut());
+    click(&mut app, "/@");
+    click(&mut app, "/@");
+    assert_eq!(text(&app, "/@.text"), r#"clicks=2 typed="""#);
+    assert_eq!(events.take().len(), 2);
+    // The last render has not registered the mouse handler.
+    let layout = app.tree().widget_at::<Layout>(&path("/@")).unwrap();
+    assert_eq!(
+        layout.mouse_events().unwrap().mouse_input.receiver_count(),
+        0
+    );
+    assert_ne!(
+        layout.key_events().unwrap().keyboard_input.receiver_count(),
+        0
+    );
+
+    click(&mut app, "/@");
+    assert_eq!(text(&app, "/@.text"), r#"clicks=2 typed="""#);
+    assert_eq!(events.take(), []);
+}
+
+#[test]
+fn input_without_handler_changes_nothing() {
+    let mut s = panel_app();
+    let before = s.app.tree().dump();
+    click(&mut s.app, "/@.summary");
+    click(&mut s.app, "/@");
+    assert_eq!(s.app.tree().dump(), before);
+    assert_eq!(s.events.take(), []);
+    assert_eq!(s.renders.take(), []);
+}
+
+#[test]
+fn event_emitted_by_handler_is_processed() {
+    let mut s = panel_app();
+    assert_eq!(text(&s.app, "/@.summary"), "clicker clicks=0");
+    // The clicker handles the click and emits `clicked`, which is handled by the panel.
+    click(&mut s.app, "/@.clicker@");
+    assert_eq!(s.events.take(), [s.clicker, s.panel]);
+    assert_eq!(text(&s.app, "/@.clicker@.text"), r#"clicks=1 typed="""#);
+    assert_eq!(text(&s.app, "/@.summary"), "clicker clicks=1");
+}
+
+#[test]
+fn widgets_that_handled_events_are_rendered_once() {
+    let mut s = panel_app();
+    click(&mut s.app, "/@.clicker@");
+    assert_eq!(s.renders.take(), [s.panel, s.clicker]);
+}
+
+#[test]
+fn only_changed_subtree_is_rendered() {
+    let mut s = panel_app();
+    // Only the clicker handles its keyboard input.
+    press(&mut s.app, "/@.clicker@", KeyCode::Char('a'));
+    assert_eq!(text(&s.app, "/@.clicker@.text"), r#"clicks=0 typed="a""#);
+    assert_eq!(s.events.take(), [s.clicker]);
+    assert_eq!(s.renders.take(), [s.clicker]);
+}
+
+#[test]
+fn handler_can_remove_and_restore_widgets() {
+    let mut s = panel_app();
+    press(&mut s.app, "/@.clicker@", KeyCode::Char('a'));
+    assert_eq!(s.renders.take(), [s.clicker]);
+
+    press(&mut s.app, "/@", KeyCode::Space);
+    assert_eq!(s.app.tree().len(), 3);
+    assert!(!s.app.tree().contains(s.clicker));
+    assert_eq!(s.renders.take(), [s.panel]);
+
+    // The new clicker has no state of the old one.
+    press(&mut s.app, "/@", KeyCode::Space);
+    assert_eq!(s.app.tree().len(), 6);
+    assert_eq!(text(&s.app, "/@.clicker@.text"), r#"clicks=0 typed="""#);
+    let new_clicker = s.app.tree().find(&path("/@.clicker")).unwrap();
+    assert_ne!(new_clicker, s.clicker);
+    assert_eq!(s.renders.take(), [s.panel, new_clicker]);
+}
+
+#[test]
+fn event_for_removed_widget_is_discarded() {
+    let mut s = panel_app();
+    // Keep the events of the clicker's layout, which call the clicker.
+    let layout = s
+        .app
+        .tree()
+        .widget_at::<Layout>(&path("/@.clicker@"))
+        .unwrap();
+    let mouse_events = layout.mouse_events().unwrap().clone();
+    press(&mut s.app, "/@", KeyCode::Space);
+    assert!(!s.app.tree().contains(s.clicker));
+    let before = s.app.tree().dump();
+    s.events.take();
+    s.renders.take();
+
+    mouse_events.mouse_input.emit(mouse_down());
+    s.app.process_events().unwrap();
+    assert_eq!(s.app.tree().dump(), before);
+    assert_eq!(s.events.take(), []);
+    assert_eq!(s.renders.take(), []);
+}
+
+#[test]
+fn process_events_without_events_does_nothing() {
+    let mut s = panel_app();
+    s.app.process_events().unwrap();
+    assert_eq!(s.events.take(), []);
+    assert_eq!(s.renders.take(), []);
+}
+
+#[traced_test]
+#[test]
+fn failed_handler_is_logged_and_widget_is_rerendered() {
+    let mut app = App::new(Clicker::new(10)).unwrap();
+    let root = app.tree().root();
+    let renders = log_renders(app.tree_mut());
+    press(&mut app, "/@", KeyCode::Enter);
+    assert!(logs_contain("event handler failed: Enter is not supported"));
+    assert_eq!(renders.take(), [root]);
+    assert_eq!(text(&app, "/@.text"), r#"clicks=0 typed="""#);
+    press(&mut app, "/@", KeyCode::Char('a'));
+    assert_eq!(text(&app, "/@.text"), r#"clicks=0 typed="a""#);
+}
+
+#[test]
+fn input_at_unknown_path_is_an_error() {
+    let mut app = App::new(Clicker::new(10)).unwrap();
+    let error = app
+        .mouse_input(&path("/@.missing"), mouse_down())
+        .unwrap_err();
+    assert_eq!(error.to_string(), "no widget at /@.missing");
+    let input = KeyboardInput::new(KeyCode::Space, Action::Down);
+    let error = app.keyboard_input(&path("/@@"), input).unwrap_err();
+    assert_eq!(error.to_string(), "no widget at /@@");
+}
+
+#[test]
+fn input_on_widget_without_events_is_an_error() {
+    let widget_vec = WidgetVec::new()
+        .with_child("a", Text::new("a").arc())
+        .unwrap();
+    let mut app = App::new(Proxy::new(widget_vec.arc())).unwrap();
+    let key = KeyboardInput::new(KeyCode::Space, Action::Down);
+
+    // A `WidgetVec` has no events.
+    let error = app.mouse_input(&path("/@"), mouse_down()).unwrap_err();
+    assert_eq!(error.to_string(), "widget at /@ does not have mouse events");
+    let error = app.keyboard_input(&path("/@"), key).unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        "widget at /@ does not have keyboard events"
+    );
+    // Neither does a widget that is not atomic.
+    let error = app.mouse_input(&path("/"), mouse_down()).unwrap_err();
+    assert_eq!(error.to_string(), "widget at / does not have mouse events");
+
+    // A `Text` has only mouse events.
+    app.mouse_input(&path("/@.a"), mouse_down()).unwrap();
+    let error = app.keyboard_input(&path("/@.a"), key).unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        "widget at /@.a does not have keyboard events"
+    );
 }

@@ -175,7 +175,10 @@ impl<E> Clone for Receiver<E> {
 ///
 /// A widget that can emit an event stores an `EventEmitter` in a field,
 /// offers an `on_<event>` builder method that calls `add_handler`,
-/// and replaces the field with the new value in `Widget::update`.
+/// and calls `update` with the new value in `Widget::update`.
+///
+/// A widget knows nothing about the receivers of its events, so replacing them
+/// does not count as a modification of the widget.
 pub struct EventEmitter<E> {
     receivers: Vec<Receiver<E>>,
 }
@@ -190,28 +193,31 @@ impl<E> EventEmitter<E> {
     /// `ctx` identifies the widget being rendered, which is the one that receives the event.
     /// The handler is either a method of that widget (`Self::handler`,
     /// taking `Event<E>` and returning `anyhow::Result<()>`)
-    /// or another event of that widget (`self.event.forward()`).
+    /// or another event of that widget (`EventEmitter::forward(|this: &Self| &this.event)`).
     pub fn add_handler<M>(&mut self, ctx: &RenderContext<'_>, handler: impl Handler<E, M>) {
         self.receivers.extend(handler.into_receivers(ctx));
     }
 
-    /// Returns a handler that emits this event with the same data.
+    /// Replaces the receivers with the receivers of `new`.
     ///
-    /// This is the current list of receivers of this event:
-    /// receivers registered later are not included.
-    pub fn forward(&self) -> Forward<E> {
-        Forward(self.receivers.clone())
+    /// To be called from `Widget::update`. This does not make the widget modified:
+    /// its render cannot depend on the receivers.
+    pub fn update(&mut self, new: &Self) {
+        self.receivers.clone_from(&new.receivers);
     }
 
-    /// Returns `true` if emitting this event has any effect.
+    /// Returns a handler that emits another event of the widget being rendered
+    /// with the same data.
     ///
-    /// This is all a widget may know about the receivers of its event.
-    pub fn has_receivers(&self) -> bool {
-        !self.receivers.is_empty()
+    /// `emitter` returns that event from the widget. The handler is called
+    /// on the widget like any other handler and emits the event the widget has
+    /// at that moment, so it never uses outdated receivers.
+    pub fn forward<W>(emitter: fn(&W) -> &EventEmitter<E>) -> Forward<E, W> {
+        Forward(emitter)
     }
 
-    #[cfg(test)]
-    fn receiver_count(&self) -> usize {
+    /// For debug output and tests only: widgets must not depend on their receivers.
+    pub(crate) fn receiver_count(&self) -> usize {
         self.receivers.len()
     }
 }
@@ -293,14 +299,24 @@ where
     }
 }
 
-/// A handler that emits another event with the same data. See `EventEmitter::forward`.
-pub struct Forward<E>(Vec<Receiver<E>>);
+/// A handler that emits another event of the widget being rendered with the same data.
+/// See `EventEmitter::forward`.
+pub struct Forward<E, W>(fn(&W) -> &EventEmitter<E>);
 
 /// Marks the `Handler` implementation for `Forward`.
 pub struct ForwardMarker;
 
-impl<E> Handler<E, ForwardMarker> for Forward<E> {
-    fn into_receivers(self, _ctx: &RenderContext<'_>) -> Vec<Receiver<E>> {
-        self.0
+impl<E, W> Handler<E, ForwardMarker> for Forward<E, W>
+where
+    E: Clone + Send + 'static,
+    W: Widget,
+{
+    fn into_receivers(self, ctx: &RenderContext<'_>) -> Vec<Receiver<E>> {
+        let emitter = self.0;
+        let handler = move |widget: &mut W, event: Event<E>| {
+            emitter(widget).emit(event.into_data());
+            Ok(())
+        };
+        Handler::<E, MethodMarker<W>>::into_receivers(handler, ctx)
     }
 }

@@ -8,7 +8,7 @@ mod expand;
 use {
     crate::declarative::{
         children::Children,
-        event::EventQueueSender,
+        event::{EventQueueSender, QueuedCall},
         key::{Key, KeyPath, KeyPathSegment},
         widget::{TypeMismatch, Widget, WidgetArc, WidgetBox},
         widgets::WidgetVec,
@@ -20,6 +20,7 @@ use {
         fmt::{self, Display, Write},
         mem,
     },
+    tracing::debug,
 };
 
 /// Identifies a persistent widget in a `Tree`.
@@ -163,6 +164,25 @@ pub struct Tree {
     next_id: u64,
     /// Receives handler calls for events emitted by the widgets of this tree.
     event_queue: EventQueueSender,
+    hooks: Hooks,
+}
+
+type Hook = Box<dyn FnMut(WidgetId) + Send>;
+
+/// Callbacks that report what the tree does. See `Tree::on_render` and `Tree::on_event`.
+#[derive(Default)]
+struct Hooks {
+    on_render: Option<Hook>,
+    on_event: Option<Hook>,
+}
+
+impl fmt::Debug for Hooks {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Hooks")
+            .field("on_render", &self.on_render.is_some())
+            .field("on_event", &self.on_event.is_some())
+            .finish()
+    }
 }
 
 impl Tree {
@@ -174,6 +194,7 @@ impl Tree {
             root: root_id,
             next_id: 1,
             event_queue,
+            hooks: Hooks::default(),
         };
         tree.insert_node(root_id, root, None, 0);
         tree
@@ -181,6 +202,36 @@ impl Tree {
 
     pub fn root(&self) -> WidgetId {
         self.root
+    }
+
+    /// Sets a function that is called with the id of a widget before each call
+    /// of its `render`. It replaces the previous one. Intended for tests and debugging.
+    pub fn on_render(&mut self, hook: impl FnMut(WidgetId) + Send + 'static) {
+        self.hooks.on_render = Some(Box::new(hook));
+    }
+
+    /// Sets a function that is called with the id of a widget before each call
+    /// of an event handler on it. It replaces the previous one.
+    /// Intended for tests and debugging.
+    pub fn on_event(&mut self, hook: impl FnMut(WidgetId) + Send + 'static) {
+        self.hooks.on_event = Some(Box::new(hook));
+    }
+
+    /// Calls a pending event handler on its target widget.
+    ///
+    /// Returns the target. If the target has been removed since the event was emitted,
+    /// the call is discarded and `None` is returned.
+    pub fn handle_event(&mut self, call: QueuedCall) -> Option<WidgetId> {
+        let id = call.target();
+        let Some(node) = self.nodes.get_mut(&id) else {
+            debug!(%id, "event for a removed widget discarded");
+            return None;
+        };
+        if let Some(hook) = &mut self.hooks.on_event {
+            hook(id);
+        }
+        call.invoke(&mut *node.widget);
+        Some(id)
     }
 
     /// Number of widgets in the tree.
@@ -266,7 +317,8 @@ impl Tree {
         let parent_node = self.node_mut(parent)?;
         let child_depth = parent_node.depth + 1;
         let old_id = *parent_node.rendered_mut()?;
-        self.reconcile_rendered_with(parent, child_depth, old_id, new_widget)
+        let (id, _) = self.reconcile_rendered_with(parent, child_depth, old_id, new_widget)?;
+        Ok(id)
     }
 
     /// Implementation of `reconcile_rendered` that doesn't fetch `parent`
@@ -274,14 +326,16 @@ impl Tree {
     ///
     /// `child_depth` is the depth of the successors of `parent`;
     /// `old_id` is its current rendered successor. `parent` must not be atomic.
+    ///
+    /// Also returns whether the rendered successor needs to be expanded (see `reconcile_node`).
     fn reconcile_rendered_with(
         &mut self,
         parent: WidgetId,
         child_depth: usize,
         old_id: Option<WidgetId>,
         new_widget: &WidgetArc,
-    ) -> anyhow::Result<WidgetId> {
-        let id = if let Some(old_id) = old_id {
+    ) -> anyhow::Result<(WidgetId, bool)> {
+        let (id, needs_expand) = if let Some(old_id) = old_id {
             self.reconcile_node(old_id, new_widget)?
         } else {
             let id = self.allocate_id();
@@ -291,12 +345,12 @@ impl Tree {
                 Some((parent, KeyPathSegment::Render)),
                 child_depth,
             );
-            id
+            (id, true)
         };
         if old_id != Some(id) {
             *self.node_mut(parent)?.rendered_mut()? = Some(id);
         }
-        Ok(id)
+        Ok((id, needs_expand))
     }
 
     /// Reconciles the child widgets of `parent` with the children stored in its widget.
@@ -315,7 +369,14 @@ impl Tree {
         let child_depth = parent_node.depth + 1;
         let old_children = mem::take(parent_node.children_mut()?);
         let new_children = parent_node.widget.children().unwrap_or_default();
-        self.reconcile_children_with(parent, child_depth, old_children, &new_children)
+        let mut needs_expand = Vec::new();
+        self.reconcile_children_with(
+            parent,
+            child_depth,
+            old_children,
+            &new_children,
+            &mut needs_expand,
+        )
     }
 
     /// Implementation of `reconcile_children` that doesn't fetch `parent` at the start.
@@ -323,12 +384,16 @@ impl Tree {
     /// `child_depth` is the depth of the successors of `parent`; `old_children`
     /// are the child widgets taken from its node; `new_children` are the children
     /// of its widget. `parent` must be atomic.
+    ///
+    /// The children that need to be expanded (see `reconcile_node`)
+    /// are added to `needs_expand` in the order of their keys.
     fn reconcile_children_with(
         &mut self,
         parent: WidgetId,
         child_depth: usize,
         old_children: BTreeMap<Key, WidgetId>,
         new_children: &Children,
+        needs_expand: &mut Vec<WidgetId>,
     ) -> anyhow::Result<&BTreeMap<Key, WidgetId>> {
         // Both collections are ordered by key, so they are processed in a single merge pass.
         let mut old_children = old_children.into_iter().peekable();
@@ -345,12 +410,19 @@ impl Tree {
                 }
             }
             let (key, id) = match matching {
-                Some((old_key, old_id)) => (old_key, self.reconcile_node(old_id, new_widget)?),
+                Some((old_key, old_id)) => {
+                    let (id, child_needs_expand) = self.reconcile_node(old_id, new_widget)?;
+                    if child_needs_expand {
+                        needs_expand.push(id);
+                    }
+                    (old_key, id)
+                }
                 None => {
                     let id = self.allocate_id();
                     let segment = KeyPathSegment::Key(key.clone());
                     let new_widget = new_widget.clone_box();
                     self.insert_node(id, new_widget, Some((parent, segment)), child_depth);
+                    needs_expand.push(id);
                     (key.clone(), id)
                 }
             };
@@ -548,18 +620,30 @@ impl Tree {
     /// If `new` has a different type, `existing` is deleted together with its subtree,
     /// and a node containing a copy of `new` is created in its place (without registering it
     /// in the parent). Returns the id of the resulting node.
-    fn reconcile_node(&mut self, existing: WidgetId, new: &WidgetArc) -> anyhow::Result<WidgetId> {
+    ///
+    /// Also returns whether the resulting node needs to be expanded: `true` if the node
+    /// was created, if its widget was modified by the update, or if it has never been
+    /// rendered successfully. Otherwise everything below it is already up to date.
+    fn reconcile_node(
+        &mut self,
+        existing: WidgetId,
+        new: &WidgetArc,
+    ) -> anyhow::Result<(WidgetId, bool)> {
         let hash_map::Entry::Occupied(mut entry) = self.nodes.entry(existing) else {
             bail!("widget {existing} not found");
         };
-        match entry.get_mut().widget.update(&**new) {
-            Ok(()) => Ok(existing),
+        let node = entry.get_mut();
+        match node.widget.update(&**new) {
+            Ok(modified) => {
+                let never_rendered = matches!(node.successors, Successors::Rendered(None));
+                Ok((existing, modified || never_rendered))
+            }
             Err(TypeMismatch) => {
                 let old_node = entry.remove();
                 self.delete_successors(old_node.successors);
                 let id = self.allocate_id();
                 self.insert_node(id, new.clone_box(), old_node.parent, old_node.depth);
-                Ok(id)
+                Ok((id, true))
             }
         }
     }

@@ -4,7 +4,8 @@
 use {
     super::{Successors, Tree, WidgetId},
     crate::declarative::render_context::RenderContext,
-    std::mem,
+    anyhow::bail,
+    std::{collections::HashSet, mem},
     tracing::warn,
 };
 
@@ -16,7 +17,9 @@ impl Tree {
     ///
     /// A non-atomic widget is rendered, and the output is reconciled
     /// with its rendered successor. For an atomic widget, its child widgets are reconciled
-    /// with the children stored in it. Then the same is done for each successor.
+    /// with the children stored in it. Then the same is done for each successor
+    /// that was created or modified by the reconciliation (see `Widget::update`);
+    /// what is below an unmodified successor is already up to date.
     ///
     /// If `render` of a widget fails, the error is logged as a warning,
     /// and the widgets derived from that widget are left unchanged.
@@ -30,19 +33,61 @@ impl Tree {
     ///
     /// An error is returned only if `start` does not exist.
     pub fn expand(&mut self, start: WidgetId) -> anyhow::Result<()> {
+        self.expand_with_hook(start, |_| {})
+    }
+
+    /// Calls `expand` for each of the specified widgets, shallowest first.
+    ///
+    /// Widgets that do not exist (possibly because an earlier expansion has removed them)
+    /// and widgets that have already been expanded as a part of an earlier expansion
+    /// are skipped, so every widget is expanded at most once.
+    pub fn expand_many(
+        &mut self,
+        starts: impl IntoIterator<Item = WidgetId>,
+    ) -> anyhow::Result<()> {
+        let mut starts: Vec<(usize, WidgetId)> = starts
+            .into_iter()
+            .filter_map(|id| Some((self.nodes.get(&id)?.depth, id)))
+            .collect();
+        starts.sort_unstable();
+        let mut expanded = HashSet::new();
+        for (_, id) in starts {
+            if self.contains(id) && !expanded.contains(&id) {
+                self.expand_with_hook(id, |id| {
+                    expanded.insert(id);
+                })?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Implements `expand`. Calls `on_expand` for every expanded widget.
+    fn expand_with_hook(
+        &mut self,
+        start: WidgetId,
+        mut on_expand: impl FnMut(WidgetId),
+    ) -> anyhow::Result<()> {
         let queue = self.event_queue.clone();
         let mut pending = vec![start];
         while let Some(id) = pending.pop() {
-            let node = self.node_mut(id)?;
+            let Some(node) = self.nodes.get_mut(&id) else {
+                bail!("widget {id} not found");
+            };
+            on_expand(id);
             let child_depth = node.depth + 1;
             match &mut node.successors {
                 Successors::Rendered(rendered) => {
                     let old_id = *rendered;
+                    if let Some(hook) = &mut self.hooks.on_render {
+                        hook(id);
+                    }
                     match node.widget.render(&mut RenderContext::new(id, &queue)) {
                         Ok(output) => {
-                            let rendered =
+                            let (rendered, needs_expand) =
                                 self.reconcile_rendered_with(id, child_depth, old_id, &output)?;
-                            pending.push(rendered);
+                            if needs_expand {
+                                pending.push(rendered);
+                            }
                         }
                         Err(error) => {
                             let path = self.path_of(id)?;
@@ -53,10 +98,16 @@ impl Tree {
                 Successors::Children(children) => {
                     let old_children = mem::take(children);
                     let new_children = node.widget.children().unwrap_or_default();
-                    let children =
-                        self.reconcile_children_with(id, child_depth, old_children, &new_children)?;
+                    let first = pending.len();
+                    self.reconcile_children_with(
+                        id,
+                        child_depth,
+                        old_children,
+                        &new_children,
+                        &mut pending,
+                    )?;
                     // Reversed, so that the children are expanded in the order of their keys.
-                    pending.extend(children.values().rev());
+                    pending[first..].reverse();
                 }
             }
         }

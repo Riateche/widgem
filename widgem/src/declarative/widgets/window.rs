@@ -1,9 +1,10 @@
 use {
     crate::declarative::{
         children::Children,
+        input::{key_events_methods, mouse_events_methods, KeyEvents, MouseEvents},
         key::Key,
         render_context::RenderContext,
-        widget::{TypeMismatch, Widget, WidgetArc, WidgetBox},
+        widget::{update_field, TypeMismatch, Widget, WidgetArc, WidgetBox},
     },
     anyhow::bail,
 };
@@ -16,6 +17,8 @@ mod tests;
 pub struct Window {
     title: String,
     children: Children,
+    mouse_events: MouseEvents,
+    key_events: KeyEvents,
 }
 
 impl Window {
@@ -23,6 +26,8 @@ impl Window {
         Self {
             title: title.into(),
             children: Children::new(),
+            mouse_events: MouseEvents::default(),
+            key_events: KeyEvents::default(),
         }
     }
 
@@ -35,6 +40,9 @@ impl Window {
     pub fn title(&self) -> &str {
         &self.title
     }
+
+    mouse_events_methods!(mouse_events);
+    key_events_methods!(key_events);
 }
 
 impl Widget for Window {
@@ -46,11 +54,19 @@ impl Widget for Window {
         bail!("Window is an atomic widget and cannot be rendered")
     }
 
-    fn update(&mut self, new: &dyn Widget) -> Result<(), TypeMismatch> {
-        let Self { title, children } = new.downcast_ref::<Self>().ok_or(TypeMismatch)?;
-        self.title.clone_from(title);
-        self.children = children.clone();
-        Ok(())
+    fn update(&mut self, new: &dyn Widget) -> Result<bool, TypeMismatch> {
+        let Self {
+            title,
+            children,
+            mouse_events,
+            key_events,
+        } = new.downcast_ref::<Self>().ok_or(TypeMismatch)?;
+        let mut modified = false;
+        modified |= update_field(&mut self.title, title);
+        modified |= self.children.update(children);
+        self.mouse_events.update(mouse_events);
+        self.key_events.update(key_events);
+        Ok(modified)
     }
 
     fn clone_box(&self) -> WidgetBox {
@@ -59,5 +75,13 @@ impl Widget for Window {
 
     fn children(&self) -> Option<Children> {
         Some(self.children.clone())
+    }
+
+    fn mouse_events(&self) -> Option<&MouseEvents> {
+        Some(&self.mouse_events)
+    }
+
+    fn key_events(&self) -> Option<&KeyEvents> {
+        Some(&self.key_events)
     }
 }

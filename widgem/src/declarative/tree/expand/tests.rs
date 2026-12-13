@@ -2,7 +2,9 @@ use {
     super::*,
     crate::declarative::{
         key::KeyPath,
-        test_widgets::{new_tree, Broken, Flaky, Label, Nest, Proxy},
+        test_widgets::{
+            log_renders, new_tree, Broken, Clicker, Flaky, IdLog, Label, Nest, Panel, Proxy,
+        },
         tree::Tree,
         widget::{Widget, WidgetArc},
         widgets::{Image, Layout, Text, WidgetVec, Window},
@@ -138,11 +140,11 @@ fn persistent_containers_keep_their_children() {
     // The persistent `Layout` still contains the children it was rendered with,
     // and each of them also has a separate persistent widget.
     let expected = [
-        r#"/ Proxy { content: Layout { direction: Unspecified(Column), padding: Specified(10), children: {"a": Text { text: "A" }, "b": Label { text: "B", highlighted: Unspecified(false), clicks: 0 }} } }"#,
-        r#"/@ Layout { direction: Unspecified(Column), padding: Specified(10), children: {"a": Text { text: "A" }, "b": Label { text: "B", highlighted: Unspecified(false), clicks: 0 }} }"#,
-        r#"/@.a Text { text: "A" }"#,
+        r#"/ Proxy { content: Layout { direction: Unspecified(Column), padding: Specified(10), children: {"a": Text { text: "A", mouse_events: [] }, "b": Label { text: "B", highlighted: Unspecified(false), clicks: 0 }}, mouse_events: [], key_events: [] } }"#,
+        r#"/@ Layout { direction: Unspecified(Column), padding: Specified(10), children: {"a": Text { text: "A", mouse_events: [] }, "b": Label { text: "B", highlighted: Unspecified(false), clicks: 0 }}, mouse_events: [], key_events: [] }"#,
+        r#"/@.a Text { text: "A", mouse_events: [] }"#,
         r#"/@.b Label { text: "B", highlighted: Unspecified(false), clicks: 0 }"#,
-        r#"/@.b@ Text { text: "B clicks=0 highlighted=false" }"#,
+        r#"/@.b@ Text { text: "B clicks=0 highlighted=false", mouse_events: [] }"#,
     ];
     assert_eq!(tree.dump().lines().collect::<Vec<_>>(), expected);
 }
@@ -392,6 +394,11 @@ fn unspecified_property_keeps_value_set_by_widget() {
         .set_if_unspecified(true));
 
     rerender_root(&mut tree, Label::new("label").arc());
+    assert!(*label_mut(&mut tree, "/@").highlighted.get());
+
+    // The change is rendered when the label itself is expanded.
+    let label = id(&tree, "/@");
+    tree.expand(label).unwrap();
     assert_eq!(text_at(&tree, "/@@"), "label clicks=0 highlighted=true");
 }
 
@@ -637,4 +644,184 @@ fn deep_tree_does_not_overflow_stack() {
         ]
     );
     assert!(!tree.contains(leaf));
+}
+
+struct PanelTree {
+    tree: Tree,
+    panel: WidgetId,
+    clicker: WidgetId,
+    /// Widgets rendered after the initial expansion.
+    renders: IdLog,
+}
+
+/// Returns an expanded tree of a `Panel` (see `test_widgets`).
+fn panel_tree() -> PanelTree {
+    let mut tree = build(Panel::new());
+    PanelTree {
+        panel: tree.root(),
+        clicker: id(&tree, "/@.clicker"),
+        renders: log_renders(&mut tree),
+        tree,
+    }
+}
+
+#[test]
+fn on_render_reports_rendered_widgets_in_order() {
+    let mut tree = new_tree(Panel::new().boxed());
+    let renders = log_renders(&mut tree);
+    let root = tree.root();
+    tree.expand(root).unwrap();
+    assert_eq!(renders.take(), [root, id(&tree, "/@.clicker")]);
+    assert_eq!(renders.take(), []);
+}
+
+#[test]
+fn on_render_reports_failed_render() {
+    let mut tree = new_tree(Flaky::failing("a").boxed());
+    let renders = log_renders(&mut tree);
+    let root = tree.root();
+    tree.expand(root).unwrap();
+    assert_eq!(renders.take(), [root]);
+}
+
+#[test]
+fn on_render_replaces_previous_hook() {
+    let mut s = panel_tree();
+    let renders = log_renders(&mut s.tree);
+    s.tree.expand(s.clicker).unwrap();
+    assert_eq!(s.renders.take(), []);
+    assert_eq!(renders.take(), [s.clicker]);
+}
+
+#[test]
+fn unmodified_successor_is_not_expanded() {
+    let mut s = panel_tree();
+    // The panel renders an equal clicker, so the clicker is not rendered again.
+    s.tree.expand(s.panel).unwrap();
+    assert_eq!(s.renders.take(), [s.panel]);
+}
+
+#[test]
+fn modified_successor_is_expanded() {
+    let mut tree = build(Proxy::new(Label::new("a").arc()));
+    let renders = log_renders(&mut tree);
+    let root = tree.root();
+    let label = id(&tree, "/@");
+
+    rerender_root(&mut tree, Label::new("b").arc());
+    assert_eq!(renders.take(), [root, label]);
+    assert_eq!(text_at(&tree, "/@@"), "b clicks=0 highlighted=false");
+
+    // An equal label does not modify the persistent one.
+    rerender_root(&mut tree, Label::new("b").arc());
+    assert_eq!(renders.take(), [root]);
+}
+
+#[test]
+fn unmodified_child_is_not_expanded() {
+    let content = |b: &str| {
+        layout(vec![
+            ("a", Label::new("a").arc()),
+            ("b", Label::new(b).arc()),
+        ])
+        .arc()
+    };
+    let mut tree = build(Proxy::new(content("b")));
+    let renders = log_renders(&mut tree);
+    let root = tree.root();
+    rerender_root(&mut tree, content("b2"));
+    assert_eq!(renders.take(), [root, id(&tree, "/@.b")]);
+    assert_eq!(text_at(&tree, "/@.b@"), "b2 clicks=0 highlighted=false");
+}
+
+#[test]
+fn state_change_is_rendered_only_when_the_widget_is_expanded() {
+    let mut tree = build(Proxy::new(Label::new("a").arc()));
+    let root = tree.root();
+    let label = id(&tree, "/@");
+    label_mut(&mut tree, "/@").clicks = 5;
+    // The root renders an equal label, so the label is not expanded.
+    tree.expand(root).unwrap();
+    assert_eq!(text_at(&tree, "/@@"), "a clicks=0 highlighted=false");
+    tree.expand(label).unwrap();
+    assert_eq!(text_at(&tree, "/@@"), "a clicks=5 highlighted=false");
+}
+
+#[test]
+fn widget_that_was_never_rendered_is_expanded_again() {
+    let mut tree = build(Proxy::new(Flaky::failing("a").arc()));
+    let renders = log_renders(&mut tree);
+    let root = tree.root();
+    let flaky = id(&tree, "/@");
+    // The flaky widget is not modified, but it has no rendered successor yet.
+    tree.expand(root).unwrap();
+    assert_eq!(renders.take(), [root, flaky]);
+}
+
+#[test]
+fn expand_many_expands_each_widget_once() {
+    let mut tree = build(Proxy::new(Label::new("a").arc()));
+    let renders = log_renders(&mut tree);
+    let root = tree.root();
+    let label = id(&tree, "/@");
+    let proxy = tree.widget_mut(root).unwrap();
+    proxy.downcast_mut::<Proxy>().unwrap().content = Label::new("b").arc();
+    // The expansion of the root includes the modified label.
+    tree.expand_many([label, root, label, root]).unwrap();
+    assert_eq!(renders.take(), [root, label]);
+}
+
+#[test]
+fn expand_many_expands_shallowest_first() {
+    let mut s = panel_tree();
+    // The expansion of the panel does not include the unmodified clicker.
+    s.tree.expand_many([s.clicker, s.panel]).unwrap();
+    assert_eq!(s.renders.take(), [s.panel, s.clicker]);
+}
+
+#[test]
+fn expand_many_expands_only_specified_subtrees() {
+    let mut s = panel_tree();
+    s.tree.expand_many([s.clicker]).unwrap();
+    assert_eq!(s.renders.take(), [s.clicker]);
+
+    s.tree.expand_many([]).unwrap();
+    assert_eq!(s.renders.take(), []);
+}
+
+#[test]
+fn expand_many_applies_changes() {
+    let mut s = panel_tree();
+    s.tree
+        .widget_mut(s.clicker)
+        .unwrap()
+        .downcast_mut::<Clicker>()
+        .unwrap()
+        .clicks = 3;
+    s.tree.expand_many([s.clicker]).unwrap();
+    assert_eq!(text_at(&s.tree, "/@.clicker@.text"), r#"clicks=3 typed="""#);
+}
+
+#[test]
+fn expand_many_skips_missing_and_removed_widgets() {
+    let mut s = panel_tree();
+    let panel = s.tree.widget_mut(s.panel).unwrap();
+    panel.downcast_mut::<Panel>().unwrap().clicker_hidden = true;
+    // The expansion of the panel removes the clicker.
+    s.tree.expand_many([s.clicker, s.panel]).unwrap();
+    assert!(!s.tree.contains(s.clicker));
+    assert_eq!(s.renders.take(), [s.panel]);
+
+    s.tree.expand_many([s.clicker]).unwrap();
+    assert_eq!(s.renders.take(), []);
+}
+
+#[test]
+fn expand_many_reaches_widget_below_failed_render() {
+    let mut s = panel_tree();
+    let panel = s.tree.widget_mut(s.panel).unwrap();
+    panel.downcast_mut::<Panel>().unwrap().fail = true;
+    // The panel fails to render, so its expansion does not include the clicker.
+    s.tree.expand_many([s.clicker, s.panel]).unwrap();
+    assert_eq!(s.renders.take(), [s.panel, s.clicker]);
 }

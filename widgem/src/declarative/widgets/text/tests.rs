@@ -1,6 +1,12 @@
 use {
     super::*,
-    crate::declarative::{test_widgets::render_standalone, widgets::Image},
+    crate::declarative::{
+        event::{event_queue, Event},
+        input::{Action, MouseButton, MouseInput},
+        test_widgets::render_standalone,
+        tree::WidgetId,
+        widgets::Image,
+    },
 };
 
 #[test]
@@ -38,4 +44,59 @@ fn update_rejects_other_type() {
 fn clone_box() {
     let copy = Text::new("hello").clone_box();
     assert_eq!(copy.downcast_ref::<Text>().unwrap().text(), "hello");
+}
+
+#[test]
+fn mouse_events_are_registered_and_replaced_by_update() {
+    let (sender, queue) = event_queue(10);
+    let ctx = RenderContext::new(WidgetId::for_tests(1), &sender);
+    let handler = |_: &mut Text, _: Event<MouseInput>| Ok(());
+    assert_eq!(
+        Text::new("a")
+            .mouse_events()
+            .unwrap()
+            .mouse_input
+            .receiver_count(),
+        0
+    );
+
+    // Registering a handler does not modify the widget.
+    let mut persistent = Text::new("a");
+    assert!(!persistent
+        .update(&Text::new("a").on_mouse_input(&ctx, handler))
+        .unwrap());
+    let events = persistent.mouse_events().unwrap();
+    assert_ne!(events.mouse_input.receiver_count(), 0);
+    // Emitting schedules a call of the handler on the widget of the context.
+    events
+        .mouse_input
+        .emit(MouseInput::new(MouseButton::Left, Action::Down));
+    assert_eq!(queue.pop().unwrap().target(), WidgetId::for_tests(1));
+
+    // Replacing or removing handlers does not modify the widget.
+    assert!(!persistent
+        .update(&Text::new("a").on_mouse_input(&ctx, handler))
+        .unwrap());
+    assert!(!persistent.update(&Text::new("a")).unwrap());
+    assert_eq!(
+        persistent
+            .mouse_events()
+            .unwrap()
+            .mouse_input
+            .receiver_count(),
+        0
+    );
+}
+
+#[test]
+fn has_no_key_events() {
+    assert!(Text::new("a").key_events().is_none());
+}
+
+#[test]
+fn update_reports_modification() {
+    let mut text = Text::new("a");
+    assert!(!text.update(&Text::new("a")).unwrap());
+    assert!(text.update(&Text::new("b")).unwrap());
+    assert!(!text.update(&Text::new("b")).unwrap());
 }

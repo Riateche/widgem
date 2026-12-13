@@ -39,10 +39,9 @@ impl Widget for WidgetVec {
         bail!("WidgetVec is an atomic widget and cannot be rendered")
     }
 
-    fn update(&mut self, new: &dyn Widget) -> Result<(), TypeMismatch> {
+    fn update(&mut self, new: &dyn Widget) -> Result<bool, TypeMismatch> {
         let Self { children } = new.downcast_ref::<Self>().ok_or(TypeMismatch)?;
-        self.children = children.clone();
-        Ok(())
+        Ok(self.children.update(children))
     }
 
     fn clone_box(&self) -> WidgetBox {

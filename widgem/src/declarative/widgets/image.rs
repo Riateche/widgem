@@ -1,7 +1,8 @@
 use {
     crate::declarative::{
+        input::{mouse_events_methods, MouseEvents},
         render_context::RenderContext,
-        widget::{TypeMismatch, Widget, WidgetArc, WidgetBox},
+        widget::{update_field, TypeMismatch, Widget, WidgetArc, WidgetBox},
     },
     anyhow::bail,
 };
@@ -13,6 +14,7 @@ mod tests;
 #[derive(Debug, Clone)]
 pub struct Image {
     source: String,
+    mouse_events: MouseEvents,
 }
 
 impl Image {
@@ -20,12 +22,15 @@ impl Image {
     pub fn new(source: impl Into<String>) -> Self {
         Self {
             source: source.into(),
+            mouse_events: MouseEvents::default(),
         }
     }
 
     pub fn source(&self) -> &str {
         &self.source
     }
+
+    mouse_events_methods!(mouse_events);
 }
 
 impl Widget for Image {
@@ -37,13 +42,22 @@ impl Widget for Image {
         bail!("Image is an atomic widget and cannot be rendered")
     }
 
-    fn update(&mut self, new: &dyn Widget) -> Result<(), TypeMismatch> {
-        let Self { source } = new.downcast_ref::<Self>().ok_or(TypeMismatch)?;
-        self.source.clone_from(source);
-        Ok(())
+    fn update(&mut self, new: &dyn Widget) -> Result<bool, TypeMismatch> {
+        let Self {
+            source,
+            mouse_events,
+        } = new.downcast_ref::<Self>().ok_or(TypeMismatch)?;
+        let mut modified = false;
+        modified |= update_field(&mut self.source, source);
+        self.mouse_events.update(mouse_events);
+        Ok(modified)
     }
 
     fn clone_box(&self) -> WidgetBox {
         self.clone().boxed()
+    }
+
+    fn mouse_events(&self) -> Option<&MouseEvents> {
+        Some(&self.mouse_events)
     }
 }

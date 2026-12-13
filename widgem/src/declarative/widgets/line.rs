@@ -1,5 +1,6 @@
 use {
     crate::declarative::{
+        input::{mouse_events_methods, MouseEvents},
         property::Property,
         render_context::RenderContext,
         widget::{TypeMismatch, Widget, WidgetArc, WidgetBox},
@@ -21,6 +22,7 @@ pub enum Orientation {
 #[derive(Debug, Clone, Default)]
 pub struct Line {
     orientation: Property<Orientation>,
+    mouse_events: MouseEvents,
 }
 
 impl Line {
@@ -36,6 +38,8 @@ impl Line {
     pub fn orientation(&self) -> Orientation {
         *self.orientation.get()
     }
+
+    mouse_events_methods!(mouse_events);
 }
 
 impl Widget for Line {
@@ -47,13 +51,22 @@ impl Widget for Line {
         bail!("Line is an atomic widget and cannot be rendered")
     }
 
-    fn update(&mut self, new: &dyn Widget) -> Result<(), TypeMismatch> {
-        let Self { orientation } = new.downcast_ref::<Self>().ok_or(TypeMismatch)?;
-        self.orientation.reconcile(*orientation);
-        Ok(())
+    fn update(&mut self, new: &dyn Widget) -> Result<bool, TypeMismatch> {
+        let Self {
+            orientation,
+            mouse_events,
+        } = new.downcast_ref::<Self>().ok_or(TypeMismatch)?;
+        let mut modified = false;
+        modified |= self.orientation.reconcile(*orientation);
+        self.mouse_events.update(mouse_events);
+        Ok(modified)
     }
 
     fn clone_box(&self) -> WidgetBox {
         self.clone().boxed()
+    }
+
+    fn mouse_events(&self) -> Option<&MouseEvents> {
+        Some(&self.mouse_events)
     }
 }

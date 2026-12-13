@@ -1,7 +1,8 @@
 use {
     super::*,
     crate::declarative::{
-        test_widgets::{new_tree, Label},
+        event::event_queue,
+        test_widgets::{log_events, new_tree, Label},
         widgets::{Image, Layout, Text, Window},
     },
 };
@@ -170,7 +171,7 @@ fn widget_at() {
     let error = s.tree.widget_at::<Image>(&path("/@.title")).unwrap_err();
     assert_eq!(
         error.to_string(),
-        r#"widget at /@.title is not widgem::declarative::widgets::image::Image: Text { text: "title" }"#
+        r#"widget at /@.title is not widgem::declarative::widgets::image::Image: Text { text: "title", mouse_events: [] }"#
     );
 }
 
@@ -221,7 +222,7 @@ fn dump_shows_widget_debug() {
     assert_eq!(
         tree.dump(),
         "/ Label { text: \"root\", highlighted: Unspecified(false), clicks: 0 }\n\
-         /@ Image { source: \"a.png\" }\n"
+         /@ Image { source: \"a.png\", mouse_events: [] }\n"
     );
 }
 
@@ -624,4 +625,44 @@ fn node() {
     assert_eq!(node.child(&Key::new("title")), Some(s.title));
     assert_eq!(node.key(), None);
     assert_eq!(s.tree.node(s.root).unwrap().parent(), None);
+}
+
+#[test]
+fn handle_event_calls_handler_on_target() {
+    let (sender, queue) = event_queue(10);
+    let mut tree = Tree::new(Label::new("a").boxed(), sender.clone());
+    let root = tree.root();
+    let events = log_events(&mut tree);
+    sender.push(root, |widget| {
+        if let Some(label) = widget.downcast_mut::<Label>() {
+            label.clicks += 1;
+        }
+    });
+    assert_eq!(tree.handle_event(queue.pop().unwrap()), Some(root));
+    let label = tree.widget(root).unwrap().downcast_ref::<Label>().unwrap();
+    assert_eq!(label.clicks, 1);
+    assert_eq!(events.take(), [root]);
+}
+
+#[test]
+fn handle_event_discards_call_for_missing_widget() {
+    let (sender, queue) = event_queue(10);
+    let mut tree = Tree::new(Label::new("a").boxed(), sender.clone());
+    let events = log_events(&mut tree);
+    sender.push(WidgetId(99), |_| {});
+    assert_eq!(tree.handle_event(queue.pop().unwrap()), None);
+    assert_eq!(events.take(), []);
+}
+
+#[test]
+fn on_event_replaces_previous_hook() {
+    let (sender, queue) = event_queue(10);
+    let mut tree = Tree::new(Label::new("a").boxed(), sender.clone());
+    let root = tree.root();
+    let old_events = log_events(&mut tree);
+    let events = log_events(&mut tree);
+    sender.push(root, |_| {});
+    tree.handle_event(queue.pop().unwrap());
+    assert_eq!(old_events.take(), []);
+    assert_eq!(events.take(), [root]);
 }

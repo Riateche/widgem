@@ -69,6 +69,19 @@ impl Children {
         self.0.get(key)
     }
 
+    /// Replaces `self` with `new` unless they share the same storage or are both empty.
+    /// Returns `true` if `self` was replaced.
+    ///
+    /// This is a helper for implementing `Widget::update`. Non-empty children that do not
+    /// share the storage are considered different without comparing the widgets.
+    pub fn update(&mut self, new: &Self) -> bool {
+        if self.ptr_eq(new) || (self.is_empty() && new.is_empty()) {
+            return false;
+        }
+        *self = new.clone();
+        true
+    }
+
     /// Returns `true` if `self` and `other` share the same storage,
     /// i.e. one of them is an unmodified clone of the other.
     pub fn ptr_eq(&self, other: &Self) -> bool {

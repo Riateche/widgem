@@ -2,8 +2,9 @@ use {
     super::*,
     crate::declarative::{
         key::KeyPath,
+        test_widgets::log_renders,
         tree::Tree,
-        widget::{TypeMismatch, WidgetArc, WidgetBox},
+        widget::{update_field, TypeMismatch, WidgetArc, WidgetBox},
         widgets::Text,
     },
     anyhow::bail,
@@ -36,10 +37,10 @@ impl Widget for Source {
         bail!("Source is an atomic widget and cannot be rendered")
     }
 
-    fn update(&mut self, new: &dyn Widget) -> Result<(), TypeMismatch> {
+    fn update(&mut self, new: &dyn Widget) -> Result<bool, TypeMismatch> {
         let Self { triggered } = new.downcast_ref::<Self>().ok_or(TypeMismatch)?;
-        self.triggered = triggered.clone();
-        Ok(())
+        self.triggered.update(triggered);
+        Ok(false)
     }
 
     fn clone_box(&self) -> WidgetBox {
@@ -67,14 +68,14 @@ impl Relay {
 impl Widget for Relay {
     fn render(&self, ctx: &mut RenderContext<'_>) -> anyhow::Result<WidgetArc> {
         Ok(Source::new()
-            .on_triggered(ctx, self.triggered.forward())
+            .on_triggered(ctx, EventEmitter::forward(|this: &Self| &this.triggered))
             .arc())
     }
 
-    fn update(&mut self, new: &dyn Widget) -> Result<(), TypeMismatch> {
+    fn update(&mut self, new: &dyn Widget) -> Result<bool, TypeMismatch> {
         let Self { triggered } = new.downcast_ref::<Self>().ok_or(TypeMismatch)?;
-        self.triggered = triggered.clone();
-        Ok(())
+        self.triggered.update(triggered);
+        Ok(false)
     }
 
     fn clone_box(&self) -> WidgetBox {
@@ -139,17 +140,18 @@ impl Widget for Counter {
         }
     }
 
-    fn update(&mut self, new: &dyn Widget) -> Result<(), TypeMismatch> {
+    fn update(&mut self, new: &dyn Widget) -> Result<bool, TypeMismatch> {
         let Self {
             handlers,
             use_relay,
             total: _,
             total_changed,
         } = new.downcast_ref::<Self>().ok_or(TypeMismatch)?;
-        self.handlers = *handlers;
-        self.use_relay = *use_relay;
-        self.total_changed = total_changed.clone();
-        Ok(())
+        let mut modified = false;
+        modified |= update_field(&mut self.handlers, handlers);
+        modified |= update_field(&mut self.use_relay, use_relay);
+        self.total_changed.update(total_changed);
+        Ok(modified)
     }
 
     fn clone_box(&self) -> WidgetBox {
@@ -172,6 +174,13 @@ fn emitter(queue: &EventQueueSender, targets: &[u64]) -> EventEmitter<u32> {
         emitter.add_handler(&RenderContext::new(id(*target), queue), Counter::add);
     }
     emitter
+}
+
+/// Invokes the oldest queued call, which must be for `target`, on `widget`.
+fn run_one(queue: &EventQueueReceiver, target: WidgetId, widget: &mut dyn Widget) {
+    let call = queue.pop().unwrap();
+    assert_eq!(call.target(), target);
+    call.invoke(widget);
 }
 
 /// Invokes all queued calls on `widget`, including the ones added in the process.
@@ -319,7 +328,7 @@ fn emit_without_receivers_does_nothing() {
     let (sender, queue) = new_queue();
     let emitter = emitter(&sender, &[]);
     assert_eq!(emitter.receiver_count(), 0);
-    assert!(!emitter.has_receivers());
+    assert_eq!(emitter.receiver_count(), 0);
     emitter.emit(1);
     assert!(queue.is_empty());
 }
@@ -342,7 +351,7 @@ fn emit_enqueues_one_call_per_receiver() {
     let (sender, queue) = new_queue();
     let emitter = emitter(&sender, &[7, 7, 8]);
     assert_eq!(emitter.receiver_count(), 3);
-    assert!(emitter.has_receivers());
+    assert_ne!(emitter.receiver_count(), 0);
     let mut counter = Counter::new(0);
     emitter.emit(5);
     emitter.emit(1);
@@ -463,63 +472,91 @@ fn handler_can_emit_events() {
     assert!(queue.is_empty());
 }
 
-#[test]
-fn forward_relays_to_receivers_of_other_event() {
-    let (sender, queue) = new_queue();
-    let outer = emitter(&sender, &[1, 2]);
+/// Returns a relay with the specified targets of its event, and an emitter
+/// with that event registered as a handler, as rendering the relay as widget 5 would do.
+fn relay(queue: &EventQueueSender, targets: &[u64]) -> (Relay, EventEmitter<u32>) {
+    let relay = Relay {
+        triggered: emitter(queue, targets),
+    };
     let mut inner = EventEmitter::new();
-    // The context of the forwarding widget is not a target.
-    inner.add_handler(&RenderContext::new(id(5), &sender), outer.forward());
-    assert_eq!(inner.receiver_count(), 2);
+    inner.add_handler(
+        &RenderContext::new(id(5), queue),
+        EventEmitter::forward(|relay: &Relay| &relay.triggered),
+    );
+    (relay, inner)
+}
 
-    let mut counter = Counter::new(0);
+#[test]
+fn forward_emits_event_of_forwarding_widget() {
+    let (sender, queue) = new_queue();
+    let (mut relay, inner) = relay(&sender, &[1, 2]);
+    assert_eq!(inner.receiver_count(), 1);
+
+    // The forwarding widget is called first and emits its own event.
     inner.emit(3);
+    run_one(&queue, id(5), &mut relay);
+    let mut counter = Counter::new(0);
     assert_eq!(run(&queue, &mut counter), [id(1), id(2)]);
     assert_eq!(counter.total, 6);
 }
 
 #[test]
-fn forward_of_event_without_receivers() {
+fn forward_of_event_without_receivers_emits_nothing() {
     let (sender, queue) = new_queue();
-    let outer = emitter(&sender, &[]);
-    let mut inner = EventEmitter::new();
-    inner.add_handler(&RenderContext::new(id(5), &sender), outer.forward());
-    assert_eq!(inner.receiver_count(), 0);
+    let (mut relay, inner) = relay(&sender, &[]);
+    assert_eq!(inner.receiver_count(), 1);
     inner.emit(3);
+    run_one(&queue, id(5), &mut relay);
     assert!(queue.is_empty());
 }
 
 #[test]
-fn forward_is_snapshot() {
-    let (sender, _queue) = new_queue();
-    let mut outer = emitter(&sender, &[1]);
-    let forward = outer.forward();
-    outer.add_handler(&RenderContext::new(id(2), &sender), Counter::add);
-    let mut inner = EventEmitter::new();
-    inner.add_handler(&RenderContext::new(id(5), &sender), forward);
-    assert_eq!(inner.receiver_count(), 1);
+fn forward_uses_current_receivers() {
+    let (sender, queue) = new_queue();
+    let (mut relay, inner) = relay(&sender, &[1]);
+    let mut counter = Counter::new(0);
+
+    relay.triggered.update(&emitter(&sender, &[2, 3]));
+    inner.emit(3);
+    run_one(&queue, id(5), &mut relay);
+    assert_eq!(run(&queue, &mut counter), [id(2), id(3)]);
+
+    relay.triggered.update(&EventEmitter::new());
+    inner.emit(3);
+    run_one(&queue, id(5), &mut relay);
+    assert!(queue.is_empty());
 }
 
 #[test]
 fn forward_can_be_combined_with_methods() {
     let (sender, queue) = new_queue();
-    let outer = emitter(&sender, &[1]);
-    let mut inner = emitter(&sender, &[5]);
-    inner.add_handler(&RenderContext::new(id(5), &sender), outer.forward());
-    let mut counter = Counter::new(0);
+    let (_relay, mut inner) = relay(&sender, &[1]);
+    inner.add_handler(&RenderContext::new(id(6), &sender), Counter::add);
+    assert_eq!(inner.receiver_count(), 2);
     inner.emit(3);
-    assert_eq!(run(&queue, &mut counter), [id(5), id(1)]);
+    assert_eq!(queue.pop().unwrap().target(), id(5));
+    assert_eq!(queue.pop().unwrap().target(), id(6));
 }
 
 #[test]
-fn emitter_clone_and_replace() {
+#[traced_test]
+fn forward_called_on_wrong_widget_logs_error() {
+    let (sender, queue) = new_queue();
+    let (_relay, inner) = relay(&sender, &[1]);
+    inner.emit(3);
+    assert_eq!(run(&queue, &mut Counter::new(0)), [id(5)]);
+    assert!(queue.is_empty());
+    assert!(logs_contain("event handler expects a widget of type"));
+}
+
+#[test]
+fn update_replaces_receivers() {
     let (sender, queue) = new_queue();
     let mut persistent = emitter(&sender, &[1, 2]);
     let copy = persistent.clone();
     assert_eq!(copy.receiver_count(), 2);
 
-    // Reconciliation replaces the list of receivers.
-    persistent = emitter(&sender, &[3]);
+    persistent.update(&emitter(&sender, &[3]));
     let mut counter = Counter::new(0);
     persistent.emit(1);
     assert_eq!(run(&queue, &mut counter), [id(3)]);
@@ -634,9 +671,10 @@ fn forward_through_rendered_widget() {
     let source = tree.widget_at::<Source>(&path("/@@")).unwrap();
     assert_eq!(source.triggered.receiver_count(), 1);
 
-    // The event of the source goes directly to the handler of the relay's event.
+    // The event of the source goes to the relay, which emits its own event.
+    let relay = tree.find(&path("/@")).unwrap();
     source.triggered.emit(4);
-    assert_eq!(process(&mut tree, &queue), [root]);
+    assert_eq!(process(&mut tree, &queue), [relay, root]);
     assert_eq!(counter(&mut tree).total, 4);
 }
 
@@ -644,17 +682,26 @@ fn forward_through_rendered_widget() {
 fn forward_follows_reconciliation() {
     let (mut tree, queue) = build(Counter::with_relay(1));
     let root = tree.root();
+    let relay = tree.find(&path("/@")).unwrap();
+    let renders = log_renders(&mut tree);
 
+    // The relay is not rendered again, but the source reaches its new receivers.
     counter(&mut tree).handlers = 2;
     tree.expand(root).unwrap();
+    assert_eq!(renders.take(), [root]);
     let source = tree.widget_at::<Source>(&path("/@@")).unwrap();
-    assert_eq!(source.triggered.receiver_count(), 2);
+    assert_eq!(source.triggered.receiver_count(), 1);
     source.triggered.emit(4);
-    assert_eq!(process(&mut tree, &queue), [root, root]);
+    assert_eq!(process(&mut tree, &queue), [relay, root, root]);
     assert_eq!(counter(&mut tree).total, 8);
 
+    // The source still calls the relay, which no longer has receivers.
     counter(&mut tree).handlers = 0;
     tree.expand(root).unwrap();
+    assert_eq!(renders.take(), [root]);
     let source = tree.widget_at::<Source>(&path("/@@")).unwrap();
-    assert_eq!(source.triggered.receiver_count(), 0);
+    assert_eq!(source.triggered.receiver_count(), 1);
+    source.triggered.emit(4);
+    assert_eq!(process(&mut tree, &queue), [relay]);
+    assert_eq!(counter(&mut tree).total, 8);
 }

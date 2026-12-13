@@ -79,9 +79,17 @@ impl<T> Property<T> {
     /// - If `self` was specified and `new` is not, the property is reset to the default value
     ///   (which is the value of `new`).
     /// - If both are unspecified, the current value is retained.
-    pub fn reconcile(&mut self, new: Self) {
-        if new.is_specified || self.is_specified {
-            *self = new;
+    ///
+    /// Returns `true` if the property was modified.
+    pub fn reconcile(&mut self, new: Self) -> bool
+    where
+        T: PartialEq,
+    {
+        if !new.is_specified && !self.is_specified {
+            return false;
         }
+        let modified = *self != new;
+        *self = new;
+        modified
     }
 }
