@@ -1,7 +1,7 @@
 use {
     crate::declarative::{
         render_context::RenderContext,
-        widget::{Widget, WidgetBox},
+        widget::{TypeMismatch, Widget, WidgetArc, WidgetBox},
     },
     anyhow::bail,
 };
@@ -33,13 +33,13 @@ impl Widget for Image {
         false
     }
 
-    fn render(&self, _ctx: &mut RenderContext<'_>) -> anyhow::Result<WidgetBox> {
+    fn render(&self, _ctx: &mut RenderContext<'_>) -> anyhow::Result<WidgetArc> {
         bail!("Image is an atomic widget and cannot be rendered")
     }
 
-    fn update(&mut self, new: WidgetBox) -> Result<(), WidgetBox> {
-        let Self { source } = *new.downcast::<Self>()?;
-        self.source = source;
+    fn update(&mut self, new: &dyn Widget) -> Result<(), TypeMismatch> {
+        let Self { source } = new.downcast_ref::<Self>().ok_or(TypeMismatch)?;
+        self.source.clone_from(source);
         Ok(())
     }
 

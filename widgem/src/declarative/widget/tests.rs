@@ -3,9 +3,13 @@ use {
     crate::declarative::widgets::{Image, Line, Text},
 };
 
+fn text_of(widget: &dyn Widget) -> &str {
+    widget.downcast_ref::<Text>().unwrap().text()
+}
+
 #[test]
 fn is() {
-    let widget = Text::new("a").boxed();
+    let widget: &dyn Widget = &Text::new("a");
     assert!(widget.is::<Text>());
     assert!(!widget.is::<Image>());
     assert!(!widget.is::<Line>());
@@ -13,53 +17,66 @@ fn is() {
 
 #[test]
 fn downcast_ref() {
-    let widget = Text::new("a").boxed();
+    let widget: &dyn Widget = &Text::new("a");
     assert_eq!(widget.downcast_ref::<Text>().unwrap().text(), "a");
     assert!(widget.downcast_ref::<Image>().is_none());
 }
 
 #[test]
 fn downcast_mut() {
-    let mut widget = Text::new("a").boxed();
+    let mut text = Text::new("a");
+    let widget: &mut dyn Widget = &mut text;
     assert!(widget.downcast_mut::<Image>().is_none());
-    let text = widget.downcast_mut::<Text>().unwrap();
-    text.update(Text::new("b").boxed()).unwrap();
-    assert_eq!(widget.downcast_ref::<Text>().unwrap().text(), "b");
+    let downcasted = widget.downcast_mut::<Text>().unwrap();
+    downcasted.update(&Text::new("b")).unwrap();
+    assert_eq!(text.text(), "b");
 }
 
 #[test]
-fn downcast() {
-    let widget = Text::new("a").boxed();
-    let text = widget.downcast::<Text>().unwrap();
-    assert_eq!(text.text(), "a");
+fn type_mismatch() {
+    let mut text = Text::new("a");
+    let error = text.update(&Image::new("a.png")).unwrap_err();
+    assert_eq!(error, TypeMismatch);
+    assert_eq!(error.to_string(), "widget type mismatch");
 }
 
 #[test]
-fn downcast_mismatch_returns_widget() {
-    let widget = Text::new("a").boxed();
-    let widget = widget.downcast::<Image>().unwrap_err();
-    assert_eq!(widget.downcast_ref::<Text>().unwrap().text(), "a");
+fn leaf_widgets_have_no_children() {
+    assert!(Text::new("a").children().is_none());
+    assert!(Image::new("a.png").children().is_none());
+    assert!(Line::new().children().is_none());
 }
 
 #[test]
-fn deref_calls_widget_methods() {
+fn box_gives_access_to_widget() {
     let mut widget = Text::new("a").boxed();
+    assert!(widget.is::<Text>());
     assert!(!widget.can_render());
-    widget.update(Text::new("b").boxed()).unwrap();
-    assert_eq!(widget.downcast_ref::<Text>().unwrap().text(), "b");
+    assert_eq!(text_of(&*widget), "a");
+    assert!(widget.downcast_ref::<Image>().is_none());
+
+    // A persistent widget is mutable.
+    widget.update(&Text::new("b")).unwrap();
+    assert_eq!(text_of(&*widget), "b");
+    widget
+        .downcast_mut::<Text>()
+        .unwrap()
+        .update(&Text::new("c"))
+        .unwrap();
+    assert_eq!(text_of(&*widget), "c");
 }
 
 #[test]
-fn clone_is_independent() {
+fn box_clone_is_independent() {
     let mut original = Text::new("a").boxed();
     let copy = original.clone();
-    original.update(Text::new("b").boxed()).unwrap();
-    assert_eq!(original.downcast_ref::<Text>().unwrap().text(), "b");
-    assert_eq!(copy.downcast_ref::<Text>().unwrap().text(), "a");
+    original.update(&Text::new("b")).unwrap();
+    assert_eq!(text_of(&*original), "b");
+    assert_eq!(text_of(&*copy), "a");
 }
 
 #[test]
-fn debug_shows_inner_widget() {
+fn box_debug_shows_inner_widget() {
     let text = Text::new("a");
     let expected = format!("{text:?}");
     assert_eq!(format!("{:?}", text.boxed()), expected);
@@ -67,8 +84,42 @@ fn debug_shows_inner_widget() {
 }
 
 #[test]
-fn leaf_widgets_have_no_children() {
-    assert!(Text::new("a").take_children().is_none());
-    assert!(Image::new("a.png").take_children().is_none());
-    assert!(Line::new().take_children().is_none());
+fn arc_gives_access_to_widget() {
+    let widget = Text::new("a").arc();
+    assert!(widget.is::<Text>());
+    assert!(!widget.can_render());
+    assert_eq!(text_of(&*widget), "a");
+    assert!(widget.downcast_ref::<Image>().is_none());
+}
+
+#[test]
+fn arc_clone_refers_to_same_widget() {
+    let original = Text::new("a").arc();
+    let copy = original.clone();
+    assert!(copy.ptr_eq(&original));
+    assert_eq!(text_of(&*copy), "a");
+
+    // Equal but separately created widgets are different.
+    assert!(!Text::new("a").arc().ptr_eq(&original));
+}
+
+#[test]
+fn arc_debug_shows_inner_widget() {
+    let text = Text::new("a");
+    let expected = format!("{text:?}");
+    assert_eq!(format!("{:?}", text.arc()), expected);
+}
+
+#[test]
+fn persistent_widget_is_created_from_rendered_one() {
+    let rendered = Text::new("a").arc();
+    let mut persistent = rendered.clone_box();
+    persistent.update(&Text::new("b")).unwrap();
+    assert_eq!(text_of(&*persistent), "b");
+    // The rendered widget is not affected.
+    assert_eq!(text_of(&*rendered), "a");
+
+    // A persistent widget is updated from a rendered one.
+    persistent.update(&*rendered).unwrap();
+    assert_eq!(text_of(&*persistent), "a");
 }

@@ -13,12 +13,12 @@ fn new_expands_root() {
             .with_child(
                 "content",
                 Layout::new()
-                    .with_child("label", Label::new("hello").boxed())
+                    .with_child("label", Label::new("hello").arc())
                     .unwrap()
-                    .boxed(),
+                    .arc(),
             )
             .unwrap()
-            .boxed(),
+            .arc(),
     );
     let app = App::new(root).unwrap();
     let tree = app.tree();
@@ -39,6 +39,6 @@ fn new_with_atomic_root() {
 #[test]
 fn new_tolerates_render_error() {
     // The root renders fine; the widget it renders fails and gets no successor.
-    let app = App::new(Proxy::new(Broken.boxed())).unwrap();
+    let app = App::new(Proxy::new(Broken.arc())).unwrap();
     assert_eq!(app.tree().len(), 2);
 }

@@ -9,14 +9,14 @@ fn keys(children: &Children) -> Vec<&str> {
 
 #[test]
 fn builders() {
-    assert!(WidgetVec::new().children().is_empty());
+    assert!(WidgetVec::new().children().unwrap().is_empty());
 
     let widget_vec = WidgetVec::new()
-        .with_child("a", Text::new("a").boxed())
+        .with_child("a", Text::new("a").arc())
         .unwrap()
-        .with_child("b", Text::new("b").boxed())
+        .with_child("b", Text::new("b").arc())
         .unwrap();
-    assert_eq!(keys(widget_vec.children()), ["a", "b"]);
+    assert_eq!(keys(&widget_vec.children().unwrap()), ["a", "b"]);
 }
 
 #[test]
@@ -33,58 +33,58 @@ fn is_atomic() {
 #[test]
 fn update_replaces_children() {
     let mut widget_vec = WidgetVec::new()
-        .with_child("a", Text::new("a").boxed())
+        .with_child("a", Text::new("a").arc())
         .unwrap();
     widget_vec
         .update(
-            WidgetVec::new()
-                .with_child("b", Text::new("b").boxed())
-                .unwrap()
-                .boxed(),
+            &WidgetVec::new()
+                .with_child("b", Text::new("b").arc())
+                .unwrap(),
         )
         .unwrap();
-    assert_eq!(keys(widget_vec.children()), ["b"]);
+    assert_eq!(keys(&widget_vec.children().unwrap()), ["b"]);
 }
 
 #[test]
 fn update_rejects_other_type() {
     let mut widget_vec = WidgetVec::new()
-        .with_child("a", Text::new("a").boxed())
+        .with_child("a", Text::new("a").arc())
         .unwrap();
-    let rejected = widget_vec.update(Layout::new().boxed()).unwrap_err();
-    assert!(rejected.is::<Layout>());
-    assert_eq!(keys(widget_vec.children()), ["a"]);
+    assert_eq!(widget_vec.update(&Layout::new()), Err(TypeMismatch));
+    assert_eq!(keys(&widget_vec.children().unwrap()), ["a"]);
 }
 
 #[test]
-fn take_children_empties_widget() {
-    let mut widget_vec = WidgetVec::new()
-        .with_child("a", Text::new("a").boxed())
+fn children_returns_shared_copy() {
+    let widget = WidgetVec::new()
+        .with_child("a", Text::new("a").arc())
         .unwrap();
-    let children = widget_vec.take_children().unwrap();
-    assert_eq!(keys(&children), ["a"]);
-    assert!(widget_vec.children().is_empty());
+    let first = widget.children().unwrap();
+    let second = widget.children().unwrap();
+    assert_eq!(keys(&first), ["a"]);
+    assert!(first.ptr_eq(&second));
+    // The widget is not modified.
+    assert_eq!(keys(&widget.children().unwrap()), ["a"]);
 
-    let children = WidgetVec::new().take_children().unwrap();
-    assert!(children.is_empty());
+    assert!(WidgetVec::new().children().unwrap().is_empty());
 }
 
 #[test]
 fn clone_box_copies_children() {
     let copy = WidgetVec::new()
-        .with_child("a", Text::new("a").boxed())
+        .with_child("a", Text::new("a").arc())
         .unwrap()
         .clone_box();
     let copy = copy.downcast_ref::<WidgetVec>().unwrap();
-    assert_eq!(keys(copy.children()), ["a"]);
+    assert_eq!(keys(&copy.children().unwrap()), ["a"]);
 }
 
 #[test]
 fn with_child_rejects_duplicate_key() {
     let error = WidgetVec::new()
-        .with_child("a", Text::new("first").boxed())
+        .with_child("a", Text::new("first").arc())
         .unwrap()
-        .with_child("a", Text::new("second").boxed())
+        .with_child("a", Text::new("second").arc())
         .unwrap_err();
     assert_eq!(error.to_string(), r#"duplicate child key "a""#);
 }

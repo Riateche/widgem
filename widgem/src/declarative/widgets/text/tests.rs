@@ -20,19 +20,15 @@ fn is_atomic() {
 #[test]
 fn update_overwrites_text() {
     let mut text = Text::new("old");
-    text.update(Text::new("new").boxed()).unwrap();
+    text.update(&Text::new("new")).unwrap();
     assert_eq!(text.text(), "new");
 }
 
 #[test]
 fn update_rejects_other_type() {
     let mut text = Text::new("old");
-    let rejected = text.update(Image::new("icon.png").boxed()).unwrap_err();
+    assert_eq!(text.update(&Image::new("icon.png")), Err(TypeMismatch));
     assert_eq!(text.text(), "old");
-    assert_eq!(
-        rejected.downcast_ref::<Image>().unwrap().source(),
-        "icon.png"
-    );
 }
 
 #[test]

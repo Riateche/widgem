@@ -1,12 +1,12 @@
 //! Keyed collection of child widgets.
 
 use {
-    crate::declarative::{key::Key, widget::WidgetBox},
+    crate::declarative::{key::Key, widget::WidgetArc},
     anyhow::bail,
     std::{
         collections::{btree_map, BTreeMap},
         fmt::{self, Debug},
-        mem,
+        sync::Arc,
     },
 };
 
@@ -18,8 +18,11 @@ mod tests;
 /// The children are ordered by key; the order in which they were added does not matter.
 ///
 /// This is a plain value stored in a property of a container widget.
+///
+/// Cloning is cheap: the copies share the same storage.
+/// Adding a child to a value that shares its storage copies the storage first.
 #[derive(Clone, Default)]
-pub struct Children(BTreeMap<Key, WidgetBox>);
+pub struct Children(Arc<BTreeMap<Key, WidgetArc>>);
 
 impl Children {
     pub fn new() -> Self {
@@ -27,8 +30,8 @@ impl Children {
     }
 
     /// Adds a child. Returns an error if a child with this key already exists.
-    pub fn add(&mut self, key: impl Into<Key>, widget: WidgetBox) -> anyhow::Result<()> {
-        match self.0.entry(key.into()) {
+    pub fn add(&mut self, key: impl Into<Key>, widget: WidgetArc) -> anyhow::Result<()> {
+        match Arc::make_mut(&mut self.0).entry(key.into()) {
             btree_map::Entry::Occupied(entry) => {
                 bail!("duplicate child key {:?}", entry.key().as_str())
             }
@@ -48,12 +51,12 @@ impl Children {
     }
 
     /// Iterates over the children in the order of their keys.
-    pub fn iter(&self) -> btree_map::Iter<'_, Key, WidgetBox> {
+    pub fn iter(&self) -> btree_map::Iter<'_, Key, WidgetArc> {
         self.0.iter()
     }
 
     /// Iterates over the keys in ascending order.
-    pub fn keys(&self) -> btree_map::Keys<'_, Key, WidgetBox> {
+    pub fn keys(&self) -> btree_map::Keys<'_, Key, WidgetArc> {
         self.0.keys()
     }
 
@@ -62,13 +65,14 @@ impl Children {
     }
 
     /// Returns the child with the specified key.
-    pub fn get(&self, key: &Key) -> Option<&WidgetBox> {
+    pub fn get(&self, key: &Key) -> Option<&WidgetArc> {
         self.0.get(key)
     }
 
-    /// Moves all children out, leaving `self` empty.
-    pub fn take(&mut self) -> Self {
-        mem::take(self)
+    /// Returns `true` if `self` and `other` share the same storage,
+    /// i.e. one of them is an unmodified clone of the other.
+    pub fn ptr_eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
     }
 }
 
@@ -81,18 +85,9 @@ impl Debug for Children {
     }
 }
 
-impl IntoIterator for Children {
-    type Item = (Key, WidgetBox);
-    type IntoIter = btree_map::IntoIter<Key, WidgetBox>;
-
-    fn into_iter(self) -> Self::IntoIter {
-        self.0.into_iter()
-    }
-}
-
 impl<'a> IntoIterator for &'a Children {
-    type Item = (&'a Key, &'a WidgetBox);
-    type IntoIter = btree_map::Iter<'a, Key, WidgetBox>;
+    type Item = (&'a Key, &'a WidgetArc);
+    type IntoIter = btree_map::Iter<'a, Key, WidgetArc>;
 
     fn into_iter(self) -> Self::IntoIter {
         self.iter()

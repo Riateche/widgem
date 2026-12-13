@@ -3,7 +3,7 @@ use {
         children::Children,
         key::Key,
         render_context::RenderContext,
-        widget::{Widget, WidgetBox},
+        widget::{TypeMismatch, Widget, WidgetArc, WidgetBox},
     },
     anyhow::bail,
 };
@@ -27,17 +27,13 @@ impl Window {
     }
 
     /// Adds a child. Returns an error if a child with this key already exists.
-    pub fn with_child(mut self, key: impl Into<Key>, widget: WidgetBox) -> anyhow::Result<Self> {
+    pub fn with_child(mut self, key: impl Into<Key>, widget: WidgetArc) -> anyhow::Result<Self> {
         self.children.add(key, widget)?;
         Ok(self)
     }
 
     pub fn title(&self) -> &str {
         &self.title
-    }
-
-    pub fn children(&self) -> &Children {
-        &self.children
     }
 }
 
@@ -46,14 +42,14 @@ impl Widget for Window {
         false
     }
 
-    fn render(&self, _ctx: &mut RenderContext<'_>) -> anyhow::Result<WidgetBox> {
+    fn render(&self, _ctx: &mut RenderContext<'_>) -> anyhow::Result<WidgetArc> {
         bail!("Window is an atomic widget and cannot be rendered")
     }
 
-    fn update(&mut self, new: WidgetBox) -> Result<(), WidgetBox> {
-        let Self { title, children } = *new.downcast::<Self>()?;
-        self.title = title;
-        self.children = children;
+    fn update(&mut self, new: &dyn Widget) -> Result<(), TypeMismatch> {
+        let Self { title, children } = new.downcast_ref::<Self>().ok_or(TypeMismatch)?;
+        self.title.clone_from(title);
+        self.children = children.clone();
         Ok(())
     }
 
@@ -61,7 +57,7 @@ impl Widget for Window {
         self.clone().boxed()
     }
 
-    fn take_children(&mut self) -> Option<Children> {
-        Some(self.children.take())
+    fn children(&self) -> Option<Children> {
+        Some(self.children.clone())
     }
 }

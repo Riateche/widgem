@@ -2,7 +2,7 @@ use {
     crate::declarative::{
         property::Property,
         render_context::RenderContext,
-        widget::{Widget, WidgetBox},
+        widget::{TypeMismatch, Widget, WidgetArc, WidgetBox},
     },
     anyhow::bail,
 };
@@ -43,13 +43,13 @@ impl Widget for Line {
         false
     }
 
-    fn render(&self, _ctx: &mut RenderContext<'_>) -> anyhow::Result<WidgetBox> {
+    fn render(&self, _ctx: &mut RenderContext<'_>) -> anyhow::Result<WidgetArc> {
         bail!("Line is an atomic widget and cannot be rendered")
     }
 
-    fn update(&mut self, new: WidgetBox) -> Result<(), WidgetBox> {
-        let Self { orientation } = *new.downcast::<Self>()?;
-        self.orientation.reconcile(orientation);
+    fn update(&mut self, new: &dyn Widget) -> Result<(), TypeMismatch> {
+        let Self { orientation } = new.downcast_ref::<Self>().ok_or(TypeMismatch)?;
+        self.orientation.reconcile(*orientation);
         Ok(())
     }
 

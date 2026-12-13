@@ -15,8 +15,8 @@ impl Tree {
     /// Brings the part of the tree below `start` up to date with the current state of `start`.
     ///
     /// A non-atomic widget is rendered, and the output is reconciled
-    /// with its rendered successor. For an atomic widget, its children are moved out of it
-    /// and reconciled with its child widgets. Then the same is done for each successor.
+    /// with its rendered successor. For an atomic widget, its child widgets are reconciled
+    /// with the children stored in it. Then the same is done for each successor.
     ///
     /// If `render` of a widget fails, the error is logged as a warning,
     /// and the widgets derived from that widget are left unchanged.
@@ -37,7 +37,7 @@ impl Tree {
                     match node.widget.render(&mut RenderContext::new()) {
                         Ok(output) => {
                             let rendered =
-                                self.reconcile_rendered_with(id, child_depth, old_id, output)?;
+                                self.reconcile_rendered_with(id, child_depth, old_id, &output)?;
                             pending.push(rendered);
                         }
                         Err(error) => {
@@ -48,9 +48,9 @@ impl Tree {
                 }
                 Successors::Children(children) => {
                     let old_children = mem::take(children);
-                    let new_children = node.widget.take_children().unwrap_or_default();
+                    let new_children = node.widget.children().unwrap_or_default();
                     let children =
-                        self.reconcile_children_with(id, child_depth, old_children, new_children)?;
+                        self.reconcile_children_with(id, child_depth, old_children, &new_children)?;
                     // Reversed, so that the children are expanded in the order of their keys.
                     pending.extend(children.values().rev());
                 }

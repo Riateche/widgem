@@ -3,7 +3,7 @@ use {
         children::Children,
         key::Key,
         render_context::RenderContext,
-        widget::{Widget, WidgetBox},
+        widget::{TypeMismatch, Widget, WidgetArc, WidgetBox},
     },
     anyhow::bail,
 };
@@ -24,13 +24,9 @@ impl WidgetVec {
     }
 
     /// Adds a child. Returns an error if a child with this key already exists.
-    pub fn with_child(mut self, key: impl Into<Key>, widget: WidgetBox) -> anyhow::Result<Self> {
+    pub fn with_child(mut self, key: impl Into<Key>, widget: WidgetArc) -> anyhow::Result<Self> {
         self.children.add(key, widget)?;
         Ok(self)
-    }
-
-    pub fn children(&self) -> &Children {
-        &self.children
     }
 }
 
@@ -39,13 +35,13 @@ impl Widget for WidgetVec {
         false
     }
 
-    fn render(&self, _ctx: &mut RenderContext<'_>) -> anyhow::Result<WidgetBox> {
+    fn render(&self, _ctx: &mut RenderContext<'_>) -> anyhow::Result<WidgetArc> {
         bail!("WidgetVec is an atomic widget and cannot be rendered")
     }
 
-    fn update(&mut self, new: WidgetBox) -> Result<(), WidgetBox> {
-        let Self { children } = *new.downcast::<Self>()?;
-        self.children = children;
+    fn update(&mut self, new: &dyn Widget) -> Result<(), TypeMismatch> {
+        let Self { children } = new.downcast_ref::<Self>().ok_or(TypeMismatch)?;
+        self.children = children.clone();
         Ok(())
     }
 
@@ -53,7 +49,7 @@ impl Widget for WidgetVec {
         self.clone().boxed()
     }
 
-    fn take_children(&mut self) -> Option<Children> {
-        Some(self.children.take())
+    fn children(&self) -> Option<Children> {
+        Some(self.children.clone())
     }
 }

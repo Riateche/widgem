@@ -4,7 +4,7 @@ use {
     crate::declarative::{
         property::Property,
         render_context::RenderContext,
-        widget::{Widget, WidgetBox},
+        widget::{TypeMismatch, Widget, WidgetArc, WidgetBox},
         widgets::{Layout, Text},
     },
     anyhow::bail,
@@ -16,23 +16,23 @@ use {
 /// a widget whose render output changes over time.
 #[derive(Debug, Clone)]
 pub struct Proxy {
-    pub content: WidgetBox,
+    pub content: WidgetArc,
 }
 
 impl Proxy {
-    pub fn new(content: WidgetBox) -> Self {
+    pub fn new(content: WidgetArc) -> Self {
         Self { content }
     }
 }
 
 impl Widget for Proxy {
-    fn render(&self, _ctx: &mut RenderContext<'_>) -> anyhow::Result<WidgetBox> {
+    fn render(&self, _ctx: &mut RenderContext<'_>) -> anyhow::Result<WidgetArc> {
         Ok(self.content.clone())
     }
 
-    fn update(&mut self, new: WidgetBox) -> Result<(), WidgetBox> {
-        let Self { content } = *new.downcast::<Self>()?;
-        self.content = content;
+    fn update(&mut self, new: &dyn Widget) -> Result<(), TypeMismatch> {
+        let Self { content } = new.downcast_ref::<Self>().ok_or(TypeMismatch)?;
+        self.content = content.clone();
         Ok(())
     }
 
@@ -67,24 +67,24 @@ impl Label {
 }
 
 impl Widget for Label {
-    fn render(&self, _ctx: &mut RenderContext<'_>) -> anyhow::Result<WidgetBox> {
+    fn render(&self, _ctx: &mut RenderContext<'_>) -> anyhow::Result<WidgetArc> {
         let text = format!(
             "{} clicks={} highlighted={}",
             self.text,
             self.clicks,
             self.highlighted.get()
         );
-        Ok(Text::new(text).boxed())
+        Ok(Text::new(text).arc())
     }
 
-    fn update(&mut self, new: WidgetBox) -> Result<(), WidgetBox> {
+    fn update(&mut self, new: &dyn Widget) -> Result<(), TypeMismatch> {
         let Self {
             text,
             highlighted,
             clicks: _,
-        } = *new.downcast::<Self>()?;
-        self.text = text;
-        self.highlighted.reconcile(highlighted);
+        } = new.downcast_ref::<Self>().ok_or(TypeMismatch)?;
+        self.text.clone_from(text);
+        self.highlighted.reconcile(*highlighted);
         Ok(())
     }
 
@@ -107,18 +107,18 @@ impl Nest {
 }
 
 impl Widget for Nest {
-    fn render(&self, _ctx: &mut RenderContext<'_>) -> anyhow::Result<WidgetBox> {
+    fn render(&self, _ctx: &mut RenderContext<'_>) -> anyhow::Result<WidgetArc> {
         let Some(next_depth) = self.depth.checked_sub(1) else {
-            return Ok(Text::new("leaf").boxed());
+            return Ok(Text::new("leaf").arc());
         };
         Ok(Layout::new()
-            .with_child("next", Nest::new(next_depth).boxed())?
-            .boxed())
+            .with_child("next", Nest::new(next_depth).arc())?
+            .arc())
     }
 
-    fn update(&mut self, new: WidgetBox) -> Result<(), WidgetBox> {
-        let Self { depth } = *new.downcast::<Self>()?;
-        self.depth = depth;
+    fn update(&mut self, new: &dyn Widget) -> Result<(), TypeMismatch> {
+        let Self { depth } = new.downcast_ref::<Self>().ok_or(TypeMismatch)?;
+        self.depth = *depth;
         Ok(())
     }
 
@@ -132,15 +132,15 @@ impl Widget for Nest {
 pub struct Broken;
 
 impl Widget for Broken {
-    fn render(&self, _ctx: &mut RenderContext<'_>) -> anyhow::Result<WidgetBox> {
+    fn render(&self, _ctx: &mut RenderContext<'_>) -> anyhow::Result<WidgetArc> {
         Ok(Layout::new()
-            .with_child("a", Text::new("first").boxed())?
-            .with_child("a", Text::new("second").boxed())?
-            .boxed())
+            .with_child("a", Text::new("first").arc())?
+            .with_child("a", Text::new("second").arc())?
+            .arc())
     }
 
-    fn update(&mut self, new: WidgetBox) -> Result<(), WidgetBox> {
-        new.downcast::<Self>()?;
+    fn update(&mut self, new: &dyn Widget) -> Result<(), TypeMismatch> {
+        new.downcast_ref::<Self>().ok_or(TypeMismatch)?;
         Ok(())
     }
 
@@ -174,15 +174,15 @@ impl Flaky {
 }
 
 impl Widget for Flaky {
-    fn render(&self, _ctx: &mut RenderContext<'_>) -> anyhow::Result<WidgetBox> {
+    fn render(&self, _ctx: &mut RenderContext<'_>) -> anyhow::Result<WidgetArc> {
         if self.fail {
             bail!("cannot render {:?}", self.text);
         }
-        Ok(Text::new(&self.text).boxed())
+        Ok(Text::new(&self.text).arc())
     }
 
-    fn update(&mut self, new: WidgetBox) -> Result<(), WidgetBox> {
-        *self = *new.downcast::<Self>()?;
+    fn update(&mut self, new: &dyn Widget) -> Result<(), TypeMismatch> {
+        self.clone_from(new.downcast_ref::<Self>().ok_or(TypeMismatch)?);
         Ok(())
     }
 

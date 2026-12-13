@@ -8,10 +8,10 @@ use {
 
 fn sample() -> Children {
     let mut children = Children::new();
-    children.add("b", Text::new("first").boxed()).unwrap();
-    children.add("a", Image::new("second.png").boxed()).unwrap();
+    children.add("b", Text::new("first").arc()).unwrap();
+    children.add("a", Image::new("second.png").arc()).unwrap();
     children
-        .add(String::from("c"), Text::new("third").boxed())
+        .add(String::from("c"), Text::new("third").arc())
         .unwrap();
     children
 }
@@ -75,9 +75,9 @@ fn contains_key() {
 #[test]
 fn add_rejects_duplicate_key() {
     let mut children = Children::new();
-    children.add("a", Text::new("first").boxed()).unwrap();
-    children.add("b", Text::new("other").boxed()).unwrap();
-    let error = children.add("a", Text::new("second").boxed()).unwrap_err();
+    children.add("a", Text::new("first").arc()).unwrap();
+    children.add("b", Text::new("other").arc()).unwrap();
+    let error = children.add("a", Text::new("second").arc()).unwrap_err();
     assert_eq!(error.to_string(), r#"duplicate child key "a""#);
 
     // The existing children are unchanged.
@@ -87,35 +87,37 @@ fn add_rejects_duplicate_key() {
 }
 
 #[test]
-fn key_can_be_reused_after_take() {
-    let mut children = sample();
-    let _taken = children.take();
-    assert!(!children.contains_key(&Key::new("a")));
-    children.add("a", Text::new("again").boxed()).unwrap();
-    assert_eq!(keys(&children), ["a"]);
+fn clone_shares_storage_until_modified() {
+    let original = sample();
+    let mut copy = original.clone();
+    assert!(copy.ptr_eq(&original));
+
+    // Adding a child copies the storage; the original is not affected.
+    copy.add("d", Text::new("fourth").arc()).unwrap();
+    assert!(!copy.ptr_eq(&original));
+    assert_eq!(keys(&copy), ["a", "b", "c", "d"]);
+    assert_eq!(keys(&original), ["a", "b", "c"]);
 }
 
 #[test]
-fn take_leaves_empty() {
-    let mut children = sample();
-    let taken = children.take();
-    assert!(children.is_empty());
-    assert_eq!(keys(&taken), ["a", "b", "c"]);
+fn rejected_child_does_not_affect_clones() {
+    let original = sample();
+    let mut copy = original.clone();
+    copy.add("a", Text::new("duplicate").arc()).unwrap_err();
+    assert_eq!(keys(&copy), ["a", "b", "c"]);
+    assert_eq!(keys(&original), ["a", "b", "c"]);
 }
 
 #[test]
-fn into_iter_yields_owned_pairs() {
-    let pairs: Vec<(Key, WidgetBox)> = sample().into_iter().collect();
-    assert_eq!(pairs.len(), 3);
-    assert_eq!(pairs[2].0.as_str(), "c");
-    assert!(pairs[2].1.is::<Text>());
+fn separate_values_do_not_share_storage() {
+    assert!(!sample().ptr_eq(&sample()));
 }
 
 #[test]
 fn clone_is_independent() {
     let mut original = sample();
     let copy = original.clone();
-    original.add("d", Text::new("fourth").boxed()).unwrap();
+    original.add("d", Text::new("fourth").arc()).unwrap();
     assert_eq!(original.len(), 4);
     assert_eq!(keys(&copy), ["a", "b", "c"]);
     assert!(!copy.contains_key(&Key::new("d")));
@@ -125,8 +127,8 @@ fn clone_is_independent() {
 fn debug() {
     assert_eq!(format!("{:?}", Children::new()), "{}");
     let mut children = Children::new();
-    children.add("b", Text::new("first").boxed()).unwrap();
-    children.add("a", Text::new("second").boxed()).unwrap();
+    children.add("b", Text::new("first").arc()).unwrap();
+    children.add("a", Text::new("second").arc()).unwrap();
     assert_eq!(
         format!("{children:?}"),
         r#"{"a": Text { text: "second" }, "b": Text { text: "first" }}"#

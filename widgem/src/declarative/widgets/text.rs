@@ -1,7 +1,7 @@
 use {
     crate::declarative::{
         render_context::RenderContext,
-        widget::{Widget, WidgetBox},
+        widget::{TypeMismatch, Widget, WidgetArc, WidgetBox},
     },
     anyhow::bail,
 };
@@ -30,13 +30,13 @@ impl Widget for Text {
         false
     }
 
-    fn render(&self, _ctx: &mut RenderContext<'_>) -> anyhow::Result<WidgetBox> {
+    fn render(&self, _ctx: &mut RenderContext<'_>) -> anyhow::Result<WidgetArc> {
         bail!("Text is an atomic widget and cannot be rendered")
     }
 
-    fn update(&mut self, new: WidgetBox) -> Result<(), WidgetBox> {
-        let Self { text } = *new.downcast::<Self>()?;
-        self.text = text;
+    fn update(&mut self, new: &dyn Widget) -> Result<(), TypeMismatch> {
+        let Self { text } = new.downcast_ref::<Self>().ok_or(TypeMismatch)?;
+        self.text.clone_from(text);
         Ok(())
     }
 

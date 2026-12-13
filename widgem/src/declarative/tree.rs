@@ -9,7 +9,7 @@ use {
     crate::declarative::{
         children::Children,
         key::{Key, KeyPath, KeyPathSegment},
-        widget::{Widget, WidgetBox},
+        widget::{TypeMismatch, Widget, WidgetArc, WidgetBox},
         widgets::WidgetVec,
     },
     anyhow::{bail, Context},
@@ -250,7 +250,7 @@ impl Tree {
     pub fn reconcile_rendered(
         &mut self,
         parent: WidgetId,
-        new_widget: WidgetBox,
+        new_widget: &WidgetArc,
     ) -> anyhow::Result<WidgetId> {
         let parent_node = self.node_mut(parent)?;
         let child_depth = parent_node.depth + 1;
@@ -268,7 +268,7 @@ impl Tree {
         parent: WidgetId,
         child_depth: usize,
         old_id: Option<WidgetId>,
-        new_widget: WidgetBox,
+        new_widget: &WidgetArc,
     ) -> anyhow::Result<WidgetId> {
         let id = if let Some(old_id) = old_id {
             self.reconcile_node(old_id, new_widget)?
@@ -276,7 +276,7 @@ impl Tree {
             let id = self.allocate_id();
             self.insert_node(
                 id,
-                new_widget,
+                new_widget.clone_box(),
                 Some((parent, KeyPathSegment::Render)),
                 child_depth,
             );
@@ -288,8 +288,7 @@ impl Tree {
         Ok(id)
     }
 
-    /// Moves the children out of the widget of `parent` and reconciles
-    /// its child widgets with them.
+    /// Reconciles the child widgets of `parent` with the children stored in its widget.
     ///
     /// For each key, an existing child of the same type is updated and keeps its id.
     /// An existing child of another type is replaced, losing its subtree.
@@ -304,38 +303,50 @@ impl Tree {
         let parent_node = self.node_mut(parent)?;
         let child_depth = parent_node.depth + 1;
         let old_children = mem::take(parent_node.children_mut()?);
-        let new_children = parent_node.widget.take_children().unwrap_or_default();
-        self.reconcile_children_with(parent, child_depth, old_children, new_children)
+        let new_children = parent_node.widget.children().unwrap_or_default();
+        self.reconcile_children_with(parent, child_depth, old_children, &new_children)
     }
 
-    /// Implementation of `reconcile_children` for children that were already
-    /// moved out of `parent`.
+    /// Implementation of `reconcile_children` that doesn't fetch `parent` at the start.
     ///
     /// `child_depth` is the depth of the successors of `parent`; `old_children`
     /// are the child widgets taken from its node; `new_children` are the children
-    /// taken from its widget. `parent` must be atomic.
+    /// of its widget. `parent` must be atomic.
     fn reconcile_children_with(
         &mut self,
         parent: WidgetId,
         child_depth: usize,
-        mut old_children: BTreeMap<Key, WidgetId>,
-        new_children: Children,
+        old_children: BTreeMap<Key, WidgetId>,
+        new_children: &Children,
     ) -> anyhow::Result<&BTreeMap<Key, WidgetId>> {
+        // Both collections are ordered by key, so they are processed in a single merge pass.
+        let mut old_children = old_children.into_iter().peekable();
         let mut children = BTreeMap::new();
         for (key, new_widget) in new_children {
-            let id = match old_children.remove(&key) {
-                Some(old_id) => self.reconcile_node(old_id, new_widget)?,
+            let mut matching = None;
+            while let Some((old_key, old_id)) = old_children.next_if(|(old_key, _)| old_key <= key)
+            {
+                if old_key == *key {
+                    matching = Some((old_key, old_id));
+                } else {
+                    // This key is not present in `new_children`.
+                    self.delete_subtree(old_id);
+                }
+            }
+            let (key, id) = match matching {
+                Some((old_key, old_id)) => (old_key, self.reconcile_node(old_id, new_widget)?),
                 None => {
                     let id = self.allocate_id();
                     let segment = KeyPathSegment::Key(key.clone());
+                    let new_widget = new_widget.clone_box();
                     self.insert_node(id, new_widget, Some((parent, segment)), child_depth);
-                    id
+                    (key.clone(), id)
                 }
             };
             children.insert(key, id);
         }
-        for id in old_children.into_values() {
-            self.delete_subtree(id);
+        for (_, old_id) in old_children {
+            self.delete_subtree(old_id);
         }
         let parent_node_children = self.node_mut(parent)?.children_mut()?;
         *parent_node_children = children;
@@ -524,20 +535,22 @@ impl Tree {
     /// Updates the widget `existing` from the newly rendered widget `new`.
     ///
     /// If `new` has a different type, `existing` is deleted together with its subtree,
-    /// and a node containing `new` is created in its place (without registering it
+    /// and a node containing a copy of `new` is created in its place (without registering it
     /// in the parent). Returns the id of the resulting node.
-    fn reconcile_node(&mut self, existing: WidgetId, new: WidgetBox) -> anyhow::Result<WidgetId> {
+    fn reconcile_node(&mut self, existing: WidgetId, new: &WidgetArc) -> anyhow::Result<WidgetId> {
         let hash_map::Entry::Occupied(mut entry) = self.nodes.entry(existing) else {
             bail!("widget {existing} not found");
         };
-        let Err(new) = entry.get_mut().widget.update(new) else {
-            return Ok(existing);
-        };
-        let old_node = entry.remove();
-        self.delete_successors(old_node.successors);
-        let id = self.allocate_id();
-        self.insert_node(id, new, old_node.parent, old_node.depth);
-        Ok(id)
+        match entry.get_mut().widget.update(&**new) {
+            Ok(()) => Ok(existing),
+            Err(TypeMismatch) => {
+                let old_node = entry.remove();
+                self.delete_successors(old_node.successors);
+                let id = self.allocate_id();
+                self.insert_node(id, new.clone_box(), old_node.parent, old_node.depth);
+                Ok(id)
+            }
+        }
     }
 
     /// Deletes a node and all its successors without unregistering it from its parent.

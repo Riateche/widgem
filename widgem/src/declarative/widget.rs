@@ -1,11 +1,13 @@
-//! The `Widget` trait and the type-erased widget container.
+//! The `Widget` trait and the type-erased widget containers.
 
 use {
     crate::declarative::{children::Children, render_context::RenderContext},
     std::{
         any::Any,
-        fmt::{self, Debug},
+        error::Error,
+        fmt::{self, Debug, Display},
         ops::{Deref, DerefMut},
+        sync::Arc,
     },
 };
 
@@ -15,9 +17,10 @@ mod tests;
 /// A piece of UI: a struct containing properties and internal state.
 ///
 /// Widget values are created using the builder pattern and returned from `render` functions.
-/// Such values are ephemeral: they are used to create or update persistent widgets
-/// that have the same type.
-pub trait Widget: Any + Debug {
+/// Such *rendered* values are immutable and shared (see `WidgetArc`). They are used
+/// to create or update *persistent* widgets of the same type (see `WidgetBox`),
+/// which keep their state and can be changed in response to events.
+pub trait Widget: Any + Debug + Send + Sync {
     /// Returns `false` for atomic widgets, i.e. widgets that are not expanded any further.
     ///
     /// The result may only depend on the type of the widget: it must be the same
@@ -36,75 +39,80 @@ pub trait Widget: Any + Debug {
     /// previously derived from this widget are left unchanged.
     ///
     /// Atomic widgets are never rendered; their implementation returns an error.
-    fn render(&self, ctx: &mut RenderContext<'_>) -> anyhow::Result<WidgetBox>;
+    fn render(&self, ctx: &mut RenderContext<'_>) -> anyhow::Result<WidgetArc>;
 
     /// Updates this persistent widget from a newly rendered widget.
     ///
     /// Required properties are overwritten, optional properties are reconciled,
     /// internal state is retained.
     ///
-    /// If `new` has a different type, it is returned back as an error and `self` is unchanged.
-    fn update(&mut self, new: WidgetBox) -> Result<(), WidgetBox>;
+    /// If `new` has a different type, an error is returned and `self` is unchanged.
+    fn update(&mut self, new: &dyn Widget) -> Result<(), TypeMismatch>;
 
-    /// Returns a copy of this widget.
+    /// Returns a new persistent widget that is a copy of this widget.
     fn clone_box(&self) -> WidgetBox;
 
-    /// Moves the children out of this widget, leaving it without children.
+    /// Returns a copy of the children of this widget.
     ///
     /// Only atomic widgets that can have children return `Some`
-    /// (even if there are currently no children). The render pass uses it to turn
-    /// the children of a persistent widget into separate persistent widgets.
-    fn take_children(&mut self) -> Option<Children> {
+    /// (even if there are currently no children). The render pass creates
+    /// or updates a separate persistent widget for each of the children.
+    fn children(&self) -> Option<Children> {
         None
     }
 
-    /// Erases the type of the widget.
+    /// Erases the type of the widget, producing a persistent, mutable widget.
     fn boxed(self) -> WidgetBox
     where
         Self: Sized,
     {
         WidgetBox(Box::new(self))
     }
+
+    /// Erases the type of the widget, producing a rendered, immutable widget.
+    fn arc(self) -> WidgetArc
+    where
+        Self: Sized,
+    {
+        WidgetArc(Arc::new(self))
+    }
 }
 
-/// A widget of any type.
-pub struct WidgetBox(Box<dyn Widget>);
-
-impl WidgetBox {
-    /// Returns `true` if the contained widget has type `W`.
+impl dyn Widget {
+    /// Returns `true` if the widget has type `W`.
     pub fn is<W: Widget>(&self) -> bool {
-        self.as_any().is::<W>()
+        let any: &dyn Any = self;
+        any.is::<W>()
     }
 
     pub fn downcast_ref<W: Widget>(&self) -> Option<&W> {
-        self.as_any().downcast_ref()
+        let any: &dyn Any = self;
+        any.downcast_ref()
     }
 
     pub fn downcast_mut<W: Widget>(&mut self) -> Option<&mut W> {
-        let any: &mut dyn Any = &mut *self.0;
+        let any: &mut dyn Any = self;
         any.downcast_mut()
     }
+}
 
-    /// Extracts the contained widget if it has type `W`. Otherwise, returns `self` back.
-    pub fn downcast<W: Widget>(self) -> Result<Box<W>, WidgetBox> {
-        if !self.is::<W>() {
-            return Err(self);
-        }
-        let any: Box<dyn Any> = self.0;
-        match any.downcast() {
-            Ok(widget) => Ok(widget),
-            // A failed `Box<dyn Any>::downcast` cannot be turned back into a `WidgetBox`,
-            // so the type is checked beforehand.
-            Err(_) => unreachable!("widget type was checked"),
-        }
-    }
+/// Error of `Widget::update`: the new widget has a different type.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TypeMismatch;
 
-    // Note: calling `type_id()` or `is()` directly on a `Box` would inspect the box itself,
-    // so always go through an explicit `&dyn Any`.
-    fn as_any(&self) -> &dyn Any {
-        &*self.0
+impl Display for TypeMismatch {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("widget type mismatch")
     }
 }
+
+impl Error for TypeMismatch {}
+
+/// A persistent widget of any type: owned and mutable.
+///
+/// This is how widgets are stored in the persistent tree.
+/// Cloning creates an independent copy of the widget.
+pub struct WidgetBox(Box<dyn Widget>);
 
 impl Deref for WidgetBox {
     type Target = dyn Widget;
@@ -127,6 +135,35 @@ impl Clone for WidgetBox {
 }
 
 impl Debug for WidgetBox {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+/// A rendered widget of any type: shared and immutable.
+///
+/// This is what `Widget::render` returns and what container widgets store as their children.
+/// Cloning is cheap: the copies refer to the same widget.
+#[derive(Clone)]
+pub struct WidgetArc(Arc<dyn Widget>);
+
+impl WidgetArc {
+    /// Returns `true` if `self` and `other` refer to the same widget,
+    /// i.e. one of them is a clone of the other.
+    pub fn ptr_eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl Deref for WidgetArc {
+    type Target = dyn Widget;
+
+    fn deref(&self) -> &Self::Target {
+        &*self.0
+    }
+}
+
+impl Debug for WidgetArc {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         self.0.fmt(f)
     }

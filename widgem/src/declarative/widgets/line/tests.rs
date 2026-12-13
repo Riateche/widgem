@@ -28,7 +28,7 @@ fn is_atomic() {
 #[test]
 fn update_takes_specified_orientation() {
     let mut line = Line::new();
-    line.update(Line::new().with_orientation(Orientation::Vertical).boxed())
+    line.update(&Line::new().with_orientation(Orientation::Vertical))
         .unwrap();
     assert_eq!(line.orientation(), Orientation::Vertical);
     assert!(line.orientation.is_specified());
@@ -37,7 +37,7 @@ fn update_takes_specified_orientation() {
 #[test]
 fn update_resets_orientation_that_is_no_longer_specified() {
     let mut line = Line::new().with_orientation(Orientation::Vertical);
-    line.update(Line::new().boxed()).unwrap();
+    line.update(&Line::new()).unwrap();
     assert_eq!(line.orientation(), Orientation::Horizontal);
     assert!(!line.orientation.is_specified());
 }
@@ -46,7 +46,7 @@ fn update_resets_orientation_that_is_no_longer_specified() {
 fn update_retains_unspecified_orientation() {
     let mut line = Line::new();
     assert!(line.orientation.set_if_unspecified(Orientation::Vertical));
-    line.update(Line::new().boxed()).unwrap();
+    line.update(&Line::new()).unwrap();
     assert_eq!(line.orientation(), Orientation::Vertical);
     assert!(!line.orientation.is_specified());
 }
@@ -54,9 +54,8 @@ fn update_retains_unspecified_orientation() {
 #[test]
 fn update_rejects_other_type() {
     let mut line = Line::new().with_orientation(Orientation::Vertical);
-    let rejected = line.update(Text::new("text").boxed()).unwrap_err();
+    assert_eq!(line.update(&Text::new("text")), Err(TypeMismatch));
     assert_eq!(line.orientation(), Orientation::Vertical);
-    assert_eq!(rejected.downcast_ref::<Text>().unwrap().text(), "text");
 }
 
 #[test]

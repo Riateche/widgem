@@ -4,7 +4,7 @@ use {
         key::Key,
         property::Property,
         render_context::RenderContext,
-        widget::{Widget, WidgetBox},
+        widget::{TypeMismatch, Widget, WidgetArc, WidgetBox},
     },
     anyhow::bail,
 };
@@ -44,7 +44,7 @@ impl Layout {
     }
 
     /// Adds a child. Returns an error if a child with this key already exists.
-    pub fn with_child(mut self, key: impl Into<Key>, widget: WidgetBox) -> anyhow::Result<Self> {
+    pub fn with_child(mut self, key: impl Into<Key>, widget: WidgetArc) -> anyhow::Result<Self> {
         self.children.add(key, widget)?;
         Ok(self)
     }
@@ -56,10 +56,6 @@ impl Layout {
     pub fn padding(&self) -> u32 {
         *self.padding.get()
     }
-
-    pub fn children(&self) -> &Children {
-        &self.children
-    }
 }
 
 impl Widget for Layout {
@@ -67,19 +63,19 @@ impl Widget for Layout {
         false
     }
 
-    fn render(&self, _ctx: &mut RenderContext<'_>) -> anyhow::Result<WidgetBox> {
+    fn render(&self, _ctx: &mut RenderContext<'_>) -> anyhow::Result<WidgetArc> {
         bail!("Layout is an atomic widget and cannot be rendered")
     }
 
-    fn update(&mut self, new: WidgetBox) -> Result<(), WidgetBox> {
+    fn update(&mut self, new: &dyn Widget) -> Result<(), TypeMismatch> {
         let Self {
             direction,
             padding,
             children,
-        } = *new.downcast::<Self>()?;
-        self.direction.reconcile(direction);
-        self.padding.reconcile(padding);
-        self.children = children;
+        } = new.downcast_ref::<Self>().ok_or(TypeMismatch)?;
+        self.direction.reconcile(*direction);
+        self.padding.reconcile(*padding);
+        self.children = children.clone();
         Ok(())
     }
 
@@ -87,7 +83,7 @@ impl Widget for Layout {
         self.clone().boxed()
     }
 
-    fn take_children(&mut self) -> Option<Children> {
-        Some(self.children.take())
+    fn children(&self) -> Option<Children> {
+        Some(self.children.clone())
     }
 }
