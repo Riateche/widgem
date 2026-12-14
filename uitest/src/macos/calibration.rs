@@ -9,7 +9,8 @@ use {
     serde::{Deserialize, Serialize},
     std::{
         cmp::min,
-        collections::HashMap,
+        collections::{BTreeMap, HashMap},
+        env,
         io::ErrorKind,
         num::NonZeroU32,
         path::PathBuf,
@@ -323,12 +324,15 @@ fn analyze_axis(image: &RgbaImage, axis: Axis) -> anyhow::Result<AxisCalibration
         }
         trace!("line_index={line_index} greens={reds_or_greens:?} blues={blues:?}",);
     }
-    let skip = line_index_diffs
+    let mut votes = BTreeMap::<i32, u32>::new();
+    for skip in line_index_diffs.iter().flatten() {
+        *votes.entry(*skip).or_default() += 1;
+    }
+    let skip = *votes
         .iter()
-        .copied()
-        .flatten()
-        .max()
-        .context("no pixels found")?;
+        .max_by_key(|(_, count)| *count)
+        .context("no pixels found")?
+        .0;
     if skip < 0 {
         bail!("unexpected negative skip={skip}");
     }
@@ -409,12 +413,20 @@ pub fn adjust_image(ctx: &Context, mut image: RgbaImage) -> anyhow::Result<RgbaI
     Ok(image)
 }
 
+fn config_dir() -> anyhow::Result<PathBuf> {
+    if let Ok(value) = env::var("WIDGEM_CALIBRATION_DIR") {
+        Ok(value.into())
+    } else {
+        dirs::config_dir().context("could not determine config dif path")
+    }
+}
+
 fn calibration_json_path() -> anyhow::Result<PathBuf> {
-    let config_dir = dirs::config_dir().context("could not determine config dif path")?;
+    let config_dir = config_dir().context("could not determine config dif path")?;
     Ok(config_dir.join("uitest_calibration_v1.json"))
 }
 
 fn calibration_png_path() -> anyhow::Result<PathBuf> {
-    let config_dir = dirs::config_dir().context("could not determine config dif path")?;
+    let config_dir = config_dir().context("could not determine config dif path")?;
     Ok(config_dir.join("uitest_calibration_v1.png"))
 }
