@@ -2,6 +2,10 @@
 
 # Build widgem_builder and widgem_xfce images.
 # Start widgem_xfce container.
+#
+# Variables:
+# DOCKER_SHARE (optional): if set, this directory is mounted as /app
+#     instead of the repo directory.
 
 set -ex -o pipefail
 
@@ -20,11 +24,15 @@ fi
 # with password "1".
 docker build --file tests/scripts/xfce.Dockerfile --tag widgem_xfce tests/scripts
 
+# Host directory that is mounted as /app in containers.
+APP_DIR="${DOCKER_SHARE:-$PWD}"
+mkdir -p "$APP_DIR"
+
 docker rm --force widgem_xfce || true
 # Run widgem_xfce in background.
 docker run --detach \
     --name widgem_xfce \
-    --mount "type=bind,source=$PWD,target=/app" \
+    --mount "type=bind,source=$APP_DIR,target=/app" \
     --publish 25901:5901 \
     widgem_xfce \
     sleep infinity
