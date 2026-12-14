@@ -3,7 +3,7 @@ use {
     quote::quote,
     syn::{
         parse_macro_input, parse_quote, spanned::Spanned, FnArg, Ident, ImplItem, ItemFn, ItemImpl,
-        Pat, ReturnType, Visibility,
+        Pat, ReceiverKind, ReturnType, Visibility,
     },
 };
 
@@ -73,7 +73,7 @@ fn is_ref_mut_self(arg: &FnArg) -> bool {
     let FnArg::Receiver(arg) = arg else {
         return false;
     };
-    arg.reference.is_some() && arg.mutability.is_some()
+    matches!(arg.kind, ReceiverKind::Reference(_, _, Some(_)))
 }
 
 #[proc_macro_attribute]
@@ -84,7 +84,9 @@ pub fn test(_attr: TokenStream, item: TokenStream) -> TokenStream {
     let register_ident = Ident::new(&format!("__register_{}", ident), ident.span());
 
     let q = quote! {
-        #[::widgem_tester::__ctor::ctor(crate_path = ::widgem_tester::__ctor)]
+        // Safety: `add_test()` doesn't do anything that's
+        // problematic before `main`.
+        #[::widgem_tester::__ctor::ctor(unsafe, crate_path = ::widgem_tester::__ctor)]
         fn #register_ident() {
             ::widgem_tester::add_test(
                 ::widgem_tester::test_name_from_module_path(module_path!(), #ident_str),

@@ -1,6 +1,6 @@
 use {
     crate::{child_key::ChildKey, RawWidgetId},
-    accesskit::{Node, NodeId, Role, Tree, TreeUpdate},
+    accesskit::{Node, NodeId, Role, TreeId, TreeInfo, TreeUpdate},
     derivative::Derivative,
     std::collections::{hash_map::Entry, HashMap, HashSet},
     tracing::{error, warn},
@@ -208,7 +208,8 @@ impl AccessibilityNodes {
         TreeUpdate {
             nodes: vec![(self.root, root_node)],
             // TODO: set Tree properties?
-            tree: Some(Tree::new(self.root)),
+            tree: Some(TreeInfo::new(self.root)),
+            tree_id: TreeId::ROOT,
             focus: self.root,
         }
     }
@@ -217,7 +218,8 @@ impl AccessibilityNodes {
         TreeUpdate {
             nodes: Vec::new(),
             // TODO: set Tree properties?
-            tree: Some(Tree::new(self.root)),
+            tree: Some(TreeInfo::new(self.root)),
+            tree_id: TreeId::ROOT,
             // TODO: this can fail if adapter doesn't have the focused node yet
             focus: self.safe_focus(),
         }
@@ -237,7 +239,8 @@ impl AccessibilityNodes {
         TreeUpdate {
             nodes,
             // TODO: set Tree properties?
-            tree: Some(Tree::new(self.root)),
+            tree: Some(TreeInfo::new(self.root)),
+            tree_id: TreeId::ROOT,
             focus: self.safe_focus(),
         }
     }

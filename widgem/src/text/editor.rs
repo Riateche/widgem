@@ -362,12 +362,12 @@ impl<'buffer> Edit<'buffer> for Editor<'buffer> {
 
                 // Re-add part of line after selection
                 if let Some(after) = after_opt {
-                    buffer.lines[start.line].append(after);
+                    buffer.lines[start.line].append(&after);
                 }
 
                 // Re-add valid parts of end line
                 if let Some(end_line) = end_line_opt {
-                    buffer.lines[start.line].append(end_line);
+                    buffer.lines[start.line].append(&end_line);
                 }
             }
 
@@ -445,7 +445,7 @@ impl<'buffer> Edit<'buffer> for Editor<'buffer> {
                 let mut these_attrs = final_attrs.split_off(data_line.len());
                 remaining_split_len -= data_line.len();
                 core::mem::swap(&mut these_attrs, &mut final_attrs);
-                line.append(BufferLine::new(
+                line.append(&BufferLine::new(
                     data_line
                         .strip_suffix(char::is_control)
                         .unwrap_or(data_line),
@@ -466,11 +466,11 @@ impl<'buffer> Edit<'buffer> for Editor<'buffer> {
                     final_attrs.split_off(remaining_split_len),
                     Shaping::Advanced,
                 );
-                tmp.append(after);
+                tmp.append(&after);
                 buffer.lines.insert(insert_line, tmp);
                 cursor.line += 1;
             } else {
-                line.append(after);
+                line.append(&after);
             }
             for data_line in lines_iter.rev() {
                 remaining_split_len -= data_line.len();
@@ -1018,7 +1018,7 @@ impl<'buffer> Edit<'buffer> for Editor<'buffer> {
                     if let Some(range) = preedit_range(line) {
                         let end = line.split_off(range.end);
                         line.split_off(range.start);
-                        line.append(end);
+                        line.append(&end);
                         self_cursor.index = range.start;
                     }
                 });

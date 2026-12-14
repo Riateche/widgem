@@ -516,11 +516,11 @@ impl<'a> WindowHandler<'a> {
     }
 
     pub fn handle_accessibility_request(&mut self, request: ActionRequest) {
-        if request.target == self.window.root_accessibility_node_id() {
+        if request.target_node == self.window.root_accessibility_node_id() {
             warn!("cannot dispatch accessibility request to virtual root: {request:?}");
             return;
         }
-        if let Ok(widget) = get_widget_by_id_mut(self.root_widget, request.target.into()) {
+        if let Ok(widget) = get_widget_by_id_mut(self.root_widget, request.target_node.into()) {
             let accepted = widget.dispatch(
                 AccessibilityActionEvent {
                     action: request.action,
