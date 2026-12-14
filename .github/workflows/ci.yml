@@ -39,7 +39,7 @@ jobs:
             ./tests/scripts/run_tests_in_docker.sh
           else
             if [[ $RUNNER_OS == "macOS" ]]; then
-              cargo run --locked --bin fix_macos_ci
+              #cargo run --locked --bin fix_macos_ci
               cargo run --locked --bin widgem_tests -- calibrate
             fi
             cargo run --locked --bin widgem_tests -- test
