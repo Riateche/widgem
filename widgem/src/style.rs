@@ -98,14 +98,14 @@ type CacheKey = (StyleSelector, OrderedFloat<f32>, TypeId);
 
 #[derive(Debug, Clone)]
 pub struct Style {
-    pub css: Rc<StyleSheet<'static, 'static>>,
+    pub css: Rc<StyleSheet<'static>>,
     pub source: Rc<StyleSource>,
 
     cache: Rc<RefCell<HashMap<CacheKey, Box<dyn Any>>>>,
 }
 
 fn find_rules<'a>(
-    style: &'a StyleSheet<'static, 'static>,
+    style: &'a StyleSheet<'static>,
     check_selector: impl Fn(&Selector<'static>) -> bool,
 ) -> Vec<&'a Property<'static>> {
     let mut results = Vec::new();
@@ -128,7 +128,7 @@ fn find_rules<'a>(
     results.into_iter().map(|(_, _, dec)| dec).collect()
 }
 
-pub(crate) fn load_css(css: &str) -> Result<StyleSheet<'static, 'static>> {
+pub(crate) fn load_css(css: &str) -> Result<StyleSheet<'static>> {
     let mut style = StyleSheet::parse(css, Default::default())
         .map_err(|e| anyhow!("failed to parse css: {e}"))?;
     replace_vars(&mut style);
@@ -224,7 +224,7 @@ impl Style {
         }
         let data = self.load_resource(path)?;
 
-        let tree = usvg::Tree::from_data(&data, &Default::default())?;
+        let tree = usvg::Tree::from_data(&data, &Default::default(), &Default::default())?;
 
         let pixmap_size_x = (tree.size().width() * scale).ceil() as u32;
         let pixmap_size_y = (tree.size().height() * scale).ceil() as u32;
@@ -241,7 +241,7 @@ impl Style {
         &mut self,
         element: &StyleSelector,
         scale: f32,
-        custom_style: Option<&StyleSheet<'static, 'static>>,
+        custom_style: Option<&StyleSheet<'static>>,
     ) -> Rc<T> {
         if let Some(custom_style) = custom_style {
             let styles = Styles {
@@ -278,7 +278,7 @@ impl Style {
 #[derive(Debug)]
 pub struct Styles<'a> {
     main: &'a Style,
-    custom: Option<&'a StyleSheet<'static, 'static>>,
+    custom: Option<&'a StyleSheet<'static>>,
 }
 
 impl<'a> Styles<'a> {

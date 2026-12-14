@@ -224,7 +224,8 @@ impl TextHandler {
             self.editor.with_buffer_mut(|buffer| {
                 let changed = buffer.metrics() != metrics;
                 if changed {
-                    buffer.set_metrics(font_system, metrics);
+                    buffer.set_metrics(metrics);
+                    buffer.shape_until_scroll(font_system, false);
                 }
                 changed
             });
@@ -240,8 +241,10 @@ impl TextHandler {
         }
 
         self.base.app().with_font_system(|font_system| {
-            self.editor
-                .with_buffer_mut(|buffer| buffer.set_wrap(font_system, wrap));
+            self.editor.with_buffer_mut(|buffer| {
+                buffer.set_wrap(wrap);
+                buffer.shape_until_scroll(font_system, false);
+            });
         });
         self.adjust_size();
         self.base.size_hint_changed();
@@ -537,7 +540,8 @@ impl TextHandler {
 
         self.base.app().with_font_system(|font_system| {
             self.editor.with_buffer_mut(|buffer| {
-                buffer.set_text(font_system, &text, &attrs, Shaping::Advanced)
+                buffer.set_text(&text, &attrs, Shaping::Advanced, None);
+                buffer.shape_until_scroll(font_system, false);
             });
         });
         self.adjust_size();
@@ -675,7 +679,7 @@ impl TextHandler {
                         pixels: None,
                     });
                 }
-                let mut word_lengths = Vec::new();
+                let mut word_starts = Vec::new();
                 // TODO: expose from cosmic-text
                 let mut prev_index_in_chars = None;
                 let mut total_chars_in_words = 0;
@@ -687,12 +691,12 @@ impl TextHandler {
                         .count();
                     // TODO: checked_sub?
                     let len_in_chars = index_in_chars - prev_index_in_chars.unwrap_or(0);
-                    word_lengths.push(len_in_chars as u8);
+                    word_starts.push(prev_index_in_chars.unwrap_or(0) as u8);
                     prev_index_in_chars = Some(index_in_chars);
                     total_chars_in_words += len_in_chars;
                 }
                 if total_chars_in_words < character_stats.len() {
-                    word_lengths.push((character_stats.len() - total_chars_in_words) as u8);
+                    word_starts.push(total_chars_in_words as u8);
                 }
 
                 for glyph in layout_run.glyphs {
@@ -769,7 +773,7 @@ impl TextHandler {
                 line_node.set_character_lengths(character_lengths);
                 line_node.set_character_positions(character_positions);
                 line_node.set_character_widths(character_widths);
-                line_node.set_word_lengths(word_lengths);
+                line_node.set_word_starts(word_starts);
                 if let Some(rect_in_window) = self.base.rect_in_window() {
                     let top = PhysicalPixels::from_i32(layout_run.line_top.round() as i32);
                     let height = PhysicalPixels::from_i32(layout_run.line_height.round() as i32);
@@ -1369,10 +1373,10 @@ impl Widget for TextHandler {
                     //     text_size.y()
                     // );
                     buffer.set_size(
-                        font_system,
                         Some(size.x().to_i32() as f32),
                         Some(size.y().to_i32() as f32),
-                    )
+                    );
+                    buffer.shape_until_scroll(font_system, false);
                 });
             });
             self.request_scroll();

@@ -8,15 +8,12 @@ license = "MIT OR Apache-2.0"
 repository = "https://github.com/Riateche/widgem"
 
 [dependencies]
-widgem_macros = { workspace = true }
-
 accesskit = { workspace = true }
 accesskit_winit = { workspace = true }
 anyhow = { workspace = true }
 arboard = { workspace = true }
 bitflags = { workspace = true }
 bytemuck = { workspace = true }
-clap = { workspace = true }
 cosmic-text = { workspace = true }
 derivative = { workspace = true }
 derive_more = { workspace = true }
@@ -26,17 +23,14 @@ lightningcss = { workspace = true }
 line-straddler = { workspace = true }
 once_cell = { workspace = true }
 ordered-float = { workspace = true }
-png = { workspace = true }
 priority-queue = { workspace = true }
 range-ext = { workspace = true }
 resvg = { workspace = true }
 scoped-tls = { workspace = true }
 serde = { workspace = true }
-serde_json = { workspace = true }
 serde-value = { workspace = true }
 softbuffer = { workspace = true }
 strict-num = { workspace = true }
-stringcase = { workspace = true }
 thiserror = { workspace = true }
 tiny-skia = { workspace = true }
 tracing = { workspace = true }
@@ -45,7 +39,7 @@ usvg = { workspace = true }
 winit = { workspace = true }
 
 [target.'cfg(target_os="windows")'.dependencies]
-windows-sys = { workspace = true }
+windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_Graphics_Gdi"] }
 
 [target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
 x11rb = { workspace = true }

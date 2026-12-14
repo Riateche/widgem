@@ -200,7 +200,7 @@ struct Cache {
 #[derive(Debug)]
 struct CustomStyle {
     code: String,
-    style_sheet: StyleSheet<'static, 'static>,
+    style_sheet: StyleSheet<'static>,
 }
 
 /// The first building block of a widget.

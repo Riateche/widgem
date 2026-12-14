@@ -8,8 +8,9 @@ use {
     },
     std::{cell::RefCell, rc::Rc},
     tiny_skia::{
-        BlendMode, Color, FillRule, FilterQuality, LinearGradient, Mask, Paint, Path, PathBuilder,
-        Pattern, Pixmap, PixmapPaint, PixmapRef, Shader, SpreadMode, Stroke, Transform,
+        BlendMode, Color, ColorSpace, FillRule, FilterQuality, LinearGradient, Mask, Paint, Path,
+        PathBuilder, Pattern, Pixmap, PixmapPaint, PixmapRef, Shader, SpreadMode, Stroke,
+        Transform,
     },
     tracing::warn,
 };
@@ -101,6 +102,7 @@ impl DrawEvent {
                 patt_transform,
             ),
             blend_mode: BlendMode::default(),
+            colorspace: ColorSpace::default(),
             anti_alias: false,        // Skia doesn't use it too.
             force_hq_pipeline: false, // Pattern will use hq anyway.
         };
