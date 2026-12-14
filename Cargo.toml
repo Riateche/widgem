@@ -10,7 +10,7 @@ uitest = { path = "uitest" }
 widgem_tester = { path = "tester" }
 
 accesskit = "0.21.1"
-accesskit_winit = "0.29.1"
+accesskit_winit = "0.29.2"
 anyhow = { version = "1.0.98", features = ["backtrace"] }
 arboard = "3.5.0"
 bitflags = "2.9.1"
@@ -85,12 +85,6 @@ codegen-units = 16
 [patch.crates-io]
 # fixes problem with double mouse scroll events
 winit = { git = "https://github.com/Riateche/winit.git", rev = "b2c3c495" }
-
-# fixes SetValue on macos
-accesskit = { git = "https://github.com/AccessKit/accesskit.git", rev = "9e07b158" }
-accesskit_winit = { git = "https://github.com/AccessKit/accesskit.git", rev = "9e07b158" }
-accesskit_macos = { git = "https://github.com/AccessKit/accesskit.git", rev = "9e07b158" }
-accesskit_consumer = { git = "https://github.com/AccessKit/accesskit.git", rev = "9e07b158" }
 
 [workspace.lints.clippy]
 
