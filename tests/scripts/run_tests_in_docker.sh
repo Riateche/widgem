@@ -5,6 +5,9 @@
 #
 # Variables:
 # BUILD_MODE ("debug" or "release", default = "debug")
+# DOCKER_SHARE (optional): if set, this directory is mounted as /app
+#     instead of the repo directory. Repo files are copied to it
+#     (excluding "target") before each build in docker.
 
 set -ex -o pipefail
 
@@ -16,6 +19,9 @@ else
     BUILD_MODE="debug"
     CARGO_ARGS=""
 fi
+
+# Host directory that is mounted as /app in containers.
+APP_DIR="${DOCKER_SHARE:-$PWD}"
 
 # Check if widgem_xfce container is running.
 if [[ -z $(docker ps -q -f name=widgem_xfce) ]]; then
@@ -39,9 +45,24 @@ if [[ -z $CI ]]; then
         ./tests/scripts/setup_docker.sh
     fi
 
+    if [[ -n $DOCKER_SHARE ]]; then
+        # Copy repo files to the shared directory. Excluded "target" is not
+        # deleted on the receiving side, so the build cache is preserved.
+        mkdir -p "$DOCKER_SHARE"
+        RSYNC="rsync"
+        if [[ $OSTYPE == darwin* ]]; then
+            # Homebrew's rsync (3.4+) opens every parent directory of
+            # the destination, which fails in a sandbox that doesn't allow
+            # reading parent directories. System rsync (openrsync) doesn't do that.
+            # It spawns "rsync" from PATH as the receiver, so set it explicitly.
+            RSYNC="/usr/bin/rsync --rsync-path=/usr/bin/rsync"
+        fi
+        $RSYNC --archive --delete --exclude /target "$PWD/" "$DOCKER_SHARE/"
+    fi
+
     # Build test binary in docker.
     docker run $ENVS \
-        --mount "type=bind,src=$PWD,dst=/app" \
+        --mount "type=bind,src=$APP_DIR,dst=/app" \
         widgem_builder \
         "command -v rustup || \
             curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | \
@@ -85,8 +106,8 @@ else
         RESULT="$(
             docker run --rm \
                 --name widgem_xfce2 \
-                --mount "type=bind,source=$PWD,target=/app" \
-                --mount "type=bind,source=$PWD/tests/xfce/xfce4-panel-$CONFIG.xml,target=/root/.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-panel.xml" \
+                --mount "type=bind,source=$APP_DIR,target=/app" \
+                --mount "type=bind,source=$APP_DIR/tests/xfce/xfce4-panel-$CONFIG.xml,target=/root/.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-panel.xml" \
                 --publish 25902:5901 \
                 widgem_xfce \
                 "$BIN_DIR/work_area" \
