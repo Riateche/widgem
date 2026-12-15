@@ -62,6 +62,12 @@ pub fn test(_attr: TokenStream, item: TokenStream) -> TokenStream {
 ///   a `forward_<name>` function that returns a handler emitting the same event
 ///   of this widget, for passing an event of a child on.
 ///   `update` replaces the handlers.
+/// - **Mouse events**: a field of type `MouseEvents`. The widget gets the builder methods
+///   of `mouse_events_methods!` (`on_mouse_input`), and `Widget::mouse_events`
+///   returns the field. `update` replaces the handlers.
+/// - **Keyboard events**: a field of type `KeyEvents`. The widget gets the builder methods
+///   of `key_events_methods!` (`on_keyboard_input`), and `Widget::key_events`
+///   returns the field. `update` replaces the handlers.
 /// - **Hidden state**: a field marked with `#[hidden]`.
 ///   It is initialized with `Default::default()` and gets no methods.
 ///   `update` retains it.

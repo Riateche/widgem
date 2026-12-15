@@ -6,6 +6,7 @@ use {
         render_context::RenderContext,
         test_widgets::render_standalone,
         tree::WidgetId,
+        widget::{TypeMismatch, WidgetFlags},
         widgets::Image,
     },
 };

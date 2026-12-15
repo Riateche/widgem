@@ -1,7 +1,7 @@
 use crate::declarative::{
-    input::{MouseEvents, mouse_events_methods},
+    input::MouseEvents,
     property::Property,
-    widget::{Render, TypeMismatch, Widget, WidgetBox, WidgetFlags},
+    widget::{Render, Widget},
 };
 
 #[cfg(test)]
@@ -15,51 +15,10 @@ pub enum Orientation {
 }
 
 /// Atomic widget that displays a straight line.
-#[derive(Debug, Clone, Default, Render)]
+#[derive(Debug, Clone, Default, Widget, Render)]
 #[flags(atomic)]
 pub struct Line {
+    #[property(copy)]
     orientation: Property<Orientation>,
     mouse_events: MouseEvents,
-}
-
-impl Line {
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    pub fn with_orientation(mut self, orientation: Orientation) -> Self {
-        self.orientation = Property::specified(orientation);
-        self
-    }
-
-    pub fn orientation(&self) -> Orientation {
-        *self.orientation.get()
-    }
-
-    mouse_events_methods!(mouse_events);
-}
-
-impl Widget for Line {
-    fn flags(&self) -> WidgetFlags {
-        WidgetFlags::atomic
-    }
-
-    fn update(&mut self, new: &dyn Widget) -> Result<bool, TypeMismatch> {
-        let Self {
-            orientation,
-            mouse_events,
-        } = new.downcast_ref::<Self>().ok_or(TypeMismatch)?;
-        let mut modified = false;
-        modified |= self.orientation.reconcile(*orientation);
-        self.mouse_events.update(mouse_events);
-        Ok(modified)
-    }
-
-    fn clone_box(&self) -> WidgetBox {
-        self.clone().boxed()
-    }
-
-    fn mouse_events(&self) -> Option<&MouseEvents> {
-        Some(&self.mouse_events)
-    }
 }

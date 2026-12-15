@@ -19,6 +19,33 @@ const PRIMITIVES: &[&str] = &[
     "isize", "f32", "f64",
 ];
 
+/// A type that adds extra functionality to a widget when it is used as the type of a field.
+struct WidgetTrait {
+    /// Name of the type.
+    type_name: &'static str,
+    /// Module of `::widgem::declarative` that contains the type and its methods macro.
+    module: &'static str,
+    /// Method of `Widget` that returns a reference to the field.
+    accessor: &'static str,
+    /// Macro that defines the builder methods of the widget. Its argument is the field name.
+    methods_macro: &'static str,
+}
+
+const WIDGET_TRAITS: &[WidgetTrait] = &[
+    WidgetTrait {
+        type_name: "MouseEvents",
+        module: "input",
+        accessor: "mouse_events",
+        methods_macro: "mouse_events_methods",
+    },
+    WidgetTrait {
+        type_name: "KeyEvents",
+        module: "input",
+        accessor: "key_events",
+        methods_macro: "key_events_methods",
+    },
+];
+
 /// Role of a field of a widget struct.
 enum FieldKind {
     Required {
@@ -35,6 +62,7 @@ enum FieldKind {
         /// `E` in `EventEmitter<E>`.
         data_type: Type,
     },
+    Trait(&'static WidgetTrait),
 }
 
 struct WidgetField {
@@ -99,6 +127,8 @@ pub fn expand(input: TokenStream) -> Result<TokenStream> {
     let mut update_patterns = Vec::new();
     let mut update_modifying = Vec::new();
     let mut update_other = Vec::new();
+    let mut widget_methods = Vec::new();
+    let mut used_traits = Vec::new();
 
     for field in &fields {
         let WidgetField {
@@ -225,6 +255,29 @@ pub fn expand(input: TokenStream) -> Result<TokenStream> {
                 update_patterns.push(quote! { #ident: #new_value });
                 update_other.push(quote! { self.#ident.update(#new_value); });
             }
+            FieldKind::Trait(widget_trait) => {
+                let type_name = widget_trait.type_name;
+                if used_traits.contains(&type_name) {
+                    return Err(Error::new_spanned(
+                        ident,
+                        format!("a widget cannot have more than one `{type_name}` field"),
+                    ));
+                }
+                used_traits.push(type_name);
+                let module = format_ident!("{}", widget_trait.module);
+                let type_ident = format_ident!("{}", type_name);
+                let accessor = format_ident!("{}", widget_trait.accessor);
+                let methods_macro = format_ident!("{}", widget_trait.methods_macro);
+                new_fields.push(quote! { #ident: ::core::default::Default::default() });
+                methods.push(quote! { #root::#module::#methods_macro!(#ident); });
+                widget_methods.push(quote! {
+                    fn #accessor(&self) -> ::core::option::Option<&#root::#module::#type_ident> {
+                        ::core::option::Option::Some(&self.#ident)
+                    }
+                });
+                update_patterns.push(quote! { #ident: #new_value });
+                update_other.push(quote! { self.#ident.update(#new_value); });
+            }
         }
     }
 
@@ -268,6 +321,8 @@ pub fn expand(input: TokenStream) -> Result<TokenStream> {
             fn clone_box(&self) -> #root::widget::WidgetBox {
                 #root::widget::Widget::boxed(::core::clone::Clone::clone(self))
             }
+
+            #(#widget_methods)*
         }
     })
 }
@@ -367,6 +422,9 @@ fn parse_field(field: &Field) -> Result<WidgetField> {
 
     let value_type = generic_argument(&field.ty, "Property");
     let data_type = generic_argument(&field.ty, "EventEmitter");
+    let widget_trait = WIDGET_TRAITS
+        .iter()
+        .find(|widget_trait| is_named(&field.ty, widget_trait.type_name));
     let kind = if hidden {
         if required.is_some() {
             return Err(Error::new_spanned(
@@ -392,6 +450,15 @@ fn parse_field(field: &Field) -> Result<WidgetField> {
             return Err(Error::new_spanned(
                 &field.ty,
                 "an `EventEmitter` field is an event and cannot be `#[required]`",
+            ));
+        }
+        if let Some(widget_trait) = widget_trait {
+            return Err(Error::new_spanned(
+                &field.ty,
+                format!(
+                    "a `{}` field cannot be `#[required]`",
+                    widget_trait.type_name
+                ),
             ));
         }
         if let Some((attr, _)) = property {
@@ -421,12 +488,15 @@ fn parse_field(field: &Field) -> Result<WidgetField> {
             FieldKind::Event {
                 data_type: data_type.clone(),
             }
+        } else if let Some(widget_trait) = widget_trait {
+            FieldKind::Trait(widget_trait)
         } else {
             return Err(Error::new_spanned(
                 &ident,
                 "cannot determine the kind of the field: \
                  annotate it with `#[required]` or `#[hidden]`, \
-                 or use `Property<T>` or `EventEmitter<E>` as its type",
+                 or use `Property<T>`, `EventEmitter<E>`, `MouseEvents` \
+                 or `KeyEvents` as its type",
             ));
         }
     };

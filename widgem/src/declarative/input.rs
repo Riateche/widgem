@@ -61,7 +61,8 @@ impl KeyboardInput {
 ///
 /// Atomic widgets that are visible store this in a field, return it from
 /// `Widget::mouse_events` and get the `on_<event>` builder methods
-/// from `mouse_events_methods!`.
+/// from `mouse_events_methods!`. `#[derive(Widget)]` does the last two
+/// for a field of this type.
 #[derive(Clone, Default)]
 pub struct MouseEvents {
     pub mouse_input: EventEmitter<MouseInput>,
@@ -91,6 +92,8 @@ impl Debug for MouseEvents {
 ///
 /// Must be used inside an `impl` block of a widget.
 /// The argument is the name of the widget's field of type `MouseEvents`.
+#[doc(hidden)]
+#[macro_export]
 macro_rules! mouse_events_methods {
     ($field:ident) => {
         /// Registers a handler of mouse button presses and releases over this widget.
@@ -104,13 +107,15 @@ macro_rules! mouse_events_methods {
         }
     };
 }
-pub(crate) use mouse_events_methods;
+#[doc(hidden)]
+pub use mouse_events_methods;
 
 /// Keyboard events of an atomic widget.
 ///
 /// Atomic widgets that handle the keyboard store this in a field, return it from
 /// `Widget::key_events` and get the `on_<event>` builder methods
-/// from `key_events_methods!`.
+/// from `key_events_methods!`. `#[derive(Widget)]` does the last two
+/// for a field of this type.
 #[derive(Clone, Default)]
 pub struct KeyEvents {
     pub keyboard_input: EventEmitter<KeyboardInput>,
@@ -140,6 +145,8 @@ impl Debug for KeyEvents {
 ///
 /// Must be used inside an `impl` block of a widget.
 /// The argument is the name of the widget's field of type `KeyEvents`.
+#[doc(hidden)]
+#[macro_export]
 macro_rules! key_events_methods {
     ($field:ident) => {
         /// Registers a handler of key presses and releases received by this widget.
@@ -156,4 +163,5 @@ macro_rules! key_events_methods {
         }
     };
 }
-pub(crate) use key_events_methods;
+#[doc(hidden)]
+pub use key_events_methods;

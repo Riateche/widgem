@@ -441,3 +441,102 @@ fn flags_attribute_sets_flags() {
         "duplicate flag `atomic`"
     );
 }
+
+#[test]
+fn widget_trait_fields() {
+    let output = expand(quote! {
+        struct Sample {
+            mouse: MouseEvents,
+            keys: input::KeyEvents,
+        }
+    })
+    .unwrap();
+    let code = text(&output);
+    assert!(
+        code.contains("::widgem::declarative::input::mouse_events_methods!(mouse);"),
+        "{code}"
+    );
+    assert!(
+        code.contains("::widgem::declarative::input::key_events_methods!(keys);"),
+        "{code}"
+    );
+    assert!(code.contains("self.mouse.update(__new_mouse);"), "{code}");
+    assert!(code.contains("self.keys.update(__new_keys);"), "{code}");
+    assert!(code.contains("letmodified=false;"), "{code}");
+
+    let file: File = syn::parse2(output).unwrap();
+    let Item::Impl(widget_impl) = &file.items[1] else {
+        panic!("unexpected item");
+    };
+    let accessors: Vec<(String, String)> = widget_impl
+        .items
+        .iter()
+        .filter_map(|item| {
+            let ImplItem::Fn(function) = item else {
+                return None;
+            };
+            let ReturnType::Type(_, ty) = &function.sig.output else {
+                return None;
+            };
+            Some((function.sig.ident.to_string(), text(ty)))
+        })
+        .filter(|(name, _)| name.ends_with("_events"))
+        .collect();
+    assert_eq!(
+        accessors,
+        [
+            (
+                "mouse_events".to_string(),
+                "::core::option::Option<&::widgem::declarative::input::MouseEvents>".to_string()
+            ),
+            (
+                "key_events".to_string(),
+                "::core::option::Option<&::widgem::declarative::input::KeyEvents>".to_string()
+            ),
+        ]
+    );
+}
+
+#[test]
+fn widget_trait_field_errors() {
+    assert_eq!(
+        error(quote! {
+            struct Sample {
+                first: MouseEvents,
+                second: MouseEvents,
+            }
+        }),
+        "a widget cannot have more than one `MouseEvents` field"
+    );
+    assert_eq!(
+        error(quote! {
+            struct Sample {
+                #[required]
+                keys: KeyEvents,
+            }
+        }),
+        "a `KeyEvents` field cannot be `#[required]`"
+    );
+    assert_eq!(
+        error(quote! {
+            struct Sample {
+                #[property(copy)]
+                keys: KeyEvents,
+            }
+        }),
+        "`#[property]` can only be used on a field of type `Property<T>`"
+    );
+}
+
+#[test]
+fn hidden_widget_trait_field_is_plain_state() {
+    let signatures = signatures(quote! {
+        struct Sample {
+            #[hidden]
+            first: MouseEvents,
+            #[hidden]
+            second: MouseEvents,
+        }
+    });
+    assert_eq!(names(&signatures), ["new", "update", "flags", "clone_box"]);
+}
