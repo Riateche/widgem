@@ -522,8 +522,8 @@ impl<'buffer> Edit<'buffer> for Editor<'buffer> {
             }
 
             // Take the selection from all interior lines (if they exist)
-            for line_i in start.line + 1..end.line {
-                selection.push_str(buffer.lines[line_i].text());
+            for line in buffer.lines.iter().take(end.line).skip(start.line + 1) {
+                selection.push_str(line.text());
                 selection.push('\n');
             }
 

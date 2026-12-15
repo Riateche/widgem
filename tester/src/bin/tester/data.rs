@@ -475,8 +475,9 @@ impl Tests {
             .or_else(|| self.tests.iter().next().map(|(_k, v)| v))?;
 
         let snapshot = if let Some(from) = from.snapshot {
-            Some(from)
-                .filter(|_| test.snapshots.contains_key(&from))
+            test.snapshots
+                .contains_key(&from)
+                .then_some(from)
                 .or_else(|| {
                     test.snapshots
                         .range((Bound::Excluded(&from), Bound::Unbounded))

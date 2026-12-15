@@ -229,7 +229,7 @@ impl CheckContext {
                 let new_path = self.test_case_dir.join(&unconfirmed_snapshot_name);
                 new_image
                     .save(&new_path)
-                    .with_context(|| format!("failed to save image {:?}", &new_path))?;
+                    .with_context(|| format!("failed to save image {:?}", new_path))?;
                 record_fail(
                     &mut self.fails,
                     format!("snapshot mismatch at {:?}", unconfirmed_snapshot_name),
@@ -245,7 +245,7 @@ impl CheckContext {
             let new_path = self.test_case_dir.join(&unconfirmed_snapshot_name);
             new_image
                 .save(&new_path)
-                .with_context(|| format!("failed to save image {:?}", &new_path))?;
+                .with_context(|| format!("failed to save image {:?}", new_path))?;
             let fail = format!("new snapshot at {:?}", unconfirmed_snapshot_name);
             record_fail(&mut self.fails, fail);
         }
@@ -263,7 +263,7 @@ impl CheckContext {
                     .into_iter()
                     .chain(&files.unconfirmed)
             })
-            .map(|file| format!("{:?}", &file.full_name))
+            .map(|file| format!("{:?}", file.full_name))
             .join(", ");
         if !extra_snapshots.is_empty() {
             record_fail(
