@@ -173,9 +173,6 @@ enum Args {
 
 pub fn run(snapshots_dir: impl AsRef<Path>) -> anyhow::Result<()> {
     let snapshots_dir = snapshots_dir.as_ref().to_owned();
-    if std::env::var("RUST_LOG").is_err() {
-        std::env::set_var("RUST_LOG", "info")
-    }
     tracing_subscriber::fmt::fmt()
         .with_env_filter(
             EnvFilter::builder()
