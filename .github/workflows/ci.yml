@@ -49,7 +49,7 @@ jobs:
       - name: Clippy
         run: cargo clippy --all-targets --all-features -- --deny warnings
       - name: Docs
-        run: RUSTDOCFLAGS="--deny warnings" cargo doc
+        run: RUSTDOCFLAGS="--deny warnings" cargo doc --no-deps
       - name: Formatting
         uses: actions-rust-lang/rustfmt@v1
       - name: Upload test snapshots on failure
