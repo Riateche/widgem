@@ -6,9 +6,9 @@ use {
     tracing::level_filters::LevelFilter,
     tracing_subscriber::EnvFilter,
     widgem::{
-        impl_widget_base, widget_initializer,
+        Widget, WidgetBaseOf, WidgetExt, WidgetId, WidgetInitializer, impl_widget_base,
+        widget_initializer,
         widgets::{Button, Column, Label, ScrollArea, TextInput, Window},
-        Widget, WidgetBaseOf, WidgetExt, WidgetId, WidgetInitializer,
     },
 };
 

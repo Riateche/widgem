@@ -1,11 +1,11 @@
 use {
     crate::{
+        Pixmap, Widget, WidgetBaseOf,
         draw::DrawEvent,
         impl_widget_base,
         layout::SizeHint,
         types::{PhysicalPixels, Point, PpxSuffix},
         widget_initializer::{self, WidgetInitializer},
-        Pixmap, Widget, WidgetBaseOf,
     },
     anyhow::Result,
     std::path::Path,

@@ -1,6 +1,6 @@
 use {
     anyhow::bail,
-    image::{imageops::crop_imm, RgbaImage},
+    image::{RgbaImage, imageops::crop_imm},
     std::{ffi::c_void, mem},
     windows_sys::Win32::{
         Foundation::{GetLastError, RECT},
@@ -8,9 +8,9 @@ use {
             HiDpi::{AdjustWindowRectExForDpi, GetDpiForWindow},
             Input::KeyboardAndMouse::GetActiveWindow,
             WindowsAndMessaging::{
-                GetMenu, GetWindowInfo, GetWindowLongW, PostMessageW, SetForegroundWindow,
-                SetWindowPos, GWL_EXSTYLE, GWL_STYLE, SC_MINIMIZE, SWP_NOACTIVATE, SWP_NOMOVE,
-                SWP_NOOWNERZORDER, WINDOWINFO, WM_CLOSE, WM_SYSCOMMAND,
+                GWL_EXSTYLE, GWL_STYLE, GetMenu, GetWindowInfo, GetWindowLongW, PostMessageW,
+                SC_MINIMIZE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SetForegroundWindow,
+                SetWindowPos, WINDOWINFO, WM_CLOSE, WM_SYSCOMMAND,
             },
         },
     },

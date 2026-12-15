@@ -180,12 +180,16 @@ fn update_reports_each_property() {
     assert!(!button.update(&Button::new("OK")).unwrap());
     assert!(button.update(&Button::new("OK").with_icon("a")).unwrap());
     assert!(button.update(&Button::new("OK").with_icon("b")).unwrap());
-    assert!(button
-        .update(&Button::new("OK").with_icon("b").with_auto_repeat(true))
-        .unwrap());
-    assert!(button
-        .update(&Button::new("OK").with_icon("b").with_visible(false))
-        .unwrap());
+    assert!(
+        button
+            .update(&Button::new("OK").with_icon("b").with_auto_repeat(true))
+            .unwrap()
+    );
+    assert!(
+        button
+            .update(&Button::new("OK").with_icon("b").with_visible(false))
+            .unwrap()
+    );
 }
 
 #[test]

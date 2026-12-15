@@ -1,6 +1,6 @@
 use {
     crate::{
-        impl_widget_base,
+        ChildKey, Widget, WidgetBase, WidgetBaseOf, impl_widget_base,
         items::{
             with_index::{Items, ItemsMut},
             with_key::{ItemsWithKey, ItemsWithKeyMut},
@@ -8,7 +8,6 @@ use {
         shared_window::X11WindowType,
         types::Point,
         widget_initializer::{self, WidgetInitializer},
-        ChildKey, Widget, WidgetBase, WidgetBaseOf,
     },
     std::fmt::Display,
     winit::window::WindowLevel,

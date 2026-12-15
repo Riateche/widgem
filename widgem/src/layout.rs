@@ -1,12 +1,12 @@
 use {
     crate::{
-        types::{PhysicalPixels, PpxSuffix, Rect, Size},
         RawWidgetId, Widget, WidgetExt, WidgetGeometry,
+        types::{PhysicalPixels, PpxSuffix, Rect, Size},
     },
     itertools::Itertools,
     std::{
         cmp::{max, min},
-        collections::{hash_map, BTreeMap, HashMap},
+        collections::{BTreeMap, HashMap, hash_map},
         ops::RangeInclusive,
     },
     tracing::warn,

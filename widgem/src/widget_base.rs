@@ -1,6 +1,7 @@
 use {
     super::{RawWidgetId, Widget, WidgetAddress, WidgetId, WidgetNotFound},
     crate::{
+        App, WidgetExt,
         callback::Callback,
         child_key::ChildKey,
         event::{Event, FocusReason},
@@ -19,7 +20,6 @@ use {
         system::OrWarn,
         types::{PhysicalPixels, Point, Rect, Size},
         widget_initializer::WidgetInitializer,
-        App, WidgetExt,
     },
     anyhow::{Context, Result},
     derivative::Derivative,
@@ -277,7 +277,9 @@ impl Drop for WidgetBase {
             if let Some(window) = self.window.take() {
                 self.app.remove_window(&window);
                 if !window.try_remove() {
-                    error!("window root widget has been deleted, but there are remaining references to SharedWindow");
+                    error!(
+                        "window root widget has been deleted, but there are remaining references to SharedWindow"
+                    );
                 }
             } else {
                 error!("missing window for a window root widget");

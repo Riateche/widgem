@@ -1,7 +1,7 @@
 use {
     crate::declarative::{
         children::Children,
-        input::{key_events_methods, mouse_events_methods, KeyEvents, MouseEvents},
+        input::{KeyEvents, MouseEvents, key_events_methods, mouse_events_methods},
         key::Key,
         property::Property,
         render_context::RenderContext,

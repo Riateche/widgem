@@ -1,10 +1,10 @@
 use {
     crate::{
+        RawWidgetId, Widget, WidgetBaseOf,
         event::{FocusReason, MouseInputEvent},
         impl_widget_base,
         text::TextHandler,
         widget_initializer::{self, WidgetInitializer},
-        RawWidgetId, Widget, WidgetBaseOf,
     },
     accesskit::Role,
     std::fmt::Display,

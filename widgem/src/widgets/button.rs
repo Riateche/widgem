@@ -1,5 +1,6 @@
 use {
     crate::{
+        Pixmap, Widget, WidgetBaseOf, WidgetExt,
         callback::{Callback, Callbacks},
         event::{
             AccessibilityActionEvent, FocusReason, KeyboardInputEvent, MouseInputEvent,
@@ -8,15 +9,14 @@ use {
         impl_widget_base,
         layout::Layout,
         style::{
-            common::ComputedElementStyle,
-            css::{convert_content_url, convert_zoom, PseudoClass, StyleSelector},
             Styles,
+            common::ComputedElementStyle,
+            css::{PseudoClass, StyleSelector, convert_content_url, convert_zoom},
         },
         text::TextHandler,
         timer::TimerId,
         widget_initializer::WidgetInitializer,
         widgets::Image,
-        Pixmap, Widget, WidgetBaseOf, WidgetExt,
     },
     accesskit::{Action, Role},
     anyhow::Result,

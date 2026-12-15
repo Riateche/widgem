@@ -1,6 +1,7 @@
 use {
     super::WidgetBase,
     crate::{
+        ScrollToRectRequest, WindowRectRequest, WindowRectResponse,
         draw::DrawEvent,
         event::{
             AccessibilityActionEvent, ActivateEvent, Event, FocusInEvent, FocusOutEvent,
@@ -8,9 +9,8 @@ use {
             MouseLeaveEvent, MouseMoveEvent, MouseScrollEvent, StyleChangeEvent,
             WindowFocusChangeEvent,
         },
-        layout::{self, default_layout, default_size_hint_y, SizeHint},
+        layout::{self, SizeHint, default_layout, default_size_hint_y},
         types::PhysicalPixels,
-        ScrollToRectRequest, WindowRectRequest, WindowRectResponse,
     },
     anyhow::Result,
     std::any::Any,

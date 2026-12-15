@@ -2,10 +2,10 @@ mod parse;
 
 use {
     crate::{
+        RawWidgetId,
         callback::Callback,
         event::KeyboardInputEvent,
         shortcut::parse::{parse_key, parse_keycode},
-        RawWidgetId,
     },
     anyhow::{anyhow, bail},
     bitflags::bitflags,

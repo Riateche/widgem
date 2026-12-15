@@ -3,7 +3,7 @@ use {
     crate::declarative::{
         key::KeyPath,
         test_widgets::{
-            log_renders, new_tree, Broken, Clicker, Flaky, IdLog, Label, Nest, Panel, Proxy,
+            Broken, Clicker, Flaky, IdLog, Label, Nest, Panel, Proxy, log_renders, new_tree,
         },
         tree::Tree,
         widget::{Widget, WidgetArc},
@@ -389,9 +389,11 @@ fn internal_state_is_lost_when_key_changes() {
 #[test]
 fn unspecified_property_keeps_value_set_by_widget() {
     let mut tree = build(Proxy::new(Label::new("label").arc()));
-    assert!(label_mut(&mut tree, "/@")
-        .highlighted
-        .set_if_unspecified(true));
+    assert!(
+        label_mut(&mut tree, "/@")
+            .highlighted
+            .set_if_unspecified(true)
+    );
 
     rerender_root(&mut tree, Label::new("label").arc());
     assert!(*label_mut(&mut tree, "/@").highlighted.get());
@@ -405,16 +407,20 @@ fn unspecified_property_keeps_value_set_by_widget() {
 #[test]
 fn specified_property_is_locked_and_reset_when_no_longer_specified() {
     let mut tree = build(Proxy::new(Label::new("label").arc()));
-    assert!(label_mut(&mut tree, "/@")
-        .highlighted
-        .set_if_unspecified(true));
+    assert!(
+        label_mut(&mut tree, "/@")
+            .highlighted
+            .set_if_unspecified(true)
+    );
 
     // Specified: overrides the value set by the widget and locks it.
     rerender_root(&mut tree, Label::new("label").with_highlighted(false).arc());
     assert_eq!(text_at(&tree, "/@@"), "label clicks=0 highlighted=false");
-    assert!(!label_mut(&mut tree, "/@")
-        .highlighted
-        .set_if_unspecified(true));
+    assert!(
+        !label_mut(&mut tree, "/@")
+            .highlighted
+            .set_if_unspecified(true)
+    );
 
     rerender_root(&mut tree, Label::new("label").with_highlighted(true).arc());
     assert_eq!(text_at(&tree, "/@@"), "label clicks=0 highlighted=true");
@@ -422,9 +428,11 @@ fn specified_property_is_locked_and_reset_when_no_longer_specified() {
     // No longer specified: reset to default and unlocked.
     rerender_root(&mut tree, Label::new("label").arc());
     assert_eq!(text_at(&tree, "/@@"), "label clicks=0 highlighted=false");
-    assert!(label_mut(&mut tree, "/@")
-        .highlighted
-        .set_if_unspecified(true));
+    assert!(
+        label_mut(&mut tree, "/@")
+            .highlighted
+            .set_if_unspecified(true)
+    );
 }
 
 #[test]

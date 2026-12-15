@@ -2,7 +2,7 @@ use {
     super::*,
     crate::declarative::{
         input::{Action, KeyCode, MouseButton},
-        test_widgets::{log_events, log_renders, Broken, Clicker, IdLog, Label, Panel, Proxy},
+        test_widgets::{Broken, Clicker, IdLog, Label, Panel, Proxy, log_events, log_renders},
         tree::WidgetId,
         widgets::{Layout, Text, WidgetVec, Window},
     },

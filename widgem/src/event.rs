@@ -4,8 +4,8 @@ pub use crate::draw::DrawEvent;
 
 use {
     crate::{
-        types::{Point, Rect},
         WidgetBase, WidgetGeometry,
+        types::{Point, Rect},
     },
     accesskit::{Action, ActionData},
     derive_more::From,

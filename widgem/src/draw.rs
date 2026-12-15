@@ -1,8 +1,8 @@
 use {
     crate::{
         style::{
-            common::{ComputedBackground, ComputedBorderStyle},
             RelativeOffset,
+            common::{ComputedBackground, ComputedBorderStyle},
         },
         types::{Point, PpxSuffix, Rect},
     },

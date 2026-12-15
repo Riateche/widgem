@@ -21,7 +21,7 @@ impl LogicalPixels {
     }
 
     pub const fn to_f32(self) -> f32 {
-        self.0 .0
+        self.0.0
     }
 
     pub fn to_physical(self, scale: f32) -> PhysicalPixels {

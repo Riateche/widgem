@@ -1,5 +1,5 @@
 use {
-    crate::{widget_initializer::WidgetInitializer, ChildKey, Widget, WidgetBase, WidgetNotFound},
+    crate::{ChildKey, Widget, WidgetBase, WidgetNotFound, widget_initializer::WidgetInitializer},
     std::{borrow::Borrow, collections::HashSet, marker::PhantomData, ops::Deref},
 };
 

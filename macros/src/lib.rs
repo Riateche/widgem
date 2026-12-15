@@ -1,7 +1,7 @@
 use {
     proc_macro::TokenStream,
     quote::quote,
-    syn::{parse_macro_input, Ident, ItemFn},
+    syn::{Ident, ItemFn, parse_macro_input},
 };
 
 #[proc_macro_attribute]

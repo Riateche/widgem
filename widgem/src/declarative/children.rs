@@ -4,7 +4,7 @@ use {
     crate::declarative::{key::Key, widget::WidgetArc},
     anyhow::bail,
     std::{
-        collections::{btree_map, BTreeMap},
+        collections::{BTreeMap, btree_map},
         fmt::{self, Debug},
         sync::Arc,
     },

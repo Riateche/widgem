@@ -41,7 +41,7 @@ pub use {
         accessibility::new_accessibility_node_id,
         address::WidgetAddress,
         app::App,
-        app_builder::{run, AppBuilder},
+        app_builder::{AppBuilder, run},
         callback::Callback,
         child_key::ChildKey,
         id::{RawWidgetId, WidgetId},

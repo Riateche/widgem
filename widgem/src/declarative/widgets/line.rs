@@ -1,6 +1,6 @@
 use {
     crate::declarative::{
-        input::{mouse_events_methods, MouseEvents},
+        input::{MouseEvents, mouse_events_methods},
         property::Property,
         render_context::RenderContext,
         widget::{TypeMismatch, Widget, WidgetArc, WidgetBox},

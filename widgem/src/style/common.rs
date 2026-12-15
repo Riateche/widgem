@@ -1,19 +1,20 @@
 use {
     super::{
-        css::{
-            convert_background, convert_border, convert_font, convert_main_color, convert_padding,
-            convert_zoom, is_root, PseudoClass, StyleSelector,
-        },
         RelativeOffset,
+        css::{
+            PseudoClass, StyleSelector, convert_background, convert_border, convert_font,
+            convert_main_color, convert_padding, convert_zoom, is_root,
+        },
     },
     crate::{
         layout::{GridAxisOptions, GridOptions},
         style::{
+            Styles,
             css::{
                 convert_layout_ignores_border, convert_spacing, get_border_collapse,
                 get_text_alignment, get_vertical_alignment, is_root_min,
             },
-            defaults, Styles,
+            defaults,
         },
         types::{LpxSuffix, PhysicalPixels, Point, PpxSuffix},
     },

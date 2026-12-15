@@ -1,6 +1,6 @@
 use {
-    crate::{discover_snapshots, SingleSnapshotFiles, Window},
-    anyhow::{bail, Context as _},
+    crate::{SingleSnapshotFiles, Window, discover_snapshots},
+    anyhow::{Context as _, bail},
     chrono::Utc,
     fs_err::create_dir_all,
     image::{ImageReader, RgbaImage},
@@ -16,8 +16,8 @@ use {
         thread::sleep,
         time::{Duration, Instant},
     },
-    uitest::{Button, Key, IGNORED_PIXEL},
-    widgem::{widgets::RootWidget, AppBuilder},
+    uitest::{Button, IGNORED_PIXEL, Key},
+    widgem::{AppBuilder, widgets::RootWidget},
 };
 
 /// Interval between capture attempts for a changed or blinking snapshot.

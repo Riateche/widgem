@@ -1,11 +1,10 @@
 use {
     std::{thread::sleep, time::Duration},
     widgem::{
-        impl_widget_base,
+        Widget, WidgetBaseOf, WidgetExt, WidgetInitializer, impl_widget_base,
         layout::Layout,
         widget_initializer,
         widgets::{Label, TextInput, Window},
-        Widget, WidgetBaseOf, WidgetExt, WidgetInitializer,
     },
     widgem_tester::{Context, Key},
 };

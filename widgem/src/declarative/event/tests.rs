@@ -4,7 +4,7 @@ use {
         key::KeyPath,
         test_widgets::log_renders,
         tree::Tree,
-        widget::{update_field, TypeMismatch, WidgetArc, WidgetBox},
+        widget::{TypeMismatch, WidgetArc, WidgetBox, update_field},
         widgets::Text,
     },
     anyhow::bail,

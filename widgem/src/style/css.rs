@@ -2,9 +2,9 @@
 
 use {
     super::{
+        FontStyle, RelativeOffset,
         common::{ComputedBackground, ComputedBorderStyle, ComputedLinearGradient},
         defaults::DEFAULT_LINE_HEIGHT,
-        FontStyle, RelativeOffset,
     },
     crate::{
         layout::Alignment,
@@ -12,17 +12,17 @@ use {
         system::OrWarn,
         types::{LogicalPixels, LpxSuffix, PhysicalPixels, Point},
     },
-    anyhow::{bail, Context, Result},
+    anyhow::{Context, Result, bail},
     itertools::Itertools,
     lightningcss::{
         properties::{
+            Property,
             align::GapValue,
             border::{BorderSideWidth, LineStyle},
             custom::{CustomProperty, CustomPropertyName, Token, TokenOrValue},
             font::{FontSize, LineHeight, VerticalAlign, VerticalAlignKeyword},
             size::Size,
             text::TextAlign,
-            Property,
         },
         rules::CssRule,
         selector::{self, Component, PseudoElement, Selector},
@@ -286,7 +286,9 @@ pub fn convert_layout_ignores_border(properties: &[&Property<'static>]) -> bool 
             }) => {
                 if name == &"-widgem-layout-ignores-border" {
                     if value.0.len() != 1 {
-                        warn!("invalid css value for -widgem-layout-ignores-border: expected true or false");
+                        warn!(
+                            "invalid css value for -widgem-layout-ignores-border: expected true or false"
+                        );
                         continue;
                     }
                     if let TokenOrValue::Token(Token::Ident(ident)) = &value.0[0] {
@@ -298,11 +300,15 @@ pub fn convert_layout_ignores_border(properties: &[&Property<'static>]) -> bool 
                                 output = false;
                             }
                             _ => {
-                                warn!("invalid css value for -widgem-layout-ignores-border: expected true or false");
+                                warn!(
+                                    "invalid css value for -widgem-layout-ignores-border: expected true or false"
+                                );
                             }
                         }
                     } else {
-                        warn!("invalid css value for -widgem-layout-ignores-border: expected true or false");
+                        warn!(
+                            "invalid css value for -widgem-layout-ignores-border: expected true or false"
+                        );
                     }
                 }
             }
@@ -649,11 +655,15 @@ pub fn get_vertical_alignment(properties: &[&Property<'static>]) -> Alignment {
                     VerticalAlignKeyword::Middle => value = Alignment::Middle,
                     VerticalAlignKeyword::Bottom => value = Alignment::End,
                     _ => {
-                        warn!("unsupported vertical-align value: {align:?}, use one of top, bottom, middle");
+                        warn!(
+                            "unsupported vertical-align value: {align:?}, use one of top, bottom, middle"
+                        );
                     }
                 },
                 VerticalAlign::Length(_) => {
-                    warn!("unsupported vertical-align value: {align:?}, use one of top, bottom, middle");
+                    warn!(
+                        "unsupported vertical-align value: {align:?}, use one of top, bottom, middle"
+                    );
                 }
             },
             _ => {}

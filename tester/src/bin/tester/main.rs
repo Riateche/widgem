@@ -4,10 +4,10 @@ mod ui;
 
 use {
     crate::{data::Config, logic::TesterLogic, ui::TesterUi},
-    anyhow::{bail, ensure, Context},
+    anyhow::{Context, bail, ensure},
     clap::Parser,
     std::{path::PathBuf, process::Command},
-    tracing_subscriber::{filter::LevelFilter, EnvFilter},
+    tracing_subscriber::{EnvFilter, filter::LevelFilter},
 };
 
 #[derive(Parser)]

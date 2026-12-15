@@ -1,15 +1,15 @@
 use {
     crate::{
+        ScrollToRectRequest, Widget, WidgetAddress, WidgetBaseOf, WidgetExt, WidgetGeometry,
         event::{LayoutEvent, MouseScrollEvent},
         impl_widget_base,
-        layout::{default_layout, Layout, SizeHint},
+        layout::{Layout, SizeHint, default_layout},
         system::OrWarn,
         types::{Axis, LpxSuffix, PhysicalPixels, PpxSuffix, Rect},
         widget_initializer::{self, WidgetInitializer},
         widgets::ScrollBar,
-        ScrollToRectRequest, Widget, WidgetAddress, WidgetBaseOf, WidgetExt, WidgetGeometry,
     },
-    anyhow::{ensure, Context as _, Result},
+    anyhow::{Context as _, Result, ensure},
     std::cmp::{max, min},
 };
 

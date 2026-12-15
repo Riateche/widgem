@@ -1,8 +1,8 @@
 use {
     crate::declarative::{
-        input::{mouse_events_methods, MouseEvents},
+        input::{MouseEvents, mouse_events_methods},
         render_context::RenderContext,
-        widget::{update_field, TypeMismatch, Widget, WidgetArc, WidgetBox},
+        widget::{TypeMismatch, Widget, WidgetArc, WidgetBox, update_field},
     },
     anyhow::bail,
 };

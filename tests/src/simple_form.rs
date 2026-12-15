@@ -1,9 +1,9 @@
 use {
     widgem::{
+        WidgetExt, Window,
         layout::Layout,
         types::Axis,
         widgets::{Button, Label, RootWidget, ScrollBar, TextArea, TextInput},
-        WidgetExt, Window,
     },
     widgem_tester::Context,
 };
@@ -80,14 +80,14 @@ fn main(ctx: &mut Context) -> anyhow::Result<()> {
 mod windows {
     use {
         super::*,
-        anyhow::{ensure, Context as _},
+        anyhow::{Context as _, ensure},
         cadd::prelude::IntoType,
         std::{thread::sleep, time::Duration},
         uiautomation::{
+            UIAutomation, UIElement, UITreeWalker,
             controls::ControlType,
             patterns::{UIValuePattern, UIWindowPattern},
             types::{TreeScope, UIProperty},
-            UIAutomation, UIElement, UITreeWalker,
         },
     };
 
@@ -210,7 +210,7 @@ mod windows {
 mod macos {
     use {
         super::*,
-        anyhow::{ensure, Context as _},
+        anyhow::{Context as _, ensure},
         objc2_core_foundation::{CFBoolean, CFString},
         uitest::{AXUIElementExt, WindowExt},
     };

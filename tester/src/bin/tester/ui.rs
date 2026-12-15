@@ -13,6 +13,7 @@ use {
     strum::IntoEnumIterator,
     tracing::{info, warn},
     widgem::{
+        Callback, Widget, WidgetBaseOf, WidgetExt, WidgetId, WidgetInitializer,
         event::Event,
         impl_widget_base,
         layout::Layout,
@@ -20,7 +21,6 @@ use {
         types::Point,
         widget_initializer,
         widgets::{Button, Column, Image, Label, Row, ScrollArea, Window},
-        Callback, Widget, WidgetBaseOf, WidgetExt, WidgetId, WidgetInitializer,
     },
 };
 
@@ -137,29 +137,31 @@ impl TesterUi {
         self.run_test_process = Some(child);
         self.base.update();
         let test_finished = self.callback(|w, _e: ()| w.test_finished());
-        thread::spawn(move || loop {
-            match child2.lock().unwrap().try_wait() {
-                Ok(Some(status)) => {
-                    push_test_output.invoke(format!(
-                        "process finished with status {}",
-                        if let Some(code) = status.code() {
-                            code.to_string()
-                        } else {
-                            format!("{:?}", status)
-                        }
-                    ));
-                    test_finished.invoke(());
-                    return;
+        thread::spawn(move || {
+            loop {
+                match child2.lock().unwrap().try_wait() {
+                    Ok(Some(status)) => {
+                        push_test_output.invoke(format!(
+                            "process finished with status {}",
+                            if let Some(code) = status.code() {
+                                code.to_string()
+                            } else {
+                                format!("{:?}", status)
+                            }
+                        ));
+                        test_finished.invoke(());
+                        return;
+                    }
+                    Ok(None) => {}
+                    Err(err) => {
+                        push_test_output
+                            .invoke(format!("error while checking process status: {:?}", err));
+                        test_finished.invoke(());
+                        return;
+                    }
                 }
-                Ok(None) => {}
-                Err(err) => {
-                    push_test_output
-                        .invoke(format!("error while checking process status: {:?}", err));
-                    test_finished.invoke(());
-                    return;
-                }
+                sleep(Duration::from_millis(100));
             }
-            sleep(Duration::from_millis(100));
         });
         Ok(())
     }

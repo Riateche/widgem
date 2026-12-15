@@ -1,17 +1,17 @@
 use {
     crate::{
+        App, RawWidgetId, Widget, WidgetBase, WidgetExt,
         app_builder::AppBuilder,
         callback::{CallbackId, InvokeCallbackEvent},
         shared_window::{WindowId, WindowRequest},
         style::defaults::default_style,
         system::{OrWarn, SharedSystemDataInner, SystemConfig},
         timer::Timers,
-        widgets::{get_widget_by_address_mut, get_widget_by_id_mut, RootWidget},
+        widgets::{RootWidget, get_widget_by_address_mut, get_widget_by_id_mut},
         window_handler::WindowHandler,
-        App, RawWidgetId, Widget, WidgetBase, WidgetExt,
     },
     arboard::Clipboard,
-    cosmic_text::{fontdb, FontSystem, SwashCache},
+    cosmic_text::{FontSystem, SwashCache, fontdb},
     derive_more::From,
     scoped_tls::scoped_thread_local,
     std::{

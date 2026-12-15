@@ -1,5 +1,5 @@
 use {
-    crate::{event_loop::UserEvent, RawWidgetId, Widget},
+    crate::{RawWidgetId, Widget, event_loop::UserEvent},
     anyhow::Result,
     std::{
         any::Any,

@@ -1,12 +1,12 @@
 use {
     crate::{
+        RawWidgetId, WidgetAddress,
         callback::{CallbackId, WidgetCallbackData},
         event_loop::UserEvent,
         shared_window::{WindowId, WindowInfo},
         shortcut::Shortcut,
         style::Style,
         timer::Timers,
-        RawWidgetId, WidgetAddress,
     },
     anyhow::Result,
     arboard::Clipboard,

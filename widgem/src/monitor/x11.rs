@@ -3,7 +3,7 @@ use {
         event_loop::with_active_event_loop,
         types::{PpxSuffix, Rect},
     },
-    anyhow::{bail, Context as _},
+    anyhow::{Context as _, bail},
     itertools::Itertools,
     std::cmp::{max, min},
     tracing::{trace, warn},

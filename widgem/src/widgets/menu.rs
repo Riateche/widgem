@@ -1,5 +1,7 @@
 use {
     crate::{
+        ChildKey, Widget, WidgetBase, WidgetBaseOf, WidgetExt, WindowRectRequest,
+        WindowRectResponse,
         callback::{Callback, Callbacks},
         event::{
             ActivateEvent, KeyboardInputEvent, LayoutEvent, MouseInputEvent, MouseLeaveEvent,
@@ -18,8 +20,6 @@ use {
         types::{PhysicalPixels, Point},
         widget_initializer::{self, WidgetInitializer},
         widgets::{Column, ScrollArea},
-        ChildKey, Widget, WidgetBase, WidgetBaseOf, WidgetExt, WindowRectRequest,
-        WindowRectResponse,
     },
     tracing::error,
     winit::{

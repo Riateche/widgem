@@ -4,7 +4,7 @@ mod window;
 pub use {crate::context::Context, crate::window::Window};
 
 use {
-    anyhow::{bail, Context as _},
+    anyhow::{Context as _, bail},
     clap::Parser,
     fs_err::read_dir,
     itertools::Itertools,
@@ -19,7 +19,7 @@ use {
         time::{Duration, Instant, SystemTime},
     },
     tracing::warn,
-    tracing_subscriber::{filter::LevelFilter, EnvFilter},
+    tracing_subscriber::{EnvFilter, filter::LevelFilter},
     widgem::{App, AppBuilder},
 };
 

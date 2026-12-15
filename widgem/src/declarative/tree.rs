@@ -13,10 +13,10 @@ use {
         widget::{TypeMismatch, Widget, WidgetArc, WidgetBox},
         widgets::WidgetVec,
     },
-    anyhow::{bail, Context},
+    anyhow::{Context, bail},
     std::{
         any::type_name,
-        collections::{btree_map, hash_map, BTreeMap, HashMap},
+        collections::{BTreeMap, HashMap, btree_map, hash_map},
         fmt::{self, Display, Write},
         mem,
     },

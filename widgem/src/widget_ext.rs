@@ -1,12 +1,12 @@
 use {
     crate::{
+        RawWidgetId, ScrollToRectRequest, Widget, WidgetGeometry, WidgetId,
         callback::Callback,
         event::{Event, LayoutEvent, StyleChangeEvent},
-        layout::{Layout, SizeHint, FALLBACK_SIZE_HINTS},
+        layout::{FALLBACK_SIZE_HINTS, Layout, SizeHint},
         style::css::PseudoClass,
         system::{LayoutState, OrWarn},
         types::PhysicalPixels,
-        RawWidgetId, ScrollToRectRequest, Widget, WidgetGeometry, WidgetId,
     },
     anyhow::Result,
     std::borrow::Cow,

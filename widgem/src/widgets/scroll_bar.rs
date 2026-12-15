@@ -1,17 +1,17 @@
 use {
     crate::{
+        Widget, WidgetBaseOf, WidgetExt, WidgetGeometry,
         callback::{Callback, Callbacks},
         event::{
             Event, FocusInEvent, FocusOutEvent, FocusReason, KeyboardInputEvent, LayoutEvent,
             MouseScrollEvent,
         },
         impl_widget_base,
-        layout::{default_layout, Layout, SizeHint},
+        layout::{Layout, SizeHint, default_layout},
         system::OrWarn,
         types::{Axis, PhysicalPixels, Point, PpxSuffix, Rect, Size},
         widget_initializer::{self, WidgetInitializer},
         widgets::Button,
-        Widget, WidgetBaseOf, WidgetExt, WidgetGeometry,
     },
     anyhow::Result,
     ordered_float::NotNan,

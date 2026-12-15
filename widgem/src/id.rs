@@ -67,7 +67,7 @@ impl<T> Debug for WidgetId<T> {
             f,
             "WidgetId<{}>({:?})",
             std::any::type_name::<T>(),
-            self.0 .0,
+            self.0.0,
         )
     }
 }

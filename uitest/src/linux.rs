@@ -1,5 +1,5 @@
 use {
-    anyhow::{bail, Context as _},
+    anyhow::{Context as _, bail},
     image::RgbaImage,
     std::process::Command,
 };

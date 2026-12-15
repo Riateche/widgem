@@ -1,11 +1,11 @@
 use {
     crate::{Context, IGNORED_PIXEL},
-    anyhow::{bail, ensure, Context as _},
+    anyhow::{Context as _, bail, ensure},
     cadd::{
         ops::{Cadd, CsignedDiff, Csub},
         prelude::{Cinto, IntoType},
     },
-    image::{imageops::crop_imm, ImageError, RgbaImage},
+    image::{ImageError, RgbaImage, imageops::crop_imm},
     serde::{Deserialize, Serialize},
     std::{
         cmp::min,
@@ -144,7 +144,9 @@ pub fn load() -> anyhow::Result<Option<CalibrationData>> {
         Ok(data) => serde_json::from_str(&data)?,
         Err(error) => {
             if error.kind() == ErrorKind::NotFound {
-                warn!("no calibration json file found at {json_path:?}!\nrun calibration first to ensure correct window screenshot capture");
+                warn!(
+                    "no calibration json file found at {json_path:?}!\nrun calibration first to ensure correct window screenshot capture"
+                );
                 return Ok(None);
             } else {
                 return Err(error.into());
@@ -155,7 +157,9 @@ pub fn load() -> anyhow::Result<Option<CalibrationData>> {
     let image = match image::open(&png_path) {
         Ok(image) => image,
         Err(ImageError::IoError(error)) if error.kind() == ErrorKind::NotFound => {
-            warn!("no calibration png file found at {png_path:?}!\nrun calibration first to ensure correct window screenshot capture");
+            warn!(
+                "no calibration png file found at {png_path:?}!\nrun calibration first to ensure correct window screenshot capture"
+            );
             return Ok(None);
         }
         Err(error) => return Err(error.into()),

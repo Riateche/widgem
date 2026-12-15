@@ -1,10 +1,10 @@
 use {
     crate::declarative::{
         children::Children,
-        input::{key_events_methods, mouse_events_methods, KeyEvents, MouseEvents},
+        input::{KeyEvents, MouseEvents, key_events_methods, mouse_events_methods},
         key::Key,
         render_context::RenderContext,
-        widget::{update_field, TypeMismatch, Widget, WidgetArc, WidgetBox},
+        widget::{TypeMismatch, Widget, WidgetArc, WidgetBox, update_field},
     },
     anyhow::bail,
 };

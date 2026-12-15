@@ -1,8 +1,8 @@
 use {
     super::{
-        css::{convert_font, convert_width, PseudoClass, StyleSelector},
-        defaults::{DEFAULT_MIN_WIDTH_EM, DEFAULT_PREFERRED_WIDTH_EM},
         Styles,
+        css::{PseudoClass, StyleSelector, convert_font, convert_width},
+        defaults::{DEFAULT_MIN_WIDTH_EM, DEFAULT_PREFERRED_WIDTH_EM},
     },
     crate::{style::common::ComputedElementStyle, system::OrWarn, types::PhysicalPixels},
     tracing::warn,

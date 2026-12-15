@@ -2,9 +2,10 @@
 
 use {
     super::{
+        AttrsExt,
         action::{Action, Motion},
         edit::Edit,
-        preedit_range, preedit_text, AttrsExt,
+        preedit_range, preedit_text,
     },
     core::{iter::once, ops::Range},
     cosmic_text::{

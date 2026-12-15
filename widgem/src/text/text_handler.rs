@@ -1,5 +1,6 @@
 use {
     crate::{
+        RawWidgetId, Widget, WidgetBaseOf, WidgetExt,
         accessibility::new_accessibility_node_id,
         draw::DrawEvent,
         event::{
@@ -10,27 +11,28 @@ use {
         layout::SizeHint,
         shortcut::standard_shortcuts,
         style::{
+            Styles,
             common::ComputedElementStyle,
             css::{
-                convert_background_color, convert_font, convert_main_color, is_selection,
-                StyleSelector,
+                StyleSelector, convert_background_color, convert_font, convert_main_color,
+                is_selection,
             },
-            defaults, Styles,
+            defaults,
         },
         system::OrWarn,
         text::{
+            Metadata,
             action::Action,
             edit::Edit,
             editor::{Editor, EditorDrawStyle},
-            text_without_preedit, Metadata,
+            text_without_preedit,
         },
         timer::TimerId,
         types::{PhysicalPixels, Point, PpxSuffix, Rect, Size},
         widget_initializer::{self, WidgetInitializer},
-        RawWidgetId, Widget, WidgetBaseOf, WidgetExt,
     },
     accesskit::{NodeId, Role, TextDirection, TextPosition, TextSelection},
-    anyhow::{bail, Context as _, Result},
+    anyhow::{Context as _, Result, bail},
     cosmic_text::{
         Affinity, Attrs, AttrsList, BorrowedWithFontSystem, Buffer, Cursor, Motion, Selection,
         Shaping, Wrap,

@@ -1,5 +1,6 @@
 use {
     crate::{
+        RawWidgetId, ScrollToRectRequest, Widget, WidgetAddress, WidgetExt, WidgetGeometry,
         event::{
             AccessibilityActionEvent, FocusInEvent, FocusOutEvent, FocusReason, InputMethodEvent,
             KeyboardInputEvent, LayoutEvent, MouseInputEvent, MouseLeaveEvent, MouseMoveEvent,
@@ -9,7 +10,6 @@ use {
         system::{LayoutState, OrWarn},
         types::{PhysicalPixels, Point, Size},
         widgets::{get_widget_by_address_mut, get_widget_by_id_mut, invalidate_size_hint_cache},
-        RawWidgetId, ScrollToRectRequest, Widget, WidgetAddress, WidgetExt, WidgetGeometry,
     },
     accesskit::ActionRequest,
     std::cmp::max,
@@ -424,9 +424,7 @@ impl<'a> WindowHandler<'a> {
                 trace!(
                     "requesting resize based on preferred size: \
                     inner_size={:?}, preferred_size={:?}, new_size={:?}",
-                    inner_size,
-                    preferred_size,
-                    new_size
+                    inner_size, preferred_size, new_size
                 );
                 if let Some(response) = self.window.request_inner_size(new_size) {
                     inner_size = response;
@@ -446,9 +444,7 @@ impl<'a> WindowHandler<'a> {
             trace!(
                 "requesting resize based on min size: \
                 inner_size={:?}, min_size={:?}, new_size={:?}",
-                inner_size,
-                preferred_size,
-                new_size
+                inner_size, preferred_size, new_size
             );
             if let Some(response) = self.window.request_inner_size(new_size) {
                 inner_size = response;

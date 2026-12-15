@@ -1,12 +1,11 @@
 use {
     std::ops::RangeInclusive,
     widgem::{
-        impl_widget_base,
+        Widget, WidgetBaseOf, WidgetExt, WidgetInitializer, impl_widget_base,
         shortcut::{KeyCombinations, Shortcut, ShortcutScope},
         types::Axis,
         widget_initializer,
         widgets::{Column, Label, Row, ScrollBar, Window},
-        Widget, WidgetBaseOf, WidgetExt, WidgetInitializer,
     },
     widgem_tester::{Context, Key},
 };

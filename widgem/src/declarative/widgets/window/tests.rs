@@ -1,7 +1,7 @@
 use {
     super::*,
     crate::declarative::{
-        event::{event_queue, Event},
+        event::{Event, event_queue},
         input::{Action, KeyCode, KeyboardInput, MouseButton, MouseInput},
         test_widgets::render_standalone,
         tree::WidgetId,
@@ -116,9 +116,11 @@ fn mouse_events_are_registered_and_replaced_by_update() {
 
     // Registering a handler does not modify the widget.
     let mut persistent = Window::new("a");
-    assert!(!persistent
-        .update(&Window::new("a").on_mouse_input(&ctx, handler))
-        .unwrap());
+    assert!(
+        !persistent
+            .update(&Window::new("a").on_mouse_input(&ctx, handler))
+            .unwrap()
+    );
     let events = persistent.mouse_events().unwrap();
     assert_ne!(events.mouse_input.receiver_count(), 0);
     // Emitting schedules a call of the handler on the widget of the context.
@@ -128,9 +130,11 @@ fn mouse_events_are_registered_and_replaced_by_update() {
     assert_eq!(queue.pop().unwrap().target(), WidgetId::for_tests(1));
 
     // Replacing or removing handlers does not modify the widget.
-    assert!(!persistent
-        .update(&Window::new("a").on_mouse_input(&ctx, handler))
-        .unwrap());
+    assert!(
+        !persistent
+            .update(&Window::new("a").on_mouse_input(&ctx, handler))
+            .unwrap()
+    );
     assert!(!persistent.update(&Window::new("a")).unwrap());
     assert_eq!(
         persistent
@@ -158,9 +162,11 @@ fn key_events_are_registered_and_replaced_by_update() {
 
     // Registering a handler does not modify the widget.
     let mut persistent = Window::new("a");
-    assert!(!persistent
-        .update(&Window::new("a").on_keyboard_input(&ctx, handler))
-        .unwrap());
+    assert!(
+        !persistent
+            .update(&Window::new("a").on_keyboard_input(&ctx, handler))
+            .unwrap()
+    );
     let events = persistent.key_events().unwrap();
     assert_ne!(events.keyboard_input.receiver_count(), 0);
     // Emitting schedules a call of the handler on the widget of the context.
@@ -170,9 +176,11 @@ fn key_events_are_registered_and_replaced_by_update() {
     assert_eq!(queue.pop().unwrap().target(), WidgetId::for_tests(1));
 
     // Replacing or removing handlers does not modify the widget.
-    assert!(!persistent
-        .update(&Window::new("a").on_keyboard_input(&ctx, handler))
-        .unwrap());
+    assert!(
+        !persistent
+            .update(&Window::new("a").on_keyboard_input(&ctx, handler))
+            .unwrap()
+    );
     assert!(!persistent.update(&Window::new("a")).unwrap());
     assert_eq!(
         persistent

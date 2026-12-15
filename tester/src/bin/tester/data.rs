@@ -6,11 +6,11 @@ use std::{
     process::{Command, Stdio},
 };
 
-use anyhow::{ensure, Context as _};
+use anyhow::{Context as _, ensure};
 use tiny_skia::PremultipliedColorU8;
 use uitest::IGNORED_PIXEL;
 use widgem::Pixmap;
-use widgem_tester::{discover_snapshots, test_snapshots_dir, QueryAllResponse, SingleSnapshotFile};
+use widgem_tester::{QueryAllResponse, SingleSnapshotFile, discover_snapshots, test_snapshots_dir};
 
 #[derive(Debug)]
 pub struct Position {

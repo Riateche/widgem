@@ -6,16 +6,17 @@ use std::{
     time::{Duration, Instant},
 };
 
-use anyhow::{anyhow, Context as _};
+use anyhow::{Context as _, anyhow};
 use cosmic_text::{FontSystem, SwashCache};
 use tracing::warn;
 use winit::{event_loop::EventLoopProxy, monitor::MonitorHandle};
 
 use crate::{
+    RawWidgetId, Widget, WidgetAddress, WidgetId,
     app_builder::AppBuilder,
     callback::{Callback, CallbackId, WidgetCallbackData},
     event::{FocusReason, KeyboardInputEvent},
-    event_loop::{with_active_event_loop, UserEvent},
+    event_loop::{UserEvent, with_active_event_loop},
     shared_window::{
         ScrollToRectRequest, SetFocusRequest, SharedWindow, WindowId, WindowInfo, WindowRequest,
     },
@@ -24,7 +25,6 @@ use crate::{
     system::{LayoutState, SharedSystemDataInner, SystemConfig},
     timer::{Timer, TimerId},
     types::Rect,
-    RawWidgetId, Widget, WidgetAddress, WidgetId,
 };
 
 #[cfg(all(

@@ -3,7 +3,7 @@ use crate::declarative::{
     input::{Action, KeyCode, KeyboardInput, MouseButton, MouseInput},
     property::Property,
     render_context::RenderContext,
-    widget::{update_field, TypeMismatch, Widget, WidgetArc, WidgetBox},
+    widget::{TypeMismatch, Widget, WidgetArc, WidgetBox, update_field},
     widgets::{Direction, Image, Layout, Text},
 };
 

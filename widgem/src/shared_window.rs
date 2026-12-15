@@ -1,16 +1,16 @@
 use {
     crate::{
+        App, MonitorExt, RawWidgetId, Widget, WidgetAddress, WidgetExt, WindowRectRequest,
         accessibility::AccessibilityNodes,
         child_key::ChildKey,
         draw::DrawEvent,
         event::FocusReason,
-        event_loop::{with_active_event_loop, UserEvent},
+        event_loop::{UserEvent, with_active_event_loop},
         system::OrWarn,
         types::{PhysicalPixels, Point, Rect, Size},
-        App, MonitorExt, RawWidgetId, Widget, WidgetAddress, WidgetExt, WindowRectRequest,
     },
     accesskit::NodeId,
-    anyhow::{bail, Context},
+    anyhow::{Context, bail},
     derivative::Derivative,
     derive_more::From,
     std::{
@@ -24,8 +24,8 @@ use {
         panic::catch_unwind,
         rc::Rc,
         sync::{
-            atomic::{AtomicBool, Ordering},
             Arc, Mutex,
+            atomic::{AtomicBool, Ordering},
         },
         time::{Duration, Instant},
     },

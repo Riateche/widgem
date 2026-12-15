@@ -1,9 +1,9 @@
 use {
-    anyhow::{ensure, Context as _},
+    anyhow::{Context as _, ensure},
     widgem::{
-        impl_widget_base, widget_initializer,
+        Widget, WidgetBaseOf, WidgetExt, WidgetId, WidgetInitializer, impl_widget_base,
+        widget_initializer,
         widgets::{Button, Menu, MenuAction, Window},
-        Widget, WidgetBaseOf, WidgetExt, WidgetId, WidgetInitializer,
     },
     widgem_tester::Context,
 };

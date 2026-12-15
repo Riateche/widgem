@@ -1,8 +1,8 @@
 use {
-    crate::{child_key::ChildKey, RawWidgetId},
+    crate::{RawWidgetId, child_key::ChildKey},
     accesskit::{Node, NodeId, Role, TreeId, TreeInfo, TreeUpdate},
     derivative::Derivative,
-    std::collections::{hash_map::Entry, HashMap, HashSet},
+    std::collections::{HashMap, HashSet, hash_map::Entry},
     tracing::{error, warn},
 };
 

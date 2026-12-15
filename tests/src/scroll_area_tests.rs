@@ -1,9 +1,9 @@
 use std::{thread::sleep, time::Duration};
 
 use widgem::{
+    Widget, WidgetExt, Window,
     shortcut::{KeyCombinations, Shortcut, ShortcutScope},
     widgets::{Column, Label, ScrollArea},
-    Widget, WidgetExt, Window,
 };
 use widgem_tester::{Context, Key};
 

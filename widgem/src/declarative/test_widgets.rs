@@ -2,12 +2,12 @@
 
 use {
     crate::declarative::{
-        event::{event_queue, Event, EventEmitter, Handler},
+        event::{Event, EventEmitter, Handler, event_queue},
         input::{Action, KeyCode, KeyboardInput, MouseInput},
         property::Property,
         render_context::RenderContext,
         tree::{Tree, WidgetId},
-        widget::{update_field, TypeMismatch, Widget, WidgetArc, WidgetBox},
+        widget::{TypeMismatch, Widget, WidgetArc, WidgetBox, update_field},
         widgets::{Layout, Text},
     },
     anyhow::bail,

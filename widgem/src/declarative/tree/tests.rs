@@ -2,7 +2,7 @@ use {
     super::*,
     crate::declarative::{
         event::event_queue,
-        test_widgets::{log_events, new_tree, Label},
+        test_widgets::{Label, log_events, new_tree},
         widgets::{Image, Layout, Text, Window},
     },
 };

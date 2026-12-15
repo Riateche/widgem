@@ -1,10 +1,10 @@
 use {
     crate::macos::calibration::CalibrationData,
-    anyhow::{anyhow, bail, ensure, Context as _},
+    anyhow::{Context as _, anyhow, bail, ensure},
     image::RgbaImage,
     objc2_application_services::{
-        kAXTrustedCheckOptionPrompt, AXError, AXIsProcessTrustedWithOptions, AXUIElement, AXValue,
-        AXValueType,
+        AXError, AXIsProcessTrustedWithOptions, AXUIElement, AXValue, AXValueType,
+        kAXTrustedCheckOptionPrompt,
     },
     objc2_core_foundation::{
         CFArray, CFBoolean, CFDictionary, CFRetained, CFString, CFType, CGFloat, CGPoint, CGSize,

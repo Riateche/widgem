@@ -1,8 +1,7 @@
 use {
     widgem::{
-        impl_widget_base, widget_initializer,
+        Widget, WidgetBaseOf, WidgetInitializer, impl_widget_base, widget_initializer,
         widgets::{Button, Window},
-        Widget, WidgetBaseOf, WidgetInitializer,
     },
     widgem_tester::Context,
 };

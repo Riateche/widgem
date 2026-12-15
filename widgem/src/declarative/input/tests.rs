@@ -1,7 +1,7 @@
 use {
     super::*,
     crate::declarative::{
-        event::{event_queue, Event},
+        event::{Event, event_queue},
         render_context::RenderContext,
         tree::WidgetId,
         widget::Widget,

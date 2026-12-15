@@ -1,16 +1,16 @@
 use {
     crate::{
+        Pixmap,
         style::{
             common::ComputedElementStyle,
             css::{
-                convert_background_color, convert_font, convert_main_color, is_root, replace_vars,
-                StyleSelector,
+                StyleSelector, convert_background_color, convert_font, convert_main_color, is_root,
+                replace_vars,
             },
         },
         types::{LogicalPixels, Point},
-        Pixmap,
     },
-    anyhow::{anyhow, bail, Context, Result},
+    anyhow::{Context, Result, anyhow, bail},
     lightningcss::{
         properties::Property, rules::CssRule, selector::Selector, stylesheet::StyleSheet,
     },

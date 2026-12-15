@@ -2,7 +2,7 @@
 
 use {
     crate::declarative::{
-        event::{event_queue, EventQueueReceiver, DEFAULT_EVENT_QUEUE_CAPACITY},
+        event::{DEFAULT_EVENT_QUEUE_CAPACITY, EventQueueReceiver, event_queue},
         input::{KeyboardInput, MouseInput},
         key::KeyPath,
         tree::Tree,
