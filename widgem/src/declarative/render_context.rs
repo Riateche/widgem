@@ -1,8 +1,8 @@
-//! Context passed to `Widget::render`.
+//! Context passed to `Render::render`.
 
 use crate::declarative::{event::EventQueueSender, tree::WidgetId};
 
-/// Context of a single `Widget::render` call.
+/// Context of a single `Render::render` call.
 ///
 /// It identifies the widget being rendered without exposing its id or key path.
 /// Event handlers registered using this context are called on that widget.

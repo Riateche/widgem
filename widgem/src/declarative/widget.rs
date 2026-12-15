@@ -18,22 +18,15 @@ use {
 #[cfg(test)]
 mod tests;
 
-/// A piece of UI: a struct containing properties and internal state.
+/// Derives `Widget` and generates the constructor, property and event methods of a widget.
 ///
-/// Widget values are created using the builder pattern and returned from `render` functions.
-/// Such *rendered* values are immutable and shared (see `WidgetArc`). They are used
-/// to create or update *persistent* widgets of the same type (see `WidgetBox`),
-/// which keep their state and can be changed in response to events.
-pub trait Widget: Any + Debug + Send + Sync {
-    /// Returns `false` for atomic widgets, i.e. widgets that are not expanded any further.
-    ///
-    /// The result may only depend on the type of the widget: it must be the same
-    /// for all values of the type and must not change over time.
-    /// It is read once, when the widget is added to the persistent tree.
-    fn can_render(&self) -> bool {
-        true
-    }
+/// See the documentation of the macro for the supported field kinds and attributes.
+pub use widgem_macros::Widget;
 
+/// The hand-written part of a widget: the function that produces its content.
+///
+/// This is a supertrait of `Widget`, so `render` can be called on any widget.
+pub trait Render {
     /// Returns the content of this widget.
     ///
     /// The implementation should be deterministic
@@ -44,6 +37,28 @@ pub trait Widget: Any + Debug + Send + Sync {
     ///
     /// Atomic widgets are never rendered; their implementation returns an error.
     fn render(&self, ctx: &mut RenderContext<'_>) -> anyhow::Result<WidgetArc>;
+}
+
+/// A piece of UI: a struct containing properties and internal state.
+///
+/// Widget values are created using the builder pattern and returned from `render` functions.
+/// Such *rendered* values are immutable and shared (see `WidgetArc`). They are used
+/// to create or update *persistent* widgets of the same type (see `WidgetBox`),
+/// which keep their state and can be changed in response to events.
+///
+/// A widget type implements `Render` by hand. `Widget` itself is normally implemented
+/// with `#[derive(Widget)]`, which also generates `new`, getters, `with_<property>`,
+/// `on_<event>` and `forward_<event>` functions from the fields of the struct.
+/// Atomic widgets and widgets that need a custom `update` implement `Widget` by hand.
+pub trait Widget: Render + Any + Debug + Send + Sync {
+    /// Returns `false` for atomic widgets, i.e. widgets that are not expanded any further.
+    ///
+    /// The result may only depend on the type of the widget: it must be the same
+    /// for all values of the type and must not change over time.
+    /// It is read once, when the widget is added to the persistent tree.
+    fn can_render(&self) -> bool {
+        true
+    }
 
     /// Updates this persistent widget from a newly rendered widget.
     ///
@@ -175,7 +190,7 @@ impl Debug for WidgetBox {
 
 /// A rendered widget of any type: shared and immutable.
 ///
-/// This is what `Widget::render` returns and what container widgets store as their children.
+/// This is what `Render::render` returns and what container widgets store as their children.
 /// Cloning is cheap: the copies refer to the same widget.
 #[derive(Clone)]
 pub struct WidgetArc(Arc<dyn Widget>);

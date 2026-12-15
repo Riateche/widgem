@@ -3,7 +3,7 @@ use {
         input::{MouseEvents, mouse_events_methods},
         property::Property,
         render_context::RenderContext,
-        widget::{TypeMismatch, Widget, WidgetArc, WidgetBox},
+        widget::{Render, TypeMismatch, Widget, WidgetArc, WidgetBox},
     },
     anyhow::bail,
 };
@@ -42,13 +42,15 @@ impl Line {
     mouse_events_methods!(mouse_events);
 }
 
+impl Render for Line {
+    fn render(&self, _ctx: &mut RenderContext<'_>) -> anyhow::Result<WidgetArc> {
+        bail!("Line is an atomic widget and cannot be rendered")
+    }
+}
+
 impl Widget for Line {
     fn can_render(&self) -> bool {
         false
-    }
-
-    fn render(&self, _ctx: &mut RenderContext<'_>) -> anyhow::Result<WidgetArc> {
-        bail!("Line is an atomic widget and cannot be rendered")
     }
 
     fn update(&mut self, new: &dyn Widget) -> Result<bool, TypeMismatch> {

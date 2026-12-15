@@ -1,8 +1,10 @@
 use {
     proc_macro::TokenStream,
     quote::quote,
-    syn::{Ident, ItemFn, parse_macro_input},
+    syn::{Error, Ident, ItemFn, parse_macro_input},
 };
+
+mod widget;
 
 #[proc_macro_attribute]
 pub fn test(_attr: TokenStream, item: TokenStream) -> TokenStream {
@@ -25,4 +27,85 @@ pub fn test(_attr: TokenStream, item: TokenStream) -> TokenStream {
         #func
     };
     q.into()
+}
+
+/// Generates the boilerplate of a declarative widget: the `new` function,
+/// property getters and setters, event methods and the implementation of the `Widget` trait
+/// (`update` and `clone_box`).
+///
+/// The type must be a struct with named fields or a unit struct. It must implement
+/// `Debug`, `Clone` and `Render` (`Render::render` is the part of a widget
+/// that is always written by hand).
+///
+/// # Fields
+///
+/// Each field is one of the following:
+///
+/// - **Required property**: a field marked with `#[required]`.
+///   It is an argument of `new` (in the order of the fields) and has a getter.
+///   `update` overwrites it; its type must implement `Clone` and `PartialEq`.
+/// - **Optional property**: a field of type `Property<T>`.
+///   It has a getter and a `with_<name>` builder method that specifies the value.
+///   The initial value is `T::default()`, or `expr` if the field is marked with
+///   `#[property(default = expr)]`. `update` reconciles it;
+///   `T` must implement `Clone` and `PartialEq`.
+/// - **Event**: a field of type `EventEmitter<E>`.
+///   It has an `on_<name>` builder method that registers a handler and
+///   a `forward_<name>` function that returns a handler emitting the same event
+///   of this widget, for passing an event of a child on.
+///   `update` replaces the handlers.
+/// - **Hidden state**: a field marked with `#[hidden]`.
+///   It is initialized with `Default::default()` and gets no methods.
+///   `update` retains it.
+///
+/// Any other field is an error: it must be marked with `#[required]` or `#[hidden]`.
+///
+/// Documentation comments of a field are copied to its getter,
+/// `with_<name>` and `on_<name>` methods.
+///
+/// # Signatures
+///
+/// The types of arguments and getters are chosen by the type `T` of the property
+/// as it is written in the struct:
+///
+/// | `T`                     | Argument                     | Getter         |
+/// |-------------------------|------------------------------|----------------|
+/// | `String`                | `impl Into<String>`          | `&str`         |
+/// | `bool`, `char`, numbers | `T`                          | `T`            |
+/// | `Option<String>`        | `with_`: `impl Into<String>` | `Option<&str>` |
+/// | `Option<U>`             | `with_`: `U`                 | `Option<&U>`   |
+/// | other                   | `T`                          | `&T`           |
+///
+/// A `with_` method of an `Option` property takes the inner value and wraps it in `Some`.
+/// `new` takes a required `Option` property as is.
+///
+/// For a type that implements `Copy`, `#[required(copy)]` or `#[property(copy)]`
+/// makes the getter return `T` (or `Option<U>`) by value.
+///
+/// # Example
+///
+/// ```ignore
+/// #[derive(Debug, Clone, Widget)]
+/// pub struct Button {
+///     #[required]
+///     text: String,
+///     icon: Property<Option<String>>,
+///     #[property(default = true)]
+///     visible: Property<bool>,
+///     triggered: EventEmitter<()>,
+///     #[hidden]
+///     pressed: bool,
+/// }
+///
+/// impl Render for Button {
+///     fn render(&self, ctx: &mut RenderContext<'_>) -> anyhow::Result<WidgetArc> {
+///         // ...
+///     }
+/// }
+/// ```
+#[proc_macro_derive(Widget, attributes(required, hidden, property))]
+pub fn derive_widget(input: TokenStream) -> TokenStream {
+    widget::expand(input.into())
+        .unwrap_or_else(Error::into_compile_error)
+        .into()
 }

@@ -1,9 +1,9 @@
 use crate::declarative::{
-    event::{Event, EventEmitter, Handler},
+    event::{Event, EventEmitter},
     input::{Action, KeyCode, KeyboardInput},
     property::Property,
     render_context::RenderContext,
-    widget::{TypeMismatch, Widget, WidgetArc, WidgetBox},
+    widget::{Render, Widget, WidgetArc},
     widgets::{Direction, Layout, Line, Orientation, Text},
 };
 
@@ -19,37 +19,15 @@ mod tests;
 /// If `value` is not specified, the input also keeps the new value itself.
 /// If it is specified, the value changes only when a new value is specified,
 /// normally by the handler of `value_edited`.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, Widget)]
 pub struct TextInput {
+    /// The edited text.
     value: Property<String>,
+    /// Emitted with the new value when the user edits the text.
     value_edited: EventEmitter<String>,
 }
 
 impl TextInput {
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    /// Sets the edited text.
-    pub fn with_value(mut self, value: impl Into<String>) -> Self {
-        self.value = Property::specified(value.into());
-        self
-    }
-
-    /// Registers a handler called with the new value when the user edits the text.
-    pub fn on_value_edited<W: Widget>(
-        mut self,
-        ctx: &RenderContext<'_>,
-        handler: impl Handler<W, String>,
-    ) -> Self {
-        self.value_edited.add_handler(ctx, handler);
-        self
-    }
-
-    pub fn value(&self) -> &str {
-        self.value.get()
-    }
-
     fn layout_keyboard_input(&mut self, event: Event<KeyboardInput>) -> anyhow::Result<()> {
         let input = event.data();
         if input.action != Action::Down {
@@ -72,7 +50,7 @@ impl TextInput {
     }
 }
 
-impl Widget for TextInput {
+impl Render for TextInput {
     fn render(&self, ctx: &mut RenderContext<'_>) -> anyhow::Result<WidgetArc> {
         Ok(Layout::new()
             .with_direction(Direction::Row)
@@ -83,19 +61,5 @@ impl Widget for TextInput {
             )?
             .on_keyboard_input(ctx, Self::layout_keyboard_input)
             .arc())
-    }
-
-    fn update(&mut self, new: &dyn Widget) -> Result<bool, TypeMismatch> {
-        let Self {
-            value,
-            value_edited,
-        } = new.downcast_ref::<Self>().ok_or(TypeMismatch)?;
-        let modified = self.value.reconcile(value.clone());
-        self.value_edited.update(value_edited);
-        Ok(modified)
-    }
-
-    fn clone_box(&self) -> WidgetBox {
-        self.clone().boxed()
     }
 }

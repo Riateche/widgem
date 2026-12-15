@@ -38,6 +38,7 @@ objc2-core-foundation = "0.3.2"
 once_cell = "1.21.4"
 ordered-float = { version = "5.5.1", features = ["serde"] }
 priority-queue = "2.7.0"
+proc-macro2 = "1.0.107"
 quote = "1.0.47"
 range-ext = "0.3.0"
 resvg = { version = "0.51.0", default-features = false }

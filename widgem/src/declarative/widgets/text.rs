@@ -2,7 +2,7 @@ use {
     crate::declarative::{
         input::{MouseEvents, mouse_events_methods},
         render_context::RenderContext,
-        widget::{TypeMismatch, Widget, WidgetArc, WidgetBox, update_field},
+        widget::{Render, TypeMismatch, Widget, WidgetArc, WidgetBox, update_field},
     },
     anyhow::bail,
 };
@@ -32,13 +32,15 @@ impl Text {
     mouse_events_methods!(mouse_events);
 }
 
+impl Render for Text {
+    fn render(&self, _ctx: &mut RenderContext<'_>) -> anyhow::Result<WidgetArc> {
+        bail!("Text is an atomic widget and cannot be rendered")
+    }
+}
+
 impl Widget for Text {
     fn can_render(&self) -> bool {
         false
-    }
-
-    fn render(&self, _ctx: &mut RenderContext<'_>) -> anyhow::Result<WidgetArc> {
-        bail!("Text is an atomic widget and cannot be rendered")
     }
 
     fn update(&mut self, new: &dyn Widget) -> Result<bool, TypeMismatch> {

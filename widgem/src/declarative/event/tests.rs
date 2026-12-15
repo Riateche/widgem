@@ -4,7 +4,7 @@ use {
         key::KeyPath,
         test_widgets::log_renders,
         tree::Tree,
-        widget::{TypeMismatch, WidgetArc, WidgetBox, update_field},
+        widget::{Render, TypeMismatch, WidgetArc, WidgetBox, update_field},
         widgets::Text,
     },
     anyhow::bail,
@@ -32,13 +32,15 @@ impl Source {
     }
 }
 
+impl Render for Source {
+    fn render(&self, _ctx: &mut RenderContext<'_>) -> anyhow::Result<WidgetArc> {
+        bail!("Source is an atomic widget and cannot be rendered")
+    }
+}
+
 impl Widget for Source {
     fn can_render(&self) -> bool {
         false
-    }
-
-    fn render(&self, _ctx: &mut RenderContext<'_>) -> anyhow::Result<WidgetArc> {
-        bail!("Source is an atomic widget and cannot be rendered")
     }
 
     fn update(&mut self, new: &dyn Widget) -> Result<bool, TypeMismatch> {
@@ -53,51 +55,16 @@ impl Widget for Source {
 }
 
 /// Renders a `Source` and forwards its `triggered` event to its own `triggered` event.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, Widget)]
 struct Relay {
     triggered: EventEmitter<u32>,
 }
 
-impl Relay {
-    fn new() -> Self {
-        Self::default()
-    }
-
-    fn on_triggered<W: Widget>(
-        mut self,
-        ctx: &RenderContext<'_>,
-        handler: impl Handler<W, u32>,
-    ) -> Self {
-        self.triggered.add_handler(ctx, handler);
-        self
-    }
-}
-
-impl Relay {
-    /// Returns a handler that emits `triggered` with the same data.
-    fn forward_triggered() -> impl Handler<Self, u32> {
-        |this, event| {
-            this.triggered.emit(event.into_data());
-            Ok(())
-        }
-    }
-}
-
-impl Widget for Relay {
+impl Render for Relay {
     fn render(&self, ctx: &mut RenderContext<'_>) -> anyhow::Result<WidgetArc> {
         Ok(Source::new()
             .on_triggered(ctx, Self::forward_triggered())
             .arc())
-    }
-
-    fn update(&mut self, new: &dyn Widget) -> Result<bool, TypeMismatch> {
-        let Self { triggered } = new.downcast_ref::<Self>().ok_or(TypeMismatch)?;
-        self.triggered.update(triggered);
-        Ok(false)
-    }
-
-    fn clone_box(&self) -> WidgetBox {
-        self.clone().boxed()
     }
 }
 
@@ -141,7 +108,7 @@ impl Counter {
     }
 }
 
-impl Widget for Counter {
+impl Render for Counter {
     fn render(&self, ctx: &mut RenderContext<'_>) -> anyhow::Result<WidgetArc> {
         if self.use_relay {
             let mut relay = Relay::new();
@@ -157,7 +124,9 @@ impl Widget for Counter {
             Ok(source.arc())
         }
     }
+}
 
+impl Widget for Counter {
     fn update(&mut self, new: &dyn Widget) -> Result<bool, TypeMismatch> {
         let Self {
             handlers,

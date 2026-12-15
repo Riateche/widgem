@@ -6,6 +6,7 @@ use {
         key::{Key, KeyPath},
         test_widgets::{log_events, log_renders, render_standalone},
         tree::WidgetId,
+        widget::{TypeMismatch, WidgetBox, update_field},
     },
 };
 
@@ -25,7 +26,7 @@ impl Host {
     }
 }
 
-impl Widget for Host {
+impl Render for Host {
     fn render(&self, ctx: &mut RenderContext<'_>) -> anyhow::Result<WidgetArc> {
         if self.wrapped {
             return Ok(Wrapper::default()
@@ -38,7 +39,9 @@ impl Widget for Host {
         }
         Ok(button.arc())
     }
+}
 
+impl Widget for Host {
     fn update(&mut self, new: &dyn Widget) -> Result<bool, TypeMismatch> {
         let Self {
             wrapped,
@@ -57,44 +60,16 @@ impl Widget for Host {
 }
 
 /// Renders a button and passes its `triggered` event on as its own.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, Widget)]
 struct Wrapper {
     triggered: EventEmitter<()>,
 }
 
-impl Wrapper {
-    fn on_triggered<W: Widget>(
-        mut self,
-        ctx: &RenderContext<'_>,
-        handler: impl Handler<W, ()>,
-    ) -> Self {
-        self.triggered.add_handler(ctx, handler);
-        self
-    }
-
-    fn forward_triggered() -> impl Handler<Self, ()> {
-        |this, _event| {
-            this.triggered.emit(());
-            Ok(())
-        }
-    }
-}
-
-impl Widget for Wrapper {
+impl Render for Wrapper {
     fn render(&self, ctx: &mut RenderContext<'_>) -> anyhow::Result<WidgetArc> {
         Ok(Button::new("wrapped")
             .on_triggered(ctx, Self::forward_triggered())
             .arc())
-    }
-
-    fn update(&mut self, new: &dyn Widget) -> Result<bool, TypeMismatch> {
-        let Self { triggered } = new.downcast_ref::<Self>().ok_or(TypeMismatch)?;
-        self.triggered.update(triggered);
-        Ok(false)
-    }
-
-    fn clone_box(&self) -> WidgetBox {
-        self.clone().boxed()
     }
 }
 

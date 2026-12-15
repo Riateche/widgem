@@ -5,7 +5,7 @@ use {
         key::Key,
         property::Property,
         render_context::RenderContext,
-        widget::{TypeMismatch, Widget, WidgetArc, WidgetBox},
+        widget::{Render, TypeMismatch, Widget, WidgetArc, WidgetBox},
     },
     anyhow::bail,
 };
@@ -64,13 +64,15 @@ impl Layout {
     key_events_methods!(key_events);
 }
 
+impl Render for Layout {
+    fn render(&self, _ctx: &mut RenderContext<'_>) -> anyhow::Result<WidgetArc> {
+        bail!("Layout is an atomic widget and cannot be rendered")
+    }
+}
+
 impl Widget for Layout {
     fn can_render(&self) -> bool {
         false
-    }
-
-    fn render(&self, _ctx: &mut RenderContext<'_>) -> anyhow::Result<WidgetArc> {
-        bail!("Layout is an atomic widget and cannot be rendered")
     }
 
     fn update(&mut self, new: &dyn Widget) -> Result<bool, TypeMismatch> {

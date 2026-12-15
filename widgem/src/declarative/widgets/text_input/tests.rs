@@ -7,7 +7,7 @@ use {
         key::{Key, KeyPath},
         test_widgets::{log_events, log_renders, render_standalone},
         tree::WidgetId,
-        widget::update_field,
+        widget::{TypeMismatch, WidgetBox, update_field},
     },
 };
 
@@ -41,7 +41,7 @@ impl Host {
     }
 }
 
-impl Widget for Host {
+impl Render for Host {
     fn render(&self, ctx: &mut RenderContext<'_>) -> anyhow::Result<WidgetArc> {
         let mut input = TextInput::new().on_value_edited(ctx, Self::name_edited);
         if self.controlled {
@@ -49,7 +49,9 @@ impl Widget for Host {
         }
         Ok(input.arc())
     }
+}
 
+impl Widget for Host {
     fn update(&mut self, new: &dyn Widget) -> Result<bool, TypeMismatch> {
         let Self {
             controlled,

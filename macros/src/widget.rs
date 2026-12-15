@@ -1,0 +1,511 @@
+//! Implementation of `#[derive(Widget)]`.
+
+use {
+    proc_macro2::TokenStream,
+    quote::{format_ident, quote},
+    syn::{
+        Attribute, Data, DeriveInput, Error, Expr, Field, Fields, GenericArgument, Ident, Meta,
+        PathArguments, Result, Type,
+    },
+};
+
+#[cfg(test)]
+mod tests;
+
+/// Types whose values are passed and returned by value.
+const PRIMITIVES: &[&str] = &[
+    "bool", "char", "u8", "u16", "u32", "u64", "u128", "usize", "i8", "i16", "i32", "i64", "i128",
+    "isize", "f32", "f64",
+];
+
+/// Role of a field of a widget struct.
+enum FieldKind {
+    Required {
+        copy: bool,
+    },
+    Optional {
+        /// `T` in `Property<T>`.
+        value_type: Type,
+        default: Option<Expr>,
+        copy: bool,
+    },
+    Hidden,
+    Event {
+        /// `E` in `EventEmitter<E>`.
+        data_type: Type,
+    },
+}
+
+struct WidgetField {
+    ident: Ident,
+    ty: Type,
+    docs: Vec<Attribute>,
+    kind: FieldKind,
+}
+
+/// Arguments of `#[required(..)]` and `#[property(..)]`.
+#[derive(Default)]
+struct PropertyArgs {
+    copy: bool,
+    default: Option<Expr>,
+}
+
+/// Shape of a property type that determines the signatures of the generated functions.
+enum Shape<'a> {
+    String,
+    Primitive,
+    /// `Option<String>`; contains the `String` type.
+    OptionString(&'a Type),
+    /// `Option<U>`; contains `U`.
+    Option(&'a Type),
+    Other,
+}
+
+/// Generates the code for `#[derive(Widget)]`.
+pub fn expand(input: TokenStream) -> Result<TokenStream> {
+    let input: DeriveInput = syn::parse2(input)?;
+    let fields = match &input.data {
+        Data::Struct(data) => match &data.fields {
+            Fields::Named(fields) => fields
+                .named
+                .iter()
+                .map(parse_field)
+                .collect::<Result<Vec<_>>>()?,
+            Fields::Unit => Vec::new(),
+            Fields::Unnamed(_) => {
+                return Err(Error::new_spanned(
+                    &input.ident,
+                    "`Widget` cannot be derived for tuple structs",
+                ));
+            }
+        },
+        Data::Enum(_) | Data::Union(_) => {
+            return Err(Error::new_spanned(
+                &input.ident,
+                "`Widget` can only be derived for structs",
+            ));
+        }
+    };
+
+    let root = quote! { ::widgem::declarative };
+    let name = &input.ident;
+    let (impl_generics, type_generics, where_clause) = input.generics.split_for_impl();
+
+    let mut new_args = Vec::new();
+    let mut new_fields = Vec::new();
+    let mut methods = Vec::new();
+    let mut update_patterns = Vec::new();
+    let mut update_modifying = Vec::new();
+    let mut update_other = Vec::new();
+
+    for field in &fields {
+        let WidgetField {
+            ident,
+            ty,
+            docs,
+            kind,
+        } = field;
+        let new_value = format_ident!("__new_{}", ident);
+        match kind {
+            FieldKind::Required { copy } => {
+                let shape = Shape::of(ty);
+                if let Shape::String = shape {
+                    new_args.push(quote! { #ident: impl ::core::convert::Into<#ty> });
+                    new_fields.push(quote! { #ident: ::core::convert::Into::into(#ident) });
+                } else {
+                    new_args.push(quote! { #ident: #ty });
+                    new_fields.push(quote! { #ident });
+                }
+                let (return_type, body) = getter(
+                    &shape,
+                    ty,
+                    *copy,
+                    quote! { &self.#ident },
+                    quote! { self.#ident },
+                    quote! { self.#ident },
+                );
+                methods.push(quote! {
+                    #(#docs)*
+                    pub fn #ident(&self) -> #return_type {
+                        #body
+                    }
+                });
+                update_patterns.push(quote! { #ident: #new_value });
+                update_modifying.push(quote! {
+                    #root::widget::update_field(&mut self.#ident, #new_value)
+                });
+            }
+            FieldKind::Optional {
+                value_type,
+                default,
+                copy,
+            } => {
+                let shape = Shape::of(value_type);
+                new_fields.push(match default {
+                    Some(default) => quote! {
+                        #ident: #root::property::Property::unspecified(#default)
+                    },
+                    None => quote! { #ident: ::core::default::Default::default() },
+                });
+                let (return_type, body) = getter(
+                    &shape,
+                    value_type,
+                    *copy,
+                    quote! { self.#ident.get() },
+                    quote! { *self.#ident.get() },
+                    quote! { self.#ident.get() },
+                );
+                let (arg_type, value) = match &shape {
+                    Shape::String => (
+                        quote! { impl ::core::convert::Into<#value_type> },
+                        quote! { ::core::convert::Into::into(#ident) },
+                    ),
+                    Shape::OptionString(string) => (
+                        quote! { impl ::core::convert::Into<#string> },
+                        quote! {
+                            ::core::option::Option::Some(::core::convert::Into::into(#ident))
+                        },
+                    ),
+                    Shape::Option(inner) => (
+                        quote! { #inner },
+                        quote! { ::core::option::Option::Some(#ident) },
+                    ),
+                    Shape::Primitive | Shape::Other => (quote! { #value_type }, quote! { #ident }),
+                };
+                let setter = format_ident!("with_{}", ident);
+                methods.push(quote! {
+                    #(#docs)*
+                    pub fn #ident(&self) -> #return_type {
+                        #body
+                    }
+
+                    #(#docs)*
+                    pub fn #setter(mut self, #ident: #arg_type) -> Self {
+                        self.#ident = #root::property::Property::specified(#value);
+                        self
+                    }
+                });
+                update_patterns.push(quote! { #ident: #new_value });
+                update_modifying.push(quote! {
+                    self.#ident.reconcile(::core::clone::Clone::clone(#new_value))
+                });
+            }
+            FieldKind::Hidden => {
+                new_fields.push(quote! { #ident: ::core::default::Default::default() });
+                update_patterns.push(quote! { #ident: _ });
+            }
+            FieldKind::Event { data_type } => {
+                new_fields.push(quote! { #ident: #root::event::EventEmitter::new() });
+                let on = format_ident!("on_{}", ident);
+                let forward = format_ident!("forward_{}", ident);
+                let forward_doc = format!(
+                    "Returns a handler that emits `{ident}` of this widget with the same data."
+                );
+                methods.push(quote! {
+                    #(#docs)*
+                    pub fn #on<__W: #root::widget::Widget>(
+                        mut self,
+                        ctx: &#root::render_context::RenderContext<'_>,
+                        handler: impl #root::event::Handler<__W, #data_type>,
+                    ) -> Self {
+                        self.#ident.add_handler(ctx, handler);
+                        self
+                    }
+
+                    #[doc = #forward_doc]
+                    pub fn #forward() -> impl #root::event::Handler<Self, #data_type> {
+                        |this: &mut Self, event: #root::event::Event<#data_type>| {
+                            this.#ident.emit(event.into_data());
+                            ::core::result::Result::Ok(())
+                        }
+                    }
+                });
+                update_patterns.push(quote! { #ident: #new_value });
+                update_other.push(quote! { self.#ident.update(#new_value); });
+            }
+        }
+    }
+
+    let new_doc = format!("Creates a new `{name}`.");
+    let modified = if update_modifying.is_empty() {
+        quote! { false }
+    } else {
+        // `|` instead of `||`: every field must be updated.
+        quote! { #(#update_modifying)|* }
+    };
+
+    Ok(quote! {
+        #[allow(dead_code)]
+        impl #impl_generics #name #type_generics #where_clause {
+            #[doc = #new_doc]
+            pub fn new(#(#new_args),*) -> Self {
+                Self { #(#new_fields),* }
+            }
+
+            #(#methods)*
+        }
+
+        impl #impl_generics #root::widget::Widget for #name #type_generics #where_clause {
+            fn update(
+                &mut self,
+                new: &dyn #root::widget::Widget,
+            ) -> ::core::result::Result<bool, #root::widget::TypeMismatch> {
+                let Self { #(#update_patterns),* } = new
+                    .downcast_ref::<Self>()
+                    .ok_or(#root::widget::TypeMismatch)?;
+                let modified = #modified;
+                #(#update_other)*
+                ::core::result::Result::Ok(modified)
+            }
+
+            fn clone_box(&self) -> #root::widget::WidgetBox {
+                #root::widget::Widget::boxed(::core::clone::Clone::clone(self))
+            }
+        }
+    })
+}
+
+/// Returns the return type and the body of a property getter.
+///
+/// `by_ref` is an expression of type `&T`, `by_value` is a place expression of type `T`,
+/// `receiver` is an expression that can be used to call a `&self` method of `T`.
+fn getter(
+    shape: &Shape<'_>,
+    ty: &Type,
+    copy: bool,
+    by_ref: TokenStream,
+    by_value: TokenStream,
+    receiver: TokenStream,
+) -> (TokenStream, TokenStream) {
+    match shape {
+        Shape::String => (quote! { &str }, by_ref),
+        Shape::Primitive => (quote! { #ty }, by_value),
+        Shape::OptionString(_) => (
+            quote! { ::core::option::Option<&str> },
+            quote! { #receiver.as_deref() },
+        ),
+        Shape::Option(inner) => {
+            if copy || is_primitive(inner) {
+                (quote! { #ty }, by_value)
+            } else {
+                (
+                    quote! { ::core::option::Option<&#inner> },
+                    quote! { #receiver.as_ref() },
+                )
+            }
+        }
+        Shape::Other => {
+            if copy {
+                (quote! { #ty }, by_value)
+            } else {
+                (quote! { &#ty }, by_ref)
+            }
+        }
+    }
+}
+
+impl<'a> Shape<'a> {
+    fn of(ty: &'a Type) -> Self {
+        if is_named(ty, "String") {
+            Self::String
+        } else if is_primitive(ty) {
+            Self::Primitive
+        } else if let Some(inner) = generic_argument(ty, "Option") {
+            if is_named(inner, "String") {
+                Self::OptionString(inner)
+            } else {
+                Self::Option(inner)
+            }
+        } else {
+            Self::Other
+        }
+    }
+}
+
+fn parse_field(field: &Field) -> Result<WidgetField> {
+    let ident = field.ident.clone().expect("named field has an ident");
+    let mut required = None;
+    let mut hidden = false;
+    let mut property = None;
+    let mut docs = Vec::new();
+    for attr in &field.attrs {
+        let path = attr.path();
+        if path.is_ident("doc") {
+            docs.push(attr.clone());
+        } else if path.is_ident("required") {
+            if required.is_some() {
+                return Err(Error::new_spanned(attr, "duplicate `#[required]`"));
+            }
+            let args = parse_property_args(attr)?;
+            if let Some(default) = &args.default {
+                return Err(Error::new_spanned(
+                    default,
+                    "a required property cannot have a default value",
+                ));
+            }
+            required = Some(args);
+        } else if path.is_ident("hidden") {
+            if hidden {
+                return Err(Error::new_spanned(attr, "duplicate `#[hidden]`"));
+            }
+            attr.meta.require_path_only()?;
+            hidden = true;
+        } else if path.is_ident("property") {
+            if property.is_some() {
+                return Err(Error::new_spanned(attr, "duplicate `#[property]`"));
+            }
+            property = Some((attr, parse_property_args(attr)?));
+        }
+    }
+
+    let value_type = generic_argument(&field.ty, "Property");
+    let data_type = generic_argument(&field.ty, "EventEmitter");
+    let kind = if hidden {
+        if required.is_some() {
+            return Err(Error::new_spanned(
+                &ident,
+                "a field cannot be both `#[required]` and `#[hidden]`",
+            ));
+        }
+        if let Some((attr, _)) = property {
+            return Err(Error::new_spanned(
+                attr,
+                "`#[property]` cannot be used on a `#[hidden]` field",
+            ));
+        }
+        FieldKind::Hidden
+    } else if let Some(args) = required {
+        if value_type.is_some() {
+            return Err(Error::new_spanned(
+                &field.ty,
+                "a `Property` field is an optional property and cannot be `#[required]`",
+            ));
+        }
+        if data_type.is_some() {
+            return Err(Error::new_spanned(
+                &field.ty,
+                "an `EventEmitter` field is an event and cannot be `#[required]`",
+            ));
+        }
+        if let Some((attr, _)) = property {
+            return Err(Error::new_spanned(
+                attr,
+                "`#[property]` can only be used on a field of type `Property<T>`",
+            ));
+        }
+        check_copy(&field.ty, args.copy)?;
+        FieldKind::Required { copy: args.copy }
+    } else if let Some(value_type) = value_type {
+        let args = property.map(|(_, args)| args).unwrap_or_default();
+        check_copy(value_type, args.copy)?;
+        FieldKind::Optional {
+            value_type: value_type.clone(),
+            default: args.default,
+            copy: args.copy,
+        }
+    } else {
+        if let Some((attr, _)) = property {
+            return Err(Error::new_spanned(
+                attr,
+                "`#[property]` can only be used on a field of type `Property<T>`",
+            ));
+        }
+        if let Some(data_type) = data_type {
+            FieldKind::Event {
+                data_type: data_type.clone(),
+            }
+        } else {
+            return Err(Error::new_spanned(
+                &ident,
+                "cannot determine the kind of the field: \
+                 annotate it with `#[required]` or `#[hidden]`, \
+                 or use `Property<T>` or `EventEmitter<E>` as its type",
+            ));
+        }
+    };
+
+    Ok(WidgetField {
+        ident,
+        ty: field.ty.clone(),
+        docs,
+        kind,
+    })
+}
+
+/// Parses `#[name]` or `#[name(copy, default = expr)]`.
+fn parse_property_args(attr: &Attribute) -> Result<PropertyArgs> {
+    let mut args = PropertyArgs::default();
+    if let Meta::Path(_) = &attr.meta {
+        return Ok(args);
+    }
+    attr.parse_nested_meta(|meta| {
+        if meta.path.is_ident("copy") {
+            if args.copy {
+                return Err(meta.error("duplicate `copy`"));
+            }
+            args.copy = true;
+            Ok(())
+        } else if meta.path.is_ident("default") {
+            if args.default.is_some() {
+                return Err(meta.error("duplicate `default`"));
+            }
+            args.default = Some(meta.value()?.parse()?);
+            Ok(())
+        } else {
+            Err(meta.error("unknown argument: expected `copy` or `default = <expression>`"))
+        }
+    })?;
+    Ok(args)
+}
+
+/// Rejects `copy` for types whose getter never returns the value itself.
+fn check_copy(ty: &Type, copy: bool) -> Result<()> {
+    if !copy {
+        return Ok(());
+    }
+    match Shape::of(ty) {
+        Shape::String | Shape::OptionString(_) => Err(Error::new_spanned(
+            ty,
+            "`copy` cannot be used with `String`",
+        )),
+        Shape::Primitive | Shape::Option(_) | Shape::Other => Ok(()),
+    }
+}
+
+/// Returns the last segment of a path type without a qualified self.
+fn last_segment(ty: &Type) -> Option<&syn::PathSegment> {
+    let Type::Path(path) = ty else {
+        return None;
+    };
+    if path.qself.is_some() {
+        return None;
+    }
+    path.path.segments.last()
+}
+
+/// Checks if `ty` is a path ending with `name` without generic arguments.
+fn is_named(ty: &Type, name: &str) -> bool {
+    last_segment(ty).is_some_and(|segment| segment.ident == name && segment.arguments.is_none())
+}
+
+fn is_primitive(ty: &Type) -> bool {
+    PRIMITIVES.iter().any(|name| is_named(ty, name))
+}
+
+/// If `ty` is a path ending with `name<T>`, returns `T`.
+fn generic_argument<'a>(ty: &'a Type, name: &str) -> Option<&'a Type> {
+    let segment = last_segment(ty)?;
+    if segment.ident != name {
+        return None;
+    }
+    let PathArguments::AngleBracketed(arguments) = &segment.arguments else {
+        return None;
+    };
+    if arguments.args.len() != 1 {
+        return None;
+    }
+    match arguments.args.first()? {
+        GenericArgument::Type(ty) => Some(ty),
+        _ => None,
+    }
+}

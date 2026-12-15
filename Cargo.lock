@@ -5464,6 +5464,7 @@ dependencies = [
  "tracing-test",
  "unicode-segmentation",
  "usvg",
+ "widgem_macros",
  "windows-sys 0.101.0",
  "winit",
  "x11rb 0.14.0",
@@ -5473,6 +5474,7 @@ dependencies = [
 name = "widgem_macros"
 version = "0.0.1"
 dependencies = [
+ "proc-macro2",
  "quote",
  "syn 3.0.10",
 ]

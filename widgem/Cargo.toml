@@ -37,6 +37,7 @@ tiny-skia = { workspace = true }
 tracing = { workspace = true }
 unicode-segmentation = { workspace = true }
 usvg = { workspace = true }
+widgem_macros = { workspace = true }
 winit = { workspace = true }
 
 [target.'cfg(target_os="windows")'.dependencies]

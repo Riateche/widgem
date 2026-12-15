@@ -4,7 +4,7 @@ use {
         input::{KeyEvents, MouseEvents, key_events_methods, mouse_events_methods},
         key::Key,
         render_context::RenderContext,
-        widget::{TypeMismatch, Widget, WidgetArc, WidgetBox, update_field},
+        widget::{Render, TypeMismatch, Widget, WidgetArc, WidgetBox, update_field},
     },
     anyhow::bail,
 };
@@ -45,13 +45,15 @@ impl Window {
     key_events_methods!(key_events);
 }
 
+impl Render for Window {
+    fn render(&self, _ctx: &mut RenderContext<'_>) -> anyhow::Result<WidgetArc> {
+        bail!("Window is an atomic widget and cannot be rendered")
+    }
+}
+
 impl Widget for Window {
     fn can_render(&self) -> bool {
         false
-    }
-
-    fn render(&self, _ctx: &mut RenderContext<'_>) -> anyhow::Result<WidgetArc> {
-        bail!("Window is an atomic widget and cannot be rendered")
     }
 
     fn update(&mut self, new: &dyn Widget) -> Result<bool, TypeMismatch> {

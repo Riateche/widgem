@@ -172,9 +172,11 @@ impl<E> Clone for Receiver<E> {
 
 /// An event of a widget: the list of receivers registered for it.
 ///
-/// A widget that can emit an event stores an `EventEmitter` in a field,
-/// offers an `on_<event>` builder method that calls `add_handler`,
-/// and calls `update` with the new value in `Widget::update`.
+/// A widget that can emit an event stores an `EventEmitter` in a field.
+/// `#[derive(Widget)]` generates the rest: an `on_<event>` builder method
+/// that calls `add_handler`, a `forward_<event>` function (see `Handler`),
+/// and a call of `update` with the new value in `Widget::update`.
+/// A widget that implements `Widget` by hand does the same itself.
 ///
 /// A widget knows nothing about the receivers of its events, so replacing them
 /// does not count as a modification of the widget.
@@ -273,8 +275,8 @@ impl<E> Debug for EventEmitter<E> {
 /// a method of the widget or any function with the same signature.
 ///
 /// To pass an event of a rendered widget on as an event of the widget being rendered,
-/// use a handler that emits it. By convention a widget offers such a handler
-/// for each of its events from an associated function:
+/// use a handler that emits it. `#[derive(Widget)]` generates such a handler
+/// for each event of the widget as the associated function `forward_<event>`:
 ///
 /// ```text
 /// fn forward_triggered() -> impl Handler<Self, TriggeredData> {
@@ -285,7 +287,7 @@ impl<E> Debug for EventEmitter<E> {
 /// }
 /// ```
 ///
-/// and uses it as `on_triggered(ctx, Self::forward_triggered())`.
+/// It is used as `on_triggered(ctx, Self::forward_triggered())`.
 pub trait Handler<W, E>:
     Fn(&mut W, Event<E>) -> anyhow::Result<()> + Send + Sync + 'static
 {

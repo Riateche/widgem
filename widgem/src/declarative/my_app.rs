@@ -1,9 +1,9 @@
 //! Example application used by the end-to-end tests.
 
 use crate::declarative::{
-    event::{Event, EventEmitter, Handler},
+    event::{Event, EventEmitter},
     render_context::RenderContext,
-    widget::{TypeMismatch, Widget, WidgetArc, WidgetBox},
+    widget::{Render, Widget, WidgetArc},
     widgets::{Button, Layout, Text, TextInput, Window},
 };
 
@@ -12,23 +12,20 @@ mod tests;
 
 /// The root widget: a window containing a `MyForm`.
 /// The window title shows the name that was submitted last.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, Widget)]
 pub struct MyApp {
+    #[hidden]
     submitted_name: Option<String>,
 }
 
 impl MyApp {
-    pub fn new() -> Self {
-        Self::default()
-    }
-
     fn form_submitted(&mut self, event: Event<String>) -> anyhow::Result<()> {
         self.submitted_name = Some(event.into_data());
         Ok(())
     }
 }
 
-impl Widget for MyApp {
+impl Render for MyApp {
     fn render(&self, ctx: &mut RenderContext<'_>) -> anyhow::Result<WidgetArc> {
         let title = match &self.submitted_name {
             Some(name) => format!("My app: {name}"),
@@ -41,15 +38,6 @@ impl Widget for MyApp {
             )?
             .arc())
     }
-
-    fn update(&mut self, new: &dyn Widget) -> Result<bool, TypeMismatch> {
-        let Self { submitted_name: _ } = new.downcast_ref::<Self>().ok_or(TypeMismatch)?;
-        Ok(false)
-    }
-
-    fn clone_box(&self) -> WidgetBox {
-        self.clone().boxed()
-    }
 }
 
 /// A form with two text inputs and buttons.
@@ -60,28 +48,17 @@ impl Widget for MyApp {
 /// - `submit` counts submissions and emits `submitted` with the name.
 /// - `status` displays the number of submissions.
 /// - `reset` is displayed after the first submission; it clears the name and the count.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, Widget)]
 pub struct MyForm {
+    #[hidden]
     name: String,
+    #[hidden]
     submit_count: u32,
+    /// Emitted with the name when the form is submitted.
     submitted: EventEmitter<String>,
 }
 
 impl MyForm {
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    /// Registers a handler called with the name when the form is submitted.
-    pub fn on_submitted<W: Widget>(
-        mut self,
-        ctx: &RenderContext<'_>,
-        handler: impl Handler<W, String>,
-    ) -> Self {
-        self.submitted.add_handler(ctx, handler);
-        self
-    }
-
     pub fn name(&self) -> &str {
         &self.name
     }
@@ -108,7 +85,7 @@ impl MyForm {
     }
 }
 
-impl Widget for MyForm {
+impl Render for MyForm {
     fn render(&self, ctx: &mut RenderContext<'_>) -> anyhow::Result<WidgetArc> {
         let mut layout = Layout::new()
             .with_child(
@@ -138,19 +115,5 @@ impl Widget for MyForm {
             layout = layout.with_child("reset", reset.arc())?;
         }
         Ok(layout.arc())
-    }
-
-    fn update(&mut self, new: &dyn Widget) -> Result<bool, TypeMismatch> {
-        let Self {
-            name: _,
-            submit_count: _,
-            submitted,
-        } = new.downcast_ref::<Self>().ok_or(TypeMismatch)?;
-        self.submitted.update(submitted);
-        Ok(false)
-    }
-
-    fn clone_box(&self) -> WidgetBox {
-        self.clone().boxed()
     }
 }
