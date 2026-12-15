@@ -4,6 +4,9 @@ name: Continuous integration
 
 jobs:
   matrix:
+    # Pushes to any branch of this repo already trigger CI, so only run
+    # on pull requests that come from forks.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
     strategy:
       fail-fast: false
       matrix:
