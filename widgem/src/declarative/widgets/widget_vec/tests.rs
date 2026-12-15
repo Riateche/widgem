@@ -25,7 +25,7 @@ fn builders() {
 #[test]
 fn is_atomic() {
     let widget_vec = WidgetVec::new();
-    assert!(!widget_vec.can_render());
+    assert!(widget_vec.flags().contains(WidgetFlags::atomic));
     let error = render_standalone(&widget_vec).unwrap_err();
     assert_eq!(
         error.to_string(),

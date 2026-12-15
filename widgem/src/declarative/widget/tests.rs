@@ -68,6 +68,61 @@ impl Render for Optional {
     }
 }
 
+/// An atomic widget with derived `Widget` and `Render`.
+#[derive(Debug, Clone, Widget, Render)]
+#[flags(atomic)]
+struct Leaf {
+    #[required]
+    size: u32,
+}
+
+#[test]
+fn derived_flags() {
+    assert_eq!(Sample::example().flags(), WidgetFlags::empty());
+    assert_eq!(Optional::new().flags(), WidgetFlags::empty());
+    assert_eq!(Leaf::new(1).flags(), WidgetFlags::atomic);
+    let widget: WidgetBox = Leaf::new(1).boxed();
+    assert!(widget.flags().contains(WidgetFlags::atomic));
+}
+
+#[test]
+fn derived_render_of_atomic_widget_fails() {
+    let (sender, _receiver) = event_queue(1);
+    let mut ctx = RenderContext::new(WidgetId::for_tests(1), &sender);
+    let error = Leaf::new(1).render(&mut ctx).unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        "Leaf is an atomic widget and cannot be rendered"
+    );
+}
+
+#[test]
+fn flags_are_empty_by_default() {
+    /// A widget with a hand-written `Widget` that does not override `flags`.
+    #[derive(Debug, Clone)]
+    struct Manual;
+
+    impl Render for Manual {
+        fn render(&self, _ctx: &mut RenderContext<'_>) -> anyhow::Result<WidgetArc> {
+            Ok(Text::new("manual").arc())
+        }
+    }
+
+    impl Widget for Manual {
+        fn update(&mut self, new: &dyn Widget) -> Result<bool, TypeMismatch> {
+            new.downcast_ref::<Self>().ok_or(TypeMismatch)?;
+            Ok(false)
+        }
+
+        fn clone_box(&self) -> WidgetBox {
+            self.clone().boxed()
+        }
+    }
+
+    assert_eq!(Manual.flags(), WidgetFlags::empty());
+    assert_eq!(Text::new("a").flags(), WidgetFlags::atomic);
+}
+
 #[test]
 fn derived_new_and_getters() {
     let sample = Sample::new("title", 1, Mode::Compact, vec!["a".into()]);
@@ -218,7 +273,7 @@ fn derived_widget_renders_and_clones_as_dyn() {
     let (sender, _receiver) = event_queue(1);
     let mut ctx = RenderContext::new(WidgetId::for_tests(1), &sender);
     let mut widget: WidgetBox = Sample::example().boxed();
-    assert!(widget.can_render());
+    assert!(!widget.flags().contains(WidgetFlags::atomic));
     assert_eq!(text_of(&*widget.render(&mut ctx).unwrap()), "title 0");
 
     let copy = widget.clone_box();
@@ -275,7 +330,7 @@ fn leaf_widgets_have_no_children() {
 fn box_gives_access_to_widget() {
     let mut widget = Text::new("a").boxed();
     assert!(widget.is::<Text>());
-    assert!(!widget.can_render());
+    assert!(widget.flags().contains(WidgetFlags::atomic));
     assert_eq!(text_of(&*widget), "a");
     assert!(widget.downcast_ref::<Image>().is_none());
 
@@ -311,7 +366,7 @@ fn box_debug_shows_inner_widget() {
 fn arc_gives_access_to_widget() {
     let widget = Text::new("a").arc();
     assert!(widget.is::<Text>());
-    assert!(!widget.can_render());
+    assert!(widget.flags().contains(WidgetFlags::atomic));
     assert_eq!(text_of(&*widget), "a");
     assert!(widget.downcast_ref::<Image>().is_none());
 }

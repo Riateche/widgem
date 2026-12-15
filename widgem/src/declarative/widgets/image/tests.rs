@@ -3,6 +3,7 @@ use {
     crate::declarative::{
         event::{Event, event_queue},
         input::{Action, MouseButton, MouseInput},
+        render_context::RenderContext,
         test_widgets::render_standalone,
         tree::WidgetId,
         widgets::Text,
@@ -17,7 +18,7 @@ fn new() {
 #[test]
 fn is_atomic() {
     let image = Image::new("icon.png");
-    assert!(!image.can_render());
+    assert!(image.flags().contains(WidgetFlags::atomic));
     let error = render_standalone(&image).unwrap_err();
     assert_eq!(
         error.to_string(),

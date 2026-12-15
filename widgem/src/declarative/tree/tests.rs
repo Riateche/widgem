@@ -369,7 +369,7 @@ fn reconcile_children_replaces_child_of_another_type() {
     assert_eq!(s.tree.path_of(form).unwrap().to_string(), "/@.form");
     assert_eq!(s.tree.depth(form).unwrap(), 2);
     assert_eq!(s.tree.parent(form).unwrap(), Some(s.window));
-    assert!(!s.tree.can_render(form).unwrap());
+    assert!(s.tree.is_atomic(form).unwrap());
     assert_eq!(s.tree.len(), 4);
 }
 
@@ -480,13 +480,13 @@ fn atomic_children_flattens_widget_vec() {
     assert_eq!(texts(&tree, &children), ["c", "d"]);
 }
 
-/// Adds a successor to `id`: a rendered `Layout` if it can be rendered, a `Label` child otherwise.
+/// Adds a successor to `id`: a `Label` child if it is atomic, a rendered `Layout` otherwise.
 fn add_successor(tree: &mut Tree, id: WidgetId) -> WidgetId {
-    if tree.can_render(id).unwrap() {
-        tree.reconcile_rendered(id, &Layout::new().arc()).unwrap()
-    } else {
+    if tree.is_atomic(id).unwrap() {
         tree.add_child(id, "child", Label::new("label").boxed())
             .unwrap()
+    } else {
+        tree.reconcile_rendered(id, &Layout::new().arc()).unwrap()
     }
 }
 
@@ -523,13 +523,13 @@ fn deep_tree_does_not_overflow_stack() {
 }
 
 #[test]
-fn can_render_is_remembered_from_widget() {
+fn is_atomic_is_remembered_from_widget() {
     let s = sample();
-    assert!(s.tree.can_render(s.root).unwrap());
-    assert!(!s.tree.can_render(s.window).unwrap());
-    assert!(!s.tree.can_render(s.title).unwrap());
-    assert!(s.tree.can_render(s.form).unwrap());
-    assert!(!s.tree.can_render(s.form_layout).unwrap());
+    assert!(!s.tree.is_atomic(s.root).unwrap());
+    assert!(s.tree.is_atomic(s.window).unwrap());
+    assert!(s.tree.is_atomic(s.title).unwrap());
+    assert!(!s.tree.is_atomic(s.form).unwrap());
+    assert!(s.tree.is_atomic(s.form_layout).unwrap());
 }
 
 #[test]
@@ -609,13 +609,13 @@ fn node() {
     assert_eq!(node.widget().downcast_ref::<Label>().unwrap().text, "form");
     assert_eq!(node.parent(), Some(s.window));
     assert_eq!(node.depth(), 2);
-    assert!(node.can_render());
+    assert!(!node.is_atomic());
     assert_eq!(node.rendered(), Some(s.form_layout));
     assert!(node.children().is_empty());
     assert_eq!(node.key(), Some(&Key::new("form")));
 
     let node = s.tree.node(s.window).unwrap();
-    assert!(!node.can_render());
+    assert!(node.is_atomic());
     assert_eq!(node.rendered(), None);
     assert_eq!(
         node.children().values().copied().collect::<Vec<_>>(),

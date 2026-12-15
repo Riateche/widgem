@@ -1,17 +1,14 @@
-use {
-    crate::declarative::{
-        input::{MouseEvents, mouse_events_methods},
-        render_context::RenderContext,
-        widget::{Render, TypeMismatch, Widget, WidgetArc, WidgetBox, update_field},
-    },
-    anyhow::bail,
+use crate::declarative::{
+    input::{MouseEvents, mouse_events_methods},
+    widget::{Render, TypeMismatch, Widget, WidgetBox, WidgetFlags, update_field},
 };
 
 #[cfg(test)]
 mod tests;
 
 /// Atomic widget that displays a raster or vector image.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Render)]
+#[flags(atomic)]
 pub struct Image {
     source: String,
     mouse_events: MouseEvents,
@@ -33,15 +30,9 @@ impl Image {
     mouse_events_methods!(mouse_events);
 }
 
-impl Render for Image {
-    fn render(&self, _ctx: &mut RenderContext<'_>) -> anyhow::Result<WidgetArc> {
-        bail!("Image is an atomic widget and cannot be rendered")
-    }
-}
-
 impl Widget for Image {
-    fn can_render(&self) -> bool {
-        false
+    fn flags(&self) -> WidgetFlags {
+        WidgetFlags::atomic
     }
 
     fn update(&mut self, new: &dyn Widget) -> Result<bool, TypeMismatch> {

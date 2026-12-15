@@ -10,7 +10,7 @@ use {
         children::Children,
         event::{EventQueueSender, QueuedCall},
         key::{Key, KeyPath, KeyPathSegment},
-        widget::{TypeMismatch, Widget, WidgetArc, WidgetBox},
+        widget::{TypeMismatch, Widget, WidgetArc, WidgetBox, WidgetFlags},
         widgets::WidgetVec,
     },
     anyhow::{Context, bail},
@@ -57,7 +57,7 @@ pub struct Node {
 
 /// Successors of a widget in the tree.
 ///
-/// The variant is chosen according to `Widget::can_render` when the widget is added
+/// The variant is chosen according to `Widget::flags` when the widget is added
 /// and never changes afterwards.
 #[derive(Debug)]
 enum Successors {
@@ -89,13 +89,13 @@ impl Node {
         self.depth
     }
 
-    /// Returns `false` if the widget is atomic.
+    /// Returns `true` if the widget is atomic.
     ///
-    /// This is the value of `Widget::can_render` at the time the widget was added.
-    pub fn can_render(&self) -> bool {
+    /// This is determined by `Widget::flags` at the time the widget was added.
+    pub fn is_atomic(&self) -> bool {
         match &self.successors {
-            Successors::Rendered(_) => true,
-            Successors::Children(_) => false,
+            Successors::Rendered(_) => false,
+            Successors::Children(_) => true,
         }
     }
 
@@ -153,7 +153,7 @@ impl Node {
 ///
 /// A non-atomic widget has at most one *rendered* successor (the output of its `render`
 /// function). An atomic widget has keyed *children*, ordered by key.
-/// Whether a widget is atomic is determined by `Widget::can_render` when it is added.
+/// Whether a widget is atomic is determined by `Widget::flags` when it is added.
 ///
 /// The widgets are stored in a flat map, and no operation is recursive,
 /// so the depth of the tree is not limited by the size of the call stack.
@@ -274,11 +274,11 @@ impl Tree {
         Ok(self.node(id)?.depth)
     }
 
-    /// Returns `false` if the widget is atomic.
+    /// Returns `true` if the widget is atomic.
     ///
-    /// This is the value of `Widget::can_render` at the time the widget was added.
-    pub fn can_render(&self, id: WidgetId) -> anyhow::Result<bool> {
-        Ok(self.node(id)?.can_render())
+    /// This is determined by `Widget::flags` at the time the widget was added.
+    pub fn is_atomic(&self, id: WidgetId) -> anyhow::Result<bool> {
+        Ok(self.node(id)?.is_atomic())
     }
 
     /// The widget returned by `render` of this widget. Always `None` for an atomic widget.
@@ -598,10 +598,10 @@ impl Tree {
         parent: Option<(WidgetId, KeyPathSegment)>,
         depth: usize,
     ) {
-        let successors = if widget.can_render() {
-            Successors::Rendered(None)
-        } else {
+        let successors = if widget.flags().contains(WidgetFlags::atomic) {
             Successors::Children(BTreeMap::new())
+        } else {
+            Successors::Rendered(None)
         };
         self.nodes.insert(
             id,

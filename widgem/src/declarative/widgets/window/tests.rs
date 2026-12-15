@@ -3,6 +3,7 @@ use {
     crate::declarative::{
         event::{Event, event_queue},
         input::{Action, KeyCode, KeyboardInput, MouseButton, MouseInput},
+        render_context::RenderContext,
         test_widgets::render_standalone,
         tree::WidgetId,
         widgets::{Layout, Text},
@@ -30,7 +31,7 @@ fn builders() {
 #[test]
 fn is_atomic() {
     let window = Window::new("title");
-    assert!(!window.can_render());
+    assert!(window.flags().contains(WidgetFlags::atomic));
     let error = render_standalone(&window).unwrap_err();
     assert_eq!(
         error.to_string(),

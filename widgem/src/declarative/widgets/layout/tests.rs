@@ -3,6 +3,7 @@ use {
     crate::declarative::{
         event::{Event, event_queue},
         input::{Action, KeyCode, KeyboardInput, MouseButton, MouseInput},
+        render_context::RenderContext,
         test_widgets::render_standalone,
         tree::WidgetId,
         widgets::{Image, Text},
@@ -60,7 +61,7 @@ fn nested_children_are_plain_values() {
 #[test]
 fn is_atomic() {
     let layout = Layout::new();
-    assert!(!layout.can_render());
+    assert!(layout.flags().contains(WidgetFlags::atomic));
     let error = render_standalone(&layout).unwrap_err();
     assert_eq!(
         error.to_string(),

@@ -4,6 +4,8 @@ use {
     syn::{Error, Ident, ItemFn, parse_macro_input},
 };
 
+mod flags;
+mod render;
 mod widget;
 
 #[proc_macro_attribute]
@@ -31,11 +33,17 @@ pub fn test(_attr: TokenStream, item: TokenStream) -> TokenStream {
 
 /// Generates the boilerplate of a declarative widget: the `new` function,
 /// property getters and setters, event methods and the implementation of the `Widget` trait
-/// (`update` and `clone_box`).
+/// (`flags`, `update` and `clone_box`).
 ///
 /// The type must be a struct with named fields or a unit struct. It must implement
 /// `Debug`, `Clone` and `Render` (`Render::render` is the part of a widget
 /// that is always written by hand).
+///
+/// # Flags
+///
+/// `#[flags(..)]` on the struct lists the flags returned by `Widget::flags`:
+/// names of `WidgetFlags` constants, e.g. `#[flags(atomic)]`.
+/// Without the attribute the widget has no flags.
 ///
 /// # Fields
 ///
@@ -103,9 +111,33 @@ pub fn test(_attr: TokenStream, item: TokenStream) -> TokenStream {
 ///     }
 /// }
 /// ```
-#[proc_macro_derive(Widget, attributes(required, hidden, property))]
+#[proc_macro_derive(Widget, attributes(flags, required, hidden, property))]
 pub fn derive_widget(input: TokenStream) -> TokenStream {
     widget::expand(input.into())
+        .unwrap_or_else(Error::into_compile_error)
+        .into()
+}
+
+/// Implements `Render` for an atomic widget: `render` returns an error,
+/// because atomic widgets are never rendered.
+///
+/// The struct must be marked with `#[flags(atomic)]`, the same attribute
+/// that `#[derive(Widget)]` uses to implement `Widget::flags`.
+/// A widget that is not atomic implements `Render` by hand.
+///
+/// # Example
+///
+/// ```ignore
+/// #[derive(Debug, Clone, Widget, Render)]
+/// #[flags(atomic)]
+/// pub struct Spacer {
+///     #[required]
+///     size: u32,
+/// }
+/// ```
+#[proc_macro_derive(Render, attributes(flags))]
+pub fn derive_render(input: TokenStream) -> TokenStream {
+    render::expand(input.into())
         .unwrap_or_else(Error::into_compile_error)
         .into()
 }

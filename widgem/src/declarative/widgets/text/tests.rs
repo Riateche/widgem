@@ -3,6 +3,7 @@ use {
     crate::declarative::{
         event::{Event, event_queue},
         input::{Action, MouseButton, MouseInput},
+        render_context::RenderContext,
         test_widgets::render_standalone,
         tree::WidgetId,
         widgets::Image,
@@ -18,7 +19,7 @@ fn new() {
 #[test]
 fn is_atomic() {
     let text = Text::new("hello");
-    assert!(!text.can_render());
+    assert!(text.flags().contains(WidgetFlags::atomic));
     let error = render_standalone(&text).unwrap_err();
     assert_eq!(
         error.to_string(),

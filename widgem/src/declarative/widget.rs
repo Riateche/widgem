@@ -6,6 +6,7 @@ use {
         input::{KeyEvents, MouseEvents},
         render_context::RenderContext,
     },
+    bitflags::bitflags,
     std::{
         any::Any,
         error::Error,
@@ -18,10 +19,21 @@ use {
 #[cfg(test)]
 mod tests;
 
+/// Derives `Render` for an atomic widget (a struct marked with `#[flags(atomic)]`).
+pub use widgem_macros::Render;
 /// Derives `Widget` and generates the constructor, property and event methods of a widget.
 ///
 /// See the documentation of the macro for the supported field kinds and attributes.
 pub use widgem_macros::Widget;
+
+bitflags! {
+    /// Static properties of a widget type. See `Widget::flags`.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+    pub struct WidgetFlags: u32 {
+        /// The widget is atomic: it is not expanded any further, so it is never rendered.
+        const atomic = 1;
+    }
+}
 
 /// The hand-written part of a widget: the function that produces its content.
 ///
@@ -50,14 +62,19 @@ pub trait Render {
 /// with `#[derive(Widget)]`, which also generates `new`, getters, `with_<property>`,
 /// `on_<event>` and `forward_<event>` functions from the fields of the struct.
 /// Atomic widgets and widgets that need a custom `update` implement `Widget` by hand.
+///
+/// An atomic widget has the `atomic` flag (`#[flags(atomic)]`) and derives `Render`.
 pub trait Widget: Render + Any + Debug + Send + Sync {
-    /// Returns `false` for atomic widgets, i.e. widgets that are not expanded any further.
+    /// Returns the flags of this widget.
     ///
     /// The result may only depend on the type of the widget: it must be the same
     /// for all values of the type and must not change over time.
     /// It is read once, when the widget is added to the persistent tree.
-    fn can_render(&self) -> bool {
-        true
+    ///
+    /// `#[derive(Widget)]` returns the flags listed in the `#[flags(..)]` attribute
+    /// of the struct.
+    fn flags(&self) -> WidgetFlags {
+        WidgetFlags::empty()
     }
 
     /// Updates this persistent widget from a newly rendered widget.

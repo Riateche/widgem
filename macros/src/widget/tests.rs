@@ -91,6 +91,7 @@ fn generates_functions_for_each_field_kind() {
             "on_triggered",
             "forward_triggered",
             "update",
+            "flags",
             "clone_box",
         ]
     );
@@ -199,7 +200,7 @@ fn property_default_is_used_in_new() {
 fn unit_struct_and_struct_without_fields() {
     for input in [quote! { struct Sample; }, quote! { struct Sample {} }] {
         let signatures = signatures(input);
-        assert_eq!(names(&signatures), ["new", "update", "clone_box"]);
+        assert_eq!(names(&signatures), ["new", "update", "flags", "clone_box"]);
         assert!(signature(&signatures, "new").args.is_empty());
     }
 }
@@ -393,7 +394,7 @@ fn hidden_overrides_type_detection() {
             clicked: EventEmitter<()>,
         }
     });
-    assert_eq!(names(&signatures), ["new", "update", "clone_box"]);
+    assert_eq!(names(&signatures), ["new", "update", "flags", "clone_box"]);
 }
 
 #[test]
@@ -405,5 +406,38 @@ fn unsupported_items() {
     assert_eq!(
         error(quote! { enum Sample { A } }),
         "`Widget` can only be derived for structs"
+    );
+}
+
+#[test]
+fn flags_are_empty_by_default() {
+    let code = text(expand(quote! { struct Sample; }).unwrap());
+    assert!(
+        code.contains("{::widgem::declarative::widget::WidgetFlags::empty()}"),
+        "{code}"
+    );
+}
+
+#[test]
+fn flags_attribute_sets_flags() {
+    let code = text(
+        expand(quote! {
+            #[flags(atomic)]
+            struct Sample;
+        })
+        .unwrap(),
+    );
+    assert!(
+        code.contains(
+            "WidgetFlags::empty().union(::widgem::declarative::widget::WidgetFlags::atomic)}"
+        ),
+        "{code}"
+    );
+    assert_eq!(
+        error(quote! {
+            #[flags(atomic, atomic)]
+            struct Sample;
+        }),
+        "duplicate flag `atomic`"
     );
 }

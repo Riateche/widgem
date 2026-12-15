@@ -1,13 +1,9 @@
-use {
-    crate::declarative::{
-        children::Children,
-        input::{KeyEvents, MouseEvents, key_events_methods, mouse_events_methods},
-        key::Key,
-        property::Property,
-        render_context::RenderContext,
-        widget::{Render, TypeMismatch, Widget, WidgetArc, WidgetBox},
-    },
-    anyhow::bail,
+use crate::declarative::{
+    children::Children,
+    input::{KeyEvents, MouseEvents, key_events_methods, mouse_events_methods},
+    key::Key,
+    property::Property,
+    widget::{Render, TypeMismatch, Widget, WidgetArc, WidgetBox, WidgetFlags},
 };
 
 #[cfg(test)]
@@ -22,7 +18,8 @@ pub enum Direction {
 }
 
 /// Atomic widget that arranges its children and clips them to its area.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, Render)]
+#[flags(atomic)]
 pub struct Layout {
     direction: Property<Direction>,
     padding: Property<u32>,
@@ -64,15 +61,9 @@ impl Layout {
     key_events_methods!(key_events);
 }
 
-impl Render for Layout {
-    fn render(&self, _ctx: &mut RenderContext<'_>) -> anyhow::Result<WidgetArc> {
-        bail!("Layout is an atomic widget and cannot be rendered")
-    }
-}
-
 impl Widget for Layout {
-    fn can_render(&self) -> bool {
-        false
+    fn flags(&self) -> WidgetFlags {
+        WidgetFlags::atomic
     }
 
     fn update(&mut self, new: &dyn Widget) -> Result<bool, TypeMismatch> {

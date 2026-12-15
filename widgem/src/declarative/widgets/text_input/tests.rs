@@ -7,7 +7,7 @@ use {
         key::{Key, KeyPath},
         test_widgets::{log_events, log_renders, render_standalone},
         tree::WidgetId,
-        widget::{TypeMismatch, WidgetBox, update_field},
+        widget::{TypeMismatch, WidgetBox, WidgetFlags, update_field},
     },
 };
 
@@ -128,8 +128,8 @@ fn with_value() {
 }
 
 #[test]
-fn can_render() {
-    assert!(TextInput::new().can_render());
+fn is_not_atomic() {
+    assert!(!TextInput::new().flags().contains(WidgetFlags::atomic));
 }
 
 #[test]

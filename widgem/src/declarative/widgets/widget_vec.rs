@@ -1,11 +1,7 @@
-use {
-    crate::declarative::{
-        children::Children,
-        key::Key,
-        render_context::RenderContext,
-        widget::{Render, TypeMismatch, Widget, WidgetArc, WidgetBox},
-    },
-    anyhow::bail,
+use crate::declarative::{
+    children::Children,
+    key::Key,
+    widget::{Render, TypeMismatch, Widget, WidgetArc, WidgetBox, WidgetFlags},
 };
 
 #[cfg(test)]
@@ -13,7 +9,8 @@ mod tests;
 
 /// Atomic widget that groups its children without affecting layout or windowing:
 /// the children act as if they were direct children of the parent of the `WidgetVec`.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, Render)]
+#[flags(atomic)]
 pub struct WidgetVec {
     children: Children,
 }
@@ -30,15 +27,9 @@ impl WidgetVec {
     }
 }
 
-impl Render for WidgetVec {
-    fn render(&self, _ctx: &mut RenderContext<'_>) -> anyhow::Result<WidgetArc> {
-        bail!("WidgetVec is an atomic widget and cannot be rendered")
-    }
-}
-
 impl Widget for WidgetVec {
-    fn can_render(&self) -> bool {
-        false
+    fn flags(&self) -> WidgetFlags {
+        WidgetFlags::atomic
     }
 
     fn update(&mut self, new: &dyn Widget) -> Result<bool, TypeMismatch> {

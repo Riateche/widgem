@@ -12,46 +12,10 @@ use {
 };
 
 /// Emits `triggered` when a test asks it to.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, Widget, Render)]
+#[flags(atomic)]
 struct Source {
     triggered: EventEmitter<u32>,
-}
-
-impl Source {
-    fn new() -> Self {
-        Self::default()
-    }
-
-    fn on_triggered<W: Widget>(
-        mut self,
-        ctx: &RenderContext<'_>,
-        handler: impl Handler<W, u32>,
-    ) -> Self {
-        self.triggered.add_handler(ctx, handler);
-        self
-    }
-}
-
-impl Render for Source {
-    fn render(&self, _ctx: &mut RenderContext<'_>) -> anyhow::Result<WidgetArc> {
-        bail!("Source is an atomic widget and cannot be rendered")
-    }
-}
-
-impl Widget for Source {
-    fn can_render(&self) -> bool {
-        false
-    }
-
-    fn update(&mut self, new: &dyn Widget) -> Result<bool, TypeMismatch> {
-        let Self { triggered } = new.downcast_ref::<Self>().ok_or(TypeMismatch)?;
-        self.triggered.update(triggered);
-        Ok(false)
-    }
-
-    fn clone_box(&self) -> WidgetBox {
-        self.clone().boxed()
-    }
 }
 
 /// Renders a `Source` and forwards its `triggered` event to its own `triggered` event.

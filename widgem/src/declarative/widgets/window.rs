@@ -1,19 +1,16 @@
-use {
-    crate::declarative::{
-        children::Children,
-        input::{KeyEvents, MouseEvents, key_events_methods, mouse_events_methods},
-        key::Key,
-        render_context::RenderContext,
-        widget::{Render, TypeMismatch, Widget, WidgetArc, WidgetBox, update_field},
-    },
-    anyhow::bail,
+use crate::declarative::{
+    children::Children,
+    input::{KeyEvents, MouseEvents, key_events_methods, mouse_events_methods},
+    key::Key,
+    widget::{Render, TypeMismatch, Widget, WidgetArc, WidgetBox, WidgetFlags, update_field},
 };
 
 #[cfg(test)]
 mod tests;
 
 /// Atomic widget backed by an OS window. It delimits layout areas.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Render)]
+#[flags(atomic)]
 pub struct Window {
     title: String,
     children: Children,
@@ -45,15 +42,9 @@ impl Window {
     key_events_methods!(key_events);
 }
 
-impl Render for Window {
-    fn render(&self, _ctx: &mut RenderContext<'_>) -> anyhow::Result<WidgetArc> {
-        bail!("Window is an atomic widget and cannot be rendered")
-    }
-}
-
 impl Widget for Window {
-    fn can_render(&self) -> bool {
-        false
+    fn flags(&self) -> WidgetFlags {
+        WidgetFlags::atomic
     }
 
     fn update(&mut self, new: &dyn Widget) -> Result<bool, TypeMismatch> {

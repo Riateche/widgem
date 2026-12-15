@@ -3,6 +3,7 @@ use {
     crate::declarative::{
         event::{Event, event_queue},
         input::{Action, MouseButton, MouseInput},
+        render_context::RenderContext,
         test_widgets::render_standalone,
         tree::WidgetId,
         widgets::Text,
@@ -26,7 +27,7 @@ fn with_orientation() {
 #[test]
 fn is_atomic() {
     let line = Line::new();
-    assert!(!line.can_render());
+    assert!(line.flags().contains(WidgetFlags::atomic));
     let error = render_standalone(&line).unwrap_err();
     assert_eq!(
         error.to_string(),
