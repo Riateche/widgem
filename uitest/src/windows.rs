@@ -1,16 +1,16 @@
 use {
     anyhow::bail,
-    image::RgbaImage,
-    std::ffi::c_void,
+    image::{imageops::crop_imm, RgbaImage},
+    std::{ffi::c_void, mem},
     windows_sys::Win32::{
         Foundation::{GetLastError, RECT},
         UI::{
             HiDpi::{AdjustWindowRectExForDpi, GetDpiForWindow},
             Input::KeyboardAndMouse::GetActiveWindow,
             WindowsAndMessaging::{
-                GetMenu, GetWindowLongW, PostMessageW, SetForegroundWindow, SetWindowPos,
-                GWL_EXSTYLE, GWL_STYLE, SC_MINIMIZE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER,
-                WM_CLOSE, WM_SYSCOMMAND,
+                GetMenu, GetWindowInfo, GetWindowLongW, PostMessageW, SetForegroundWindow,
+                SetWindowPos, GWL_EXSTYLE, GWL_STYLE, SC_MINIMIZE, SWP_NOACTIVATE, SWP_NOMOVE,
+                SWP_NOOWNERZORDER, WINDOWINFO, WM_CLOSE, WM_SYSCOMMAND,
             },
         },
     },
@@ -139,20 +139,33 @@ impl Window {
         self.window.title().map_err(Into::into)
     }
 
+    /// Returns the client area (the window without title bar and borders) in screen coordinates.
+    ///
+    /// `xcap` reports the geometry of the whole window frame instead.
+    fn client_rect(&self) -> anyhow::Result<RECT> {
+        let mut info: WINDOWINFO = unsafe { mem::zeroed() };
+        info.cbSize = size_of::<WINDOWINFO>() as u32;
+        let ret = unsafe { GetWindowInfo(self.id()? as *mut c_void, &mut info) };
+        check_winapi_error(ret != 0)?;
+        Ok(info.rcClient)
+    }
+
     pub fn x(&self) -> anyhow::Result<i32> {
-        self.window.x().map_err(Into::into)
+        Ok(self.client_rect()?.left)
     }
 
     pub fn y(&self) -> anyhow::Result<i32> {
-        self.window.y().map_err(Into::into)
+        Ok(self.client_rect()?.top)
     }
 
     pub fn width(&self) -> anyhow::Result<u32> {
-        self.window.width().map_err(Into::into)
+        let rect = self.client_rect()?;
+        Ok((rect.right - rect.left) as u32)
     }
 
     pub fn height(&self) -> anyhow::Result<u32> {
-        self.window.height().map_err(Into::into)
+        let rect = self.client_rect()?;
+        Ok((rect.bottom - rect.top) as u32)
     }
 
     pub fn is_minimized(&self) -> anyhow::Result<bool> {
@@ -164,7 +177,29 @@ impl Window {
     }
 
     pub fn capture_image(&self) -> anyhow::Result<RgbaImage> {
-        Ok(self.window.capture_image()?)
+        // `xcap` captures the whole window frame, including the title bar and borders.
+        // Crop the image to the client area.
+        let image = self.window.capture_image()?;
+        let client_rect = self.client_rect()?;
+        let left = client_rect.left - self.window.x()?;
+        let top = client_rect.top - self.window.y()?;
+        let width = client_rect.right - client_rect.left;
+        let height = client_rect.bottom - client_rect.top;
+        if left < 0
+            || top < 0
+            || width <= 0
+            || height <= 0
+            || left + width > image.width() as i32
+            || top + height > image.height() as i32
+        {
+            bail!(
+                "client area (left: {left}, top: {top}, width: {width}, height: {height}) \
+                is out of bounds of the captured window image ({}x{})",
+                image.width(),
+                image.height(),
+            );
+        }
+        Ok(crop_imm(&image, left as u32, top as u32, width as u32, height as u32).to_image())
     }
 
     pub fn mouse_move(&self, x: i32, y: i32) -> anyhow::Result<()> {
