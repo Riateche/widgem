@@ -3,19 +3,20 @@
 use {
     super::{
         declaration::{
-            Declaration, ParsedProperty, VariableValue, Variables, parse_declaration_block,
+            Declaration, ParsedProperty, Value, VariableValue, Variables, parse_declaration_block,
             parse_inline,
         },
+        resource::ResourceOrigin,
         selector::{PseudoClasses, Selector},
     },
-    anyhow::{Result, anyhow},
+    anyhow::{Context, Result, anyhow},
     lightningcss::{
         printer::PrinterOptions,
         rules::CssRule,
         stylesheet::{ParserOptions, StyleSheet as CssStyleSheet},
         traits::ToCss,
     },
-    std::{collections::HashSet, sync::Arc},
+    std::{collections::HashSet, path::Path, sync::Arc},
     tracing::warn,
 };
 
@@ -32,6 +33,8 @@ pub struct StyleSheet {
     rules: Vec<SheetRule>,
     /// Variables defined in `:root` rules, in order of appearance.
     variables: Vec<(String, VariableValue)>,
+    /// The place where the files referenced by the stylesheet are located.
+    origin: Option<Arc<ResourceOrigin>>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -42,6 +45,28 @@ struct SheetRule {
 }
 
 impl StyleSheet {
+    /// Reads and parses a stylesheet file. Files referenced by the stylesheet
+    /// are loaded from the directory of the file. See `parse`.
+    pub fn from_file(path: impl AsRef<Path>) -> Result<Self> {
+        let path = path.as_ref();
+        let css = fs_err::read_to_string(path)?;
+        let dir = path.parent().unwrap_or(Path::new("")).to_owned();
+        let sheet = Self::parse(&css).with_context(|| format!("in {}", path.display()))?;
+        Ok(sheet.with_origin(ResourceOrigin::Directory(dir)))
+    }
+
+    /// Sets the place where the files referenced by the stylesheet (`content: url(..)`)
+    /// are located. Without an origin, they cannot be loaded.
+    pub fn with_origin(mut self, origin: ResourceOrigin) -> Self {
+        self.origin = Some(Arc::new(origin));
+        self
+    }
+
+    /// The place where the files referenced by the stylesheet are located.
+    pub fn origin(&self) -> Option<&Arc<ResourceOrigin>> {
+        self.origin.as_ref()
+    }
+
     /// Parses a stylesheet.
     ///
     /// Fails if `css` is not valid CSS. Valid but unsupported selectors, properties
@@ -95,7 +120,11 @@ impl StyleSheet {
                 });
             }
         }
-        Ok(Self { rules, variables })
+        Ok(Self {
+            rules,
+            variables,
+            origin: None,
+        })
     }
 }
 
@@ -226,6 +255,13 @@ impl StyleSheets {
                             }
                         },
                         ParsedProperty::Variable { .. } => {}
+                    }
+                }
+                if let Some(origin) = &sheet.origin {
+                    for declaration in &mut declarations {
+                        if let Value::Url(url) = &mut declaration.value {
+                            *url = url.clone().with_origin(Arc::clone(origin));
+                        }
                     }
                 }
                 let declarations: Arc<[Declaration]> = declarations.into();

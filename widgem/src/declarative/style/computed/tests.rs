@@ -690,7 +690,7 @@ fn image_style() {
                 offset_y: 1.0.lpx(),
                 ..ItemStyle::default()
             },
-            content: Some("icons/ok.png".into()),
+            content: Some(StyleUrl::new("icons/ok.png")),
         }
     );
     assert_eq!(

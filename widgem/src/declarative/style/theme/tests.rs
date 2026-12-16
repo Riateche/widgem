@@ -1,0 +1,46 @@
+use {super::*, crate::declarative::style::sheet::StyleSheets, tracing_test::traced_test};
+
+#[test]
+fn empty_theme_has_no_style_sheets() {
+    assert!(Theme::empty().style_sheets().is_empty());
+}
+
+#[test]
+fn default_theme_is_built_in() {
+    assert_eq!(Theme::default(), Theme::built_in());
+    assert_eq!(Theme::built_in().style_sheets().len(), 1);
+    assert_ne!(Theme::default(), Theme::empty());
+}
+
+#[test]
+fn built_in_theme_is_parsed_once() {
+    let first = Theme::built_in();
+    let second = Theme::built_in();
+    assert!(Arc::ptr_eq(
+        &first.style_sheets()[0],
+        &second.style_sheets()[0]
+    ));
+}
+
+#[test]
+fn style_sheets_are_kept_in_order() {
+    let first = Arc::new(StyleSheet::parse("Text { width: 1px }").unwrap());
+    let second = Arc::new(StyleSheet::parse("Text { width: 2px }").unwrap());
+    let theme = Theme::empty()
+        .with_style_sheet(Arc::clone(&first))
+        .with_style_sheet(Arc::clone(&second));
+    assert_eq!(theme.style_sheets().len(), 2);
+    assert!(Arc::ptr_eq(&theme.style_sheets()[0], &first));
+    assert!(Arc::ptr_eq(&theme.style_sheets()[1], &second));
+}
+
+/// Everything in the theme file must be supported.
+#[traced_test]
+#[test]
+fn built_in_theme_has_no_unsupported_content() {
+    let css = include_str!("../../../../themes/declarative/theme.css");
+    let mut sheets = StyleSheets::new();
+    sheets.add(Arc::new(StyleSheet::parse(css).unwrap()));
+    assert!(sheets.rules().len() > 10);
+    assert!(!logs_contain("ignored"));
+}

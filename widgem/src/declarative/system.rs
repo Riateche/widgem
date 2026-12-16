@@ -29,6 +29,9 @@ impl System {
     /// Returns an error if `css` is not valid CSS; nothing is added in this case.
     /// Valid but unsupported selectors, properties and values are skipped with a warning.
     ///
+    /// The stylesheet has no resource origin, so it cannot reference files.
+    /// Use `add_style_sheet` for a stylesheet that does.
+    ///
     /// The styles of the widgets are updated after all pending events are handled.
     pub fn add_css(&mut self, css: &str) -> anyhow::Result<()> {
         self.add_style_sheet(Arc::new(StyleSheet::parse(css)?));

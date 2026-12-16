@@ -2,9 +2,10 @@ use {
     super::*,
     crate::declarative::{
         input::{Action, KeyCode, MouseButton},
+        style::{ImageStyle, InheritedStyle, LayoutStyle, ResourceOrigin, TextStyle},
         test_widgets::{Broken, Clicker, IdLog, Label, Panel, Proxy, log_events, log_renders},
         tree::WidgetId,
-        widgets::{Layout, Text, WidgetVec, Window},
+        widgets::{Button, Image, Layout, Text, WidgetVec, Window},
     },
     tracing_test::traced_test,
 };
@@ -305,4 +306,98 @@ fn input_on_widget_without_events_is_an_error() {
         error.to_string(),
         "widget at /@.a does not have keyboard events"
     );
+}
+
+fn text_width(app: &App) -> Option<f32> {
+    let style = app.tree().style_at::<TextStyle>(&"/".parse().unwrap());
+    style.unwrap().item.width.map(|width| width.to_f32())
+}
+
+#[test]
+fn new_uses_built_in_theme() {
+    let app = App::new(Button::new("ok")).unwrap();
+    let rules = app.tree().system().style_sheets().rules().len();
+    assert!(rules > 10);
+    let layout = app.tree().style_at::<LayoutStyle>(&"/@".parse().unwrap());
+    assert_eq!(layout.unwrap().border.width.to_f32(), 1.0);
+
+    let default = App::builder(Button::new("ok")).build().unwrap();
+    assert_eq!(default.tree().system().style_sheets().rules().len(), rules);
+}
+
+#[test]
+fn builder_without_theme() {
+    let app = App::builder(Button::new("ok"))
+        .with_theme(Theme::empty())
+        .build()
+        .unwrap();
+    assert!(app.tree().system().style_sheets().rules().is_empty());
+    let tree = app.tree();
+    assert_eq!(
+        **tree.inherited_style(tree.root()).unwrap(),
+        InheritedStyle::default()
+    );
+    let layout = tree.style_at::<LayoutStyle>(&"/@".parse().unwrap());
+    assert_eq!(layout.unwrap().border.width.to_f32(), 0.0);
+}
+
+#[test]
+fn builder_style_sheets_take_priority_in_order_of_addition() {
+    let theme = Theme::empty()
+        .with_style_sheet(Arc::new(StyleSheet::parse("Text { width: 1px }").unwrap()));
+    let build = |sheets: &[&str]| {
+        let mut builder = App::builder(Text::new("a")).with_theme(theme.clone());
+        for css in sheets {
+            builder = builder.with_css(css).unwrap();
+        }
+        builder.build().unwrap()
+    };
+    assert_eq!(text_width(&build(&[])), Some(1.0));
+    assert_eq!(text_width(&build(&["Text { width: 2px }"])), Some(2.0));
+    assert_eq!(
+        text_width(&build(&["Text { width: 2px }", "Text { width: 3px }"])),
+        Some(3.0)
+    );
+    // The theme applies where the added stylesheets say nothing.
+    assert_eq!(text_width(&build(&["Image { width: 2px }"])), Some(1.0));
+}
+
+#[test]
+fn css_added_later_takes_priority_over_builder_style_sheets() {
+    let mut app = App::builder(Text::new("a"))
+        .with_css("Text { width: 2px }")
+        .unwrap()
+        .build()
+        .unwrap();
+    app.tree_mut()
+        .system_mut()
+        .add_css("Text { width: 4px }")
+        .unwrap();
+    assert_eq!(text_width(&app), Some(2.0));
+    app.process_events().unwrap();
+    assert_eq!(text_width(&app), Some(4.0));
+}
+
+#[test]
+fn builder_rejects_invalid_css() {
+    let err = App::builder(Text::new("a"))
+        .with_css("Text > { width: 1px }")
+        .unwrap_err();
+    assert!(err.to_string().contains("invalid CSS"), "{err}");
+}
+
+#[test]
+fn builder_style_sheet_keeps_its_origin() {
+    let sheet = StyleSheet::parse("Image { content: url('a.svg') }")
+        .unwrap()
+        .with_origin(ResourceOrigin::bundle([("a.svg", &b"<svg/>"[..])]));
+    let app = App::builder(Image::new("b.svg"))
+        .with_theme(Theme::empty())
+        .with_style_sheet(Arc::new(sheet))
+        .build()
+        .unwrap();
+    let style = app.tree().style_at::<ImageStyle>(&"/".parse().unwrap());
+    let content = style.unwrap().content.as_ref().unwrap();
+    assert_eq!(content.path(), "a.svg");
+    assert_eq!(&*content.load().unwrap(), b"<svg/>");
 }

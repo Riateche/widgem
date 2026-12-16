@@ -4,9 +4,12 @@ use {
         app::App,
         input::{Action, KeyCode, KeyboardInput, MouseButton, MouseInput},
         key::KeyPath,
+        style::{InheritedStyle, LayoutStyle, TextStyle, WindowStyle, values::Background},
         test_widgets::{log_events, log_renders},
         tree::WidgetId,
     },
+    crate::types::LpxSuffix,
+    tiny_skia::Color,
 };
 
 const FORM: &str = "/@.form";
@@ -285,9 +288,115 @@ fn input_sent_to_other_widgets_is_rejected_or_ignored() {
     // Composite widgets and texts do not take keyboard input.
     assert!(app.keyboard_input(&path(NAME), key).is_err());
     assert!(app.keyboard_input(&path(STATUS), key).is_err());
-    // The layout of the form and the window have no handlers.
+    // The layout of the form has no handlers.
     app.keyboard_input(&path("/@.form@"), key).unwrap();
-    app.keyboard_input(&path("/@"), key).unwrap();
     assert_eq!(events.take(), []);
+    // The window only reacts to its shortcut.
+    let rules = app.tree().system().style_sheets().rules().len();
+    app.keyboard_input(&path("/@"), key).unwrap();
+    assert_eq!(events.take(), [id(&app, "/")]);
+    assert_eq!(app.tree().system().style_sheets().rules().len(), rules);
     assert_eq!(form(&app).name(), "");
+}
+
+fn rgb(red: u8, green: u8, blue: u8) -> Color {
+    Color::from_rgba8(red, green, blue, 255)
+}
+
+fn inherited<'a>(app: &'a App, at: &str) -> &'a InheritedStyle {
+    app.tree().inherited_style(id(app, at)).unwrap()
+}
+
+fn layout_style<'a>(app: &'a App, at: &str) -> &'a LayoutStyle {
+    app.tree().style_at(&path(at)).unwrap()
+}
+
+fn window_background(app: &App) -> Option<Background> {
+    let style = app.tree().style_at::<WindowStyle>(&path("/@")).unwrap();
+    style.background.clone()
+}
+
+#[test]
+fn styles_come_from_theme_added_css_and_handlers() {
+    let mut app = App::builder(MyApp::new())
+        .with_css(
+            "MyForm > Layout { padding: 5px }
+             Text { color: #0000ff }
+             Button Text { color: #008000 }
+             Button:active Text { color: #ff0000 }",
+        )
+        .unwrap()
+        .build()
+        .unwrap();
+    let submit_layout = "/@.form@.submit@";
+    let submit_text = "/@.form@.submit@.text";
+    let white = rgb(255, 255, 255);
+    let black = rgb(0, 0, 0);
+
+    // Built-in theme.
+    assert_eq!(window_background(&app), Some(Background::Color(white)));
+    assert_eq!(inherited(&app, FORM).color, black);
+    assert_eq!(inherited(&app, FORM).font_size, 13.0.lpx());
+    assert_eq!(inherited(&app, STATUS).line_height(), 18.0.lpx());
+    let button = layout_style(&app, submit_layout);
+    assert_eq!(button.padding.top, 4.0.lpx());
+    assert_eq!(button.min_padding.top, 0.0.lpx());
+    assert_eq!(button.border.width, 1.0.lpx());
+    assert_eq!(button.border.color, rgb(0xc4, 0xc4, 0xc4));
+    assert!(matches!(
+        button.background,
+        Some(Background::LinearGradient(_))
+    ));
+    let input = layout_style(&app, "/@.form@.name@");
+    assert_eq!(input.item.width, Some(130.0.lpx()));
+    assert_eq!(input.item.min_width, Some(26.0.lpx()));
+    let selection = app.tree().style_at::<TextStyle>(&path(STATUS)).unwrap();
+    assert_eq!(selection.selection_color, Some(white));
+
+    // Stylesheet added to the application.
+    assert_eq!(layout_style(&app, "/@.form@").padding.left, 5.0.lpx());
+    assert_eq!(layout_style(&app, "/@.form@").gap.row, 7.0.lpx());
+    assert_eq!(inherited(&app, STATUS).color, rgb(0, 0, 255));
+    assert_eq!(inherited(&app, submit_text).color, rgb(0, 128, 0));
+
+    // The pressed button.
+    let button = MouseButton::Left;
+    app.mouse_input(&path(submit_layout), MouseInput::new(button, Action::Down))
+        .unwrap();
+    assert_eq!(
+        layout_style(&app, submit_layout).background,
+        Some(Background::Color(rgb(0xdb, 0xdb, 0xdb)))
+    );
+    assert_eq!(inherited(&app, submit_text).color, rgb(255, 0, 0));
+    app.mouse_input(&path(submit_layout), MouseInput::new(button, Action::Up))
+        .unwrap();
+    assert!(matches!(
+        layout_style(&app, submit_layout).background,
+        Some(Background::LinearGradient(_))
+    ));
+    assert_eq!(inherited(&app, submit_text).color, rgb(0, 128, 0));
+    assert_eq!(text(&app, STATUS), "Submitted 1 times");
+
+    // A handler adds a stylesheet that redefines variables of the theme.
+    let sheets_before = app.tree().system().style_sheets().rules().len();
+    let key = KeyboardInput::new(KeyCode::Char('d'), Action::Down);
+    app.keyboard_input(&path("/@"), key).unwrap();
+    assert_eq!(
+        window_background(&app),
+        Some(Background::Color(rgb(0x20, 0x20, 0x20)))
+    );
+    assert_eq!(inherited(&app, FORM).color, white);
+    // Rules that don't use the variables are not affected.
+    assert_eq!(inherited(&app, STATUS).color, rgb(0, 0, 255));
+    assert_eq!(layout_style(&app, "/@.form@").padding.left, 5.0.lpx());
+    // Widgets created later get the new styles too.
+    assert!(exists(&app, RESET));
+    assert_eq!(inherited(&app, RESET).color, white);
+
+    // The stylesheet is added only once.
+    app.keyboard_input(&path("/@"), key).unwrap();
+    assert_eq!(
+        app.tree().system().style_sheets().rules().len(),
+        sheets_before + 1
+    );
 }

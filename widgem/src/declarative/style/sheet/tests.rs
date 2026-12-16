@@ -2,6 +2,7 @@ use {
     super::*,
     crate::declarative::style::{
         declaration::{Property, Value},
+        resource::StyleUrl,
         selector::{Element, PseudoClasses},
         values::Length,
     },
@@ -332,4 +333,81 @@ fn unsupported_rules_are_ignored() {
     assert!(logs_contain("ignored nested CSS rules in `Button`"));
     assert!(logs_contain("ignored CSS selector `Button + Text`"));
     assert!(logs_contain("ignored CSS property `float`"));
+}
+
+/// Returns the values of `content` of all rules.
+fn urls(sheets: &StyleSheets) -> Vec<StyleUrl> {
+    let mut urls = Vec::new();
+    for rule in sheets.rules() {
+        for declaration in rule.declarations.iter() {
+            if let Value::Url(url) = &declaration.value {
+                urls.push(url.clone());
+            }
+        }
+    }
+    urls
+}
+
+#[test]
+fn parsed_sheet_has_no_origin() {
+    let sheet = StyleSheet::parse("Image { content: url('a.svg') }").unwrap();
+    assert!(sheet.origin().is_none());
+    let mut sheets = StyleSheets::new();
+    sheets.add(Arc::new(sheet));
+    assert_eq!(urls(&sheets), [StyleUrl::new("a.svg")]);
+}
+
+#[test]
+fn urls_get_the_origin_of_their_sheet() {
+    let bundle = || ResourceOrigin::bundle([("a.svg", &b"<svg/>"[..])]);
+    let with_origin = StyleSheet::parse(
+        ":root { --icon: url('a.svg') }
+         Image { content: url('a.svg') }
+         Image.b { content: var(--icon) }",
+    )
+    .unwrap()
+    .with_origin(bundle());
+    assert_eq!(**with_origin.origin().unwrap(), bundle());
+    let without_origin = StyleSheet::parse("Image.c { content: url('a.svg') }").unwrap();
+
+    let mut sheets = StyleSheets::new();
+    sheets.add(Arc::new(with_origin));
+    sheets.add(Arc::new(without_origin));
+    let urls = urls(&sheets);
+    assert_eq!(urls.len(), 3);
+    assert_eq!(&*urls[0].load().unwrap(), b"<svg/>");
+    assert_eq!(&*urls[1].load().unwrap(), b"<svg/>");
+    assert!(urls[2].load().is_err());
+}
+
+#[test]
+fn inline_url_has_no_origin() {
+    let mut sheets = StyleSheets::new();
+    sheets.add(Arc::new(
+        StyleSheet::parse("")
+            .unwrap()
+            .with_origin(ResourceOrigin::bundle([])),
+    ));
+    let declarations = sheets.parse_inline("content: url('a.svg')");
+    assert_eq!(declarations[0].value, Value::Url(StyleUrl::new("a.svg")));
+}
+
+#[test]
+fn sheet_from_file_loads_resources_from_its_directory() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("themes/default");
+    let sheet = StyleSheet::from_file(dir.join("theme.css")).unwrap();
+    assert_eq!(
+        **sheet.origin().unwrap(),
+        ResourceOrigin::Directory(dir.clone())
+    );
+    let mut sheets = StyleSheets::new();
+    sheets.add(Arc::new(sheet));
+    let urls = urls(&sheets);
+    assert!(!urls.is_empty());
+    for url in urls {
+        assert!(url.load().unwrap().starts_with(b"<"), "{url:?}");
+    }
+
+    let err = StyleSheet::from_file(dir.join("missing.css")).unwrap_err();
+    assert!(err.to_string().contains("missing.css"), "{err}");
 }

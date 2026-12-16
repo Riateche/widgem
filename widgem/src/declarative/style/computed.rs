@@ -11,6 +11,7 @@ use {
     super::{
         cascade::Cascade,
         declaration::{Property, Value},
+        resource::StyleUrl,
         values::{Alignment, Background, BorderStyle, Length, LineHeight, Position, SizePolicy},
     },
     crate::types::{LogicalPixels, LpxSuffix},
@@ -437,9 +438,9 @@ impl TextStyle {
 #[derive(Debug, Clone, PartialEq)]
 pub struct ImageStyle {
     pub item: ItemStyle,
-    /// URL of the image that is displayed instead of the image specified by the widget
+    /// The image that is displayed instead of the image specified by the widget
     /// (`content: url(..)`).
-    pub content: Option<String>,
+    pub content: Option<StyleUrl>,
 }
 
 impl ImageStyle {

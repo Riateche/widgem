@@ -5,11 +5,12 @@ use {
         event::{DEFAULT_EVENT_QUEUE_CAPACITY, EventQueueReceiver, event_queue},
         input::{KeyboardInput, MouseInput},
         key::KeyPath,
-        tree::Tree,
-        tree::WidgetId,
-        widget::Widget,
+        style::{StyleSheet, Theme},
+        tree::{Tree, WidgetId},
+        widget::{Widget, WidgetBox},
     },
     anyhow::Context,
+    std::sync::Arc,
 };
 
 #[cfg(test)]
@@ -23,18 +24,73 @@ pub struct App {
     event_receiver: EventQueueReceiver,
 }
 
-impl App {
-    /// Creates an application with the specified root widget and expands the widget tree.
-    pub fn new(root: impl Widget) -> anyhow::Result<Self> {
+/// Options of a new application. Created by `App::builder`.
+#[derive(Debug)]
+pub struct AppBuilder {
+    root: WidgetBox,
+    theme: Theme,
+    style_sheets: Vec<Arc<StyleSheet>>,
+}
+
+impl AppBuilder {
+    /// Replaces the built-in theme. Use `Theme::empty()` to have no theme.
+    pub fn with_theme(mut self, theme: Theme) -> Self {
+        self.theme = theme;
+        self
+    }
+
+    /// Parses a stylesheet and adds it to the application. It takes priority over the theme
+    /// and the stylesheets added before it.
+    ///
+    /// Returns an error if `css` is not valid CSS.
+    pub fn with_css(self, css: &str) -> anyhow::Result<Self> {
+        Ok(self.with_style_sheet(Arc::new(StyleSheet::parse(css)?)))
+    }
+
+    /// Adds a stylesheet to the application. It takes priority over the theme
+    /// and the stylesheets added before it.
+    pub fn with_style_sheet(mut self, sheet: Arc<StyleSheet>) -> Self {
+        self.style_sheets.push(sheet);
+        self
+    }
+
+    /// Creates the application, expands the widget tree and calculates the styles.
+    pub fn build(self) -> anyhow::Result<App> {
         let (sender, event_receiver) = event_queue(DEFAULT_EVENT_QUEUE_CAPACITY);
-        let mut tree = Tree::new(root.boxed(), sender);
+        let mut tree = Tree::new(self.root, sender);
+        let system = tree.system_mut();
+        for sheet in self.theme.style_sheets() {
+            system.add_style_sheet(Arc::clone(sheet));
+        }
+        for sheet in self.style_sheets {
+            system.add_style_sheet(sheet);
+        }
         let root = tree.root();
         tree.expand(root)?;
         tree.update_styles();
-        Ok(Self {
+        Ok(App {
             tree,
             event_receiver,
         })
+    }
+}
+
+impl App {
+    /// Creates an application with the specified root widget and the built-in theme,
+    /// expands the widget tree and calculates the styles.
+    ///
+    /// Use `builder` to choose another theme or to add stylesheets.
+    pub fn new(root: impl Widget) -> anyhow::Result<Self> {
+        Self::builder(root).build()
+    }
+
+    /// Starts creating an application with the specified root widget.
+    pub fn builder(root: impl Widget) -> AppBuilder {
+        AppBuilder {
+            root: root.boxed(),
+            theme: Theme::default(),
+            style_sheets: Vec::new(),
+        }
     }
 
     pub fn tree(&self) -> &Tree {

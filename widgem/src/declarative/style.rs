@@ -19,16 +19,21 @@
 //! the declarations of the matching rules and the inline style. The result is converted
 //! to [computed styles](computed): the [inherited style](computed::InheritedStyle)
 //! that every widget has, and a typed style for each atomic widget.
+//!
+//! An application starts with the stylesheets of a [`Theme`]. A stylesheet can have
+//! a [resource origin](ResourceOrigin): the place where the files it references are located.
 
 pub mod cascade;
 pub mod computed;
 mod convert;
 pub mod declaration;
 pub mod properties;
+pub mod resource;
 pub mod selector;
 pub mod sheet;
 #[cfg(test)]
 mod test_utils;
+pub mod theme;
 pub mod values;
 
 pub use {
@@ -37,5 +42,8 @@ pub use {
         TextStyle, WindowStyle,
     },
     properties::{StyleProperties, style_properties_methods},
+    resource::{ResourceOrigin, StyleUrl},
     selector::PseudoClasses,
+    sheet::StyleSheet,
+    theme::Theme,
 };

@@ -2,6 +2,7 @@
 
 use crate::declarative::{
     event::{Event, EventEmitter},
+    input::{Action, KeyCode, KeyboardInput},
     render_context::RenderContext,
     widget::{Render, Widget, WidgetArc, WidgetCommon},
     widgets::{Button, Layout, Text, TextInput, Window},
@@ -10,18 +11,39 @@ use crate::declarative::{
 #[cfg(test)]
 mod tests;
 
+/// Stylesheet added by `MyApp` when the dark theme is requested.
+/// It redefines variables of the built-in theme.
+pub const DARK_THEME_CSS: &str = "
+    :root {
+        --foreground: #ffffff;
+        --background: #202020;
+    }
+";
+
 /// The root widget: a window containing a `MyForm`.
 /// The window title shows the name that was submitted last.
+/// Pressing `d` in the window switches the application to the dark theme.
 #[derive(Debug, Clone, Default, Widget)]
 pub struct MyApp {
     #[hidden]
     submitted_name: Option<String>,
+    #[hidden]
+    is_dark: bool,
     common: WidgetCommon,
 }
 
 impl MyApp {
     fn form_submitted(&mut self, event: Event<'_, String>) -> anyhow::Result<()> {
         self.submitted_name = Some(event.into_data());
+        Ok(())
+    }
+
+    fn window_keyboard_input(&mut self, mut event: Event<'_, KeyboardInput>) -> anyhow::Result<()> {
+        let KeyboardInput { key, action } = *event.data();
+        if key == KeyCode::Char('d') && action == Action::Down && !self.is_dark {
+            event.system().add_css(DARK_THEME_CSS)?;
+            self.is_dark = true;
+        }
         Ok(())
     }
 }
@@ -33,6 +55,7 @@ impl Render for MyApp {
             None => "My app".into(),
         };
         Ok(Window::new(title)
+            .on_keyboard_input(ctx, Self::window_keyboard_input)
             .with_child(
                 "form",
                 MyForm::new().on_submitted(ctx, Self::form_submitted).arc(),

@@ -8,7 +8,8 @@ use {
         my_app::MyApp,
         render_context::RenderContext,
         style::{
-            ImageStyle, LayoutStyle, StyleComputer, TextStyle, WindowStyle, values::Background,
+            ImageStyle, LayoutStyle, StyleComputer, TextStyle, Theme, WindowStyle,
+            values::Background,
         },
         test_widgets::{IdLog, Proxy, log_styles, new_tree},
         widget::{
@@ -63,7 +64,10 @@ fn add_css(app: &mut App, css: &str) {
 
 /// Creates an application with the example widgets and a stylesheet.
 fn my_app(css: &str) -> App {
-    let mut app = App::new(MyApp::new()).unwrap();
+    let mut app = App::builder(MyApp::new())
+        .with_theme(Theme::empty())
+        .build()
+        .unwrap();
     add_css(&mut app, css);
     app
 }
@@ -71,7 +75,10 @@ fn my_app(css: &str) -> App {
 /// Creates an application whose root widget (a `Proxy`) renders `content`.
 /// `content` is at `/@`.
 fn app(content: impl Widget, css: &str) -> App {
-    let mut app = App::new(Proxy::new(content.arc())).unwrap();
+    let mut app = App::builder(Proxy::new(content.arc()))
+        .with_theme(Theme::empty())
+        .build()
+        .unwrap();
     add_css(&mut app, css);
     app
 }
@@ -143,7 +150,7 @@ fn paths(app: &App) -> Vec<String> {
 
 #[test]
 fn app_calculates_styles_of_all_widgets() {
-    let app = App::new(MyApp::new()).unwrap();
+    let app = my_app("");
     let paths = paths(&app);
     assert!(paths.len() > 10);
     for path in &paths {
@@ -718,7 +725,10 @@ fn disabled_widget_vec_disables_children() {
 
 #[test]
 fn root_widget_vec_has_default_style() {
-    let app = App::new(widget_vec(vec![("a", Text::new("a").arc())])).unwrap();
+    let app = App::builder(widget_vec(vec![("a", Text::new("a").arc())]))
+        .with_theme(Theme::empty())
+        .build()
+        .unwrap();
     assert_eq!(**inherited(&app, "/"), InheritedStyle::default());
     assert_eq!(**inherited(&app, "/.a"), InheritedStyle::default());
 }

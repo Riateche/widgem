@@ -1,0 +1,69 @@
+:root {
+    --foreground: #000000;
+    --background: #ffffff;
+    --disabled-foreground: #bfbfbf;
+    --border: #c4c4c4;
+    --focus-border: #26709e;
+    --selection-foreground: #ffffff;
+    --selection-background: #308cc6;
+
+    font-size: 13px;
+    line-height: 18px;
+    color: var(--foreground);
+}
+::selection {
+    color: var(--selection-foreground);
+    background: var(--selection-background);
+}
+Window {
+    background: var(--background);
+}
+Layout {
+    gap: 7px;
+}
+Layout:min {
+    gap: 1px;
+}
+
+Button:disabled {
+    color: var(--disabled-foreground);
+}
+Button > Layout {
+    text-align: center;
+    vertical-align: middle;
+    border: 1px solid var(--border);
+    border-radius: 2px;
+    padding: 4px;
+    gap: 4px;
+    background: linear-gradient(#fefefe 0%, #eeeeee 100%);
+}
+Button > Layout:min {
+    padding: 0px 1px;
+}
+Button:hover > Layout {
+    background: linear-gradient(#ffffff 0%, #f9f9f9 100%);
+}
+Button:active > Layout {
+    background: #dbdbdb;
+}
+Button:focus > Layout {
+    border-color: var(--focus-border);
+}
+
+TextInput:disabled {
+    color: var(--disabled-foreground);
+}
+TextInput > Layout {
+    border: 1px solid #c8c8c8;
+    border-radius: 2px;
+    padding: 3px;
+    gap: 0;
+    width: 10em;
+}
+TextInput > Layout:min {
+    padding: 0px 1px;
+    width: 2em;
+}
+TextInput:focus > Layout {
+    border-color: #6464ff;
+}

@@ -406,7 +406,7 @@ fn position() {
 fn content() {
     assert_eq!(
         value("content: url('icons/a.svg')"),
-        (Property::Content, Value::Url("icons/a.svg".into()))
+        (Property::Content, Value::Url(StyleUrl::new("icons/a.svg")))
     );
 }
 

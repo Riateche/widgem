@@ -3,6 +3,7 @@
 use {
     super::{
         convert,
+        resource::StyleUrl,
         values::{Alignment, Background, BorderStyle, Length, LineHeight, Position, SizePolicy},
     },
     anyhow::{Context, Result, anyhow, bail},
@@ -143,7 +144,7 @@ pub enum Value {
     SizePolicy(SizePolicy),
     Position(Position),
     /// Value of `content`.
-    Url(String),
+    Url(StyleUrl),
 }
 
 /// A supported property with a value.
@@ -396,7 +397,7 @@ fn custom_value(id: Property, tokens: &TokenList<'_>) -> Result<Value> {
         }
         Property::Content => {
             if let TokenOrValue::Url(url) = single_token(tokens)? {
-                Ok(Value::Url(url.url.to_string()))
+                Ok(Value::Url(StyleUrl::new(url.url.to_string())))
             } else {
                 bail!("expected url()");
             }
