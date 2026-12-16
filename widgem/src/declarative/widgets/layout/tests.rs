@@ -184,6 +184,7 @@ fn mouse_events_are_registered_and_replaced_by_update() {
         !persistent
             .update(&Layout::new().on_mouse_input(&ctx, handler))
             .unwrap()
+            .contains(UpdateFlags::data_modified)
     );
     let events = persistent.mouse_events().unwrap();
     assert_ne!(events.mouse_input.receiver_count(), 0);
@@ -198,8 +199,14 @@ fn mouse_events_are_registered_and_replaced_by_update() {
         !persistent
             .update(&Layout::new().on_mouse_input(&ctx, handler))
             .unwrap()
+            .contains(UpdateFlags::data_modified)
     );
-    assert!(!persistent.update(&Layout::new()).unwrap());
+    assert!(
+        !persistent
+            .update(&Layout::new())
+            .unwrap()
+            .contains(UpdateFlags::data_modified)
+    );
     assert_eq!(
         persistent
             .mouse_events()
@@ -230,6 +237,7 @@ fn key_events_are_registered_and_replaced_by_update() {
         !persistent
             .update(&Layout::new().on_keyboard_input(&ctx, handler))
             .unwrap()
+            .contains(UpdateFlags::data_modified)
     );
     let events = persistent.key_events().unwrap();
     assert_ne!(events.keyboard_input.receiver_count(), 0);
@@ -244,8 +252,14 @@ fn key_events_are_registered_and_replaced_by_update() {
         !persistent
             .update(&Layout::new().on_keyboard_input(&ctx, handler))
             .unwrap()
+            .contains(UpdateFlags::data_modified)
     );
-    assert!(!persistent.update(&Layout::new()).unwrap());
+    assert!(
+        !persistent
+            .update(&Layout::new())
+            .unwrap()
+            .contains(UpdateFlags::data_modified)
+    );
     assert_eq!(
         persistent
             .key_events()
@@ -259,12 +273,37 @@ fn key_events_are_registered_and_replaced_by_update() {
 #[test]
 fn update_reports_modification() {
     let mut layout = Layout::new();
-    assert!(!layout.update(&Layout::new()).unwrap());
-    assert!(layout.update(&Layout::new().with_padding(5)).unwrap());
-    assert!(!layout.update(&Layout::new().with_padding(5)).unwrap());
+    assert!(
+        !layout
+            .update(&Layout::new())
+            .unwrap()
+            .contains(UpdateFlags::data_modified)
+    );
+    assert!(
+        layout
+            .update(&Layout::new().with_padding(5))
+            .unwrap()
+            .contains(UpdateFlags::data_modified)
+    );
+    assert!(
+        !layout
+            .update(&Layout::new().with_padding(5))
+            .unwrap()
+            .contains(UpdateFlags::data_modified)
+    );
     let row = Layout::new().with_padding(5).with_direction(Direction::Row);
-    assert!(layout.update(&row).unwrap());
-    assert!(!layout.update(&row).unwrap());
+    assert!(
+        layout
+            .update(&row)
+            .unwrap()
+            .contains(UpdateFlags::data_modified)
+    );
+    assert!(
+        !layout
+            .update(&row)
+            .unwrap()
+            .contains(UpdateFlags::data_modified)
+    );
 }
 
 #[test]
@@ -272,14 +311,44 @@ fn update_reports_new_children_as_modification() {
     let with_child = || Layout::new().with_child("a", Text::new("a").arc()).unwrap();
     let mut layout = Layout::new();
     let new = with_child();
-    assert!(layout.update(&new).unwrap());
+    assert!(
+        layout
+            .update(&new)
+            .unwrap()
+            .contains(UpdateFlags::data_modified)
+    );
     // The same children.
-    assert!(!layout.update(&new).unwrap());
-    assert!(!layout.update(&new.clone()).unwrap());
+    assert!(
+        !layout
+            .update(&new)
+            .unwrap()
+            .contains(UpdateFlags::data_modified)
+    );
+    assert!(
+        !layout
+            .update(&new.clone())
+            .unwrap()
+            .contains(UpdateFlags::data_modified)
+    );
     // Equal children that are created separately are not compared.
-    assert!(layout.update(&with_child()).unwrap());
-    assert!(layout.update(&Layout::new()).unwrap());
-    assert!(!layout.update(&Layout::new()).unwrap());
+    assert!(
+        layout
+            .update(&with_child())
+            .unwrap()
+            .contains(UpdateFlags::data_modified)
+    );
+    assert!(
+        layout
+            .update(&Layout::new())
+            .unwrap()
+            .contains(UpdateFlags::data_modified)
+    );
+    assert!(
+        !layout
+            .update(&Layout::new())
+            .unwrap()
+            .contains(UpdateFlags::data_modified)
+    );
 }
 
 #[test]
@@ -296,9 +365,10 @@ fn style_builders_and_update() {
     assert!(properties.has_class("dark"));
     assert_eq!(properties.inline(), "color: #ffffff");
 
-    // A change of style doesn't make the widget modified.
+    // A change of style doesn't require rendering the widget again.
     let new = Layout::new().with_class("light");
-    assert_eq!(widget.update(&new), Ok(false));
+    assert_eq!(widget.update(&new), Ok(UpdateFlags::style_modified));
+    assert_eq!(widget.update(&new), Ok(UpdateFlags::empty()));
     let properties = widget.style_properties().unwrap();
     assert!(!properties.has_class("dark"));
     assert!(properties.has_class("light"));
@@ -311,11 +381,19 @@ fn tag() {
 }
 
 #[test]
-fn enabled_state_is_updated_without_modification() {
+fn enabled_state_change_is_style_modification() {
     let mut widget = Layout::new();
     assert!(widget.common().is_enabled());
-    assert_eq!(widget.update(&Layout::new().with_enabled(false)), Ok(false));
+    assert_eq!(
+        widget.update(&Layout::new().with_enabled(false)),
+        Ok(UpdateFlags::style_modified)
+    );
     assert!(!widget.common().is_enabled());
-    assert_eq!(widget.update(&Layout::new()), Ok(false));
+    assert_eq!(
+        widget.update(&Layout::new()),
+        Ok(UpdateFlags::style_modified)
+    );
     assert!(widget.common().is_enabled());
+    // Nothing changes.
+    assert_eq!(widget.update(&Layout::new()), Ok(UpdateFlags::empty()));
 }

@@ -4,7 +4,9 @@ use crate::declarative::{
     key::Key,
     property::Property,
     style::{LayoutStyle, StyleComputer, StyleProperties, style_properties_methods},
-    widget::{Render, TypeMismatch, Widget, WidgetArc, WidgetBox, WidgetCommon, WidgetFlags},
+    widget::{
+        Render, TypeMismatch, UpdateFlags, Widget, WidgetArc, WidgetBox, WidgetCommon, WidgetFlags,
+    },
 };
 
 #[cfg(test)]
@@ -70,7 +72,7 @@ impl Widget for Layout {
         WidgetFlags::atomic
     }
 
-    fn update(&mut self, new: &dyn Widget) -> Result<bool, TypeMismatch> {
+    fn update(&mut self, new: &dyn Widget) -> Result<UpdateFlags, TypeMismatch> {
         let Self {
             direction,
             padding,
@@ -80,15 +82,15 @@ impl Widget for Layout {
             style,
             common,
         } = new.downcast_ref::<Self>().ok_or(TypeMismatch)?;
-        let mut modified = false;
-        modified |= self.direction.reconcile(*direction);
-        modified |= self.padding.reconcile(*padding);
-        modified |= self.children.update(children);
-        self.mouse_events.update(mouse_events);
-        self.key_events.update(key_events);
-        self.style.update(style);
-        self.common.update(common);
-        Ok(modified)
+        let mut flags = UpdateFlags::default();
+        flags |= self.direction.reconcile(*direction);
+        flags |= self.padding.reconcile(*padding);
+        flags |= self.children.update(children);
+        flags |= self.mouse_events.update(mouse_events);
+        flags |= self.key_events.update(key_events);
+        flags |= self.style.update(style);
+        flags |= self.common.update(common);
+        Ok(flags)
     }
 
     fn clone_box(&self) -> WidgetBox {

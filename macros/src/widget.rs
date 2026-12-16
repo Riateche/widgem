@@ -149,8 +149,8 @@ pub fn expand(input: TokenStream) -> Result<TokenStream> {
     let mut new_fields = Vec::new();
     let mut methods = Vec::new();
     let mut update_patterns = Vec::new();
-    let mut update_modifying = Vec::new();
-    let mut update_other = Vec::new();
+    // Expressions that update a field and return `UpdateFlags`.
+    let mut updates = Vec::new();
     let mut widget_methods = Vec::new();
     let mut used_traits = Vec::new();
     let mut pseudoclasses = Vec::new();
@@ -189,7 +189,7 @@ pub fn expand(input: TokenStream) -> Result<TokenStream> {
                     }
                 });
                 update_patterns.push(quote! { #ident: #new_value });
-                update_modifying.push(quote! {
+                updates.push(quote! {
                     #root::widget::update_field(&mut self.#ident, #new_value)
                 });
             }
@@ -244,7 +244,7 @@ pub fn expand(input: TokenStream) -> Result<TokenStream> {
                     }
                 });
                 update_patterns.push(quote! { #ident: #new_value });
-                update_modifying.push(quote! {
+                updates.push(quote! {
                     self.#ident.reconcile(::core::clone::Clone::clone(#new_value))
                 });
             }
@@ -285,7 +285,7 @@ pub fn expand(input: TokenStream) -> Result<TokenStream> {
                     }
                 });
                 update_patterns.push(quote! { #ident: #new_value });
-                update_other.push(quote! { self.#ident.update(#new_value); });
+                updates.push(quote! { self.#ident.update(#new_value) });
             }
             FieldKind::Trait(widget_trait) => {
                 let type_name = widget_trait.type_name;
@@ -308,7 +308,7 @@ pub fn expand(input: TokenStream) -> Result<TokenStream> {
                     }
                 });
                 update_patterns.push(quote! { #ident: #new_value });
-                update_other.push(quote! { self.#ident.update(#new_value); });
+                updates.push(quote! { self.#ident.update(#new_value) });
             }
             FieldKind::Common => {
                 if has_common {
@@ -329,7 +329,7 @@ pub fn expand(input: TokenStream) -> Result<TokenStream> {
                     }
                 });
                 update_patterns.push(quote! { #ident: #new_value });
-                update_other.push(quote! { self.#ident.update(#new_value); });
+                updates.push(quote! { self.#ident.update(#new_value) });
             }
         }
     }
@@ -358,13 +358,6 @@ pub fn expand(input: TokenStream) -> Result<TokenStream> {
     }
 
     let new_doc = format!("Creates a new `{name}`.");
-    let modified = if update_modifying.is_empty() {
-        quote! { false }
-    } else {
-        // `|` instead of `||`: every field must be updated.
-        quote! { #(#update_modifying)|* }
-    };
-
     Ok(quote! {
         #[allow(dead_code)]
         impl #impl_generics #name #type_generics #where_clause {
@@ -380,13 +373,16 @@ pub fn expand(input: TokenStream) -> Result<TokenStream> {
             fn update(
                 &mut self,
                 new: &dyn #root::widget::Widget,
-            ) -> ::core::result::Result<bool, #root::widget::TypeMismatch> {
+            ) -> ::core::result::Result<
+                #root::widget::UpdateFlags,
+                #root::widget::TypeMismatch,
+            > {
                 let Self { #(#update_patterns),* } = new
                     .downcast_ref::<Self>()
                     .ok_or(#root::widget::TypeMismatch)?;
-                let modified = #modified;
-                #(#update_other)*
-                ::core::result::Result::Ok(modified)
+                let mut flags = #root::widget::UpdateFlags::empty();
+                #(flags |= #updates;)*
+                ::core::result::Result::Ok(flags)
             }
 
             fn flags(&self) -> #root::widget::WidgetFlags {

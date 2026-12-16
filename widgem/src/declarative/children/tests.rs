@@ -138,21 +138,24 @@ fn debug() {
 #[test]
 fn update_replaces_children_with_other_storage() {
     let mut children = Children::new();
-    assert!(!children.update(&Children::new()));
+    assert_eq!(children.update(&Children::new()), UpdateFlags::empty());
 
     let mut new = Children::new();
     new.add("a", Text::new("a").arc()).unwrap();
-    assert!(children.update(&new));
+    assert_eq!(children.update(&new), UpdateFlags::data_modified);
     assert!(children.ptr_eq(&new));
-    assert!(!children.update(&new));
-    assert!(!children.update(&new.clone()));
+    assert_eq!(children.update(&new), UpdateFlags::empty());
+    assert_eq!(children.update(&new.clone()), UpdateFlags::empty());
 
     // Equal children with separate storage are not compared.
     let mut equal = Children::new();
     equal.add("a", Text::new("a").arc()).unwrap();
-    assert!(children.update(&equal));
+    assert_eq!(children.update(&equal), UpdateFlags::data_modified);
     assert!(children.ptr_eq(&equal));
 
-    assert!(children.update(&Children::new()));
+    assert_eq!(
+        children.update(&Children::new()),
+        UpdateFlags::data_modified
+    );
     assert!(children.is_empty());
 }

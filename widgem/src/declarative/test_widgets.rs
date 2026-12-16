@@ -7,7 +7,10 @@ use {
         property::Property,
         render_context::RenderContext,
         tree::{Tree, WidgetId},
-        widget::{Render, TypeMismatch, Widget, WidgetArc, WidgetBox, WidgetCommon, update_field},
+        widget::{
+            Render, TypeMismatch, UpdateFlags, Widget, WidgetArc, WidgetBox, WidgetCommon,
+            update_field,
+        },
         widgets::{Layout, Text},
     },
     anyhow::bail,
@@ -94,14 +97,15 @@ impl Render for Proxy {
 }
 
 impl Widget for Proxy {
-    fn update(&mut self, new: &dyn Widget) -> Result<bool, TypeMismatch> {
+    fn update(&mut self, new: &dyn Widget) -> Result<UpdateFlags, TypeMismatch> {
         let Self { content, common } = new.downcast_ref::<Self>().ok_or(TypeMismatch)?;
-        self.common.update(common);
-        if self.content.ptr_eq(content) {
-            return Ok(false);
+        let mut flags = UpdateFlags::default();
+        if !self.content.ptr_eq(content) {
+            self.content = content.clone();
+            flags |= UpdateFlags::data_modified;
         }
-        self.content = content.clone();
-        Ok(true)
+        flags |= self.common.update(common);
+        Ok(flags)
     }
 
     fn clone_box(&self) -> WidgetBox {
@@ -214,10 +218,13 @@ impl Render for Flaky {
 }
 
 impl Widget for Flaky {
-    fn update(&mut self, new: &dyn Widget) -> Result<bool, TypeMismatch> {
+    fn update(&mut self, new: &dyn Widget) -> Result<UpdateFlags, TypeMismatch> {
         let Self { text, fail, common } = new.downcast_ref::<Self>().ok_or(TypeMismatch)?;
-        self.common.update(common);
-        Ok(update_field(&mut self.text, text) | update_field(&mut self.fail, fail))
+        let mut flags = UpdateFlags::default();
+        flags |= update_field(&mut self.text, text);
+        flags |= update_field(&mut self.fail, fail);
+        flags |= self.common.update(common);
+        Ok(flags)
     }
 
     fn clone_box(&self) -> WidgetBox {

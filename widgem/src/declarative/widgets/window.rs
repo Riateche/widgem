@@ -4,7 +4,8 @@ use crate::declarative::{
     key::Key,
     style::{StyleComputer, StyleProperties, WindowStyle, style_properties_methods},
     widget::{
-        Render, TypeMismatch, Widget, WidgetArc, WidgetBox, WidgetCommon, WidgetFlags, update_field,
+        Render, TypeMismatch, UpdateFlags, Widget, WidgetArc, WidgetBox, WidgetCommon, WidgetFlags,
+        update_field,
     },
 };
 
@@ -55,7 +56,7 @@ impl Widget for Window {
         WidgetFlags::atomic
     }
 
-    fn update(&mut self, new: &dyn Widget) -> Result<bool, TypeMismatch> {
+    fn update(&mut self, new: &dyn Widget) -> Result<UpdateFlags, TypeMismatch> {
         let Self {
             title,
             children,
@@ -64,14 +65,14 @@ impl Widget for Window {
             style,
             common,
         } = new.downcast_ref::<Self>().ok_or(TypeMismatch)?;
-        let mut modified = false;
-        modified |= update_field(&mut self.title, title);
-        modified |= self.children.update(children);
-        self.mouse_events.update(mouse_events);
-        self.key_events.update(key_events);
-        self.style.update(style);
-        self.common.update(common);
-        Ok(modified)
+        let mut flags = UpdateFlags::default();
+        flags |= update_field(&mut self.title, title);
+        flags |= self.children.update(children);
+        flags |= self.mouse_events.update(mouse_events);
+        flags |= self.key_events.update(key_events);
+        flags |= self.style.update(style);
+        flags |= self.common.update(common);
+        Ok(flags)
     }
 
     fn clone_box(&self) -> WidgetBox {

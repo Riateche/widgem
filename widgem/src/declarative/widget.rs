@@ -55,10 +55,15 @@ impl WidgetCommon {
     }
 
     /// Replaces the content with the content of `new`.
+    /// Returns `UpdateFlags::style_modified` if the content was modified.
     ///
-    /// To be called from `Widget::update`. This does not make the widget modified.
-    pub fn update(&mut self, new: &Self) {
+    /// To be called from `Widget::update`, which must include the result in its own result.
+    pub fn update(&mut self, new: &Self) -> UpdateFlags {
+        if self.is_enabled == new.is_enabled {
+            return UpdateFlags::empty();
+        }
         self.is_enabled = new.is_enabled;
+        UpdateFlags::style_modified
     }
 
     /// Returns `false` if the widget has been explicitly disabled.
@@ -80,6 +85,27 @@ impl Default for WidgetCommon {
 impl Debug for WidgetCommon {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("WidgetCommon")
+    }
+}
+
+bitflags! {
+    /// What was modified by `Widget::update`.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+    pub struct UpdateFlags: u32 {
+        /// Something that can affect the output of `render` or the children of the widget
+        /// is not the same as before, so the widget must be rendered again.
+        const data_modified = 1;
+        /// Something that can affect the style of the widget or its descendants
+        /// (`StyleProperties` or `WidgetCommon`) is not the same as before,
+        /// so the styles must be calculated again.
+        const style_modified = 1 << 1;
+    }
+}
+
+impl Default for UpdateFlags {
+    /// Nothing was modified.
+    fn default() -> Self {
+        Self::empty()
     }
 }
 
@@ -132,12 +158,13 @@ pub trait Widget: Render + Any + Debug + Send + Sync {
     /// Required properties are overwritten, optional properties are reconciled,
     /// internal state is retained.
     ///
-    /// Returns `true` if `self` should be re-rendered, i.e. if anything that can affect
-    /// the output of `render` or the children of this widget is not the same as before.
-    /// The render pass does not process a widget that has not been modified.
+    /// Returns what was modified. `UpdateFlags::data_modified` means that `self` should be
+    /// re-rendered: the render pass does not process a widget without this flag.
+    /// `UpdateFlags::style_modified` means that the style of `self` should be
+    /// calculated again.
     ///
     /// If `new` has a different type, an error is returned and `self` is unchanged.
-    fn update(&mut self, new: &dyn Widget) -> Result<bool, TypeMismatch>;
+    fn update(&mut self, new: &dyn Widget) -> Result<UpdateFlags, TypeMismatch>;
 
     /// Returns a new persistent widget that is a copy of this widget.
     fn clone_box(&self) -> WidgetBox;
@@ -267,15 +294,17 @@ fn type_tag(type_name: &'static str) -> &'static str {
         .unwrap_or(without_arguments)
 }
 
-/// Sets `current` to `new` if they differ. Returns `true` if `current` was modified.
+/// Sets `current` to `new` if they differ.
+/// Returns `UpdateFlags::data_modified` if `current` was modified.
 ///
-/// This is a helper for implementing `Widget::update`.
-pub fn update_field<T: Clone + PartialEq>(current: &mut T, new: &T) -> bool {
+/// This is a helper for implementing `Widget::update` for a field
+/// that the output of `render` depends on.
+pub fn update_field<T: Clone + PartialEq>(current: &mut T, new: &T) -> UpdateFlags {
     if current == new {
-        return false;
+        return UpdateFlags::empty();
     }
     current.clone_from(new);
-    true
+    UpdateFlags::data_modified
 }
 
 /// Error of `Widget::update`: the new widget has a different type.

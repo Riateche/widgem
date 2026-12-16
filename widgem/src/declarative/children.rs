@@ -1,7 +1,10 @@
 //! Keyed collection of child widgets.
 
 use {
-    crate::declarative::{key::Key, widget::WidgetArc},
+    crate::declarative::{
+        key::Key,
+        widget::{UpdateFlags, WidgetArc},
+    },
     anyhow::bail,
     std::{
         collections::{BTreeMap, btree_map},
@@ -70,16 +73,16 @@ impl Children {
     }
 
     /// Replaces `self` with `new` unless they share the same storage or are both empty.
-    /// Returns `true` if `self` was replaced.
+    /// Returns `UpdateFlags::data_modified` if `self` was replaced.
     ///
     /// This is a helper for implementing `Widget::update`. Non-empty children that do not
     /// share the storage are considered different without comparing the widgets.
-    pub fn update(&mut self, new: &Self) -> bool {
+    pub fn update(&mut self, new: &Self) -> UpdateFlags {
         if self.ptr_eq(new) || (self.is_empty() && new.is_empty()) {
-            return false;
+            return UpdateFlags::empty();
         }
         *self = new.clone();
-        true
+        UpdateFlags::data_modified
     }
 
     /// Returns `true` if `self` and `other` share the same storage,

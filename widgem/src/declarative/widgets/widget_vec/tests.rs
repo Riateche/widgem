@@ -101,24 +101,49 @@ fn has_no_events() {
 #[test]
 fn update_reports_modification() {
     let mut widget_vec = WidgetVec::new();
-    assert!(!widget_vec.update(&WidgetVec::new()).unwrap());
+    assert!(
+        !widget_vec
+            .update(&WidgetVec::new())
+            .unwrap()
+            .contains(UpdateFlags::data_modified)
+    );
     let new = WidgetVec::new()
         .with_child("a", Text::new("a").arc())
         .unwrap();
-    assert!(widget_vec.update(&new).unwrap());
-    assert!(!widget_vec.update(&new).unwrap());
-    assert!(widget_vec.update(&WidgetVec::new()).unwrap());
+    assert!(
+        widget_vec
+            .update(&new)
+            .unwrap()
+            .contains(UpdateFlags::data_modified)
+    );
+    assert!(
+        !widget_vec
+            .update(&new)
+            .unwrap()
+            .contains(UpdateFlags::data_modified)
+    );
+    assert!(
+        widget_vec
+            .update(&WidgetVec::new())
+            .unwrap()
+            .contains(UpdateFlags::data_modified)
+    );
 }
 
 #[test]
-fn enabled_state_is_updated_without_modification() {
+fn enabled_state_change_is_style_modification() {
     let mut widget = WidgetVec::new();
     assert!(widget.common().is_enabled());
     assert_eq!(
         widget.update(&WidgetVec::new().with_enabled(false)),
-        Ok(false)
+        Ok(UpdateFlags::style_modified)
     );
     assert!(!widget.common().is_enabled());
-    assert_eq!(widget.update(&WidgetVec::new()), Ok(false));
+    assert_eq!(
+        widget.update(&WidgetVec::new()),
+        Ok(UpdateFlags::style_modified)
+    );
     assert!(widget.common().is_enabled());
+    // Nothing changes.
+    assert_eq!(widget.update(&WidgetVec::new()), Ok(UpdateFlags::empty()));
 }

@@ -6,7 +6,7 @@ use {
         render_context::RenderContext,
         test_widgets::render_standalone,
         tree::WidgetId,
-        widget::{TypeMismatch, WidgetFlags},
+        widget::{TypeMismatch, UpdateFlags, WidgetFlags},
         widgets::Image,
     },
 };
@@ -68,6 +68,7 @@ fn mouse_events_are_registered_and_replaced_by_update() {
         !persistent
             .update(&Text::new("a").on_mouse_input(&ctx, handler))
             .unwrap()
+            .contains(UpdateFlags::data_modified)
     );
     let events = persistent.mouse_events().unwrap();
     assert_ne!(events.mouse_input.receiver_count(), 0);
@@ -82,8 +83,14 @@ fn mouse_events_are_registered_and_replaced_by_update() {
         !persistent
             .update(&Text::new("a").on_mouse_input(&ctx, handler))
             .unwrap()
+            .contains(UpdateFlags::data_modified)
     );
-    assert!(!persistent.update(&Text::new("a")).unwrap());
+    assert!(
+        !persistent
+            .update(&Text::new("a"))
+            .unwrap()
+            .contains(UpdateFlags::data_modified)
+    );
     assert_eq!(
         persistent
             .mouse_events()
@@ -102,7 +109,21 @@ fn has_no_key_events() {
 #[test]
 fn update_reports_modification() {
     let mut text = Text::new("a");
-    assert!(!text.update(&Text::new("a")).unwrap());
-    assert!(text.update(&Text::new("b")).unwrap());
-    assert!(!text.update(&Text::new("b")).unwrap());
+    assert!(
+        !text
+            .update(&Text::new("a"))
+            .unwrap()
+            .contains(UpdateFlags::data_modified)
+    );
+    assert!(
+        text.update(&Text::new("b"))
+            .unwrap()
+            .contains(UpdateFlags::data_modified)
+    );
+    assert!(
+        !text
+            .update(&Text::new("b"))
+            .unwrap()
+            .contains(UpdateFlags::data_modified)
+    );
 }

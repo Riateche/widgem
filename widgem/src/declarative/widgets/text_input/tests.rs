@@ -7,7 +7,7 @@ use {
         key::{Key, KeyPath},
         test_widgets::{log_events, log_renders, render_standalone},
         tree::WidgetId,
-        widget::{TypeMismatch, WidgetBox, WidgetCommon, WidgetFlags, update_field},
+        widget::{TypeMismatch, UpdateFlags, WidgetBox, WidgetCommon, WidgetFlags, update_field},
     },
 };
 
@@ -53,7 +53,7 @@ impl Render for Host {
 }
 
 impl Widget for Host {
-    fn update(&mut self, new: &dyn Widget) -> Result<bool, TypeMismatch> {
+    fn update(&mut self, new: &dyn Widget) -> Result<UpdateFlags, TypeMismatch> {
         let Self {
             controlled,
             read_only,
@@ -61,11 +61,11 @@ impl Widget for Host {
             edits: _,
             common,
         } = new.downcast_ref::<Self>().ok_or(TypeMismatch)?;
-        let mut modified = false;
-        modified |= update_field(&mut self.controlled, controlled);
-        modified |= update_field(&mut self.read_only, read_only);
-        self.common.update(common);
-        Ok(modified)
+        let mut flags = UpdateFlags::default();
+        flags |= update_field(&mut self.controlled, controlled);
+        flags |= update_field(&mut self.read_only, read_only);
+        flags |= self.common.update(common);
+        Ok(flags)
     }
 
     fn clone_box(&self) -> WidgetBox {
@@ -146,23 +146,43 @@ fn is_not_atomic() {
 #[test]
 fn update_takes_specified_value() {
     let mut input = TextInput::new().with_value("old");
-    assert!(input.update(&TextInput::new().with_value("new")).unwrap());
+    assert!(
+        input
+            .update(&TextInput::new().with_value("new"))
+            .unwrap()
+            .contains(UpdateFlags::data_modified)
+    );
     assert_eq!(input.value(), "new");
-    assert!(!input.update(&TextInput::new().with_value("new")).unwrap());
+    assert!(
+        !input
+            .update(&TextInput::new().with_value("new"))
+            .unwrap()
+            .contains(UpdateFlags::data_modified)
+    );
 }
 
 #[test]
 fn update_retains_unspecified_value() {
     let mut input = TextInput::new();
     input.value.set_if_unspecified("typed".into());
-    assert!(!input.update(&TextInput::new()).unwrap());
+    assert!(
+        !input
+            .update(&TextInput::new())
+            .unwrap()
+            .contains(UpdateFlags::data_modified)
+    );
     assert_eq!(input.value(), "typed");
 }
 
 #[test]
 fn update_resets_value_that_is_no_longer_specified() {
     let mut input = TextInput::new().with_value("old");
-    assert!(input.update(&TextInput::new()).unwrap());
+    assert!(
+        input
+            .update(&TextInput::new())
+            .unwrap()
+            .contains(UpdateFlags::data_modified)
+    );
     assert_eq!(input.value(), "");
 }
 
@@ -179,11 +199,21 @@ fn update_replaces_handlers_without_modification() {
     let ctx = RenderContext::new(WidgetId::for_tests(1), &sender);
     let mut input = TextInput::new();
     let new = TextInput::new().on_value_edited(&ctx, Host::name_edited);
-    assert!(!input.update(&new).unwrap());
+    assert!(
+        !input
+            .update(&new)
+            .unwrap()
+            .contains(UpdateFlags::data_modified)
+    );
     input.value_edited.emit("a".into());
     assert_eq!(queue.pop().unwrap().target(), WidgetId::for_tests(1));
 
-    assert!(!input.update(&TextInput::new()).unwrap());
+    assert!(
+        !input
+            .update(&TextInput::new())
+            .unwrap()
+            .contains(UpdateFlags::data_modified)
+    );
     input.value_edited.emit("a".into());
     assert!(queue.is_empty());
 }

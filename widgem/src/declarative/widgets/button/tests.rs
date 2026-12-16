@@ -7,7 +7,7 @@ use {
         style::PseudoClasses,
         test_widgets::{log_events, log_renders, render_standalone},
         tree::WidgetId,
-        widget::{TypeMismatch, WidgetBox, WidgetCommon, WidgetFlags, update_field},
+        widget::{TypeMismatch, UpdateFlags, WidgetBox, WidgetCommon, WidgetFlags, update_field},
     },
 };
 
@@ -44,18 +44,18 @@ impl Render for Host {
 }
 
 impl Widget for Host {
-    fn update(&mut self, new: &dyn Widget) -> Result<bool, TypeMismatch> {
+    fn update(&mut self, new: &dyn Widget) -> Result<UpdateFlags, TypeMismatch> {
         let Self {
             wrapped,
             ignore_button,
             triggered_count: _,
             common,
         } = new.downcast_ref::<Self>().ok_or(TypeMismatch)?;
-        let mut modified = false;
-        modified |= update_field(&mut self.wrapped, wrapped);
-        modified |= update_field(&mut self.ignore_button, ignore_button);
-        self.common.update(common);
-        Ok(modified)
+        let mut flags = UpdateFlags::default();
+        flags |= update_field(&mut self.wrapped, wrapped);
+        flags |= update_field(&mut self.ignore_button, ignore_button);
+        flags |= self.common.update(common);
+        Ok(flags)
     }
 
     fn clone_box(&self) -> WidgetBox {
@@ -139,7 +139,12 @@ fn is_not_atomic() {
 #[test]
 fn update_overwrites_text() {
     let mut button = Button::new("old");
-    assert!(button.update(&Button::new("new")).unwrap());
+    assert!(
+        button
+            .update(&Button::new("new"))
+            .unwrap()
+            .contains(UpdateFlags::data_modified)
+    );
     assert_eq!(button.text(), "new");
 }
 
@@ -150,13 +155,28 @@ fn update_takes_specified_properties_and_resets_them_later() {
         .with_icon("ok.png")
         .with_auto_repeat(true)
         .with_visible(false);
-    assert!(button.update(&new).unwrap());
+    assert!(
+        button
+            .update(&new)
+            .unwrap()
+            .contains(UpdateFlags::data_modified)
+    );
     assert_eq!(button.icon(), Some("ok.png"));
     assert!(button.auto_repeat());
     assert!(!button.visible());
-    assert!(!button.update(&new).unwrap());
+    assert!(
+        !button
+            .update(&new)
+            .unwrap()
+            .contains(UpdateFlags::data_modified)
+    );
 
-    assert!(button.update(&Button::new("OK")).unwrap());
+    assert!(
+        button
+            .update(&Button::new("OK"))
+            .unwrap()
+            .contains(UpdateFlags::data_modified)
+    );
     assert_eq!(button.icon(), None);
     assert!(!button.auto_repeat());
     assert!(button.visible());
@@ -165,18 +185,35 @@ fn update_takes_specified_properties_and_resets_them_later() {
 #[test]
 fn update_reports_each_property() {
     let mut button = Button::new("OK");
-    assert!(!button.update(&Button::new("OK")).unwrap());
-    assert!(button.update(&Button::new("OK").with_icon("a")).unwrap());
-    assert!(button.update(&Button::new("OK").with_icon("b")).unwrap());
+    assert!(
+        !button
+            .update(&Button::new("OK"))
+            .unwrap()
+            .contains(UpdateFlags::data_modified)
+    );
+    assert!(
+        button
+            .update(&Button::new("OK").with_icon("a"))
+            .unwrap()
+            .contains(UpdateFlags::data_modified)
+    );
+    assert!(
+        button
+            .update(&Button::new("OK").with_icon("b"))
+            .unwrap()
+            .contains(UpdateFlags::data_modified)
+    );
     assert!(
         button
             .update(&Button::new("OK").with_icon("b").with_auto_repeat(true))
             .unwrap()
+            .contains(UpdateFlags::data_modified)
     );
     assert!(
         button
             .update(&Button::new("OK").with_icon("b").with_visible(false))
             .unwrap()
+            .contains(UpdateFlags::data_modified)
     );
 }
 
@@ -193,11 +230,21 @@ fn update_replaces_handlers_without_modification() {
     let ctx = RenderContext::new(WidgetId::for_tests(1), &sender);
     let mut button = Button::new("OK");
     let new = Button::new("OK").on_triggered(&ctx, Host::button_triggered);
-    assert!(!button.update(&new).unwrap());
+    assert!(
+        !button
+            .update(&new)
+            .unwrap()
+            .contains(UpdateFlags::data_modified)
+    );
     button.triggered.emit(());
     assert_eq!(queue.pop().unwrap().target(), WidgetId::for_tests(1));
 
-    assert!(!button.update(&Button::new("OK")).unwrap());
+    assert!(
+        !button
+            .update(&Button::new("OK"))
+            .unwrap()
+            .contains(UpdateFlags::data_modified)
+    );
     button.triggered.emit(());
     assert!(queue.is_empty());
 }

@@ -78,10 +78,10 @@ pub fn test(_attr: TokenStream, item: TokenStream) -> TokenStream {
 /// - **Style**: a field of type `StyleProperties`. The widget gets the builder methods
 ///   of `style_properties_methods!` (`with_class`, `with_style`), and `Widget::style_properties`
 ///   returns the field. `update` replaces the classes and the inline style;
-///   this doesn't make the widget modified.
+///   a change is reported as `UpdateFlags::style_modified`.
 /// - **Common data**: a field of type `WidgetCommon`. Every widget must have exactly one.
 ///   `Widget::common` and `Widget::common_mut` return the field. `update` replaces it;
-///   this doesn't make the widget modified.
+///   a change is reported as `UpdateFlags::style_modified`.
 /// - **Hidden state**: a field marked with `#[hidden]`.
 ///   It is initialized with `Default::default()` and gets no methods.
 ///   `update` retains it. A hidden field of type `bool` can also be marked with

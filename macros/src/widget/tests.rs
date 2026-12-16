@@ -233,7 +233,7 @@ fn struct_with_only_common_field() {
 }
 
 #[test]
-fn common_field_is_updated_without_modification() {
+fn common_field_is_updated() {
     let code = text(
         expand(quote! {
             struct Sample {
@@ -242,8 +242,10 @@ fn common_field_is_updated_without_modification() {
         })
         .unwrap(),
     );
-    assert!(code.contains("self.common.update(__new_common);"), "{code}");
-    assert!(code.contains("letmodified=false;"), "{code}");
+    assert!(
+        code.contains("flags|=self.common.update(__new_common);"),
+        "{code}"
+    );
 }
 
 #[test]
@@ -705,9 +707,14 @@ fn widget_trait_fields() {
         code.contains("::widgem::declarative::input::key_events_methods!(keys);"),
         "{code}"
     );
-    assert!(code.contains("self.mouse.update(__new_mouse);"), "{code}");
-    assert!(code.contains("self.keys.update(__new_keys);"), "{code}");
-    assert!(code.contains("letmodified=false;"), "{code}");
+    assert!(
+        code.contains("flags|=self.mouse.update(__new_mouse);"),
+        "{code}"
+    );
+    assert!(
+        code.contains("flags|=self.keys.update(__new_keys);"),
+        "{code}"
+    );
 
     let file: File = syn::parse2(output).unwrap();
     let Item::Impl(widget_impl) = &file.items[1] else {
@@ -756,8 +763,12 @@ fn style_properties_field() {
         code.contains("::widgem::declarative::style::style_properties_methods!(style);"),
         "{code}"
     );
-    assert!(code.contains("self.style.update(__new_style);"), "{code}");
-    assert!(code.contains("letmodified=false;"), "{code}");
+    assert!(
+        code.contains(
+            "flags|=self.style.update(__new_style);flags|=self.common.update(__new_common);"
+        ),
+        "{code}"
+    );
     assert!(
         code.contains(
             "fnstyle_properties(&self)->::core::option::Option<&::widgem::declarative::style::StyleProperties>"
@@ -906,4 +917,40 @@ fn style_computer_attribute_errors() {
     ] {
         assert!(expand(input).is_err());
     }
+}
+
+#[test]
+fn update_returns_flags() {
+    let code = text(
+        expand(quote! {
+            struct Sample {
+                #[required]
+                title: String,
+                size: Property<u32>,
+                mouse: MouseEvents,
+                style: StyleProperties,
+                common: WidgetCommon,
+            }
+        })
+        .unwrap(),
+    );
+    assert!(
+        code.contains(
+            "->::core::result::Result<::widgem::declarative::widget::UpdateFlags,\
+             ::widgem::declarative::widget::TypeMismatch"
+        ),
+        "{code}"
+    );
+    assert!(
+        code.contains(
+            "letmutflags=::widgem::declarative::widget::UpdateFlags::empty();\
+             flags|=::widgem::declarative::widget::update_field(&mutself.title,__new_title);\
+             flags|=self.size.reconcile(::core::clone::Clone::clone(__new_size));\
+             flags|=self.mouse.update(__new_mouse);\
+             flags|=self.style.update(__new_style);\
+             flags|=self.common.update(__new_common);\
+             ::core::result::Result::Ok(flags)"
+        ),
+        "{code}"
+    );
 }

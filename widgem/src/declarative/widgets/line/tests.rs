@@ -6,7 +6,7 @@ use {
         render_context::RenderContext,
         test_widgets::render_standalone,
         tree::WidgetId,
-        widget::{TypeMismatch, WidgetFlags},
+        widget::{TypeMismatch, UpdateFlags, WidgetFlags},
         widgets::Text,
     },
 };
@@ -99,6 +99,7 @@ fn mouse_events_are_registered_and_replaced_by_update() {
         !persistent
             .update(&Line::new().on_mouse_input(&ctx, handler))
             .unwrap()
+            .contains(UpdateFlags::data_modified)
     );
     let events = persistent.mouse_events().unwrap();
     assert_ne!(events.mouse_input.receiver_count(), 0);
@@ -113,8 +114,14 @@ fn mouse_events_are_registered_and_replaced_by_update() {
         !persistent
             .update(&Line::new().on_mouse_input(&ctx, handler))
             .unwrap()
+            .contains(UpdateFlags::data_modified)
     );
-    assert!(!persistent.update(&Line::new()).unwrap());
+    assert!(
+        !persistent
+            .update(&Line::new())
+            .unwrap()
+            .contains(UpdateFlags::data_modified)
+    );
     assert_eq!(
         persistent
             .mouse_events()
@@ -133,11 +140,34 @@ fn has_no_key_events() {
 #[test]
 fn update_reports_modification() {
     let mut line = Line::new();
-    assert!(!line.update(&Line::new()).unwrap());
+    assert!(
+        !line
+            .update(&Line::new())
+            .unwrap()
+            .contains(UpdateFlags::data_modified)
+    );
     let vertical = Line::new().with_orientation(Orientation::Vertical);
-    assert!(line.update(&vertical).unwrap());
-    assert!(!line.update(&vertical).unwrap());
+    assert!(
+        line.update(&vertical)
+            .unwrap()
+            .contains(UpdateFlags::data_modified)
+    );
+    assert!(
+        !line
+            .update(&vertical)
+            .unwrap()
+            .contains(UpdateFlags::data_modified)
+    );
     // The property is reset to the default value.
-    assert!(line.update(&Line::new()).unwrap());
-    assert!(!line.update(&Line::new()).unwrap());
+    assert!(
+        line.update(&Line::new())
+            .unwrap()
+            .contains(UpdateFlags::data_modified)
+    );
+    assert!(
+        !line
+            .update(&Line::new())
+            .unwrap()
+            .contains(UpdateFlags::data_modified)
+    );
 }

@@ -13,7 +13,7 @@ use {
         key::{Key, KeyPath, KeyPathSegment},
         style::{StyleComputer, sheet::StyleSheets},
         tree::style::RestyleQueue,
-        widget::{TypeMismatch, Widget, WidgetArc, WidgetBox, WidgetFlags},
+        widget::{TypeMismatch, UpdateFlags, Widget, WidgetArc, WidgetBox, WidgetFlags},
         widgets::WidgetVec,
     },
     anyhow::{Context, bail},
@@ -668,12 +668,13 @@ impl Tree {
         };
         let node = entry.get_mut();
         match node.widget.update(&**new) {
-            Ok(modified) => {
-                // The update can change the classes, the inline style
-                // and the enabled state without making the widget modified.
-                self.restyle_queue.add(existing);
+            Ok(flags) => {
+                if flags.contains(UpdateFlags::style_modified) {
+                    self.restyle_queue.add(existing);
+                }
+                let data_modified = flags.contains(UpdateFlags::data_modified);
                 let never_rendered = matches!(node.successors, Successors::Rendered(None));
-                Ok((existing, modified || never_rendered))
+                Ok((existing, data_modified || never_rendered))
             }
             Err(TypeMismatch) => {
                 let old_node = entry.remove();

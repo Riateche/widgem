@@ -1,7 +1,9 @@
 use crate::declarative::{
     children::Children,
     key::Key,
-    widget::{Render, TypeMismatch, Widget, WidgetArc, WidgetBox, WidgetCommon, WidgetFlags},
+    widget::{
+        Render, TypeMismatch, UpdateFlags, Widget, WidgetArc, WidgetBox, WidgetCommon, WidgetFlags,
+    },
 };
 
 #[cfg(test)]
@@ -33,10 +35,12 @@ impl Widget for WidgetVec {
         WidgetFlags::atomic
     }
 
-    fn update(&mut self, new: &dyn Widget) -> Result<bool, TypeMismatch> {
+    fn update(&mut self, new: &dyn Widget) -> Result<UpdateFlags, TypeMismatch> {
         let Self { children, common } = new.downcast_ref::<Self>().ok_or(TypeMismatch)?;
-        self.common.update(common);
-        Ok(self.children.update(children))
+        let mut flags = UpdateFlags::default();
+        flags |= self.children.update(children);
+        flags |= self.common.update(common);
+        Ok(flags)
     }
 
     fn clone_box(&self) -> WidgetBox {

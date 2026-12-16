@@ -4,7 +4,9 @@ use {
         key::KeyPath,
         test_widgets::log_renders,
         tree::Tree,
-        widget::{Render, TypeMismatch, WidgetArc, WidgetBox, WidgetCommon, update_field},
+        widget::{
+            Render, TypeMismatch, UpdateFlags, WidgetArc, WidgetBox, WidgetCommon, update_field,
+        },
         widgets::Text,
     },
     anyhow::bail,
@@ -94,7 +96,7 @@ impl Render for Counter {
 }
 
 impl Widget for Counter {
-    fn update(&mut self, new: &dyn Widget) -> Result<bool, TypeMismatch> {
+    fn update(&mut self, new: &dyn Widget) -> Result<UpdateFlags, TypeMismatch> {
         let Self {
             handlers,
             use_relay,
@@ -102,12 +104,12 @@ impl Widget for Counter {
             total_changed,
             common,
         } = new.downcast_ref::<Self>().ok_or(TypeMismatch)?;
-        let mut modified = false;
-        modified |= update_field(&mut self.handlers, handlers);
-        modified |= update_field(&mut self.use_relay, use_relay);
-        self.total_changed.update(total_changed);
-        self.common.update(common);
-        Ok(modified)
+        let mut flags = UpdateFlags::default();
+        flags |= update_field(&mut self.handlers, handlers);
+        flags |= update_field(&mut self.use_relay, use_relay);
+        flags |= self.total_changed.update(total_changed);
+        flags |= self.common.update(common);
+        Ok(flags)
     }
 
     fn clone_box(&self) -> WidgetBox {

@@ -103,17 +103,38 @@ fn debug() {
 fn reconcile_reports_modification() {
     let mut property = Property::unspecified(1);
     // Both unspecified: retained.
-    assert!(!property.reconcile(Property::unspecified(2)));
-    assert!(property.reconcile(Property::specified(2)));
-    assert!(!property.reconcile(Property::specified(2)));
-    assert!(property.reconcile(Property::specified(3)));
+    assert_eq!(
+        property.reconcile(Property::unspecified(2)),
+        UpdateFlags::empty()
+    );
+    assert_eq!(
+        property.reconcile(Property::specified(2)),
+        UpdateFlags::data_modified
+    );
+    assert_eq!(
+        property.reconcile(Property::specified(2)),
+        UpdateFlags::empty()
+    );
+    assert_eq!(
+        property.reconcile(Property::specified(3)),
+        UpdateFlags::data_modified
+    );
     // No longer specified: reset to the default value.
-    assert!(property.reconcile(Property::unspecified(0)));
+    assert_eq!(
+        property.reconcile(Property::unspecified(0)),
+        UpdateFlags::data_modified
+    );
     assert_eq!(*property.get(), 0);
-    assert!(!property.reconcile(Property::unspecified(0)));
+    assert_eq!(
+        property.reconcile(Property::unspecified(0)),
+        UpdateFlags::empty()
+    );
 
     // Becoming specified with the same value is a modification.
     let mut property = Property::unspecified(1);
-    assert!(property.reconcile(Property::specified(1)));
+    assert_eq!(
+        property.reconcile(Property::specified(1)),
+        UpdateFlags::data_modified
+    );
     assert!(property.is_specified());
 }

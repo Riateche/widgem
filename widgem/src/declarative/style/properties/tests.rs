@@ -71,14 +71,38 @@ fn update_replaces_classes_and_inline_style() {
     let mut new = StyleProperties::default();
     new.add_class("new");
     new.add_style("height: 2px");
-    properties.update(&new);
+    assert_eq!(properties.update(&new), UpdateFlags::style_modified);
     assert!(!properties.has_class("old"));
     assert!(properties.has_class("new"));
     assert_eq!(properties.inline(), "height: 2px");
 
-    properties.update(&StyleProperties::default());
+    assert_eq!(properties.update(&new), UpdateFlags::empty());
+    assert!(properties.has_class("new"));
+
+    assert_eq!(
+        properties.update(&StyleProperties::default()),
+        UpdateFlags::style_modified
+    );
     assert!(!properties.has_class("new"));
     assert_eq!(properties.inline(), "");
+    assert_eq!(
+        properties.update(&StyleProperties::default()),
+        UpdateFlags::empty()
+    );
+}
+
+#[test]
+fn update_reports_change_of_each_part() {
+    let mut properties = StyleProperties::default();
+    let mut new = StyleProperties::default();
+    new.add_class("a");
+    assert_eq!(properties.update(&new), UpdateFlags::style_modified);
+    new.add_style("width: 1px");
+    assert_eq!(properties.update(&new), UpdateFlags::style_modified);
+    assert_eq!(properties.update(&new), UpdateFlags::empty());
+    new.add_class("b");
+    assert_eq!(properties.update(&new), UpdateFlags::style_modified);
+    assert_eq!(properties.update(&new), UpdateFlags::empty());
 }
 
 #[test]

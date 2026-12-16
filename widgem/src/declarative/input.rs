@@ -1,7 +1,7 @@
 //! Input events of atomic widgets.
 
 use {
-    crate::declarative::event::EventEmitter,
+    crate::declarative::{event::EventEmitter, widget::UpdateFlags},
     std::fmt::{self, Debug},
 };
 
@@ -71,9 +71,9 @@ pub struct MouseEvents {
 impl MouseEvents {
     /// Replaces the receivers of all events with the receivers from `new`.
     ///
-    /// To be called from `Widget::update`. This does not make the widget modified.
-    pub fn update(&mut self, new: &Self) {
-        self.mouse_input.update(&new.mouse_input);
+    /// To be called from `Widget::update`. Returns no flags.
+    pub fn update(&mut self, new: &Self) -> UpdateFlags {
+        self.mouse_input.update(&new.mouse_input)
     }
 }
 
@@ -124,9 +124,9 @@ pub struct KeyEvents {
 impl KeyEvents {
     /// Replaces the receivers of all events with the receivers from `new`.
     ///
-    /// To be called from `Widget::update`. This does not make the widget modified.
-    pub fn update(&mut self, new: &Self) {
-        self.keyboard_input.update(&new.keyboard_input);
+    /// To be called from `Widget::update`. Returns no flags.
+    pub fn update(&mut self, new: &Self) -> UpdateFlags {
+        self.keyboard_input.update(&new.keyboard_input)
     }
 }
 

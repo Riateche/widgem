@@ -1,8 +1,11 @@
 //! Style-related data of a widget.
 
-use std::{
-    borrow::Cow,
-    fmt::{self, Debug},
+use {
+    crate::declarative::widget::UpdateFlags,
+    std::{
+        borrow::Cow,
+        fmt::{self, Debug},
+    },
 };
 
 #[cfg(test)]
@@ -45,11 +48,16 @@ impl StyleProperties {
     }
 
     /// Replaces the classes and the inline style with the ones from `new`.
+    /// Returns `UpdateFlags::style_modified` if the content was modified.
     ///
-    /// To be called from `Widget::update`. This does not make the widget modified.
-    pub fn update(&mut self, new: &Self) {
+    /// To be called from `Widget::update`, which must include the result in its own result.
+    pub fn update(&mut self, new: &Self) -> UpdateFlags {
+        if self.classes == new.classes && self.inline == new.inline {
+            return UpdateFlags::empty();
+        }
         self.classes.clone_from(&new.classes);
         self.inline.clone_from(&new.inline);
+        UpdateFlags::style_modified
     }
 
     pub(crate) fn has_class(&self, class: &str) -> bool {

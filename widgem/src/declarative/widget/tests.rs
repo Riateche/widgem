@@ -115,9 +115,9 @@ fn flags_are_empty_by_default() {
     }
 
     impl Widget for Manual {
-        fn update(&mut self, new: &dyn Widget) -> Result<bool, TypeMismatch> {
+        fn update(&mut self, new: &dyn Widget) -> Result<UpdateFlags, TypeMismatch> {
             new.downcast_ref::<Self>().ok_or(TypeMismatch)?;
-            Ok(false)
+            Ok(UpdateFlags::empty())
         }
 
         fn clone_box(&self) -> WidgetBox {
@@ -197,36 +197,45 @@ fn derived_setters_specify_properties() {
 #[test]
 fn derived_update_overwrites_required_properties() {
     let mut sample = Sample::example();
-    assert_eq!(sample.update(&Sample::example()), Ok(false));
+    assert_eq!(sample.update(&Sample::example()), Ok(UpdateFlags::empty()));
 
     let new = Sample::new("new", 2, Mode::Compact, Vec::new());
-    assert_eq!(sample.update(&new), Ok(true));
+    assert_eq!(sample.update(&new), Ok(UpdateFlags::data_modified));
     assert_eq!(sample.title(), "new");
     assert_eq!(sample.count(), 2);
     assert_eq!(sample.mode(), Mode::Compact);
     assert!(sample.tags().is_empty());
-    assert_eq!(sample.update(&new), Ok(false));
+    assert_eq!(sample.update(&new), Ok(UpdateFlags::empty()));
 }
 
 #[test]
 fn derived_update_reconciles_optional_properties() {
     let mut sample = Sample::example();
-    assert_eq!(sample.update(&Sample::example().with_size(7)), Ok(true));
+    assert_eq!(
+        sample.update(&Sample::example().with_size(7)),
+        Ok(UpdateFlags::data_modified)
+    );
     assert_eq!(sample.size(), 7);
-    assert_eq!(sample.update(&Sample::example().with_size(7)), Ok(false));
+    assert_eq!(
+        sample.update(&Sample::example().with_size(7)),
+        Ok(UpdateFlags::empty())
+    );
 
     // A property that is no longer specified is reset to its default value.
-    assert_eq!(sample.update(&Sample::example()), Ok(true));
+    assert_eq!(
+        sample.update(&Sample::example()),
+        Ok(UpdateFlags::data_modified)
+    );
     assert_eq!(sample.size(), 5);
 
     // An unspecified property keeps the value set by the widget itself.
     assert!(sample.size.set_if_unspecified(9));
-    assert_eq!(sample.update(&Sample::example()), Ok(false));
+    assert_eq!(sample.update(&Sample::example()), Ok(UpdateFlags::empty()));
     assert_eq!(sample.size(), 9);
 
     // All properties are updated, not only the first modified one.
     let new = Sample::example().with_icon("icon.png").with_note("note");
-    assert_eq!(sample.update(&new), Ok(true));
+    assert_eq!(sample.update(&new), Ok(UpdateFlags::data_modified));
     assert_eq!(sample.icon(), Some("icon.png"));
     assert_eq!(sample.note(), "note");
 }
@@ -237,7 +246,7 @@ fn derived_update_retains_hidden_state() {
     sample.clicks = 3;
     let mut new = Sample::example();
     new.clicks = 10;
-    assert_eq!(sample.update(&new), Ok(false));
+    assert_eq!(sample.update(&new), Ok(UpdateFlags::empty()));
     assert_eq!(sample.clicks, 3);
 }
 
@@ -250,9 +259,9 @@ fn derived_update_replaces_event_handlers() {
     assert_eq!(new.changed.receiver_count(), 1);
 
     // Handlers do not count as a modification.
-    assert_eq!(sample.update(&new), Ok(false));
+    assert_eq!(sample.update(&new), Ok(UpdateFlags::empty()));
     assert_eq!(sample.changed.receiver_count(), 1);
-    assert_eq!(sample.update(&Sample::example()), Ok(false));
+    assert_eq!(sample.update(&Sample::example()), Ok(UpdateFlags::empty()));
     assert_eq!(sample.changed.receiver_count(), 0);
 }
 
@@ -420,10 +429,19 @@ fn persistent_widget_is_created_from_rendered_one() {
 #[test]
 fn update_field_reports_modification() {
     let mut value = String::from("a");
-    assert!(!update_field(&mut value, &String::from("a")));
-    assert!(update_field(&mut value, &String::from("b")));
+    assert_eq!(
+        update_field(&mut value, &String::from("a")),
+        UpdateFlags::empty()
+    );
+    assert_eq!(
+        update_field(&mut value, &String::from("b")),
+        UpdateFlags::data_modified
+    );
     assert_eq!(value, "b");
-    assert!(!update_field(&mut value, &String::from("b")));
+    assert_eq!(
+        update_field(&mut value, &String::from("b")),
+        UpdateFlags::empty()
+    );
 }
 
 // Style.
@@ -554,7 +572,7 @@ fn derived_pseudoclasses_follow_the_field() {
     );
 
     // The field is internal state: an update from a rendered widget retains it.
-    assert_eq!(widget.update(&Pressable::new()), Ok(false));
+    assert_eq!(widget.update(&Pressable::new()), Ok(UpdateFlags::empty()));
     assert_eq!(widget.pseudoclasses(), PseudoClasses::ACTIVE);
     widget.is_pressed = false;
     assert_eq!(widget.pseudoclasses(), PseudoClasses::empty());
@@ -592,20 +610,55 @@ fn common_mut_changes_a_persistent_widget() {
 }
 
 #[test]
-fn derived_update_replaces_common_data_without_modification() {
+fn derived_update_reports_change_of_common_data_as_style_modification() {
     let mut widget = Styled::new("title");
     assert_eq!(
         widget.update(&Styled::new("title").with_enabled(false)),
-        Ok(false)
+        Ok(UpdateFlags::style_modified)
     );
     assert!(!widget.common().is_enabled());
-    assert_eq!(widget.update(&Styled::new("title")), Ok(false));
+    assert_eq!(
+        widget.update(&Styled::new("title").with_enabled(false)),
+        Ok(UpdateFlags::empty())
+    );
+    assert_eq!(
+        widget.update(&Styled::new("title")),
+        Ok(UpdateFlags::style_modified)
+    );
     assert!(widget.common().is_enabled());
     assert_eq!(
         widget.update(&Styled::new("other").with_enabled(false)),
-        Ok(true)
+        Ok(UpdateFlags::data_modified | UpdateFlags::style_modified)
     );
     assert!(!widget.common().is_enabled());
+    assert_eq!(
+        widget.update(&Styled::new("title").with_enabled(false)),
+        Ok(UpdateFlags::data_modified)
+    );
+}
+
+#[test]
+fn update_flags_are_empty_by_default() {
+    assert_eq!(UpdateFlags::default(), UpdateFlags::empty());
+}
+
+#[test]
+fn common_data_update_reports_modification() {
+    let mut common = WidgetCommon::default();
+    let mut disabled = WidgetCommon::default();
+    disabled.set_enabled(false);
+    assert_eq!(
+        common.update(&WidgetCommon::default()),
+        UpdateFlags::empty()
+    );
+    assert_eq!(common.update(&disabled), UpdateFlags::style_modified);
+    assert!(!common.is_enabled());
+    assert_eq!(common.update(&disabled), UpdateFlags::empty());
+    assert_eq!(
+        common.update(&WidgetCommon::default()),
+        UpdateFlags::style_modified
+    );
+    assert!(common.is_enabled());
 }
 
 #[test]
@@ -618,20 +671,31 @@ fn common_data_is_not_shown_in_debug() {
 }
 
 #[test]
-fn derived_update_replaces_style_without_modification() {
+fn derived_update_reports_change_of_style_as_style_modification() {
     let mut widget = Styled::new("title").with_class("old");
 
     let new = Styled::new("title")
         .with_class("new")
         .with_style("width: 1px");
-    assert_eq!(widget.update(&new), Ok(false));
+    assert_eq!(widget.update(&new), Ok(UpdateFlags::style_modified));
     let properties = widget.style_properties().unwrap();
     assert!(!properties.has_class("old"));
     assert!(properties.has_class("new"));
     assert_eq!(properties.inline(), "width: 1px");
+    assert_eq!(widget.update(&new), Ok(UpdateFlags::empty()));
 
-    assert_eq!(widget.update(&Styled::new("other")), Ok(true));
+    // Only the inline style changes.
+    let new = Styled::new("title")
+        .with_class("new")
+        .with_style("width: 2px");
+    assert_eq!(widget.update(&new), Ok(UpdateFlags::style_modified));
+
+    assert_eq!(widget.update(&Styled::new("other")), Ok(UpdateFlags::all()));
     assert!(!widget.style_properties().unwrap().has_class("new"));
+    assert_eq!(
+        widget.update(&Styled::new("title")),
+        Ok(UpdateFlags::data_modified)
+    );
 }
 
 #[test]

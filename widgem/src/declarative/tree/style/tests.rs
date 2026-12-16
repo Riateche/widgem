@@ -9,7 +9,10 @@ use {
             ImageStyle, LayoutStyle, StyleComputer, TextStyle, WindowStyle, values::Background,
         },
         test_widgets::{IdLog, Proxy, log_styles, new_tree},
-        widget::{Render, TypeMismatch, Widget, WidgetArc, WidgetBox, WidgetCommon, WidgetFlags},
+        widget::{
+            Render, TypeMismatch, UpdateFlags, Widget, WidgetArc, WidgetBox, WidgetCommon,
+            WidgetFlags,
+        },
         widgets::{Button, Image, Layout, Text, WidgetVec, Window},
     },
     crate::types::LpxSuffix,
@@ -611,10 +614,9 @@ impl Widget for Liar {
         WidgetFlags::atomic
     }
 
-    fn update(&mut self, new: &dyn Widget) -> Result<bool, TypeMismatch> {
+    fn update(&mut self, new: &dyn Widget) -> Result<UpdateFlags, TypeMismatch> {
         let Self { common } = new.downcast_ref::<Self>().ok_or(TypeMismatch)?;
-        self.common.update(common);
-        Ok(false)
+        Ok(self.common.update(common))
     }
 
     fn clone_box(&self) -> WidgetBox {

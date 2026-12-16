@@ -1,6 +1,9 @@
 //! Optional widget properties.
 
-use std::fmt::{self, Debug};
+use {
+    crate::declarative::widget::UpdateFlags,
+    std::fmt::{self, Debug},
+};
 
 #[cfg(test)]
 mod tests;
@@ -80,16 +83,20 @@ impl<T> Property<T> {
     ///   (which is the value of `new`).
     /// - If both are unspecified, the current value is retained.
     ///
-    /// Returns `true` if the property was modified.
-    pub fn reconcile(&mut self, new: Self) -> bool
+    /// Returns `UpdateFlags::data_modified` if the property was modified.
+    pub fn reconcile(&mut self, new: Self) -> UpdateFlags
     where
         T: PartialEq,
     {
         if !new.is_specified && !self.is_specified {
-            return false;
+            return UpdateFlags::empty();
         }
         let modified = *self != new;
         *self = new;
-        modified
+        if modified {
+            UpdateFlags::data_modified
+        } else {
+            UpdateFlags::empty()
+        }
     }
 }

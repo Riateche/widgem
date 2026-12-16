@@ -2,7 +2,11 @@
 //! and the queue of pending handler calls.
 
 use {
-    crate::declarative::{render_context::RenderContext, tree::WidgetId, widget::Widget},
+    crate::declarative::{
+        render_context::RenderContext,
+        tree::WidgetId,
+        widget::{UpdateFlags, Widget},
+    },
     crossbeam_channel::{Sender, TrySendError},
     std::{
         any::type_name,
@@ -224,10 +228,11 @@ impl<E> EventEmitter<E> {
 
     /// Replaces the receivers with the receivers of `new`.
     ///
-    /// To be called from `Widget::update`. This does not make the widget modified:
-    /// its render cannot depend on the receivers.
-    pub fn update(&mut self, new: &Self) {
+    /// To be called from `Widget::update`. Returns no flags: neither the output of `render`
+    /// nor the style of the widget can depend on the receivers.
+    pub fn update(&mut self, new: &Self) -> UpdateFlags {
         self.receivers.clone_from(&new.receivers);
+        UpdateFlags::empty()
     }
 
     /// For debug output and tests only: widgets must not depend on their receivers.
