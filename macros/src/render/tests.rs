@@ -1,11 +1,8 @@
 use {
     super::*,
+    crate::test_utils::text,
     syn::{File, Item},
 };
-
-fn text(tokens: TokenStream) -> String {
-    tokens.to_string().replace(' ', "")
-}
 
 #[test]
 fn atomic_widget() {
@@ -21,11 +18,11 @@ fn atomic_widget() {
     assert!(matches!(file.items[0], Item::Impl(_)));
     let code = text(output);
     assert!(
-        code.starts_with("impl::widgem::declarative::widget::RenderforText{"),
+        code.starts_with("impl :: widgem :: declarative :: widget :: Render for Text {"),
         "{code}"
     );
     assert!(
-        code.contains("\"Textisanatomicwidgetandcannotberendered\""),
+        code.contains("\"Text is an atomic widget and cannot be rendered\""),
         "{code}"
     );
 }
@@ -52,7 +49,8 @@ fn generics_are_passed_through() {
     );
     assert!(
         code.starts_with(
-            "impl<T:Item>::widgem::declarative::widget::RenderforSample<T>whereT:Clone{"
+            "impl < T : Item > :: widgem :: declarative :: widget :: Render for Sample < T > \
+             where T : Clone {"
         ),
         "{code}"
     );

@@ -8,6 +8,9 @@ mod flags;
 mod render;
 mod widget;
 
+#[cfg(test)]
+mod test_utils;
+
 #[proc_macro_attribute]
 pub fn test(_attr: TokenStream, item: TokenStream) -> TokenStream {
     let func = parse_macro_input!(item as ItemFn);

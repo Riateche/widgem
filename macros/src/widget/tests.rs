@@ -1,6 +1,6 @@
 use {
     super::*,
-    quote::ToTokens,
+    crate::test_utils::text,
     syn::{File, FnArg, ImplItem, Item, ReturnType},
 };
 
@@ -10,10 +10,6 @@ struct Signature {
     name: String,
     args: Vec<String>,
     output: String,
-}
-
-fn text(tokens: impl ToTokens) -> String {
-    tokens.to_token_stream().to_string().replace(' ', "")
 }
 
 /// Expands the derive and returns the signatures of all functions in the generated impls.
@@ -121,9 +117,9 @@ fn new_takes_required_properties_in_field_order() {
         signature(&signatures, "new").args,
         [
             "u32",
-            "impl::core::convert::Into<String>",
-            "Vec<String>",
-            "Option<String>",
+            "impl :: core :: convert :: Into < String >",
+            "Vec < String >",
+            "Option < String >",
         ]
     );
 }
@@ -154,18 +150,18 @@ fn getter_types() {
         }
     });
     let output = |name| signature(&signatures, name).output.as_str();
-    assert_eq!(output("title"), "&str");
+    assert_eq!(output("title"), "& str");
     assert_eq!(output("count"), "u32");
-    assert_eq!(output("items"), "&Vec<String>");
+    assert_eq!(output("items"), "& Vec < String >");
     assert_eq!(output("orientation"), "Orientation");
-    assert_eq!(output("icon"), "::core::option::Option<&str>");
-    assert_eq!(output("size"), "Option<u32>");
-    assert_eq!(output("font"), "::core::option::Option<&Font>");
-    assert_eq!(output("color"), "Option<Color>");
+    assert_eq!(output("icon"), ":: core :: option :: Option < & str >");
+    assert_eq!(output("size"), "Option < u32 >");
+    assert_eq!(output("font"), ":: core :: option :: Option < & Font >");
+    assert_eq!(output("color"), "Option < Color >");
     assert_eq!(output("visible"), "bool");
-    assert_eq!(output("value"), "&str");
+    assert_eq!(output("value"), "& str");
     assert_eq!(output("direction"), "Direction");
-    assert_eq!(output("children"), "&Vec<String>");
+    assert_eq!(output("children"), "& Vec < String >");
 }
 
 #[test]
@@ -181,11 +177,17 @@ fn setter_types() {
         }
     });
     let arg = |name| signature(&signatures, name).args[1].as_str();
-    assert_eq!(arg("with_icon"), "impl::core::convert::Into<String>");
+    assert_eq!(
+        arg("with_icon"),
+        "impl :: core :: convert :: Into < String >"
+    );
     assert_eq!(arg("with_size"), "u32");
     assert_eq!(arg("with_visible"), "bool");
-    assert_eq!(arg("with_value"), "impl::core::convert::Into<String>");
-    assert_eq!(arg("with_children"), "Vec<String>");
+    assert_eq!(
+        arg("with_value"),
+        "impl :: core :: convert :: Into < String >"
+    );
+    assert_eq!(arg("with_children"), "Vec < String >");
 }
 
 #[test]
@@ -200,7 +202,7 @@ fn property_default_is_used_in_new() {
         })
         .unwrap(),
     );
-    assert!(code.contains("Property::unspecified(1+2)"), "{code}");
+    assert!(code.contains("Property :: unspecified ( 1 + 2 )"), "{code}");
 }
 
 #[test]
@@ -224,11 +226,11 @@ fn struct_with_only_common_field() {
     assert!(signature(&signatures, "new").args.is_empty());
     assert_eq!(
         signature(&signatures, "common").output,
-        "&::widgem::declarative::widget::WidgetCommon"
+        "& :: widgem :: declarative :: widget :: WidgetCommon"
     );
     assert_eq!(
         signature(&signatures, "common_mut").output,
-        "&mut::widgem::declarative::widget::WidgetCommon"
+        "& mut :: widgem :: declarative :: widget :: WidgetCommon"
     );
 }
 
@@ -243,7 +245,7 @@ fn common_field_is_updated() {
         .unwrap(),
     );
     assert!(
-        code.contains("flags|=self.common.update(__new_common);"),
+        code.contains("flags |= self . common . update ( __new_common ) ;"),
         "{code}"
     );
 }
@@ -299,15 +301,16 @@ fn pseudoclass_field() {
     let code = text(&output);
     assert!(
         code.contains(
-            "fnpseudoclasses(&self)->::widgem::declarative::style::PseudoClasses{\
-             letmutresult=::widgem::declarative::style::PseudoClasses::empty();\
-             result.set(::widgem::declarative::style::PseudoClasses::ACTIVE,self.is_active);\
-             result}"
+            "fn pseudoclasses ( & self ) -> :: widgem :: declarative :: style :: PseudoClasses { \
+             let mut result = :: widgem :: declarative :: style :: PseudoClasses :: empty ( ) ; \
+             result . set ( :: widgem :: declarative :: style :: PseudoClasses :: ACTIVE , self . \
+             is_active ) ; \
+             result }"
         ),
         "{code}"
     );
     // The field is still hidden state: it's not a property and `update` retains it.
-    assert!(code.contains("is_active:_"), "{code}");
+    assert!(code.contains("is_active : _"), "{code}");
     assert_eq!(
         names(&signatures(quote! {
             struct Sample {
@@ -426,11 +429,14 @@ fn generics_are_passed_through() {
         .unwrap(),
     );
     assert!(
-        code.contains("impl<T:Item>Sample<T>whereT:Clone{"),
+        code.contains("impl < T : Item > Sample < T > where T : Clone {"),
         "{code}"
     );
     assert!(
-        code.contains("impl<T:Item>::widgem::declarative::widget::WidgetforSample<T>whereT:Clone{"),
+        code.contains(
+            "impl < T : Item > :: widgem :: declarative :: widget :: Widget for Sample < T > \
+             where T : Clone {"
+        ),
         "{code}"
     );
 }
@@ -447,7 +453,7 @@ fn field_docs_are_copied() {
         })
         .unwrap(),
     );
-    assert_eq!(code.matches("Sampledocs.").count(), 2, "{code}");
+    assert_eq!(code.matches(r#"" Sample docs.""#).count(), 2, "{code}");
 }
 
 #[test]
@@ -655,7 +661,7 @@ fn flags_are_empty_by_default() {
         .unwrap(),
     );
     assert!(
-        code.contains("{::widgem::declarative::widget::WidgetFlags::empty()}"),
+        code.contains("{ :: widgem :: declarative :: widget :: WidgetFlags :: empty ( ) }"),
         "{code}"
     );
 }
@@ -673,7 +679,8 @@ fn flags_attribute_sets_flags() {
     );
     assert!(
         code.contains(
-            "WidgetFlags::empty().union(::widgem::declarative::widget::WidgetFlags::atomic)}"
+            "WidgetFlags :: empty ( ) . union ( :: widgem :: declarative :: widget :: WidgetFlags \
+             :: atomic ) }"
         ),
         "{code}"
     );
@@ -701,28 +708,32 @@ fn extension_trait_fields() {
     let code = text(&output);
     assert!(
         code.contains(
-            "impl::widgem::declarative::input::WidgetWithMouseEventsforSample{\
-             fnmouse_events(&self)->&::widgem::declarative::input::MouseEvents{&self.mouse}\
-             fnmouse_events_mut(&mutself)->&mut::widgem::declarative::input::MouseEvents\
-             {&mutself.mouse}}"
+            "impl :: widgem :: declarative :: input :: WidgetWithMouseEvents for Sample { \
+             fn mouse_events ( & self ) -> & :: widgem :: declarative :: input :: MouseEvents { \
+             & self . mouse } \
+             fn mouse_events_mut ( & mut self ) -> & mut :: widgem :: declarative :: input :: \
+             MouseEvents { \
+             & mut self . mouse } }"
         ),
         "{code}"
     );
     assert!(
         code.contains(
-            "impl::widgem::declarative::input::WidgetWithKeyEventsforSample{\
-             fnkey_events(&self)->&::widgem::declarative::input::KeyEvents{&self.keys}\
-             fnkey_events_mut(&mutself)->&mut::widgem::declarative::input::KeyEvents\
-             {&mutself.keys}}"
+            "impl :: widgem :: declarative :: input :: WidgetWithKeyEvents for Sample { \
+             fn key_events ( & self ) -> & :: widgem :: declarative :: input :: KeyEvents { \
+             & self . keys } \
+             fn key_events_mut ( & mut self ) -> & mut :: widgem :: declarative :: input :: \
+             KeyEvents { \
+             & mut self . keys } }"
         ),
         "{code}"
     );
     assert!(
-        code.contains("flags|=self.mouse.update(__new_mouse);"),
+        code.contains("flags |= self . mouse . update ( __new_mouse ) ;"),
         "{code}"
     );
     assert!(
-        code.contains("flags|=self.keys.update(__new_keys);"),
+        code.contains("flags |= self . keys . update ( __new_keys ) ;"),
         "{code}"
     );
 
@@ -749,12 +760,14 @@ fn extension_trait_fields() {
         [
             (
                 "as_widget_with_mouse_events".to_string(),
-                "::core::option::Option<&dyn::widgem::declarative::input::WidgetWithMouseEvents>"
+                ":: core :: option :: Option < & dyn :: widgem :: declarative :: input :: \
+                 WidgetWithMouseEvents >"
                     .to_string()
             ),
             (
                 "as_widget_with_key_events".to_string(),
-                "::core::option::Option<&dyn::widgem::declarative::input::WidgetWithKeyEvents>"
+                ":: core :: option :: Option < & dyn :: widgem :: declarative :: input :: \
+                 WidgetWithKeyEvents >"
                     .to_string()
             ),
         ]
@@ -773,23 +786,26 @@ fn style_field() {
     let code = text(&output);
     assert!(
         code.contains(
-            "impl::widgem::declarative::style::WidgetWithStyleforSample{\
-             fnstyle(&self)->&::widgem::declarative::style::Style{&self.style}\
-             fnstyle_mut(&mutself)->&mut::widgem::declarative::style::Style{&mutself.style}}"
+            "impl :: widgem :: declarative :: style :: WidgetWithStyle for Sample { \
+             fn style ( & self ) -> & :: widgem :: declarative :: style :: Style { \
+             & self . style } \
+             fn style_mut ( & mut self ) -> & mut :: widgem :: declarative :: style :: Style { \
+             & mut self . style } }"
         ),
         "{code}"
     );
     assert!(
         code.contains(
-            "flags|=self.style.update(__new_style);flags|=self.common.update(__new_common);"
+            "flags |= self . style . update ( __new_style ) ; \
+             flags |= self . common . update ( __new_common ) ;"
         ),
         "{code}"
     );
     assert!(
         code.contains(
-            "fnas_widget_with_style(&self)\
-             ->::core::option::Option<&dyn::widgem::declarative::style::WidgetWithStyle>\
-             {::core::option::Option::Some(self)}"
+            "fn as_widget_with_style ( & self ) -> :: core :: option :: Option < & dyn :: widgem \
+             :: declarative :: style :: WidgetWithStyle > { \
+             :: core :: option :: Option :: Some ( self ) }"
         ),
         "{code}"
     );
@@ -887,8 +903,9 @@ fn style_computer_attribute() {
     );
     assert!(
         code.contains(
-            "fnstyle_computer(&self)->::core::option::Option<::widgem::declarative::style::StyleComputer>{\
-             ::core::option::Option::Some(style::TextStyle::compute)}"
+            "fn style_computer ( & self ) -> :: core :: option :: Option < :: widgem :: \
+             declarative :: style :: StyleComputer > { \
+             :: core :: option :: Option :: Some ( style :: TextStyle :: compute ) }"
         ),
         "{code}"
     );
@@ -954,20 +971,22 @@ fn update_returns_flags() {
     );
     assert!(
         code.contains(
-            "->::core::result::Result<::widgem::declarative::widget::UpdateFlags,\
-             ::widgem::declarative::widget::TypeMismatch"
+            "-> :: core :: result :: Result < :: widgem :: declarative :: widget :: UpdateFlags , \
+             :: widgem :: declarative :: widget :: TypeMismatch"
         ),
         "{code}"
     );
     assert!(
         code.contains(
-            "letmutflags=::widgem::declarative::widget::UpdateFlags::empty();\
-             flags|=::widgem::declarative::widget::update_field(&mutself.title,__new_title);\
-             flags|=self.size.reconcile(::core::clone::Clone::clone(__new_size));\
-             flags|=self.mouse.update(__new_mouse);\
-             flags|=self.style.update(__new_style);\
-             flags|=self.common.update(__new_common);\
-             ::core::result::Result::Ok(flags)"
+            "let mut flags = :: widgem :: declarative :: widget :: UpdateFlags :: empty ( ) ; \
+             flags |= :: widgem :: declarative :: widget :: update_field ( & mut self . title , \
+             __new_title ) ; \
+             flags |= self . size . reconcile ( :: core :: clone :: Clone :: clone ( __new_size ) \
+             ) ; \
+             flags |= self . mouse . update ( __new_mouse ) ; \
+             flags |= self . style . update ( __new_style ) ; \
+             flags |= self . common . update ( __new_common ) ; \
+             :: core :: result :: Result :: Ok ( flags )"
         ),
         "{code}"
     );
