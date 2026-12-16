@@ -30,6 +30,7 @@ impl App {
         let mut tree = Tree::new(root.boxed(), sender);
         let root = tree.root();
         tree.expand(root)?;
+        tree.update_styles();
         Ok(Self {
             tree,
             event_receiver,
@@ -73,8 +74,16 @@ impl App {
     }
 
     /// Calls the handlers of all pending events, including the events emitted by the handlers,
-    /// then brings the tree up to date with the widgets that have handled an event.
+    /// then brings the tree up to date with the widgets that have handled an event
+    /// and calculates the styles.
     pub fn process_events(&mut self) -> anyhow::Result<()> {
+        let result = self.handle_events_and_expand_changed();
+        // Whatever was expanded successfully must be styled.
+        self.tree.update_styles();
+        result
+    }
+
+    fn handle_events_and_expand_changed(&mut self) -> anyhow::Result<()> {
         loop {
             let mut changed = Vec::new();
             while let Some(call) = self.event_receiver.pop() {

@@ -54,6 +54,60 @@ fn px(value: f32) -> Value {
 }
 
 #[test]
+#[traced_test]
+fn inline_style() {
+    let sheets = sheets(&[":root { --size: 5px }", ":root { --other: 7px }"]);
+    let parse = |css| -> Vec<(Property, Value)> {
+        sheets
+            .parse_inline(css)
+            .into_iter()
+            .map(|declaration| (declaration.property, declaration.value))
+            .collect()
+    };
+    assert_eq!(parse(""), []);
+    assert_eq!(
+        parse("width: 1px; height: 2px"),
+        [(Property::Width, px(1.0)), (Property::Height, px(2.0))]
+    );
+    assert_eq!(
+        parse("width: var(--size); height: var(--other); top: var(--unknown, 3px)"),
+        [
+            (Property::Width, px(5.0)),
+            (Property::Height, px(7.0)),
+            (Property::Top, px(3.0))
+        ]
+    );
+    assert_eq!(
+        parse("gap: var(--size)"),
+        [(Property::RowGap, px(5.0)), (Property::ColumnGap, px(5.0))]
+    );
+
+    // Unsupported parts are skipped.
+    assert_eq!(
+        parse("width: var(--unknown); height: 2px; --local: 1px; float: left"),
+        [(Property::Height, px(2.0))]
+    );
+    assert!(logs_contain("ignored CSS property `width`"));
+    assert!(logs_contain(
+        "ignored CSS variable `--local` in inline style: variables can only be defined in `:root`"
+    ));
+    assert!(logs_contain("ignored CSS property `float`"));
+}
+
+#[test]
+fn inline_style_keeps_important() {
+    let declarations = StyleSheets::new().parse_inline("width: 1px !important; height: 2px");
+    let important: Vec<(Property, bool)> = declarations
+        .iter()
+        .map(|declaration| (declaration.property, declaration.important))
+        .collect();
+    assert_eq!(
+        important,
+        [(Property::Height, false), (Property::Width, true)]
+    );
+}
+
+#[test]
 fn empty() {
     assert_eq!(StyleSheets::new().rules(), []);
     assert_eq!(sheets(&[""]).rules(), []);

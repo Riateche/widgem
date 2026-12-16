@@ -4,12 +4,14 @@
 mod tests;
 
 mod expand;
+mod style;
 
 use {
     crate::declarative::{
         children::Children,
         event::{EventQueueSender, QueuedCall},
         key::{Key, KeyPath, KeyPathSegment},
+        style::{StyleComputer, sheet::StyleSheets},
         widget::{TypeMismatch, Widget, WidgetArc, WidgetBox, WidgetFlags},
         widgets::WidgetVec,
     },
@@ -53,6 +55,12 @@ pub struct Node {
     /// Number of steps from the root widget.
     depth: usize,
     successors: Successors,
+    /// `Widget::tag` of the widget.
+    tag: &'static str,
+    /// `Widget::style_computer` of the widget.
+    style_computer: Option<StyleComputer>,
+    /// Result of the last style calculation. `None` if the widget is new.
+    style: Option<style::NodeStyle>,
 }
 
 /// Successors of a widget in the tree.
@@ -164,6 +172,8 @@ pub struct Tree {
     next_id: u64,
     /// Receives handler calls for events emitted by the widgets of this tree.
     event_queue: EventQueueSender,
+    /// Stylesheets that apply to the widgets of this tree.
+    style_sheets: StyleSheets,
     hooks: Hooks,
 }
 
@@ -194,6 +204,7 @@ impl Tree {
             root: root_id,
             next_id: 1,
             event_queue,
+            style_sheets: StyleSheets::new(),
             hooks: Hooks::default(),
         };
         tree.insert_node(root_id, root, None, 0);
@@ -603,6 +614,8 @@ impl Tree {
         } else {
             Successors::Rendered(None)
         };
+        let tag = widget.tag();
+        let style_computer = widget.style_computer();
         self.nodes.insert(
             id,
             Node {
@@ -611,6 +624,9 @@ impl Tree {
                 parent,
                 depth,
                 successors,
+                tag,
+                style_computer,
+                style: None,
             },
         );
     }

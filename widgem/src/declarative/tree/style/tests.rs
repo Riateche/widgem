@@ -1,0 +1,772 @@
+use {
+    super::*,
+    crate::declarative::{
+        app::App,
+        children::Children,
+        input::{Action, KeyCode, KeyboardInput, MouseButton, MouseInput},
+        my_app::MyApp,
+        style::{
+            ImageStyle, LayoutStyle, StyleComputer, TextStyle, WindowStyle, values::Background,
+        },
+        test_widgets::{Proxy, new_tree},
+        widget::{Render, TypeMismatch, Widget, WidgetArc, WidgetBox, WidgetCommon, WidgetFlags},
+        widgets::{Button, Image, Layout, Text, WidgetVec, Window},
+    },
+    crate::types::LpxSuffix,
+    tiny_skia::Color,
+    tracing_test::traced_test,
+};
+
+const WINDOW: &str = "/@";
+const FORM: &str = "/@.form";
+const FORM_LAYOUT: &str = "/@.form@";
+const NAME_LAYOUT: &str = "/@.form@.name@";
+const SUBMIT: &str = "/@.form@.submit";
+const SUBMIT_LAYOUT: &str = "/@.form@.submit@";
+const SUBMIT_TEXT: &str = "/@.form@.submit@.text";
+const STATUS: &str = "/@.form@.status";
+const GREETING: &str = "/@.form@.greeting";
+
+fn red() -> Color {
+    Color::from_rgba8(255, 0, 0, 255)
+}
+
+fn green() -> Color {
+    Color::from_rgba8(0, 255, 0, 255)
+}
+
+fn blue() -> Color {
+    Color::from_rgba8(0, 0, 255, 255)
+}
+
+fn path(path: &str) -> KeyPath {
+    path.parse().unwrap()
+}
+
+fn id(app: &App, at: &str) -> WidgetId {
+    app.tree()
+        .find(&path(at))
+        .unwrap_or_else(|| panic!("no widget at {at}"))
+}
+
+fn add_css(app: &mut App, css: &str) {
+    app.tree_mut()
+        .add_style_sheet(Arc::new(StyleSheet::parse(css).unwrap()));
+    app.tree_mut().update_styles();
+}
+
+/// Creates an application with the example widgets and a stylesheet.
+fn my_app(css: &str) -> App {
+    let mut app = App::new(MyApp::new()).unwrap();
+    add_css(&mut app, css);
+    app
+}
+
+/// Creates an application whose root widget (a `Proxy`) renders `content`.
+/// `content` is at `/@`.
+fn app(content: impl Widget, css: &str) -> App {
+    let mut app = App::new(Proxy::new(content.arc())).unwrap();
+    add_css(&mut app, css);
+    app
+}
+
+fn layout(children: Vec<(&str, WidgetArc)>) -> Layout {
+    let mut layout = Layout::new();
+    for (key, child) in children {
+        layout = layout.with_child(key, child).unwrap();
+    }
+    layout
+}
+
+fn widget_vec(children: Vec<(&str, WidgetArc)>) -> WidgetVec {
+    let mut vec = WidgetVec::new();
+    for (key, child) in children {
+        vec = vec.with_child(key, child).unwrap();
+    }
+    vec
+}
+
+fn inherited<'a>(app: &'a App, at: &str) -> &'a Arc<InheritedStyle> {
+    app.tree().inherited_style(id(app, at)).unwrap()
+}
+
+fn color(app: &App, at: &str) -> Color {
+    inherited(app, at).color
+}
+
+fn layout_style<'a>(app: &'a App, at: &str) -> &'a LayoutStyle {
+    app.tree().style_at(&path(at)).unwrap()
+}
+
+fn text_style<'a>(app: &'a App, at: &str) -> &'a TextStyle {
+    app.tree().style_at(&path(at)).unwrap()
+}
+
+/// Width in pixels specified for the widget at the path.
+fn width(app: &App, at: &str) -> Option<f32> {
+    let tree = app.tree();
+    let at = path(at);
+    let item = if let Ok(style) = tree.style_at::<LayoutStyle>(&at) {
+        &style.item
+    } else if let Ok(style) = tree.style_at::<TextStyle>(&at) {
+        &style.item
+    } else {
+        &tree.style_at::<ImageStyle>(&at).unwrap().item
+    };
+    item.width.map(|width| width.to_f32())
+}
+
+fn is_enabled(app: &App, at: &str) -> bool {
+    app.tree().is_enabled(id(app, at)).unwrap()
+}
+
+fn mouse(app: &mut App, at: &str, action: Action) {
+    app.mouse_input(&path(at), MouseInput::new(MouseButton::Left, action))
+        .unwrap();
+}
+
+/// Returns the paths of all widgets.
+fn paths(app: &App) -> Vec<String> {
+    let dump = app.tree().dump();
+    dump.lines()
+        .map(|line| line.split(' ').next().unwrap().to_owned())
+        .collect()
+}
+
+// Calculation.
+
+#[test]
+fn app_calculates_styles_of_all_widgets() {
+    let app = App::new(MyApp::new()).unwrap();
+    let paths = paths(&app);
+    assert!(paths.len() > 10);
+    for path in &paths {
+        assert_eq!(**inherited(&app, path), InheritedStyle::default(), "{path}");
+        assert!(is_enabled(&app, path), "{path}");
+    }
+    assert_eq!(
+        app.tree().style_at::<WindowStyle>(&path(WINDOW)).unwrap(),
+        &WindowStyle { background: None }
+    );
+    assert_eq!(layout_style(&app, FORM_LAYOUT).padding.left, 0.0.lpx());
+    assert_eq!(text_style(&app, STATUS).selection_color, None);
+}
+
+#[test]
+fn style_is_not_available_before_calculation() {
+    let mut tree = new_tree(Proxy::new(Text::new("a").arc()).boxed());
+    let root = tree.root();
+    tree.expand(root).unwrap();
+    let text = tree.find(&path("/@")).unwrap();
+    for id in [root, text] {
+        assert_eq!(
+            tree.inherited_style(id).unwrap_err().to_string(),
+            format!("style of widget {id} is not calculated yet")
+        );
+        assert_eq!(
+            tree.is_enabled(id).unwrap_err().to_string(),
+            format!("style of widget {id} is not calculated yet")
+        );
+        assert_eq!(
+            tree.style::<TextStyle>(id).unwrap_err().to_string(),
+            format!("style of widget {id} is not calculated yet")
+        );
+    }
+
+    tree.update_styles();
+    assert!(tree.inherited_style(root).is_ok());
+    assert!(tree.style::<TextStyle>(text).is_ok());
+}
+
+#[test]
+fn typed_style_errors() {
+    let app = app(Text::new("a"), "");
+    let tree = app.tree();
+    let root = tree.root();
+    let text = id(&app, "/@");
+    assert_eq!(
+        tree.style::<TextStyle>(root).unwrap_err().to_string(),
+        format!("widget {root} only has the inherited style")
+    );
+    assert_eq!(
+        tree.style::<LayoutStyle>(text).unwrap_err().to_string(),
+        format!("style of widget {text} is not widgem::declarative::style::computed::LayoutStyle")
+    );
+    assert_eq!(
+        tree.style_at::<TextStyle>(&path("/@.none"))
+            .unwrap_err()
+            .to_string(),
+        "no widget at /@.none"
+    );
+    assert!(
+        tree.inherited_style(WidgetId::for_tests(1000))
+            .unwrap_err()
+            .to_string()
+            .contains("not found")
+    );
+}
+
+#[test]
+fn each_atomic_widget_has_style_of_its_type() {
+    let content = layout(vec![
+        ("image", Image::new("a.png").arc()),
+        ("text", Text::new("a").arc()),
+        ("window", Window::new("b").arc()),
+        ("vec", widget_vec(vec![]).arc()),
+        ("button", Button::new("c").arc()),
+    ]);
+    let app = app(content, "* { width: 5px; background: #ff0000 }");
+    let tree = app.tree();
+    assert_eq!(layout_style(&app, "/@").item.width, Some(5.0.lpx()));
+    assert_eq!(
+        tree.style_at::<ImageStyle>(&path("/@.image"))
+            .unwrap()
+            .item
+            .width,
+        Some(5.0.lpx())
+    );
+    assert_eq!(text_style(&app, "/@.text").item.width, Some(5.0.lpx()));
+    assert_eq!(
+        tree.style_at::<WindowStyle>(&path("/@.window"))
+            .unwrap()
+            .background,
+        Some(Background::Color(red()))
+    );
+    // These widgets only have the inherited style.
+    for at in ["/", "/@.vec", "/@.button"] {
+        assert!(tree.style_at::<LayoutStyle>(&path(at)).is_err(), "{at}");
+        assert!(tree.inherited_style(id(&app, at)).is_ok(), "{at}");
+    }
+}
+
+#[test]
+fn stylesheet_applies_after_update() {
+    let mut app = App::new(Proxy::new(Text::new("a").arc())).unwrap();
+    let sheet = Arc::new(StyleSheet::parse("Text { width: 5px }").unwrap());
+    app.tree_mut().add_style_sheet(sheet);
+    assert_eq!(width(&app, "/@"), None);
+    app.tree_mut().update_styles();
+    assert_eq!(width(&app, "/@"), Some(5.0));
+}
+
+#[test]
+fn later_stylesheet_takes_priority() {
+    let mut app = app(Text::new("a"), "Text { width: 5px; height: 1px }");
+    add_css(&mut app, "Text { width: 6px }");
+    assert_eq!(width(&app, "/@"), Some(6.0));
+    assert_eq!(text_style(&app, "/@").item.height, Some(1.0.lpx()));
+    add_css(&mut app, "* { width: 7px }");
+    assert_eq!(width(&app, "/@"), Some(6.0));
+}
+
+#[test]
+fn variables_from_later_stylesheet_apply_to_earlier_one() {
+    let mut app = app(Text::new("a"), "Text { width: var(--size, 1px) }");
+    assert_eq!(width(&app, "/@"), Some(1.0));
+    add_css(&mut app, ":root { --size: 8px }");
+    assert_eq!(width(&app, "/@"), Some(8.0));
+}
+
+// Selectors.
+
+#[test]
+fn selectors_see_non_atomic_widgets() {
+    let app = my_app(
+        "MyApp > Window { background: #ff0000 } \
+        Window > Layout { width: 1px } \
+        Window > MyForm > Layout { height: 2px } \
+        MyForm Text { width: 3px } \
+        Button > Layout { width: 4px } \
+        TextInput > Layout { width: 5px } \
+        MyForm > Text { height: 6px }",
+    );
+    assert_eq!(
+        app.tree()
+            .style_at::<WindowStyle>(&path(WINDOW))
+            .unwrap()
+            .background,
+        Some(Background::Color(red()))
+    );
+    // `MyForm` is between the window and the layout.
+    assert_eq!(width(&app, FORM_LAYOUT), None);
+    assert_eq!(layout_style(&app, FORM_LAYOUT).item.height, Some(2.0.lpx()));
+    assert_eq!(width(&app, STATUS), Some(3.0));
+    assert_eq!(width(&app, SUBMIT_TEXT), Some(3.0));
+    assert_eq!(width(&app, SUBMIT_LAYOUT), Some(4.0));
+    assert_eq!(width(&app, NAME_LAYOUT), Some(5.0));
+    // The layout rendered by the form is between the form and the text.
+    assert_eq!(text_style(&app, STATUS).item.height, None);
+}
+
+#[test]
+fn root_selector_matches_the_root_widget() {
+    let app = my_app(
+        ":root { color: #ff0000 } \
+        Window:root { color: #00ff00 }",
+    );
+    for at in paths(&app) {
+        assert_eq!(color(&app, &at), red(), "{at}");
+    }
+    let app = my_app("MyApp:root { color: #00ff00 }");
+    assert_eq!(color(&app, "/"), green());
+}
+
+#[test]
+fn classes_are_used_in_selectors() {
+    let content = layout(vec![
+        ("a", Text::new("a").with_class("big").arc()),
+        (
+            "b",
+            Text::new("b").with_class("big").with_class("red").arc(),
+        ),
+        ("c", Text::new("c").arc()),
+        (
+            "d",
+            layout(vec![("e", Text::new("e").arc())])
+                .with_class("panel")
+                .arc(),
+        ),
+    ]);
+    let app = app(
+        content,
+        ".big { width: 1px } \
+        .big.red { width: 2px } \
+        .panel > Text { width: 3px } \
+        Layout.panel { width: 4px } \
+        Text.panel { width: 5px }",
+    );
+    assert_eq!(width(&app, "/@"), None);
+    assert_eq!(width(&app, "/@.a"), Some(1.0));
+    assert_eq!(width(&app, "/@.b"), Some(2.0));
+    assert_eq!(width(&app, "/@.c"), None);
+    assert_eq!(width(&app, "/@.d"), Some(4.0));
+    assert_eq!(width(&app, "/@.d.e"), Some(3.0));
+}
+
+#[test]
+fn class_of_non_atomic_widget() {
+    let content = layout(vec![
+        ("a", Button::new("a").with_class("primary").arc()),
+        ("b", Button::new("b").arc()),
+    ]);
+    let app = app(
+        content,
+        "Button.primary > Layout { width: 1px } .primary { color: #ff0000 }",
+    );
+    assert_eq!(width(&app, "/@.a@"), Some(1.0));
+    assert_eq!(width(&app, "/@.b@"), None);
+    assert_eq!(color(&app, "/@.a@.text"), red());
+    assert_eq!(color(&app, "/@.b@.text"), Color::BLACK);
+}
+
+#[test]
+#[traced_test]
+fn inline_style() {
+    let content = layout(vec![
+        (
+            "a",
+            Text::new("a")
+                .with_style("width: 1px; color: #ff0000")
+                .arc(),
+        ),
+        ("b", Text::new("b").with_style("width: var(--size)").arc()),
+        (
+            "c",
+            Text::new("c").with_style("width: 1px !important").arc(),
+        ),
+        (
+            "d",
+            Text::new("d").with_style("width: 1px; float: left").arc(),
+        ),
+        ("e", Button::new("e").with_style("color: #00ff00").arc()),
+    ]);
+    let app = app(
+        content,
+        ":root { --size: 7px } Text { width: 5px; height: 6px } \
+         Layout > Text { width: 9px !important }",
+    );
+    assert_eq!(width(&app, "/@.a"), Some(9.0));
+    assert_eq!(text_style(&app, "/@.a").item.height, Some(6.0.lpx()));
+    assert_eq!(color(&app, "/@.a"), red());
+    assert_eq!(width(&app, "/@.b"), Some(9.0));
+    assert_eq!(width(&app, "/@.c"), Some(1.0));
+    assert_eq!(width(&app, "/@.d"), Some(9.0));
+    assert!(logs_contain("ignored CSS property `float`"));
+    // The inline style of a non-atomic widget sets inherited properties.
+    assert_eq!(color(&app, "/@.e@.text"), green());
+    assert_eq!(color(&app, "/@.a"), red());
+}
+
+#[test]
+fn inline_style_wins_over_stylesheet() {
+    let content = layout(vec![
+        ("a", Text::new("a").with_style("width: 1px").arc()),
+        ("b", Text::new("b").with_style("width: var(--size)").arc()),
+    ])
+    .with_style("padding: 2px; padding-left: 3px");
+    let app = app(
+        content,
+        ":root { --size: 7px } \
+        Layout > Text { width: 9px } \
+        Layout { padding: 8px; gap: 4px }",
+    );
+    assert_eq!(width(&app, "/@.a"), Some(1.0));
+    assert_eq!(width(&app, "/@.b"), Some(7.0));
+    let style = layout_style(&app, "/@");
+    assert_eq!(style.padding.top, 2.0.lpx());
+    assert_eq!(style.padding.left, 3.0.lpx());
+    assert_eq!(style.gap.row, 4.0.lpx());
+}
+
+// Inheritance.
+
+#[test]
+fn inherited_properties_reach_nested_widgets() {
+    let app = my_app(
+        "Window { color: #ff0000; font-size: 20px } \
+        Button { color: #00ff00 } \
+        Button Text { font-size: 10px }",
+    );
+    assert_eq!(color(&app, "/"), Color::BLACK);
+    assert_eq!(color(&app, WINDOW), red());
+    assert_eq!(color(&app, STATUS), red());
+    assert_eq!(inherited(&app, STATUS).font_size, 20.0.lpx());
+    assert_eq!(color(&app, SUBMIT), green());
+    assert_eq!(color(&app, SUBMIT_LAYOUT), green());
+    assert_eq!(color(&app, SUBMIT_TEXT), green());
+    assert_eq!(inherited(&app, SUBMIT_LAYOUT).font_size, 20.0.lpx());
+    assert_eq!(inherited(&app, SUBMIT_TEXT).font_size, 10.0.lpx());
+}
+
+#[test]
+fn unchanged_inherited_style_is_shared() {
+    let app = my_app(
+        "Window { color: #ff0000 } \
+        Button { color: #00ff00 }",
+    );
+    assert!(!Arc::ptr_eq(inherited(&app, "/"), inherited(&app, WINDOW)));
+    assert!(Arc::ptr_eq(inherited(&app, WINDOW), inherited(&app, FORM)));
+    assert!(Arc::ptr_eq(
+        inherited(&app, WINDOW),
+        inherited(&app, STATUS)
+    ));
+    assert!(!Arc::ptr_eq(
+        inherited(&app, WINDOW),
+        inherited(&app, SUBMIT)
+    ));
+    assert!(Arc::ptr_eq(
+        inherited(&app, SUBMIT),
+        inherited(&app, SUBMIT_TEXT)
+    ));
+}
+
+#[test]
+fn em_uses_inherited_font_size() {
+    let app = my_app(
+        "Window { font-size: 10px } \
+        Button > Layout { padding: 2em }",
+    );
+    assert_eq!(layout_style(&app, SUBMIT_LAYOUT).padding.top, 20.0.lpx());
+}
+
+#[test]
+fn zoom_and_display_propagate() {
+    let app = my_app(
+        "Window { zoom: 2 } \
+        Button { zoom: 150%; display: none }",
+    );
+    assert_eq!(inherited(&app, STATUS).zoom, 2.0);
+    assert!(!inherited(&app, STATUS).is_hidden);
+    assert_eq!(inherited(&app, SUBMIT_TEXT).zoom, 3.0);
+    assert!(inherited(&app, SUBMIT).is_hidden);
+    assert!(inherited(&app, SUBMIT_TEXT).is_hidden);
+}
+
+#[test]
+fn selection_style_reaches_text() {
+    let app = my_app(
+        "::selection { color: #ff0000; background: #00ff00 } \
+        Button::selection { color: #0000ff }",
+    );
+    let status = text_style(&app, STATUS);
+    assert_eq!(status.selection_color, Some(red()));
+    assert_eq!(status.selection_background, Some(green()));
+    let submit = text_style(&app, SUBMIT_TEXT);
+    assert_eq!(submit.selection_color, Some(blue()));
+    assert_eq!(submit.selection_background, Some(green()));
+}
+
+// Pseudo-classes.
+
+#[test]
+fn active_button() {
+    let mut app = my_app(
+        "Button > Layout { width: 1px } \
+        Button:active > Layout { width: 2px; background: #ff0000 } \
+        Button:active { color: #00ff00 }",
+    );
+    assert_eq!(width(&app, SUBMIT_LAYOUT), Some(1.0));
+    assert_eq!(layout_style(&app, SUBMIT_LAYOUT).background, None);
+
+    mouse(&mut app, SUBMIT_LAYOUT, Action::Down);
+    assert_eq!(width(&app, SUBMIT_LAYOUT), Some(2.0));
+    assert_eq!(
+        layout_style(&app, SUBMIT_LAYOUT).background,
+        Some(Background::Color(red()))
+    );
+    assert_eq!(color(&app, SUBMIT_TEXT), green());
+    // Other widgets are not affected.
+    assert_eq!(color(&app, STATUS), Color::BLACK);
+    assert_eq!(width(&app, NAME_LAYOUT), None);
+
+    mouse(&mut app, SUBMIT_LAYOUT, Action::Up);
+    assert_eq!(width(&app, SUBMIT_LAYOUT), Some(1.0));
+    assert_eq!(layout_style(&app, SUBMIT_LAYOUT).background, None);
+    assert_eq!(color(&app, SUBMIT_TEXT), Color::BLACK);
+}
+
+#[test]
+fn explicitly_disabled_widget_disables_descendants() {
+    let content = layout(vec![
+        ("a", Button::new("a").with_enabled(false).arc()),
+        ("b", Button::new("b").arc()),
+        (
+            "c",
+            layout(vec![
+                ("d", Text::new("d").with_enabled(true).arc()),
+                ("e", Text::new("e").arc()),
+            ])
+            .with_enabled(false)
+            .arc(),
+        ),
+        ("f", Text::new("f").with_enabled(false).arc()),
+    ]);
+    let app = app(
+        content,
+        ":disabled { color: #ff0000 } \
+        Text:enabled { width: 1px } \
+        Text:disabled { width: 2px } \
+        Button:disabled > Layout { width: 3px } \
+        Button:enabled > Layout { width: 4px }",
+    );
+    for at in ["/", "/@", "/@.b", "/@.b@", "/@.b@.text"] {
+        assert!(is_enabled(&app, at), "{at}");
+        assert_eq!(color(&app, at), Color::BLACK, "{at}");
+    }
+    for at in [
+        "/@.a",
+        "/@.a@",
+        "/@.a@.text",
+        "/@.c",
+        "/@.c.d",
+        "/@.c.e",
+        "/@.f",
+    ] {
+        assert!(!is_enabled(&app, at), "{at}");
+        assert_eq!(color(&app, at), red(), "{at}");
+    }
+    assert_eq!(width(&app, "/@.a@"), Some(3.0));
+    assert_eq!(width(&app, "/@.a@.text"), Some(2.0));
+    assert_eq!(width(&app, "/@.b@"), Some(4.0));
+    assert_eq!(width(&app, "/@.b@.text"), Some(1.0));
+    // A widget inside a disabled widget cannot be enabled.
+    assert_eq!(width(&app, "/@.c.d"), Some(2.0));
+    assert_eq!(width(&app, "/@.c.e"), Some(2.0));
+    assert_eq!(width(&app, "/@.f"), Some(2.0));
+}
+
+#[test]
+fn enabled_state_follows_the_rendered_widget() {
+    let mut app = app(
+        layout(vec![("a", Text::new("a").arc())]).with_enabled(false),
+        "Text:disabled { width: 2px }",
+    );
+    let text = id(&app, "/@.a");
+    assert!(!is_enabled(&app, "/@.a"));
+    assert_eq!(width(&app, "/@.a"), Some(2.0));
+
+    let tree = app.tree_mut();
+    let root = tree.root();
+    let proxy = tree.widget_mut(root).unwrap();
+    proxy.downcast_mut::<Proxy>().unwrap().content =
+        layout(vec![("a", Text::new("a").arc())]).arc();
+    tree.expand(root).unwrap();
+    tree.update_styles();
+    assert_eq!(id(&app, "/@.a"), text);
+    assert!(is_enabled(&app, "/@"));
+    assert!(is_enabled(&app, "/@.a"));
+    assert_eq!(width(&app, "/@.a"), None);
+}
+
+/// An atomic widget that reports pseudo-classes it is not allowed to report.
+#[derive(Debug, Clone, Default, Render)]
+#[flags(atomic)]
+struct Liar {
+    common: WidgetCommon,
+}
+
+impl Widget for Liar {
+    fn flags(&self) -> WidgetFlags {
+        WidgetFlags::atomic
+    }
+
+    fn update(&mut self, new: &dyn Widget) -> Result<bool, TypeMismatch> {
+        let Self { common } = new.downcast_ref::<Self>().ok_or(TypeMismatch)?;
+        self.common.update(common);
+        Ok(false)
+    }
+
+    fn clone_box(&self) -> WidgetBox {
+        self.clone().boxed()
+    }
+
+    fn children(&self) -> Option<Children> {
+        Some(Children::new())
+    }
+
+    fn pseudoclasses(&self) -> PseudoClasses {
+        PseudoClasses::all()
+    }
+
+    fn style_computer(&self) -> Option<StyleComputer> {
+        Some(TextStyle::compute)
+    }
+
+    fn common(&self) -> &WidgetCommon {
+        &self.common
+    }
+
+    fn common_mut(&mut self) -> &mut WidgetCommon {
+        &mut self.common
+    }
+}
+
+#[test]
+fn widget_can_only_report_active() {
+    let app = app(
+        Liar::default(),
+        "Liar:active { width: 1px } \
+        Liar:hover { width: 2px } \
+        Liar:focus { width: 3px } \
+        Liar:disabled { width: 4px } \
+        Liar:enabled { height: 5px }",
+    );
+    let style = text_style(&app, "/@");
+    assert_eq!(style.item.width, Some(1.0.lpx()));
+    assert_eq!(style.item.height, Some(5.0.lpx()));
+    assert!(is_enabled(&app, "/@"));
+}
+
+// WidgetVec.
+
+#[test]
+fn widget_vec_is_transparent_for_selectors() {
+    let content = layout(vec![
+        (
+            "vec",
+            widget_vec(vec![
+                ("a", Text::new("a").arc()),
+                ("inner", widget_vec(vec![("b", Text::new("b").arc())]).arc()),
+            ])
+            .arc(),
+        ),
+        ("c", Text::new("c").arc()),
+    ]);
+    let app = app(
+        content,
+        "Layout > Text { width: 1px } \
+        WidgetVec Text { width: 2px } \
+        WidgetVec { color: #ff0000 } \
+        Layout { color: #00ff00 }",
+    );
+    assert_eq!(width(&app, "/@.vec.a"), Some(1.0));
+    assert_eq!(width(&app, "/@.vec.inner.b"), Some(1.0));
+    assert_eq!(width(&app, "/@.c"), Some(1.0));
+    // Rules don't apply to the `WidgetVec` itself.
+    for at in ["/@.vec", "/@.vec.a", "/@.vec.inner", "/@.vec.inner.b"] {
+        assert_eq!(color(&app, at), green(), "{at}");
+        assert!(
+            Arc::ptr_eq(inherited(&app, at), inherited(&app, "/@")),
+            "{at}"
+        );
+    }
+}
+
+#[test]
+fn disabled_widget_vec_disables_children() {
+    let content = layout(vec![
+        (
+            "vec",
+            widget_vec(vec![("a", Text::new("a").arc())])
+                .with_enabled(false)
+                .arc(),
+        ),
+        ("b", Text::new("b").arc()),
+    ]);
+    let app = app(content, "Text:disabled { width: 2px }");
+    assert!(!is_enabled(&app, "/@.vec"));
+    assert!(!is_enabled(&app, "/@.vec.a"));
+    assert!(is_enabled(&app, "/@.b"));
+    assert_eq!(width(&app, "/@.vec.a"), Some(2.0));
+    assert_eq!(width(&app, "/@.b"), None);
+}
+
+#[test]
+fn root_widget_vec_has_default_style() {
+    let app = App::new(widget_vec(vec![("a", Text::new("a").arc())])).unwrap();
+    assert_eq!(**inherited(&app, "/"), InheritedStyle::default());
+    assert_eq!(**inherited(&app, "/.a"), InheritedStyle::default());
+}
+
+// Changes of the tree.
+
+#[test]
+fn new_widgets_are_styled_after_events() {
+    let mut app = my_app("MyForm Text { width: 3px; color: #ff0000 }");
+    assert!(app.tree().find(&path(GREETING)).is_none());
+    app.keyboard_input(
+        &path(NAME_LAYOUT),
+        KeyboardInput::new(KeyCode::Char('a'), Action::Down),
+    )
+    .unwrap();
+    assert_eq!(width(&app, GREETING), Some(3.0));
+    assert_eq!(color(&app, GREETING), red());
+}
+
+#[test]
+fn changed_class_and_inline_style_are_applied() {
+    let content = |class: &'static str, style: &'static str| {
+        layout(vec![(
+            "a",
+            Text::new("a").with_class(class).with_style(style).arc(),
+        )])
+        .arc()
+    };
+    let mut app = app(
+        Text::new("placeholder"),
+        ".x { width: 1px } \
+        .y { width: 2px }",
+    );
+    let set_content = |app: &mut App, content: WidgetArc| {
+        let tree = app.tree_mut();
+        let root = tree.root();
+        let proxy = tree.widget_mut(root).unwrap();
+        proxy.downcast_mut::<Proxy>().unwrap().content = content;
+        tree.expand(root).unwrap();
+        tree.update_styles();
+    };
+
+    set_content(&mut app, content("x", "height: 5px"));
+    let text = id(&app, "/@.a");
+    assert_eq!(width(&app, "/@.a"), Some(1.0));
+    assert_eq!(text_style(&app, "/@.a").item.height, Some(5.0.lpx()));
+
+    set_content(&mut app, content("y", "height: 6px"));
+    assert_eq!(id(&app, "/@.a"), text);
+    assert_eq!(width(&app, "/@.a"), Some(2.0));
+    assert_eq!(text_style(&app, "/@.a").item.height, Some(6.0.lpx()));
+
+    set_content(&mut app, content("z", ""));
+    assert_eq!(width(&app, "/@.a"), None);
+    assert_eq!(text_style(&app, "/@.a").item.height, None);
+}

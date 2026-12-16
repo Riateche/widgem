@@ -65,13 +65,6 @@ impl WidgetCommon {
     ///
     /// `true` doesn't mean that the widget is currently enabled:
     /// that also depends on its ancestors.
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "will be used when the enabled state is calculated"
-        )
-    )]
     pub(crate) fn is_enabled(&self) -> bool {
         self.is_enabled
     }

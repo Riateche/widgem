@@ -52,19 +52,11 @@ impl StyleProperties {
         self.inline.clone_from(&new.inline);
     }
 
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "will be used when styles are calculated")
-    )]
     pub(crate) fn has_class(&self, class: &str) -> bool {
         self.classes.iter().any(|item| item == class)
     }
 
     /// Returns the inline CSS declarations. Empty if not set.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "will be used when styles are calculated")
-    )]
     pub(crate) fn inline(&self) -> &str {
         &self.inline
     }

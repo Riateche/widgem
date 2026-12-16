@@ -4,6 +4,7 @@ use {
     super::{
         declaration::{
             Declaration, ParsedProperty, VariableValue, Variables, parse_declaration_block,
+            parse_inline,
         },
         selector::Selector,
     },
@@ -119,6 +120,8 @@ pub struct Rule {
 pub struct StyleSheets {
     sheets: Vec<Arc<StyleSheet>>,
     rules: Vec<Rule>,
+    /// Variables defined by all stylesheets.
+    variables: Variables,
 }
 
 impl StyleSheets {
@@ -142,14 +145,52 @@ impl StyleSheets {
         &self.rules
     }
 
-    fn update_rules(&mut self) {
-        let mut variables = Variables::new();
-        for sheet in &self.sheets {
-            for (name, value) in &sheet.variables {
-                variables.set(name, value.clone());
+    /// Parses an inline style of a widget (`name: value; name: value`),
+    /// substituting variables defined by the stylesheets.
+    ///
+    /// Everything that is invalid or not supported is skipped with a warning.
+    pub fn parse_inline(&self, css: &str) -> Vec<Declaration> {
+        let properties = match parse_inline(css) {
+            Ok(properties) => properties,
+            Err(err) => {
+                warn!("ignored inline style `{css}`: {err:#}");
+                return Vec::new();
+            }
+        };
+        // Created only if it's needed.
+        let mut variables_lookup = None;
+        let mut declarations = Vec::new();
+        for property in properties {
+            match property {
+                ParsedProperty::Declarations(items) => declarations.extend(items),
+                ParsedProperty::Deferred(deferred) => {
+                    let lookup = variables_lookup.get_or_insert_with(|| self.variables.lookup());
+                    match deferred.resolve(lookup) {
+                        Ok(items) => declarations.extend(items),
+                        Err(err) => {
+                            warn!("ignored CSS property `{}`: {err:#}", deferred.name());
+                        }
+                    }
+                }
+                ParsedProperty::Variable { name, .. } => {
+                    warn!(
+                        "ignored CSS variable `{name}` in inline style: \
+                         variables can only be defined in `:root`"
+                    );
+                }
             }
         }
-        let variables = variables.lookup();
+        declarations
+    }
+
+    fn update_rules(&mut self) {
+        self.variables = Variables::new();
+        for sheet in &self.sheets {
+            for (name, value) in &sheet.variables {
+                self.variables.set(name, value.clone());
+            }
+        }
+        let variables = self.variables.lookup();
 
         self.rules.clear();
         for sheet in &self.sheets {
