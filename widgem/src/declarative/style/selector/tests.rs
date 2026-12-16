@@ -41,8 +41,8 @@ impl Element for Chain<'_> {
         self.items.last().unwrap().tag
     }
 
-    fn has_class(&self, class: &str) -> bool {
-        self.items.last().unwrap().classes.contains(&class)
+    fn classes(&self) -> impl Iterator<Item = &str> {
+        self.items.last().unwrap().classes.iter().copied()
     }
 
     fn pseudoclasses(&self) -> PseudoClasses {
@@ -464,4 +464,17 @@ fn unsupported_selectors_are_ignored() {
 fn unsupported_selector_does_not_affect_others_in_list() {
     let list = selectors("Button + Text, Text, #id");
     assert_eq!(list, [selector("Text")]);
+}
+
+#[test]
+fn index_key_is_taken_from_the_subject() {
+    assert_eq!(selector("Text").index_key(), IndexKey::Tag("Text"));
+    assert_eq!(selector("Text.a:active").index_key(), IndexKey::Tag("Text"));
+    assert_eq!(selector(".a.b").index_key(), IndexKey::Class("a"));
+    assert_eq!(selector("Layout > .b").index_key(), IndexKey::Class("b"));
+    assert_eq!(selector(".a Text:min").index_key(), IndexKey::Tag("Text"));
+    assert_eq!(selector("*").index_key(), IndexKey::Any);
+    assert_eq!(selector(":root").index_key(), IndexKey::Any);
+    assert_eq!(selector("Layout > :disabled").index_key(), IndexKey::Any);
+    assert_eq!(selector("::selection").index_key(), IndexKey::Any);
 }

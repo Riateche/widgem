@@ -85,8 +85,8 @@ impl Element for Chain<'_> {
         &self.item().tag
     }
 
-    fn has_class(&self, class: &str) -> bool {
-        self.item().classes.iter().any(|item| item == class)
+    fn classes(&self) -> impl Iterator<Item = &str> {
+        self.item().classes.iter().map(|class| &**class)
     }
 
     fn pseudoclasses(&self) -> PseudoClasses {

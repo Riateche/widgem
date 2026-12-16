@@ -16,6 +16,7 @@ use {
     anyhow::Context,
     std::{
         any::type_name,
+        borrow::Cow,
         collections::{HashMap, HashSet},
         mem,
         sync::Arc,
@@ -108,6 +109,12 @@ impl Element for NodeElement<'_> {
         self.node.tag
     }
 
+    fn classes(&self) -> impl Iterator<Item = &str> {
+        let properties = self.node.widget.style_properties();
+        let classes = properties.map_or(&[][..], StyleProperties::classes);
+        classes.iter().map(|class| &**class)
+    }
+
     fn has_class(&self, class: &str) -> bool {
         self.node
             .widget
@@ -137,6 +144,28 @@ impl Element for NodeElement<'_> {
     }
 }
 
+/// Everything that the result of the cascade for a widget without an inline style
+/// depends on, given that the styles of its ancestors don't change.
+///
+/// Selectors only see the tag, the classes and the pseudo-classes of the widget
+/// and of its ancestors, so widgets with the same parent that are equal in these respects
+/// have the same style.
+#[derive(Debug, PartialEq, Eq, Hash)]
+struct SharedStyleKey {
+    parent: WidgetId,
+    tag: &'static str,
+    classes: Vec<Cow<'static, str>>,
+    pseudoclasses: PseudoClasses,
+    /// Address of the `StyleComputer`: widgets of different types can have the same tag.
+    computer: Option<usize>,
+}
+
+type Styles = (Arc<InheritedStyle>, Option<Arc<dyn ComputedStyle>>);
+
+/// Styles calculated during one pass of the style calculation, for reusing them
+/// for similar widgets (e.g. items of a list).
+type SharedStyles = HashMap<SharedStyleKey, Styles>;
+
 /// Result of processing a widget by the style calculation.
 struct RestyleOutput {
     style: NodeStyle,
@@ -161,6 +190,7 @@ fn restyle(
     parent: Option<&NodeStyle>,
     force: bool,
     sheets_changed: bool,
+    shared: &mut SharedStyles,
 ) -> Option<RestyleOutput> {
     let old = node.style.as_ref();
     let properties = node.widget.style_properties();
@@ -206,17 +236,33 @@ fn restyle(
             (Arc::clone(parent_inherited), None)
         }
         _ => {
-            let element = NodeElement {
-                nodes,
-                node,
-                is_enabled,
+            let calculate = || {
+                let element = NodeElement {
+                    nodes,
+                    node,
+                    is_enabled,
+                };
+                let cascade = Cascade::new(style_sheets, &element, &inline);
+                let inherited = InheritedStyle::compute(parent_inherited, &cascade);
+                let computed = node
+                    .style_computer
+                    .map(|computer| computer(&StyleInput::new(&cascade, &inherited)));
+                (inherited, computed)
             };
-            let cascade = Cascade::new(style_sheets.rules(), &element, &inline);
-            let inherited = InheritedStyle::compute(parent_inherited, &cascade);
-            let computed = node
-                .style_computer
-                .map(|computer| computer(&StyleInput::new(&cascade, &inherited)));
-            (inherited, computed)
+            let parent_id = node.parent().filter(|_| inline.is_empty());
+            if let Some(parent_id) = parent_id {
+                let key = SharedStyleKey {
+                    parent: parent_id,
+                    tag: node.tag,
+                    classes: properties
+                        .map_or_else(Vec::new, |properties| properties.classes().to_vec()),
+                    pseudoclasses: effective_pseudoclasses(own_pseudoclasses, is_enabled),
+                    computer: node.style_computer.map(|computer| computer as usize),
+                };
+                shared.entry(key).or_insert_with(calculate).clone()
+            } else {
+                calculate()
+            }
         }
     };
 
@@ -304,6 +350,7 @@ impl Tree {
         starts.dedup();
 
         let mut visited = HashSet::new();
+        let mut shared = SharedStyles::new();
         for (_, start) in starts {
             // Contains widgets with a flag that forces the calculation.
             let mut stack = vec![(start, sheets_changed)];
@@ -325,6 +372,7 @@ impl Tree {
                     parent_style,
                     force,
                     sheets_changed,
+                    &mut shared,
                 ) else {
                     continue;
                 };

@@ -34,7 +34,11 @@ bitflags! {
 pub trait Element: Sized {
     /// Name that is matched by the tag name selector.
     fn tag(&self) -> &str;
-    fn has_class(&self, class: &str) -> bool;
+    /// All classes of the element.
+    fn classes(&self) -> impl Iterator<Item = &str>;
+    fn has_class(&self, class: &str) -> bool {
+        self.classes().any(|item| item == class)
+    }
     fn pseudoclasses(&self) -> PseudoClasses;
     /// Returns `None` for the root element.
     fn parent(&self) -> Option<Self>;
@@ -72,6 +76,18 @@ impl Compound {
         }
         true
     }
+}
+
+/// A condition of a selector on the element itself that is cheap to look up.
+/// A selector cannot match an element that does not satisfy it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum IndexKey<'a> {
+    /// The element must have this tag.
+    Tag(&'a str),
+    /// The element must have this class.
+    Class(&'a str),
+    /// There is no such condition.
+    Any,
 }
 
 /// Relation between an element and its ancestor in a selector.
@@ -202,6 +218,17 @@ impl Selector {
     /// Selectors with higher specificity take priority.
     pub fn specificity(&self) -> u32 {
         self.specificity
+    }
+
+    /// Returns a condition that elements matching the selector always satisfy.
+    pub(super) fn index_key(&self) -> IndexKey<'_> {
+        if let Some(tag) = &self.subject.tag {
+            IndexKey::Tag(tag)
+        } else if let Some(class) = self.subject.classes.first() {
+            IndexKey::Class(class)
+        } else {
+            IndexKey::Any
+        }
     }
 
     /// Classes that the selector requires from ancestors of the element.

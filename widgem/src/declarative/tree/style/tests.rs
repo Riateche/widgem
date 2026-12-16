@@ -1202,3 +1202,138 @@ fn invalid_css_error_is_returned_to_the_handler() {
     // Only the widgets affected by the handler and the re-render are restyled.
     assert!(restyled(&app, &log).len() < paths_sorted(&app).len());
 }
+
+// Sharing styles between similar widgets.
+
+fn same_text_style(app: &App, first: &str, second: &str) -> bool {
+    ptr::eq(text_style(app, first), text_style(app, second))
+}
+
+fn text(class: &'static str) -> WidgetArc {
+    Text::new("a").with_class(class).arc()
+}
+
+#[test]
+fn similar_siblings_share_styles() {
+    let content = layout(vec![
+        ("a", text("x")),
+        ("b", text("x")),
+        ("c", Text::new("a").with_class("x").with_class("y").arc()),
+        ("d", Text::new("a").arc()),
+        ("e", Text::new("a").arc()),
+    ]);
+    let css = ".x { width: 1px; color: #ff0000 }
+               .y { height: 2px }";
+    let mut app = app(content, css);
+    assert!(same_text_style(&app, "/@.a", "/@.b"));
+    assert!(Arc::ptr_eq(
+        inherited(&app, "/@.a"),
+        inherited(&app, "/@.b")
+    ));
+    assert!(same_text_style(&app, "/@.d", "/@.e"));
+    assert!(!same_text_style(&app, "/@.a", "/@.c"));
+    assert!(!same_text_style(&app, "/@.a", "/@.d"));
+    assert_eq!(width(&app, "/@.b"), Some(1.0));
+    assert_eq!(width(&app, "/@.c"), Some(1.0));
+    assert_eq!(width(&app, "/@.d"), None);
+    assert_eq!(color(&app, "/@.b"), red());
+
+    // Shared styles are replaced together.
+    add_css(&mut app, ".x { width: 3px }");
+    assert!(same_text_style(&app, "/@.a", "/@.b"));
+    assert_eq!(width(&app, "/@.a"), Some(3.0));
+    assert_eq!(width(&app, "/@.b"), Some(3.0));
+    assert_eq!(width(&app, "/@.c"), Some(3.0));
+}
+
+#[test]
+fn sharing_does_not_skip_restyle_hook() {
+    let content = layout(vec![("a", text("x")), ("b", text("x"))]);
+    let mut app = app(content, "");
+    let log = log_styles(app.tree_mut());
+    add_css(&mut app, ".x { width: 1px }");
+    assert_eq!(restyled(&app, &log), ["/", "/@", "/@.a", "/@.b"]);
+}
+
+#[test]
+fn widgets_with_inline_style_do_not_share_styles() {
+    let content = layout(vec![
+        ("a", Text::new("a").with_style("width: 1px").arc()),
+        ("b", Text::new("a").with_style("width: 2px").arc()),
+        ("c", Text::new("a").arc()),
+    ]);
+    let app = app(content, "Text { height: 5px }");
+    assert_eq!(width(&app, "/@.a"), Some(1.0));
+    assert_eq!(width(&app, "/@.b"), Some(2.0));
+    assert_eq!(width(&app, "/@.c"), None);
+}
+
+#[test]
+fn widgets_with_different_parents_do_not_share_styles() {
+    let group = |class: &'static str| {
+        layout(vec![("t", Text::new("a").arc())])
+            .with_class(class)
+            .arc()
+    };
+    let content = layout(vec![
+        ("a", group("x")),
+        ("b", group("y")),
+        ("c", group("x")),
+    ]);
+    let app = app(content, ".x > Text { width: 1px }");
+    assert_eq!(width(&app, "/@.a.t"), Some(1.0));
+    assert_eq!(width(&app, "/@.b.t"), None);
+    assert_eq!(width(&app, "/@.c.t"), Some(1.0));
+}
+
+#[test]
+fn widgets_with_different_pseudoclasses_do_not_share_styles() {
+    let content = layout(vec![
+        ("a", Text::new("a").arc()),
+        ("b", Text::new("a").with_enabled(false).arc()),
+        ("c", Text::new("a").arc()),
+    ]);
+    let app = app(content, "Text:disabled { width: 1px }");
+    assert_eq!(width(&app, "/@.a"), None);
+    assert_eq!(width(&app, "/@.b"), Some(1.0));
+    assert_eq!(width(&app, "/@.c"), None);
+    assert!(same_text_style(&app, "/@.a", "/@.c"));
+}
+
+#[test]
+fn widgets_with_different_types_do_not_share_styles() {
+    let content = layout(vec![
+        ("a", Text::new("a").arc()),
+        ("b", Image::new("a.png").arc()),
+        ("c", Layout::new().arc()),
+    ]);
+    let app = app(content, "* { width: 1px }");
+    let tree = app.tree();
+    assert!(tree.style_at::<TextStyle>(&path("/@.a")).is_ok());
+    assert!(tree.style_at::<ImageStyle>(&path("/@.b")).is_ok());
+    assert!(tree.style_at::<LayoutStyle>(&path("/@.c")).is_ok());
+}
+
+#[test]
+fn children_of_widget_vec_share_styles() {
+    let content = layout(vec![(
+        "vec",
+        widget_vec(vec![("a", text("x")), ("b", text("x"))]).arc(),
+    )])
+    .with_class("y");
+    let app = app(content, ".y > .x { width: 1px }");
+    assert!(same_text_style(&app, "/@.vec.a", "/@.vec.b"));
+    assert_eq!(width(&app, "/@.vec.b"), Some(1.0));
+}
+
+#[test]
+fn unchanged_sibling_keeps_its_style_when_another_one_changes() {
+    let content = |class: &'static str| layout(vec![("a", text(class)), ("b", text("x"))]);
+    let mut app = app(content("x"), ".y { width: 1px }");
+    let before: *const TextStyle = text_style(&app, "/@.b");
+    let log = log_styles(app.tree_mut());
+    set_content(&mut app, content("y"));
+    assert_eq!(restyled(&app, &log), ["/@.a"]);
+    assert_eq!(width(&app, "/@.a"), Some(1.0));
+    assert!(ptr::eq(before, text_style(&app, "/@.b")));
+}

@@ -4,6 +4,7 @@ use {
         declaration::{Property, Value},
         resource::StyleUrl,
         selector::{Element, PseudoClasses},
+        test_utils::{Chain, items},
         values::Length,
     },
     tracing_test::traced_test,
@@ -25,8 +26,8 @@ impl Element for Root {
         self.0
     }
 
-    fn has_class(&self, _class: &str) -> bool {
-        false
+    fn classes(&self) -> impl Iterator<Item = &str> {
+        [].into_iter()
     }
 
     fn pseudoclasses(&self) -> PseudoClasses {
@@ -410,4 +411,62 @@ fn sheet_from_file_loads_resources_from_its_directory() {
 
     let err = StyleSheet::from_file(dir.join("missing.css")).unwrap_err();
     assert!(err.to_string().contains("missing.css"), "{err}");
+}
+
+/// Returns the widths set by the rules that match the last item of `chain`, in order.
+fn matching_widths(sheets: &StyleSheets, chain: &str) -> Vec<f32> {
+    let items = items(chain);
+    let rules = sheets.matching_rules(&Chain { items: &items });
+    let mut widths = Vec::new();
+    for rule in rules {
+        for declaration in rule.declarations.iter() {
+            if let Value::Length(Length::Px(width)) = declaration.value {
+                widths.push(width);
+            }
+        }
+    }
+    widths
+}
+
+#[test]
+fn matching_rules_are_in_order_of_appearance() {
+    let sheets = sheets(&[
+        "* { width: 1px }
+         Text { width: 2px }
+         .a { width: 3px }
+         Image { width: 4px }
+         Text.a { width: 5px }
+         .b.a { width: 6px }
+         :root { width: 7px }
+         Layout > Text { width: 8px }",
+        ".a { width: 9px }
+         Text { width: 10px }",
+    ]);
+    assert_eq!(sheets.rules().len(), 10);
+    assert_eq!(matching_widths(&sheets, "Text"), [1.0, 2.0, 7.0, 10.0]);
+    assert_eq!(
+        matching_widths(&sheets, "Layout Text.a"),
+        [1.0, 2.0, 3.0, 5.0, 8.0, 9.0, 10.0]
+    );
+    assert_eq!(
+        matching_widths(&sheets, "Layout Image.a.b"),
+        [1.0, 3.0, 4.0, 6.0, 9.0]
+    );
+    assert_eq!(matching_widths(&sheets, "Layout Line.b"), [1.0]);
+    assert_eq!(matching_widths(&sheets, "Layout"), [1.0, 7.0]);
+}
+
+#[test]
+fn rule_matches_once_if_class_is_repeated() {
+    let sheets = sheets(&[".a { width: 1px }"]);
+    assert_eq!(matching_widths(&sheets, "Text.a.a"), [1.0]);
+}
+
+#[test]
+fn matching_rules_follow_added_sheets() {
+    let mut sheets = sheets(&["Text { width: 1px }"]);
+    assert_eq!(matching_widths(&sheets, "Text"), [1.0]);
+    sheets.add(Arc::new(StyleSheet::parse(".a { width: 2px }").unwrap()));
+    assert_eq!(matching_widths(&sheets, "Text.a"), [1.0, 2.0]);
+    assert!(matching_widths(&sheets, "Image").is_empty());
 }

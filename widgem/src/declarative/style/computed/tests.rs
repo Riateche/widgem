@@ -54,7 +54,7 @@ fn styles(
             items: &items[..=index],
         };
         let inline = if is_last { inline.as_slice() } else { &[] };
-        let cascade = Cascade::new(sheets.rules(), &element, inline);
+        let cascade = Cascade::new(&sheets, &element, inline);
         let style = InheritedStyle::compute(inherited.last(), &cascade);
         if is_last {
             if let Some(computer) = computer {

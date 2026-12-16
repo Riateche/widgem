@@ -7,7 +7,7 @@ use {
             parse_inline,
         },
         resource::ResourceOrigin,
-        selector::{PseudoClasses, Selector},
+        selector::{Element, IndexKey, PseudoClasses, Selector},
     },
     anyhow::{Context, Result, anyhow},
     lightningcss::{
@@ -16,7 +16,11 @@ use {
         stylesheet::{ParserOptions, StyleSheet as CssStyleSheet},
         traits::ToCss,
     },
-    std::{collections::HashSet, path::Path, sync::Arc},
+    std::{
+        collections::{HashMap, HashSet},
+        path::Path,
+        sync::Arc,
+    },
     tracing::warn,
 };
 
@@ -144,11 +148,50 @@ pub struct Rule {
     pub declarations: Arc<[Declaration]>,
 }
 
+/// Positions of rules in `StyleSheets::rules`, grouped by a condition that the rule
+/// requires from the element. Allows to skip most rules that cannot match an element.
+#[derive(Debug, Clone, Default)]
+struct RuleIndex {
+    by_tag: HashMap<String, Vec<usize>>,
+    by_class: HashMap<String, Vec<usize>>,
+    /// Rules that have neither a tag nor a class condition on the element.
+    other: Vec<usize>,
+}
+
+impl RuleIndex {
+    fn add(&mut self, selector: &Selector, position: usize) {
+        let positions = match selector.index_key() {
+            IndexKey::Tag(tag) => self.by_tag.entry(tag.to_string()).or_default(),
+            IndexKey::Class(class) => self.by_class.entry(class.to_string()).or_default(),
+            IndexKey::Any => &mut self.other,
+        };
+        positions.push(position);
+    }
+
+    /// Returns positions of the rules that can match the element, in increasing order.
+    fn candidates(&self, element: &impl Element) -> Vec<usize> {
+        let mut positions = self.other.clone();
+        if let Some(by_tag) = self.by_tag.get(element.tag()) {
+            positions.extend(by_tag);
+        }
+        for class in element.classes() {
+            if let Some(by_class) = self.by_class.get(class) {
+                positions.extend(by_class);
+            }
+        }
+        positions.sort_unstable();
+        // The element can have the same class more than once.
+        positions.dedup();
+        positions
+    }
+}
+
 /// All stylesheets that are in effect, in order of increasing priority.
 #[derive(Debug, Clone, Default)]
 pub struct StyleSheets {
     sheets: Vec<Arc<StyleSheet>>,
     rules: Vec<Rule>,
+    index: RuleIndex,
     /// Variables defined by all stylesheets.
     variables: Variables,
     /// Classes that some selector requires from an ancestor of the element.
@@ -176,6 +219,19 @@ impl StyleSheets {
     /// The rules don't reference variables: all variables are already substituted.
     pub fn rules(&self) -> &[Rule] {
         &self.rules
+    }
+
+    /// Returns the rules whose selectors match the element, in the same order as in `rules`.
+    pub fn matching_rules(&self, element: &impl Element) -> Vec<&Rule> {
+        let candidates = self.index.candidates(element);
+        let mut matching = Vec::new();
+        for position in candidates {
+            let rule = &self.rules[position];
+            if rule.selector.matches(element) {
+                matching.push(rule);
+            }
+        }
+        matching
     }
 
     /// Returns `true` if some rule applies to an element depending on whether
@@ -238,6 +294,7 @@ impl StyleSheets {
         let variables = self.variables.lookup();
 
         self.rules.clear();
+        self.index = RuleIndex::default();
         self.ancestor_classes.clear();
         self.ancestor_pseudoclasses = PseudoClasses::empty();
         for sheet in &self.sheets {
@@ -272,6 +329,7 @@ impl StyleSheets {
                         }
                     }
                     self.ancestor_pseudoclasses |= selector.ancestor_pseudoclasses();
+                    self.index.add(selector, self.rules.len());
                     self.rules.push(Rule {
                         selector: selector.clone(),
                         declarations: Arc::clone(&declarations),

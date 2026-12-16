@@ -60,6 +60,10 @@ impl StyleProperties {
         UpdateFlags::style_modified
     }
 
+    pub(crate) fn classes(&self) -> &[Cow<'static, str>] {
+        &self.classes
+    }
+
     pub(crate) fn has_class(&self, class: &str) -> bool {
         self.classes.iter().any(|item| item == class)
     }

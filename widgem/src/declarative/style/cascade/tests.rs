@@ -20,7 +20,7 @@ fn values(sources: &[&str], chain: &str, inline_css: &str, property: Property) -
     let sheets = sheets(sources);
     let items = items(chain);
     let inline = inline(inline_css);
-    let cascade = Cascade::new(sheets.rules(), &Chain { items: &items }, &inline);
+    let cascade = Cascade::new(&sheets, &Chain { items: &items }, &inline);
     Values {
         normal: cascade.value(property).cloned(),
         min: cascade.min_value(property).cloned(),

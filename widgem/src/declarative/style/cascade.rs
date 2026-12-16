@@ -4,7 +4,7 @@ use {
     super::{
         declaration::{Declaration, Property, Value},
         selector::Element,
-        sheet::Rule,
+        sheet::StyleSheets,
     },
     std::collections::HashMap,
 };
@@ -76,19 +76,19 @@ pub struct Cascade<'a> {
 impl<'a> Cascade<'a> {
     /// Collects the declarations that apply to `element`.
     ///
-    /// `rules` are rules of all stylesheets in order of increasing priority
-    /// (see `StyleSheets::rules`). `inline` are declarations of the inline style of the element.
-    pub fn new(rules: &'a [Rule], element: &impl Element, inline: &'a [Declaration]) -> Self {
+    /// `inline` are declarations of the inline style of the element.
+    pub fn new(
+        style_sheets: &'a StyleSheets,
+        element: &impl Element,
+        inline: &'a [Declaration],
+    ) -> Self {
         let mut cascade = Self {
             normal: Slots::default(),
             min: Slots::default(),
             selection: Slots::default(),
         };
         let mut order = 0;
-        for rule in rules {
-            if !rule.selector.matches(element) {
-                continue;
-            }
+        for rule in style_sheets.matching_rules(element) {
             for declaration in &*rule.declarations {
                 let priority = Priority {
                     important: declaration.important,
