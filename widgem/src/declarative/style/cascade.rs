@@ -76,7 +76,8 @@ pub struct Cascade<'a> {
 impl<'a> Cascade<'a> {
     /// Collects the declarations that apply to `element`.
     ///
-    /// `inline` are declarations of the inline style of the element.
+    /// `inline` are declarations of the inline style of the element
+    /// in the order of increasing priority.
     pub fn new(
         style_sheets: &'a StyleSheets,
         element: &impl Element,

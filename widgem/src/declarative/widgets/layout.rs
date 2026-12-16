@@ -3,7 +3,10 @@ use crate::declarative::{
     input::{KeyEvents, MouseEvents, WidgetWithKeyEvents, WidgetWithMouseEvents},
     key::Key,
     property::Property,
-    style::{LayoutStyle, Style, StyleComputer, WidgetWithStyle},
+    style::{
+        LayoutStyle, Style, StyleComputer, WidgetWithBackground, WidgetWithItemStyle,
+        WidgetWithLayoutStyle, WidgetWithStyle,
+    },
     widget::{
         Render, TypeMismatch, UpdateFlags, Widget, WidgetArc, WidgetBox, WidgetCommon, WidgetFlags,
     },
@@ -139,3 +142,7 @@ impl WidgetWithStyle for Layout {
         &mut self.style
     }
 }
+
+impl WidgetWithItemStyle for Layout {}
+impl WidgetWithBackground for Layout {}
+impl WidgetWithLayoutStyle for Layout {}

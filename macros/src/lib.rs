@@ -77,11 +77,15 @@ pub fn test(_attr: TokenStream, item: TokenStream) -> TokenStream {
 ///   `KeyEvents` or `Style`. The widget implements the corresponding extension trait
 ///   (`WidgetWithMouseEvents`, `WidgetWithKeyEvents` or `WidgetWithStyle`),
 ///   which provides builder methods (`on_mouse_input`, `on_keyboard_input` or
-///   `with_class` and `with_style`). The corresponding method of `Widget`
+///   `with_class`, `with_style` and the methods that set inherited CSS properties,
+///   like `with_color`). The corresponding method of `Widget`
 ///   (`as_widget_with_mouse_events`, `as_widget_with_key_events` or `as_widget_with_style`)
-///   returns the widget. `update` replaces the handlers, the classes and the inline style;
+///   returns the widget. `update` replaces the handlers and the content of `Style`;
 ///   a change of `Style` is reported as `UpdateFlags::style_modified`.
 ///   A widget cannot have more than one field of each of these types.
+///   The traits that set other CSS properties (`WidgetWithItemStyle`,
+///   `WidgetWithBackground`, `WidgetWithLayoutStyle`) are implemented by hand
+///   for the atomic widgets that support these properties.
 /// - **State required for the `Widget` trait**: a field of type `WidgetCommon`.
 ///   Every widget must have exactly one. `Widget::common` and `Widget::common_mut`
 ///   return the field. `update` replaces it; a change is reported

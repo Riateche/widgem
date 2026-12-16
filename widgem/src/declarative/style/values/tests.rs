@@ -22,3 +22,17 @@ fn line_height_resolves_relative_to_font_size() {
         15.0.lpx()
     );
 }
+
+#[test]
+fn length_from_logical_pixels() {
+    assert_eq!(Length::from(2.5.lpx()), Length::Px(2.5));
+    assert_eq!(Length::from(3.lpx()), Length::Px(3.0));
+}
+
+#[test]
+fn background_from_color() {
+    assert_eq!(
+        Background::from(Color::BLACK),
+        Background::Color(Color::BLACK)
+    );
+}

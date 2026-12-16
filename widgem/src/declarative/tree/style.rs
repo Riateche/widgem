@@ -44,9 +44,10 @@ impl RestyleQueue {
 /// it was calculated from (except the stylesheets and the ancestors used by selectors).
 #[derive(Debug, Clone)]
 pub(super) struct NodeStyle {
-    /// Classes and inline style of the widget at the time of the calculation.
+    /// Classes, individually set properties and inline style of the widget
+    /// at the time of the calculation.
     widget_style: Option<Style>,
-    /// Parsed inline style.
+    /// Individually set properties of the widget followed by its parsed inline style.
     inline: Arc<[Declaration]>,
     /// Pseudo-classes reported by the widget at the time of the calculation.
     own_pseudoclasses: PseudoClasses,
@@ -85,7 +86,8 @@ fn own_pseudoclasses(node: &Node) -> PseudoClasses {
     node.widget.pseudoclasses() & PseudoClasses::ACTIVE
 }
 
-/// Returns the classes and the inline style of the widget, if it can be styled.
+/// Returns the classes, the individually set properties and the inline style
+/// of the widget, if it can be styled.
 fn widget_style(node: &Node) -> Option<&Style> {
     let widget = node.widget.as_widget_with_style()?;
     Some(widget.style())
@@ -229,7 +231,12 @@ fn restyle(
     let reusable_inline = old.filter(|_| same_inline && !sheets_changed);
     let inline = match (reusable_inline, widget_style) {
         (Some(old), _) => Arc::clone(&old.inline),
-        (None, Some(properties)) => style_sheets.parse_inline(properties.inline()).into(),
+        (None, Some(widget_style)) => {
+            // Declarations of the inline CSS are added last, so they take priority.
+            let mut declarations = widget_style.declarations().to_vec();
+            declarations.extend(style_sheets.parse_inline(widget_style.inline()));
+            declarations.into()
+        }
         (None, None) => Arc::default(),
     };
 

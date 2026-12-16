@@ -59,6 +59,12 @@ impl LpxSuffix for f32 {
     }
 }
 
+impl LpxSuffix for i32 {
+    fn lpx(self) -> LogicalPixels {
+        LogicalPixels::from_f32(self as f32)
+    }
+}
+
 #[derive(
     Debug,
     Clone,

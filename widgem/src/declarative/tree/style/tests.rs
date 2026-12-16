@@ -8,8 +8,9 @@ use {
         my_app::MyApp,
         render_context::RenderContext,
         style::{
-            ImageStyle, LayoutStyle, StyleComputer, TextStyle, Theme, WidgetWithStyle, WindowStyle,
-            values::Background,
+            ImageStyle, LayoutStyle, StyleComputer, TextStyle, Theme, WidgetWithBackground,
+            WidgetWithItemStyle, WidgetWithLayoutStyle, WidgetWithStyle, WindowStyle,
+            values::{Background, BorderStyle, Length},
         },
         test_widgets::{IdLog, Proxy, log_styles, new_tree},
         widget::{
@@ -731,6 +732,124 @@ fn root_widget_vec_has_default_style() {
         .unwrap();
     assert_eq!(**inherited(&app, "/"), InheritedStyle::default());
     assert_eq!(**inherited(&app, "/.a"), InheritedStyle::default());
+}
+
+// Properties set by builder methods.
+
+#[test]
+fn set_properties_are_applied() {
+    let content = layout(vec![
+        (
+            "a",
+            Text::new("a")
+                .with_width(7.lpx())
+                .with_grid_rows(1..3)
+                .with_grid_column(2)
+                .with_color(red())
+                .arc(),
+        ),
+        ("b", Text::new("b").with_visible(false).arc()),
+        // A non-atomic widget passes inherited properties on.
+        ("c", Button::new("c").with_font_size(20.lpx()).arc()),
+    ])
+    .with_padding(2.lpx())
+    .with_padding_left(Length::Em(2.0))
+    .with_border(1.lpx(), BorderStyle::Solid, green())
+    .with_gap(4.lpx())
+    .with_background(blue())
+    .with_font_size(10.lpx());
+    let app = app(content, "");
+
+    let style = layout_style(&app, "/@");
+    assert_eq!(style.padding.top, 2.0.lpx());
+    assert_eq!(style.padding.left, 20.0.lpx());
+    assert_eq!(style.border.width, 1.0.lpx());
+    assert_eq!(style.border.color, green());
+    assert_eq!(style.gap.row, 4.0.lpx());
+    assert_eq!(style.gap.column, 4.0.lpx());
+    assert_eq!(style.background, Some(Background::Color(blue())));
+
+    let item = &text_style(&app, "/@.a").item;
+    assert_eq!(item.width, Some(7.0.lpx()));
+    assert_eq!(item.grid.row_start, Some(1));
+    assert_eq!(item.grid.row_end, Some(3));
+    assert_eq!(item.grid.column_start, Some(2));
+    assert_eq!(item.grid.column_end, None);
+    assert_eq!(color(&app, "/@.a"), red());
+    assert_eq!(inherited(&app, "/@.a").font_size, 10.0.lpx());
+
+    assert!(!inherited(&app, "/@.a").is_hidden);
+    assert!(inherited(&app, "/@.b").is_hidden);
+    assert_eq!(inherited(&app, "/@.c@.text").font_size, 20.0.lpx());
+}
+
+#[test]
+fn set_properties_win_over_stylesheet_and_lose_to_inline_style() {
+    let content = layout(vec![
+        ("a", Text::new("a").with_width(1.lpx()).arc()),
+        ("b", Text::new("b").with_visible(true).arc()),
+        ("c", Text::new("c").arc()),
+    ])
+    // The order of the calls doesn't matter.
+    .with_style("padding-top: 5px")
+    .with_padding(2.lpx())
+    .with_padding_left(3.lpx())
+    .with_style("padding-right: 6px");
+    let app = app(
+        content,
+        "Layout { padding: 8px; gap: 4px } \
+         Text { width: 9px; height: 7px !important; display: none }",
+    );
+    let style = layout_style(&app, "/@");
+    assert_eq!(style.padding.top, 5.0.lpx());
+    assert_eq!(style.padding.right, 6.0.lpx());
+    assert_eq!(style.padding.bottom, 2.0.lpx());
+    assert_eq!(style.padding.left, 3.0.lpx());
+    assert_eq!(style.gap.row, 4.0.lpx());
+
+    assert_eq!(width(&app, "/@.a"), Some(1.0));
+    assert_eq!(width(&app, "/@.b"), Some(9.0));
+    assert!(inherited(&app, "/@.a").is_hidden);
+    assert!(!inherited(&app, "/@.b").is_hidden);
+    assert!(inherited(&app, "/@.c").is_hidden);
+}
+
+#[test]
+fn important_declaration_wins_over_set_property() {
+    let content = layout(vec![("a", Text::new("a").with_height(1.lpx()).arc())]);
+    let app = app(content, "Text { height: 7px !important }");
+    assert_eq!(text_style(&app, "/@.a").item.height, Some(7.0.lpx()));
+}
+
+#[test]
+fn set_properties_are_not_shared_between_similar_widgets() {
+    let content = layout(vec![
+        ("a", Text::new("a").with_width(1.lpx()).arc()),
+        ("b", Text::new("b").with_width(2.lpx()).arc()),
+        ("c", Text::new("c").arc()),
+    ]);
+    let app = app(content, "Text { width: 9px }");
+    assert_eq!(width(&app, "/@.a"), Some(1.0));
+    assert_eq!(width(&app, "/@.b"), Some(2.0));
+    assert_eq!(width(&app, "/@.c"), Some(9.0));
+}
+
+#[test]
+fn set_property_change_restyles_one_widget() {
+    let content =
+        |padding: i32| layout(vec![("a", Text::new("a").arc())]).with_padding(padding.lpx());
+    let mut app = app(content(1), "");
+    let log = log_styles(app.tree_mut());
+    set_content(&mut app, content(2));
+    assert_eq!(restyled(&app, &log), ["/@"]);
+    assert_eq!(layout_style(&app, "/@").padding.top, 2.0.lpx());
+
+    set_content(&mut app, content(2));
+    assert_eq!(restyled(&app, &log), NO_PATHS);
+
+    set_content(&mut app, content(2).with_color(red()));
+    assert_eq!(restyled(&app, &log), ["/@", "/@.a"]);
+    assert_eq!(color(&app, "/@.a"), red());
 }
 
 // Changes of the tree.

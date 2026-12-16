@@ -1,18 +1,25 @@
 //! Style-related data of a widget.
 
 use {
+    super::{
+        declaration::{Declaration, Property, Value},
+        values::{Alignment, Background, BorderStyle, Length, LineHeight, Position, SizePolicy},
+    },
     crate::declarative::widget::{UpdateFlags, Widget},
     std::{
         borrow::Cow,
         fmt::{self, Debug},
+        ops::Range,
     },
+    tiny_skia::Color,
+    tracing::warn,
 };
 
 #[cfg(test)]
 mod tests;
 
-/// CSS classes and inline style of a widget: the state required for
-/// the `WidgetWithStyle` extension trait.
+/// CSS classes, individually set properties and inline style of a widget:
+/// the state required for the `WidgetWithStyle` extension trait.
 ///
 /// Widgets that can be styled store this in a field and implement `WidgetWithStyle`.
 /// `#[derive(Widget)]` does the latter for a field of this type.
@@ -23,6 +30,9 @@ mod tests;
 #[derive(Clone, Default)]
 pub struct Style {
     classes: Vec<Cow<'static, str>>,
+    /// Properties set individually (not as CSS text). There is at most one declaration
+    /// for each property. Inline CSS declarations take priority over them.
+    declarations: Vec<Declaration>,
     /// Inline CSS declarations. Empty if not set.
     inline: String,
 }
@@ -36,9 +46,26 @@ impl Style {
         }
     }
 
+    /// Sets the value of a property of this widget, replacing the value that was set
+    /// by a previous call. The value takes priority over stylesheets (except for
+    /// `!important` declarations), but not over the declarations added with `add_style`.
+    ///
+    /// `value` must be of the kind that the property expects, otherwise it has no effect.
+    /// The builder methods of `WidgetWithStyle` and of the traits based on it
+    /// are a type-safe way to call this.
+    pub fn set_property(&mut self, property: Property, value: Value) {
+        self.declarations
+            .retain(|declaration| declaration.property != property);
+        self.declarations.push(Declaration {
+            property,
+            value,
+            important: false,
+        });
+    }
+
     /// Adds CSS declarations (`name: value; name: value`) that apply to this widget,
     /// like the `style` attribute in HTML. They take priority over previously added
-    /// declarations and over stylesheets.
+    /// declarations, over the values set with `set_property` and over stylesheets.
     pub fn add_style(&mut self, css: &str) {
         if !self.inline.is_empty() {
             self.inline.push(';');
@@ -46,15 +73,17 @@ impl Style {
         self.inline.push_str(css);
     }
 
-    /// Replaces the classes and the inline style with the ones from `new`.
+    /// Replaces the classes, the individually set properties and the inline style
+    /// with the ones from `new`.
     /// Returns `UpdateFlags::style_modified` if the content was modified.
     ///
     /// To be called from `Widget::update`, which must include the result in its own result.
     pub fn update(&mut self, new: &Self) -> UpdateFlags {
-        if self.classes == new.classes && self.inline == new.inline {
+        if self.classes == new.classes && self.has_same_inline(new) {
             return UpdateFlags::empty();
         }
         self.classes.clone_from(&new.classes);
+        self.declarations.clone_from(&new.declarations);
         self.inline.clone_from(&new.inline);
         UpdateFlags::style_modified
     }
@@ -79,9 +108,15 @@ impl Style {
         only_in(self, other).chain(only_in(other, self))
     }
 
-    /// Returns `true` if the inline CSS declarations are the same.
+    /// Returns `true` if the individually set properties and the inline CSS declarations
+    /// are the same.
     pub(crate) fn has_same_inline(&self, other: &Self) -> bool {
-        self.inline == other.inline
+        self.declarations == other.declarations && self.inline == other.inline
+    }
+
+    /// Returns the individually set properties in the order of increasing priority.
+    pub(crate) fn declarations(&self) -> &[Declaration] {
+        &self.declarations
     }
 
     /// Returns the inline CSS declarations. Empty if not set.
@@ -98,12 +133,26 @@ impl Debug for Style {
 }
 
 /// Widget extension trait for widgets that can be styled.
-/// It adds the builder methods that set the classes and the inline style.
+/// It adds the builder methods that set the classes, the inline style
+/// and the CSS properties that every widget has.
 ///
 /// The widget stores the state required for this trait (`Style`) in a field.
 /// An implementation only provides access to that field. `Widget::as_widget_with_style`
 /// of the widget must return `Some(self)`, and `Widget::update` must update the field
 /// with `Style::update`. `#[derive(Widget)]` does all of this for a field of type `Style`.
+///
+/// # Setting CSS properties
+///
+/// Methods like `with_color` set the value of a single CSS property (or of a few
+/// related properties) of the widget using a typed value. A later call replaces
+/// the value set by an earlier call. These values take priority over stylesheets
+/// (except for `!important` declarations). The declarations added with `with_style`
+/// take priority over these values, regardless of the order of the calls.
+///
+/// This trait has the methods for the properties that are supported by all widgets.
+/// These properties are inherited by the descendants of the widget.
+/// The properties that are only supported by some widgets are set by the methods
+/// of `WidgetWithItemStyle`, `WidgetWithBackground` and `WidgetWithLayoutStyle`.
 pub trait WidgetWithStyle: Widget {
     /// Returns the state required for this trait.
     fn style(&self) -> &Style;
@@ -122,12 +171,375 @@ pub trait WidgetWithStyle: Widget {
 
     /// Adds CSS declarations (`name: value; name: value`) that apply to this widget,
     /// like the `style` attribute in HTML. They take priority over previously added
-    /// declarations and over stylesheets.
+    /// declarations, over the values set by the methods that set a single property
+    /// (like `with_color`) and over stylesheets.
     fn with_style(mut self, css: impl AsRef<str>) -> Self
     where
         Self: Sized,
     {
         self.style_mut().add_style(css.as_ref());
+        self
+    }
+
+    /// Sets the text color (`color`).
+    fn with_color(mut self, color: Color) -> Self
+    where
+        Self: Sized,
+    {
+        self.style_mut()
+            .set_property(Property::Color, Value::Color(color));
+        self
+    }
+
+    /// Sets the font size (`font-size`). The value is a length in logical pixels (`10.lpx()`) or a `Length`.
+    /// `Length::Em` is relative to the font size of the parent.
+    fn with_font_size(mut self, size: impl Into<Length>) -> Self
+    where
+        Self: Sized,
+    {
+        self.style_mut()
+            .set_property(Property::FontSize, Value::Length(size.into()));
+        self
+    }
+
+    /// Sets the height of a line of text (`line-height`).
+    fn with_line_height(mut self, line_height: LineHeight) -> Self
+    where
+        Self: Sized,
+    {
+        self.style_mut()
+            .set_property(Property::LineHeight, Value::LineHeight(line_height));
+        self
+    }
+
+    /// Sets whether the widget is displayed (`display`).
+    ///
+    /// `false` hides the widget and all its descendants (`display: none`).
+    /// `true` cancels `display: none` set for this widget by stylesheets. The widget
+    /// is still not displayed if any of its ancestors is not displayed.
+    fn with_visible(mut self, visible: bool) -> Self
+    where
+        Self: Sized,
+    {
+        let value = if visible {
+            Value::Unset
+        } else {
+            Value::DisplayNone
+        };
+        self.style_mut().set_property(Property::Display, value);
+        self
+    }
+
+    /// Sets the scale of the widget and its descendants (`zoom`). 1.0 means 100%.
+    /// It is multiplied by the scale of the parent.
+    ///
+    /// A value that is not positive is ignored with a warning.
+    fn with_zoom(mut self, zoom: f32) -> Self
+    where
+        Self: Sized,
+    {
+        if zoom > 0.0 {
+            self.style_mut()
+                .set_property(Property::Zoom, Value::Number(zoom));
+        } else {
+            warn!("ignored zoom {zoom}: zoom must be positive");
+        }
+        self
+    }
+}
+
+/// Widget extension trait for atomic widgets that are items of the layout of their parent
+/// (their style contains `ItemStyle`). It adds the builder methods that set
+/// the CSS properties of an item: size, position in the grid, size policy and offset.
+///
+/// See `WidgetWithStyle` for the priority of the values set by these methods.
+///
+/// The trait has no required methods: it uses the state required for `WidgetWithStyle`.
+/// It should only be implemented for a widget whose `StyleComputer` uses these properties.
+pub trait WidgetWithItemStyle: WidgetWithStyle + Sized {
+    /// Sets the fixed width of the widget (`width`). The value is a length in logical pixels (`10.lpx()`) or a `Length`.
+    fn with_width(mut self, width: impl Into<Length>) -> Self {
+        self.style_mut()
+            .set_property(Property::Width, Value::Length(width.into()));
+        self
+    }
+
+    /// Sets the fixed height of the widget (`height`). The value is a length in logical pixels (`10.lpx()`) or a `Length`.
+    fn with_height(mut self, height: impl Into<Length>) -> Self {
+        self.style_mut()
+            .set_property(Property::Height, Value::Length(height.into()));
+        self
+    }
+
+    /// Places the widget between two row lines of the grid of its parent
+    /// (`grid-row-start` and `grid-row-end`). Lines are numbered from 1, so `1..2`
+    /// is the first row and `1..3` is the first two rows.
+    fn with_grid_rows(mut self, lines: Range<i32>) -> Self {
+        let style = self.style_mut();
+        style.set_property(Property::GridRowStart, Value::Integer(lines.start));
+        style.set_property(Property::GridRowEnd, Value::Integer(lines.end));
+        self
+    }
+
+    /// Places the widget in the row of the grid of its parent with the specified number,
+    /// starting from 1 (`grid-row-start`; `grid-row-end` is reset, so the widget
+    /// occupies a single row).
+    fn with_grid_row(mut self, row: i32) -> Self {
+        let style = self.style_mut();
+        style.set_property(Property::GridRowStart, Value::Integer(row));
+        style.set_property(Property::GridRowEnd, Value::Unset);
+        self
+    }
+
+    /// Sets the row line of the grid of the parent where the widget starts
+    /// (`grid-row-start`). Lines are numbered from 1.
+    fn with_grid_row_start(mut self, line: i32) -> Self {
+        self.style_mut()
+            .set_property(Property::GridRowStart, Value::Integer(line));
+        self
+    }
+
+    /// Sets the row line of the grid of the parent where the widget ends
+    /// (`grid-row-end`). Lines are numbered from 1.
+    fn with_grid_row_end(mut self, line: i32) -> Self {
+        self.style_mut()
+            .set_property(Property::GridRowEnd, Value::Integer(line));
+        self
+    }
+
+    /// Places the widget between two column lines of the grid of its parent
+    /// (`grid-column-start` and `grid-column-end`). Lines are numbered from 1, so `1..2`
+    /// is the first column and `1..3` is the first two columns.
+    fn with_grid_columns(mut self, lines: Range<i32>) -> Self {
+        let style = self.style_mut();
+        style.set_property(Property::GridColumnStart, Value::Integer(lines.start));
+        style.set_property(Property::GridColumnEnd, Value::Integer(lines.end));
+        self
+    }
+
+    /// Places the widget in the column of the grid of its parent with the specified number,
+    /// starting from 1 (`grid-column-start`; `grid-column-end` is reset, so the widget
+    /// occupies a single column).
+    fn with_grid_column(mut self, column: i32) -> Self {
+        let style = self.style_mut();
+        style.set_property(Property::GridColumnStart, Value::Integer(column));
+        style.set_property(Property::GridColumnEnd, Value::Unset);
+        self
+    }
+
+    /// Sets the column line of the grid of the parent where the widget starts
+    /// (`grid-column-start`). Lines are numbered from 1.
+    fn with_grid_column_start(mut self, line: i32) -> Self {
+        self.style_mut()
+            .set_property(Property::GridColumnStart, Value::Integer(line));
+        self
+    }
+
+    /// Sets the column line of the grid of the parent where the widget ends
+    /// (`grid-column-end`). Lines are numbered from 1.
+    fn with_grid_column_end(mut self, line: i32) -> Self {
+        self.style_mut()
+            .set_property(Property::GridColumnEnd, Value::Integer(line));
+        self
+    }
+
+    /// Sets whether the widget takes extra horizontal space (`size-policy-x`).
+    fn with_size_policy_x(mut self, policy: SizePolicy) -> Self {
+        self.style_mut()
+            .set_property(Property::SizePolicyX, Value::SizePolicy(policy));
+        self
+    }
+
+    /// Sets whether the widget takes extra vertical space (`size-policy-y`).
+    fn with_size_policy_y(mut self, policy: SizePolicy) -> Self {
+        self.style_mut()
+            .set_property(Property::SizePolicyY, Value::SizePolicy(policy));
+        self
+    }
+
+    /// Sets how the widget is positioned (`position`).
+    fn with_position(mut self, position: Position) -> Self {
+        self.style_mut()
+            .set_property(Property::Position, Value::Position(position));
+        self
+    }
+
+    /// Sets the horizontal shift from the normal position (`left`). It is only used
+    /// with `Position::Relative`. The value is a length in logical pixels (`10.lpx()`) or a `Length`.
+    fn with_left(mut self, left: impl Into<Length>) -> Self {
+        self.style_mut()
+            .set_property(Property::Left, Value::Length(left.into()));
+        self
+    }
+
+    /// Sets the vertical shift from the normal position (`top`). It is only used
+    /// with `Position::Relative`. The value is a length in logical pixels (`10.lpx()`) or a `Length`.
+    fn with_top(mut self, top: impl Into<Length>) -> Self {
+        self.style_mut()
+            .set_property(Property::Top, Value::Length(top.into()));
+        self
+    }
+}
+
+/// Widget extension trait for atomic widgets that have a background.
+/// It adds the builder method that sets it.
+///
+/// See `WidgetWithStyle` for the priority of the values set by these methods.
+///
+/// The trait has no required methods: it uses the state required for `WidgetWithStyle`.
+/// It should only be implemented for a widget whose `StyleComputer` uses this property.
+pub trait WidgetWithBackground: WidgetWithStyle + Sized {
+    /// Sets the background (`background`): a color or a `Background`.
+    fn with_background(mut self, background: impl Into<Background>) -> Self {
+        self.style_mut()
+            .set_property(Property::Background, Value::Background(background.into()));
+        self
+    }
+}
+
+/// Widget extension trait for atomic widgets that arrange children inside a box
+/// (their style is `LayoutStyle`). It adds the builder methods that set
+/// the CSS properties of the box: padding, border, gaps and alignment.
+///
+/// See `WidgetWithStyle` for the priority of the values set by these methods.
+///
+/// The trait has no required methods: it uses the state required for `WidgetWithStyle`.
+/// It should only be implemented for a widget whose `StyleComputer` uses these properties.
+pub trait WidgetWithLayoutStyle: WidgetWithStyle + Sized {
+    /// Sets the space between the border and the content on all sides (`padding`).
+    /// The value is a length in logical pixels (`10.lpx()`) or a `Length`.
+    fn with_padding(mut self, padding: impl Into<Length>) -> Self {
+        let value = Value::Length(padding.into());
+        let style = self.style_mut();
+        style.set_property(Property::PaddingTop, value.clone());
+        style.set_property(Property::PaddingRight, value.clone());
+        style.set_property(Property::PaddingBottom, value.clone());
+        style.set_property(Property::PaddingLeft, value);
+        self
+    }
+
+    /// Sets the space between the border and the content on the top side
+    /// (`padding-top`). The value is a length in logical pixels (`10.lpx()`) or a `Length`.
+    fn with_padding_top(mut self, padding: impl Into<Length>) -> Self {
+        self.style_mut()
+            .set_property(Property::PaddingTop, Value::Length(padding.into()));
+        self
+    }
+
+    /// Sets the space between the border and the content on the right side
+    /// (`padding-right`). The value is a length in logical pixels (`10.lpx()`) or a `Length`.
+    fn with_padding_right(mut self, padding: impl Into<Length>) -> Self {
+        self.style_mut()
+            .set_property(Property::PaddingRight, Value::Length(padding.into()));
+        self
+    }
+
+    /// Sets the space between the border and the content on the bottom side
+    /// (`padding-bottom`). The value is a length in logical pixels (`10.lpx()`) or a `Length`.
+    fn with_padding_bottom(mut self, padding: impl Into<Length>) -> Self {
+        self.style_mut()
+            .set_property(Property::PaddingBottom, Value::Length(padding.into()));
+        self
+    }
+
+    /// Sets the space between the border and the content on the left side
+    /// (`padding-left`). The value is a length in logical pixels (`10.lpx()`) or a `Length`.
+    fn with_padding_left(mut self, padding: impl Into<Length>) -> Self {
+        self.style_mut()
+            .set_property(Property::PaddingLeft, Value::Length(padding.into()));
+        self
+    }
+
+    /// Sets the width, the style and the color of the border (`border`).
+    /// The width is a length in logical pixels (`1.lpx()`) or a `Length`.
+    fn with_border(mut self, width: impl Into<Length>, style: BorderStyle, color: Color) -> Self {
+        let properties = self.style_mut();
+        properties.set_property(Property::BorderWidth, Value::Length(width.into()));
+        properties.set_property(Property::BorderStyle, Value::BorderStyle(style));
+        properties.set_property(Property::BorderColor, Value::Color(color));
+        self
+    }
+
+    /// Sets the width of the border (`border-width`). There is no border unless
+    /// its style is `BorderStyle::Solid`. The value is a length in logical pixels (`10.lpx()`) or a `Length`.
+    fn with_border_width(mut self, width: impl Into<Length>) -> Self {
+        self.style_mut()
+            .set_property(Property::BorderWidth, Value::Length(width.into()));
+        self
+    }
+
+    /// Sets the style of the border (`border-style`).
+    fn with_border_style(mut self, style: BorderStyle) -> Self {
+        self.style_mut()
+            .set_property(Property::BorderStyle, Value::BorderStyle(style));
+        self
+    }
+
+    /// Sets the color of the border (`border-color`). The default is the text color.
+    fn with_border_color(mut self, color: Color) -> Self {
+        self.style_mut()
+            .set_property(Property::BorderColor, Value::Color(color));
+        self
+    }
+
+    /// Sets the radius of the corners of the border (`border-radius`).
+    /// The value is a length in logical pixels (`10.lpx()`) or a `Length`.
+    fn with_border_radius(mut self, radius: impl Into<Length>) -> Self {
+        self.style_mut()
+            .set_property(Property::BorderRadius, Value::Length(radius.into()));
+        self
+    }
+
+    /// Sets the space between rows and between columns of children (`gap`).
+    /// The value is a length in logical pixels (`10.lpx()`) or a `Length`.
+    fn with_gap(mut self, gap: impl Into<Length>) -> Self {
+        let value = Value::Length(gap.into());
+        let style = self.style_mut();
+        style.set_property(Property::RowGap, value.clone());
+        style.set_property(Property::ColumnGap, value);
+        self
+    }
+
+    /// Sets the space between rows of children (`row-gap`). The value is a length in logical pixels (`10.lpx()`) or a `Length`.
+    fn with_row_gap(mut self, gap: impl Into<Length>) -> Self {
+        self.style_mut()
+            .set_property(Property::RowGap, Value::Length(gap.into()));
+        self
+    }
+
+    /// Sets the space between columns of children (`column-gap`). The value is a length in logical pixels (`10.lpx()`) or a `Length`.
+    fn with_column_gap(mut self, gap: impl Into<Length>) -> Self {
+        self.style_mut()
+            .set_property(Property::ColumnGap, Value::Length(gap.into()));
+        self
+    }
+
+    /// Sets the horizontal alignment of the content (`text-align`).
+    fn with_text_align(mut self, alignment: Alignment) -> Self {
+        self.style_mut()
+            .set_property(Property::TextAlign, Value::Alignment(alignment));
+        self
+    }
+
+    /// Sets the vertical alignment of the content (`vertical-align`).
+    fn with_vertical_align(mut self, alignment: Alignment) -> Self {
+        self.style_mut()
+            .set_property(Property::VerticalAlign, Value::Alignment(alignment));
+        self
+    }
+
+    /// Sets whether borders of adjacent children are merged (`border-collapse`).
+    fn with_border_collapse(mut self, collapse: bool) -> Self {
+        self.style_mut()
+            .set_property(Property::BorderCollapse, Value::Bool(collapse));
+        self
+    }
+
+    /// Sets whether the border doesn't take any space in the layout
+    /// (`layout-ignores-border`).
+    fn with_layout_ignores_border(mut self, ignore: bool) -> Self {
+        self.style_mut()
+            .set_property(Property::LayoutIgnoresBorder, Value::Bool(ignore));
         self
     }
 }

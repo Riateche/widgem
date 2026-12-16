@@ -2,7 +2,7 @@ use crate::declarative::{
     children::Children,
     input::{KeyEvents, MouseEvents, WidgetWithKeyEvents, WidgetWithMouseEvents},
     key::Key,
-    style::{Style, StyleComputer, WidgetWithStyle, WindowStyle},
+    style::{Style, StyleComputer, WidgetWithBackground, WidgetWithStyle, WindowStyle},
     widget::{
         Render, TypeMismatch, UpdateFlags, Widget, WidgetArc, WidgetBox, WidgetCommon, WidgetFlags,
         update_field,
@@ -133,3 +133,5 @@ impl WidgetWithStyle for Window {
         &mut self.style
     }
 }
+
+impl WidgetWithBackground for Window {}

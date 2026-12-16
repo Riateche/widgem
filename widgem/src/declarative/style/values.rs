@@ -31,6 +31,12 @@ impl Length {
     }
 }
 
+impl From<LogicalPixels> for Length {
+    fn from(value: LogicalPixels) -> Self {
+        Self::Px(value.to_f32())
+    }
+}
+
 /// Value of `line-height`.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum LineHeight {
@@ -80,6 +86,12 @@ pub struct LinearGradient {
 pub enum Background {
     Color(Color),
     LinearGradient(LinearGradient),
+}
+
+impl From<Color> for Background {
+    fn from(color: Color) -> Self {
+        Self::Color(color)
+    }
 }
 
 /// Value of `border-style`.
