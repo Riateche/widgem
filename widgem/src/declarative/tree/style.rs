@@ -31,8 +31,6 @@ pub(super) struct RestyleQueue {
     /// Widgets that were created or could have been changed since the last calculation.
     /// Can contain duplicates and widgets that no longer exist.
     candidates: Vec<WidgetId>,
-    /// Whether the stylesheets have changed, so everything must be calculated again.
-    all: bool,
 }
 
 impl RestyleQueue {
@@ -277,8 +275,7 @@ impl Tree {
     ///
     /// The styles of the widgets are not changed until `update_styles` is called.
     pub fn add_style_sheet(&mut self, sheet: Arc<StyleSheet>) {
-        self.style_sheets.add(sheet);
-        self.restyle_queue.all = true;
+        self.system.add_style_sheet(sheet);
     }
 
     /// Brings the styles of all widgets up to date.
@@ -292,7 +289,7 @@ impl Tree {
     /// if the change can affect them. After a stylesheet is added,
     /// all styles are calculated again.
     pub fn update_styles(&mut self) {
-        let sheets_changed = mem::take(&mut self.restyle_queue.all);
+        let sheets_changed = self.system.take_style_sheets_changed();
         let candidates = mem::take(&mut self.restyle_queue.candidates);
         let mut starts: Vec<(usize, WidgetId)> = if sheets_changed {
             vec![(0, self.root)]
@@ -323,7 +320,7 @@ impl Tree {
                     .and_then(|parent| parent.style.as_ref());
                 let Some(restyled) = restyle(
                     &self.nodes,
-                    &self.style_sheets,
+                    self.system.style_sheets(),
                     node,
                     parent_style,
                     force,

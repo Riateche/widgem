@@ -4,6 +4,7 @@
 use {
     crate::declarative::{
         render_context::RenderContext,
+        system::System,
         tree::WidgetId,
         widget::{UpdateFlags, Widget},
     },
@@ -20,28 +21,40 @@ use {
 mod tests;
 
 /// An occurrence of an event, as passed to an event handler.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Event<E> {
+///
+/// It contains the data sent by the emitter of the event and gives access
+/// to the global state of the application.
+#[derive(Debug)]
+pub struct Event<'a, E> {
     data: E,
+    system: &'a mut System,
 }
 
-impl<E> Event<E> {
-    pub fn new(data: E) -> Self {
-        Self { data }
+impl<'a, E> Event<'a, E> {
+    pub(crate) fn new(data: E, system: &'a mut System) -> Self {
+        Self { data, system }
     }
 
+    /// Data sent by the emitter of the event.
     pub fn data(&self) -> &E {
         &self.data
     }
 
+    /// Data sent by the emitter of the event.
     pub fn into_data(self) -> E {
         self.data
     }
+
+    /// Global state of the application.
+    pub fn system(&mut self) -> &mut System {
+        self.system
+    }
 }
 
-type QueuedFn = Box<dyn FnOnce(&mut dyn Widget) + Send>;
+type QueuedFn = Box<dyn FnOnce(&mut dyn Widget, &mut System) + Send>;
 
-/// A pending call of an event handler.
+/// A pending call of an event handler: the data of an emitted event
+/// together with the handler that will receive it.
 pub struct QueuedCall {
     target: WidgetId,
     call: QueuedFn,
@@ -53,13 +66,14 @@ impl QueuedCall {
         self.target
     }
 
-    /// Calls the handler on the target widget.
+    /// Calls the handler on the target widget, passing it an `Event`
+    /// that gives access to `system`.
     ///
     /// Failures are logged and otherwise ignored: an error returned by the handler
     /// is logged as a warning, and if the type of `widget` is not the type the handler
     /// was registered for, an error is logged and the handler is not called.
-    pub fn invoke(self, widget: &mut dyn Widget) {
-        (self.call)(widget);
+    pub fn invoke(self, widget: &mut dyn Widget, system: &mut System) {
+        (self.call)(widget, system);
     }
 }
 
@@ -93,7 +107,11 @@ impl EventQueueSender {
     ///
     /// If the queue is full or its receiving side no longer exists,
     /// a warning is logged and the call is discarded.
-    pub fn push(&self, target: WidgetId, call: impl FnOnce(&mut dyn Widget) + Send + 'static) {
+    pub fn push(
+        &self,
+        target: WidgetId,
+        call: impl FnOnce(&mut dyn Widget, &mut System) + Send + 'static,
+    ) {
         let call = QueuedCall {
             target,
             call: Box::new(call),
@@ -147,7 +165,7 @@ impl Debug for EventQueueReceiver {
     }
 }
 
-type ReceiverFn<E> = dyn Fn(&mut dyn Widget, Event<E>) + Send + Sync;
+type ReceiverFn<E> = dyn Fn(&mut dyn Widget, Event<'_, E>) + Send + Sync;
 
 /// A registered event handler: what to call and on which widget.
 pub struct Receiver<E> {
@@ -159,8 +177,10 @@ pub struct Receiver<E> {
 impl<E: Send + 'static> Receiver<E> {
     fn send(&self, data: E) {
         let call = self.call.clone();
-        self.queue
-            .push(self.target, move |widget| call(widget, Event::new(data)));
+        // Only the data is queued. The event is created when the handler is called.
+        self.queue.push(self.target, move |widget, system| {
+            call(widget, Event::new(data, system))
+        });
     }
 }
 
@@ -197,7 +217,7 @@ impl<E> EventEmitter<E> {
     ///
     /// `ctx` identifies the widget being rendered, which is the one that receives the event.
     /// The handler is normally a method of that widget (`Self::handler`,
-    /// taking `Event<E>` and returning `anyhow::Result<()>`).
+    /// taking `Event<'_, E>` and returning `anyhow::Result<()>`).
     ///
     /// When the event is emitted, a call of the handler on that widget is scheduled.
     /// If the handler returns an error, it is logged as a warning.
@@ -206,7 +226,7 @@ impl<E> EventEmitter<E> {
         E: 'static,
     {
         let id = ctx.target();
-        let call = move |widget: &mut dyn Widget, event: Event<E>| {
+        let call = move |widget: &mut dyn Widget, event: Event<'_, E>| {
             let Some(widget) = widget.downcast_mut::<W>() else {
                 error!(
                     %id,
@@ -294,11 +314,11 @@ impl<E> Debug for EventEmitter<E> {
 ///
 /// It is used as `on_triggered(ctx, Self::forward_triggered())`.
 pub trait Handler<W, E>:
-    Fn(&mut W, Event<E>) -> anyhow::Result<()> + Send + Sync + 'static
+    Fn(&mut W, Event<'_, E>) -> anyhow::Result<()> + Send + Sync + 'static
 {
 }
 
 impl<W, E, F> Handler<W, E> for F where
-    F: Fn(&mut W, Event<E>) -> anyhow::Result<()> + Send + Sync + 'static
+    F: Fn(&mut W, Event<'_, E>) -> anyhow::Result<()> + Send + Sync + 'static
 {
 }

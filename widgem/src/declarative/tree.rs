@@ -11,7 +11,8 @@ use {
         children::Children,
         event::{EventQueueSender, QueuedCall},
         key::{Key, KeyPath, KeyPathSegment},
-        style::{StyleComputer, sheet::StyleSheets},
+        style::StyleComputer,
+        system::System,
         tree::style::RestyleQueue,
         widget::{TypeMismatch, UpdateFlags, Widget, WidgetArc, WidgetBox, WidgetFlags},
         widgets::WidgetVec,
@@ -173,8 +174,8 @@ pub struct Tree {
     next_id: u64,
     /// Receives handler calls for events emitted by the widgets of this tree.
     event_queue: EventQueueSender,
-    /// Stylesheets that apply to the widgets of this tree.
-    style_sheets: StyleSheets,
+    /// Global state of the application, including the stylesheets.
+    system: System,
     /// Widgets whose styles may be out of date.
     restyle_queue: RestyleQueue,
     hooks: Hooks,
@@ -210,7 +211,7 @@ impl Tree {
             root: root_id,
             next_id: 1,
             event_queue,
-            style_sheets: StyleSheets::new(),
+            system: System::new(),
             restyle_queue: RestyleQueue::default(),
             hooks: Hooks::default(),
         };
@@ -242,6 +243,16 @@ impl Tree {
         self.hooks.on_style = Some(Box::new(hook));
     }
 
+    /// Global state of the application.
+    pub fn system(&self) -> &System {
+        &self.system
+    }
+
+    /// Global state of the application.
+    pub fn system_mut(&mut self) -> &mut System {
+        &mut self.system
+    }
+
     /// Calls a pending event handler on its target widget.
     ///
     /// Returns the target. If the target has been removed since the event was emitted,
@@ -255,7 +266,7 @@ impl Tree {
         if let Some(hook) = &mut self.hooks.on_event {
             hook(id);
         }
-        call.invoke(&mut *node.widget);
+        call.invoke(&mut *node.widget, &mut self.system);
         // The handler can change the pseudo-classes of the widget.
         self.restyle_queue.add(id);
         Some(id)

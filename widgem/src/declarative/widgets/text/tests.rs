@@ -52,7 +52,7 @@ fn clone_box() {
 fn mouse_events_are_registered_and_replaced_by_update() {
     let (sender, queue) = event_queue(10);
     let ctx = RenderContext::new(WidgetId::for_tests(1), &sender);
-    let handler = |_: &mut Text, _: Event<MouseInput>| Ok(());
+    let handler = |_: &mut Text, _: Event<'_, MouseInput>| Ok(());
     assert_eq!(
         Text::new("a")
             .mouse_events()

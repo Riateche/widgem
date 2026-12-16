@@ -3,8 +3,10 @@ use {
     crate::declarative::{
         app::App,
         children::Children,
+        event::Event,
         input::{Action, KeyCode, KeyboardInput, MouseButton, MouseInput},
         my_app::MyApp,
+        render_context::RenderContext,
         style::{
             ImageStyle, LayoutStyle, StyleComputer, TextStyle, WindowStyle, values::Background,
         },
@@ -1099,4 +1101,94 @@ fn equal_styles_keep_their_allocations() {
     add_css(&mut app, ".x { padding: 2px }");
     assert!(Arc::ptr_eq(&inherited_before, inherited(&app, "/@")));
     assert_eq!(layout_style(&app, "/@").padding.top, 2.0.lpx());
+}
+
+/// Renders a `Layout` with a `text`. A mouse press on the layout adds `css`
+/// to the application and remembers whether that succeeded.
+#[derive(Debug, Clone, Widget)]
+struct Themer {
+    #[required]
+    css: &'static str,
+    #[hidden]
+    failures: u32,
+    common: WidgetCommon,
+}
+
+impl Themer {
+    fn mouse_input(&mut self, mut event: Event<'_, MouseInput>) -> anyhow::Result<()> {
+        if event.data().action != Action::Down {
+            return Ok(());
+        }
+        if event.system().add_css(self.css).is_err() {
+            self.failures += 1;
+        }
+        Ok(())
+    }
+}
+
+impl Render for Themer {
+    fn render(&self, ctx: &mut RenderContext<'_>) -> anyhow::Result<WidgetArc> {
+        Ok(Layout::new()
+            .on_mouse_input(ctx, Self::mouse_input)
+            .with_child(
+                "text",
+                Text::new(format!("failures={}", self.failures)).arc(),
+            )?
+            .arc())
+    }
+}
+
+fn themer_failures(app: &App) -> u32 {
+    let themer = app.tree().widget(id(app, "/@")).unwrap();
+    themer.downcast_ref::<Themer>().unwrap().failures
+}
+
+#[test]
+fn handler_adds_css_to_the_system_of_the_tree() {
+    let mut app = app(Themer::new("Text { color: #ff0000 }"), "");
+    assert!(app.tree().system().style_sheets().rules().is_empty());
+    mouse(&mut app, "/@@", Action::Down);
+    assert_eq!(app.tree().system().style_sheets().rules().len(), 1);
+    assert_eq!(themer_failures(&app), 0);
+}
+
+#[test]
+fn css_added_by_handler_applies_after_events_are_processed() {
+    let mut app = app(Themer::new("Text { color: #ff0000 }"), "");
+    let log = log_styles(app.tree_mut());
+    assert_ne!(color(&app, "/@@.text"), red());
+
+    mouse(&mut app, "/@@", Action::Up);
+    assert_eq!(restyled(&app, &log), NO_PATHS);
+
+    // A new stylesheet restyles everything.
+    mouse(&mut app, "/@@", Action::Down);
+    assert_eq!(color(&app, "/@@.text"), red());
+    assert_eq!(restyled(&app, &log), paths_sorted(&app));
+}
+
+#[test]
+fn css_added_by_handler_takes_priority_over_older_sheets() {
+    let mut app = app(
+        Themer::new("Text { color: #ff0000 }"),
+        "Text { color: #0000ff }",
+    );
+    assert_eq!(color(&app, "/@@.text"), blue());
+    mouse(&mut app, "/@@", Action::Down);
+    assert_eq!(color(&app, "/@@.text"), red());
+}
+
+#[test]
+fn invalid_css_error_is_returned_to_the_handler() {
+    let mut app = app(
+        Themer::new("Text > { width: 1px }"),
+        "Text { color: #0000ff }",
+    );
+    let log = log_styles(app.tree_mut());
+    mouse(&mut app, "/@@", Action::Down);
+    assert_eq!(themer_failures(&app), 1);
+    assert_eq!(app.tree().system().style_sheets().rules().len(), 1);
+    assert_eq!(color(&app, "/@@.text"), blue());
+    // Only the widgets affected by the handler and the re-render are restyled.
+    assert!(restyled(&app, &log).len() < paths_sorted(&app).len());
 }

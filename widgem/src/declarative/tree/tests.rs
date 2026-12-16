@@ -633,7 +633,7 @@ fn handle_event_calls_handler_on_target() {
     let mut tree = Tree::new(Label::new("a").boxed(), sender.clone());
     let root = tree.root();
     let events = log_events(&mut tree);
-    sender.push(root, |widget| {
+    sender.push(root, |widget, _system| {
         if let Some(label) = widget.downcast_mut::<Label>() {
             label.clicks += 1;
         }
@@ -649,7 +649,7 @@ fn handle_event_discards_call_for_missing_widget() {
     let (sender, queue) = event_queue(10);
     let mut tree = Tree::new(Label::new("a").boxed(), sender.clone());
     let events = log_events(&mut tree);
-    sender.push(WidgetId(99), |_| {});
+    sender.push(WidgetId(99), |_, _| {});
     assert_eq!(tree.handle_event(queue.pop().unwrap()), None);
     assert_eq!(events.take(), []);
 }
@@ -661,7 +661,7 @@ fn on_event_replaces_previous_hook() {
     let root = tree.root();
     let old_events = log_events(&mut tree);
     let events = log_events(&mut tree);
-    sender.push(root, |_| {});
+    sender.push(root, |_, _| {});
     tree.handle_event(queue.pop().unwrap());
     assert_eq!(old_events.take(), []);
     assert_eq!(events.take(), [root]);

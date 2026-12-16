@@ -278,7 +278,7 @@ pub fn expand(input: TokenStream) -> Result<TokenStream> {
 
                     #[doc = #forward_doc]
                     pub fn #forward() -> impl #root::event::Handler<Self, #data_type> {
-                        |this: &mut Self, event: #root::event::Event<#data_type>| {
+                        |this: &mut Self, event: #root::event::Event<'_, #data_type>| {
                             this.#ident.emit(event.into_data());
                             ::core::result::Result::Ok(())
                         }

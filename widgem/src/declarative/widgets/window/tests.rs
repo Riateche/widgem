@@ -105,7 +105,7 @@ fn with_child_rejects_duplicate_key() {
 fn mouse_events_are_registered_and_replaced_by_update() {
     let (sender, queue) = event_queue(10);
     let ctx = RenderContext::new(WidgetId::for_tests(1), &sender);
-    let handler = |_: &mut Window, _: Event<MouseInput>| Ok(());
+    let handler = |_: &mut Window, _: Event<'_, MouseInput>| Ok(());
     assert_eq!(
         Window::new("a")
             .mouse_events()
@@ -158,7 +158,7 @@ fn mouse_events_are_registered_and_replaced_by_update() {
 fn key_events_are_registered_and_replaced_by_update() {
     let (sender, queue) = event_queue(10);
     let ctx = RenderContext::new(WidgetId::for_tests(1), &sender);
-    let handler = |_: &mut Window, _: Event<KeyboardInput>| Ok(());
+    let handler = |_: &mut Window, _: Event<'_, KeyboardInput>| Ok(());
     assert_eq!(
         Window::new("a")
             .key_events()

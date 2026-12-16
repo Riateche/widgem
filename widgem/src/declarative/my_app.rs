@@ -20,7 +20,7 @@ pub struct MyApp {
 }
 
 impl MyApp {
-    fn form_submitted(&mut self, event: Event<String>) -> anyhow::Result<()> {
+    fn form_submitted(&mut self, event: Event<'_, String>) -> anyhow::Result<()> {
         self.submitted_name = Some(event.into_data());
         Ok(())
     }
@@ -69,18 +69,18 @@ impl MyForm {
         self.submit_count
     }
 
-    fn name_edited(&mut self, event: Event<String>) -> anyhow::Result<()> {
+    fn name_edited(&mut self, event: Event<'_, String>) -> anyhow::Result<()> {
         self.name = event.into_data();
         Ok(())
     }
 
-    fn submit_triggered(&mut self, _event: Event<()>) -> anyhow::Result<()> {
+    fn submit_triggered(&mut self, _event: Event<'_, ()>) -> anyhow::Result<()> {
         self.submit_count += 1;
         self.submitted.emit(self.name.clone());
         Ok(())
     }
 
-    fn reset_triggered(&mut self, _event: Event<()>) -> anyhow::Result<()> {
+    fn reset_triggered(&mut self, _event: Event<'_, ()>) -> anyhow::Result<()> {
         self.name.clear();
         self.submit_count = 0;
         Ok(())

@@ -2,6 +2,7 @@ use {
     super::*,
     crate::declarative::{
         key::KeyPath,
+        system::System,
         test_widgets::log_renders,
         tree::Tree,
         widget::{
@@ -64,14 +65,14 @@ impl Counter {
         }
     }
 
-    fn add(&mut self, event: Event<u32>) -> anyhow::Result<()> {
+    fn add(&mut self, event: Event<'_, u32>) -> anyhow::Result<()> {
         self.total += event.into_data();
         self.total_changed.emit(self.total);
         Ok(())
     }
 
     /// Changes `total` and then fails.
-    fn fail(&mut self, event: Event<u32>) -> anyhow::Result<()> {
+    fn fail(&mut self, event: Event<'_, u32>) -> anyhow::Result<()> {
         self.total += 1;
         bail!("cannot handle {}", event.data())
     }
@@ -146,7 +147,7 @@ fn emitter(queue: &EventQueueSender, targets: &[u64]) -> EventEmitter<u32> {
 fn run_one(queue: &EventQueueReceiver, target: WidgetId, widget: &mut dyn Widget) {
     let call = queue.pop().unwrap();
     assert_eq!(call.target(), target);
-    call.invoke(widget);
+    call.invoke(widget, &mut System::new());
 }
 
 /// Invokes all queued calls on `widget`, including the ones added in the process.
@@ -155,22 +156,56 @@ fn run(queue: &EventQueueReceiver, widget: &mut dyn Widget) -> Vec<WidgetId> {
     let mut targets = Vec::new();
     while let Some(call) = queue.pop() {
         targets.push(call.target());
-        call.invoke(widget);
+        call.invoke(widget, &mut System::new());
     }
     targets
 }
 
 #[test]
 fn event_data() {
-    let event = Event::new(5);
+    let mut system = System::new();
+    let event = Event::new(5, &mut system);
     assert_eq!(*event.data(), 5);
-    assert_eq!(event.clone().into_data(), 5);
-    assert_eq!(event, Event::new(5));
+    assert_eq!(event.into_data(), 5);
+}
+
+#[test]
+fn event_gives_access_to_system() {
+    let mut system = System::new();
+    let mut event = Event::new((), &mut system);
+    event.system().add_css("Text { width: 1px }").unwrap();
+    assert!(event.system().add_css("Text > { width: 1px }").is_err());
+    assert_eq!(system.style_sheets().rules().len(), 1);
+}
+
+#[test]
+fn handler_gets_the_system_of_the_caller() {
+    fn add_css(_counter: &mut Counter, mut event: Event<'_, &'static str>) -> anyhow::Result<()> {
+        let css = *event.data();
+        event.system().add_css(css)
+    }
+
+    let (sender, queue) = new_queue();
+    let mut emitter = EventEmitter::new();
+    emitter.add_handler(&RenderContext::new(id(1), &sender), add_css);
+    emitter.emit("Text { width: 1px }");
+    emitter.emit("Image { width: 2px }");
+
+    // The event is created from the queued data and the system that is passed here.
+    let mut counter = Counter::new(0);
+    let mut first = System::new();
+    let mut second = System::new();
+    queue.pop().unwrap().invoke(&mut counter, &mut first);
+    assert_eq!(first.style_sheets().rules().len(), 1);
+    assert_eq!(second.style_sheets().rules().len(), 0);
+    queue.pop().unwrap().invoke(&mut counter, &mut second);
+    assert_eq!(first.style_sheets().rules().len(), 1);
+    assert_eq!(second.style_sheets().rules().len(), 1);
 }
 
 /// Returns a call that adds `value` to `total` of a `Counter`.
-fn add_to_total(value: u32) -> impl FnOnce(&mut dyn Widget) + Send {
-    move |widget| {
+fn add_to_total(value: u32) -> impl FnOnce(&mut dyn Widget, &mut System) + Send {
+    move |widget, _system| {
         if let Some(counter) = widget.downcast_mut::<Counter>() {
             counter.total += value;
         }
@@ -191,11 +226,11 @@ fn queue_is_first_in_first_out() {
     let mut counter = Counter::new(0);
     let call = queue.pop().unwrap();
     assert_eq!(call.target(), id(1));
-    call.invoke(&mut counter);
+    call.invoke(&mut counter, &mut System::new());
     assert_eq!(counter.total, 1);
     let call = queue.pop().unwrap();
     assert_eq!(call.target(), id(2));
-    call.invoke(&mut counter);
+    call.invoke(&mut counter, &mut System::new());
     assert_eq!(counter.total, 11);
     assert!(queue.pop().is_none());
 }
@@ -256,10 +291,10 @@ fn emit_into_full_queue_discards_events() {
 fn sender_clone_adds_to_same_queue() {
     let (sender, queue) = new_queue();
     let clone = sender.clone();
-    sender.push(id(1), |_| {});
-    clone.push(id(2), |_| {});
+    sender.push(id(1), |_, _| {});
+    clone.push(id(2), |_, _| {});
     drop(sender);
-    clone.push(id(3), |_| {});
+    clone.push(id(3), |_, _| {});
     let targets: Vec<_> = std::iter::from_fn(|| queue.pop())
         .map(|call| call.target())
         .collect();
@@ -272,14 +307,14 @@ fn closed_queue_discards_calls_with_warning() {
     let (sender, queue) = new_queue();
     drop(queue);
     assert!(!logs_contain("event queue is closed"));
-    sender.push(id(4), |_| {});
+    sender.push(id(4), |_, _| {});
     assert!(logs_contain("event queue is closed, event discarded id=#4"));
 }
 
 #[test]
 fn queue_debug() {
     let (sender, queue) = new_queue();
-    sender.push(id(1), |_| {});
+    sender.push(id(1), |_, _| {});
     assert_eq!(format!("{queue:?}"), "EventQueueReceiver { len: 1 }");
     assert_eq!(format!("{sender:?}"), "EventQueueSender { .. }");
     let call = queue.pop().unwrap();
@@ -335,7 +370,7 @@ fn widget_of_other_type_is_logged_as_error() {
     let emitter = emitter(&sender, &[7]);
     emitter.emit(5);
     let mut text = Text::new("a");
-    queue.pop().unwrap().invoke(&mut text);
+    queue.pop().unwrap().invoke(&mut text, &mut System::new());
     assert_eq!(text.text(), "a");
 
     logs_assert(|lines: &[&str]| {
@@ -404,7 +439,7 @@ fn closure_handler() {
     let mut emitter = EventEmitter::new();
     emitter.add_handler(
         &RenderContext::new(id(7), &sender),
-        |counter: &mut Counter, event: Event<u32>| {
+        |counter: &mut Counter, event: Event<'_, u32>| {
             counter.total += event.data() * 10;
             Ok(())
         },
@@ -426,14 +461,14 @@ fn handler_can_emit_events() {
 
     let call = queue.pop().unwrap();
     assert_eq!(call.target(), id(7));
-    call.invoke(&mut counter);
+    call.invoke(&mut counter, &mut System::new());
     assert_eq!(counter.total, 5);
 
     // The handler has emitted `total_changed(5)`.
     let call = queue.pop().unwrap();
     assert_eq!(call.target(), id(9));
     counter.total_changed = EventEmitter::new();
-    call.invoke(&mut counter);
+    call.invoke(&mut counter, &mut System::new());
     assert_eq!(counter.total, 10);
     assert!(queue.is_empty());
 }
@@ -563,7 +598,7 @@ fn process(tree: &mut Tree, queue: &EventQueueReceiver) -> Vec<WidgetId> {
     while let Some(call) = queue.pop() {
         let target = call.target();
         targets.push(target);
-        call.invoke(&mut **tree.widget_mut(target).unwrap());
+        call.invoke(&mut **tree.widget_mut(target).unwrap(), &mut System::new());
     }
     targets
 }

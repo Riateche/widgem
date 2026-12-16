@@ -4,6 +4,7 @@ use {
         event::{Event, EventEmitter, event_queue},
         property::Property,
         style::{PseudoClasses, StyleProperties},
+        system::System,
         tree::WidgetId,
         widgets::{Image, Line, Text},
     },
@@ -45,7 +46,7 @@ impl Sample {
         Self::new("title", 1, Mode::Normal, vec!["a".into()])
     }
 
-    fn set_clicks(&mut self, event: Event<u32>) -> anyhow::Result<()> {
+    fn set_clicks(&mut self, event: Event<'_, u32>) -> anyhow::Result<()> {
         self.clicks = event.into_data();
         Ok(())
     }
@@ -280,13 +281,13 @@ fn derived_forward_emits_same_event() {
     let mut sample = Sample::example().on_changed(&ctx, Sample::set_clicks);
 
     let forward = Sample::forward_changed();
-    forward(&mut sample, Event::new(7)).unwrap();
+    forward(&mut sample, Event::new(7, &mut System::new())).unwrap();
     assert_eq!(sample.clicks, 0);
 
     let call = receiver.pop().unwrap();
     assert_eq!(call.target(), WidgetId::for_tests(1));
     let mut target = Sample::example();
-    call.invoke(&mut target);
+    call.invoke(&mut target, &mut System::new());
     assert_eq!(target.clicks, 7);
     assert!(receiver.pop().is_none());
 }

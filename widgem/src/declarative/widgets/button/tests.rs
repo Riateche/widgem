@@ -22,7 +22,7 @@ struct Host {
 }
 
 impl Host {
-    fn button_triggered(&mut self, _event: Event<()>) -> anyhow::Result<()> {
+    fn button_triggered(&mut self, _event: Event<'_, ()>) -> anyhow::Result<()> {
         self.triggered_count += 1;
         Ok(())
     }

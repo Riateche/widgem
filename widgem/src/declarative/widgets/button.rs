@@ -41,7 +41,7 @@ pub struct Button {
 }
 
 impl Button {
-    fn layout_mouse_input(&mut self, event: Event<MouseInput>) -> anyhow::Result<()> {
+    fn layout_mouse_input(&mut self, event: Event<'_, MouseInput>) -> anyhow::Result<()> {
         let input = event.data();
         if input.button == MouseButton::Left {
             match input.action {
@@ -55,7 +55,7 @@ impl Button {
         Ok(())
     }
 
-    fn layout_keyboard_input(&mut self, event: Event<KeyboardInput>) -> anyhow::Result<()> {
+    fn layout_keyboard_input(&mut self, event: Event<'_, KeyboardInput>) -> anyhow::Result<()> {
         let input = event.data();
         if input.key == KeyCode::Space {
             match input.action {

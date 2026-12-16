@@ -259,7 +259,7 @@ pub struct Clicker {
 }
 
 impl Clicker {
-    fn mouse_input(&mut self, event: Event<MouseInput>) -> anyhow::Result<()> {
+    fn mouse_input(&mut self, event: Event<'_, MouseInput>) -> anyhow::Result<()> {
         if event.data().action == Action::Down {
             self.clicks += 1;
             self.clicked.emit(self.clicks);
@@ -267,7 +267,7 @@ impl Clicker {
         Ok(())
     }
 
-    fn keyboard_input(&mut self, event: Event<KeyboardInput>) -> anyhow::Result<()> {
+    fn keyboard_input(&mut self, event: Event<'_, KeyboardInput>) -> anyhow::Result<()> {
         let KeyboardInput { key, action } = event.into_data();
         if action == Action::Down {
             match key {
@@ -313,12 +313,12 @@ pub struct Panel {
 }
 
 impl Panel {
-    fn clicker_clicked(&mut self, event: Event<u32>) -> anyhow::Result<()> {
+    fn clicker_clicked(&mut self, event: Event<'_, u32>) -> anyhow::Result<()> {
         self.clicker_clicks = event.into_data();
         Ok(())
     }
 
-    fn keyboard_input(&mut self, event: Event<KeyboardInput>) -> anyhow::Result<()> {
+    fn keyboard_input(&mut self, event: Event<'_, KeyboardInput>) -> anyhow::Result<()> {
         if event.data().action == Action::Down {
             self.clicker_hidden = !self.clicker_hidden;
         }

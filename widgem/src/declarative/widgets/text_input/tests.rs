@@ -32,7 +32,7 @@ impl Host {
         }
     }
 
-    fn name_edited(&mut self, event: Event<String>) -> anyhow::Result<()> {
+    fn name_edited(&mut self, event: Event<'_, String>) -> anyhow::Result<()> {
         let value = event.into_data();
         self.edits.push(value.clone());
         if !self.read_only {

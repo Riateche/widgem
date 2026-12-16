@@ -31,7 +31,7 @@ pub struct TextInput {
 }
 
 impl TextInput {
-    fn layout_keyboard_input(&mut self, event: Event<KeyboardInput>) -> anyhow::Result<()> {
+    fn layout_keyboard_input(&mut self, event: Event<'_, KeyboardInput>) -> anyhow::Result<()> {
         let input = event.data();
         if input.action != Action::Down {
             return Ok(());
