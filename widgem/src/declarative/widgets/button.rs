@@ -3,7 +3,8 @@ use crate::declarative::{
     input::{Action, KeyCode, KeyboardInput, MouseButton, MouseInput},
     property::Property,
     render_context::RenderContext,
-    widget::{Render, Widget, WidgetArc},
+    style::StyleProperties,
+    widget::{Render, Widget, WidgetArc, WidgetCommon},
     widgets::{Direction, Image, Layout, Text},
 };
 
@@ -14,7 +15,8 @@ mod tests;
 ///
 /// Renders a `Layout` with the children `icon` (an `Image`, if the icon is set)
 /// and `text` (a `Text`). Emits `triggered` when the left mouse button is pressed
-/// over the button or the Space key is pressed.
+/// over the button or the Space key is pressed. While the mouse button or the key
+/// is held down, the button has the `:active` pseudo-class.
 #[derive(Debug, Clone, Widget)]
 pub struct Button {
     #[required]
@@ -31,21 +33,38 @@ pub struct Button {
     visible: Property<bool>,
     /// Emitted when the button is pressed.
     triggered: EventEmitter<()>,
+    style: StyleProperties,
+    #[hidden]
+    #[pseudoclass(active)]
+    is_active: bool,
+    common: WidgetCommon,
 }
 
 impl Button {
     fn layout_mouse_input(&mut self, event: Event<MouseInput>) -> anyhow::Result<()> {
         let input = event.data();
-        if input.button == MouseButton::Left && input.action == Action::Down {
-            self.triggered.emit(());
+        if input.button == MouseButton::Left {
+            match input.action {
+                Action::Down => {
+                    self.is_active = true;
+                    self.triggered.emit(());
+                }
+                Action::Up => self.is_active = false,
+            }
         }
         Ok(())
     }
 
     fn layout_keyboard_input(&mut self, event: Event<KeyboardInput>) -> anyhow::Result<()> {
         let input = event.data();
-        if input.key == KeyCode::Space && input.action == Action::Down {
-            self.triggered.emit(());
+        if input.key == KeyCode::Space {
+            match input.action {
+                Action::Down => {
+                    self.is_active = true;
+                    self.triggered.emit(());
+                }
+                Action::Up => self.is_active = false,
+            }
         }
         Ok(())
     }

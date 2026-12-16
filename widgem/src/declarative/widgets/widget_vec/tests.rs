@@ -109,3 +109,16 @@ fn update_reports_modification() {
     assert!(!widget_vec.update(&new).unwrap());
     assert!(widget_vec.update(&WidgetVec::new()).unwrap());
 }
+
+#[test]
+fn enabled_state_is_updated_without_modification() {
+    let mut widget = WidgetVec::new();
+    assert!(widget.common().is_enabled());
+    assert_eq!(
+        widget.update(&WidgetVec::new().with_enabled(false)),
+        Ok(false)
+    );
+    assert!(!widget.common().is_enabled());
+    assert_eq!(widget.update(&WidgetVec::new()), Ok(false));
+    assert!(widget.common().is_enabled());
+}

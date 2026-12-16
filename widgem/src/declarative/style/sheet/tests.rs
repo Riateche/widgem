@@ -2,7 +2,7 @@ use {
     super::*,
     crate::declarative::style::{
         declaration::{Property, Value},
-        selector::{Element, StateFlags},
+        selector::{Element, PseudoClasses},
         values::Length,
     },
     tracing_test::traced_test,
@@ -28,8 +28,8 @@ impl Element for Root {
         false
     }
 
-    fn states(&self) -> StateFlags {
-        StateFlags::empty()
+    fn pseudoclasses(&self) -> PseudoClasses {
+        PseudoClasses::empty()
     }
 
     fn parent(&self) -> Option<Self> {

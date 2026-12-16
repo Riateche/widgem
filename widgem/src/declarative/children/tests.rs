@@ -131,7 +131,7 @@ fn debug() {
     children.add("a", Text::new("second").arc()).unwrap();
     assert_eq!(
         format!("{children:?}"),
-        r#"{"a": Text { text: "second", mouse_events: [] }, "b": Text { text: "first", mouse_events: [] }}"#
+        r#"{"a": Text { text: "second", mouse_events: [], style: StyleProperties, common: WidgetCommon }, "b": Text { text: "first", mouse_events: [], style: StyleProperties, common: WidgetCommon }}"#
     );
 }
 

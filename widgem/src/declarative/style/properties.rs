@@ -1,0 +1,107 @@
+//! Style-related data of a widget.
+
+use std::{
+    borrow::Cow,
+    fmt::{self, Debug},
+};
+
+#[cfg(test)]
+mod tests;
+
+/// CSS classes and inline style of a widget.
+///
+/// Widgets that can be styled store this in a field, return it from
+/// `Widget::style_properties` and get the `with_class` and `with_style` builder methods
+/// from `style_properties_methods!`. `#[derive(Widget)]` does the last two
+/// for a field of this type.
+///
+/// The content can be set but cannot be read by the widget. A change of the content
+/// affects the calculated style of the widget and its descendants, but it doesn't cause
+/// the widget to be rendered again, so the output of `render` must not depend on it.
+#[derive(Clone, Default)]
+pub struct StyleProperties {
+    classes: Vec<Cow<'static, str>>,
+    /// Inline CSS declarations. Empty if not set.
+    inline: String,
+}
+
+impl StyleProperties {
+    /// Adds a CSS class.
+    pub fn add_class(&mut self, class: impl Into<Cow<'static, str>>) {
+        let class = class.into();
+        if !self.classes.contains(&class) {
+            self.classes.push(class);
+        }
+    }
+
+    /// Adds CSS declarations (`name: value; name: value`) that apply to this widget,
+    /// like the `style` attribute in HTML. They take priority over previously added
+    /// declarations and over stylesheets.
+    pub fn add_style(&mut self, css: &str) {
+        if !self.inline.is_empty() {
+            self.inline.push(';');
+        }
+        self.inline.push_str(css);
+    }
+
+    /// Replaces the classes and the inline style with the ones from `new`.
+    ///
+    /// To be called from `Widget::update`. This does not make the widget modified.
+    pub fn update(&mut self, new: &Self) {
+        self.classes.clone_from(&new.classes);
+        self.inline.clone_from(&new.inline);
+    }
+
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "will be used when styles are calculated")
+    )]
+    pub(crate) fn has_class(&self, class: &str) -> bool {
+        self.classes.iter().any(|item| item == class)
+    }
+
+    /// Returns the inline CSS declarations. Empty if not set.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "will be used when styles are calculated")
+    )]
+    pub(crate) fn inline(&self) -> &str {
+        &self.inline
+    }
+}
+
+/// Doesn't show the content: it's not available to the widget.
+impl Debug for StyleProperties {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("StyleProperties")
+    }
+}
+
+/// Defines the builder methods that set the style of a widget.
+///
+/// Must be used inside an `impl` block of a widget.
+/// The argument is the name of the widget's field of type `StyleProperties`.
+#[doc(hidden)]
+#[macro_export]
+macro_rules! style_properties_methods {
+    ($field:ident) => {
+        /// Adds a CSS class.
+        pub fn with_class(
+            mut self,
+            class: impl ::core::convert::Into<::std::borrow::Cow<'static, str>>,
+        ) -> Self {
+            self.$field.add_class(class);
+            self
+        }
+
+        /// Adds CSS declarations (`name: value; name: value`) that apply to this widget,
+        /// like the `style` attribute in HTML. They take priority over previously added
+        /// declarations and over stylesheets.
+        pub fn with_style(mut self, css: impl ::core::convert::AsRef<str>) -> Self {
+            self.$field.add_style(css.as_ref());
+            self
+        }
+    };
+}
+#[doc(hidden)]
+pub use style_properties_methods;

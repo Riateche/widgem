@@ -1,6 +1,7 @@
 use crate::declarative::{
     input::MouseEvents,
-    widget::{Render, Widget},
+    style::StyleProperties,
+    widget::{Render, Widget, WidgetCommon},
 };
 
 #[cfg(test)]
@@ -13,4 +14,6 @@ pub struct Text {
     #[required]
     text: String,
     mouse_events: MouseEvents,
+    style: StyleProperties,
+    common: WidgetCommon,
 }

@@ -5,10 +5,11 @@ use {
         children::Children,
         input::{KeyEvents, MouseEvents},
         render_context::RenderContext,
+        style::{PseudoClasses, StyleProperties},
     },
     bitflags::bitflags,
     std::{
-        any::Any,
+        any::{Any, type_name},
         error::Error,
         fmt::{self, Debug, Display},
         ops::{Deref, DerefMut},
@@ -35,6 +36,60 @@ bitflags! {
     }
 }
 
+/// Data that every widget has. A widget stores it in a field and returns it
+/// from `Widget::common` and `Widget::common_mut`. `#[derive(Widget)]` does the latter
+/// for a field of this type.
+///
+/// The content can be set but cannot be read by the widget. A change of the content
+/// doesn't cause the widget to be rendered again, so the output of `render`
+/// must not depend on it.
+#[derive(Clone)]
+pub struct WidgetCommon {
+    is_enabled: bool,
+}
+
+impl WidgetCommon {
+    /// Sets whether the widget is enabled. See `Widget::with_enabled`.
+    pub fn set_enabled(&mut self, enabled: bool) {
+        self.is_enabled = enabled;
+    }
+
+    /// Replaces the content with the content of `new`.
+    ///
+    /// To be called from `Widget::update`. This does not make the widget modified.
+    pub fn update(&mut self, new: &Self) {
+        self.is_enabled = new.is_enabled;
+    }
+
+    /// Returns `false` if the widget has been explicitly disabled.
+    ///
+    /// `true` doesn't mean that the widget is currently enabled:
+    /// that also depends on its ancestors.
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "will be used when the enabled state is calculated"
+        )
+    )]
+    pub(crate) fn is_enabled(&self) -> bool {
+        self.is_enabled
+    }
+}
+
+impl Default for WidgetCommon {
+    fn default() -> Self {
+        Self { is_enabled: true }
+    }
+}
+
+/// Doesn't show the content: it's not available to the widget.
+impl Debug for WidgetCommon {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("WidgetCommon")
+    }
+}
+
 /// The hand-written part of a widget: the function that produces its content.
 ///
 /// This is a supertrait of `Widget`, so `render` can be called on any widget.
@@ -57,6 +112,8 @@ pub trait Render {
 /// Such *rendered* values are immutable and shared (see `WidgetArc`). They are used
 /// to create or update *persistent* widgets of the same type (see `WidgetBox`),
 /// which keep their state and can be changed in response to events.
+///
+/// Every widget has a field of type `WidgetCommon`.
 ///
 /// A widget type implements `Render` by hand. `Widget` itself is normally implemented
 /// with `#[derive(Widget)]`, which also generates `new`, getters, `with_<property>`,
@@ -115,6 +172,50 @@ pub trait Widget: Render + Any + Debug + Send + Sync {
         None
     }
 
+    /// Returns the name that identifies this type of widget in CSS selectors:
+    /// the name of the type without the module path and generic arguments.
+    ///
+    /// The result may only depend on the type of the widget.
+    fn tag(&self) -> &'static str {
+        type_tag(type_name::<Self>())
+    }
+
+    /// Returns the classes and inline style of this widget.
+    ///
+    /// Only widgets that can be styled return `Some`.
+    fn style_properties(&self) -> Option<&StyleProperties> {
+        None
+    }
+
+    /// Returns the pseudo-classes that this widget currently has according to its own state,
+    /// e.g. `:active` for a button that is held down.
+    ///
+    /// Pseudo-classes that are determined by the system (`:hover`, `:focus`, `:disabled`)
+    /// must not be returned.
+    fn pseudoclasses(&self) -> PseudoClasses {
+        PseudoClasses::empty()
+    }
+
+    /// Returns the data that every widget has.
+    fn common(&self) -> &WidgetCommon;
+
+    /// Returns the data that every widget has.
+    fn common_mut(&mut self) -> &mut WidgetCommon;
+
+    /// Sets whether the widget is enabled. A widget is enabled by default.
+    ///
+    /// `false` explicitly disables the widget. A disabled widget and all its descendants
+    /// do not handle input events and are displayed with
+    /// the `:disabled` pseudo-class. `true` means that the widget is not explicitly
+    /// disabled: it's still disabled if any of its ancestors is.
+    fn with_enabled(mut self, enabled: bool) -> Self
+    where
+        Self: Sized,
+    {
+        self.common_mut().set_enabled(enabled);
+        self
+    }
+
     /// Erases the type of the widget, producing a persistent, mutable widget.
     fn boxed(self) -> WidgetBox
     where
@@ -148,6 +249,15 @@ impl dyn Widget {
         let any: &mut dyn Any = self;
         any.downcast_mut()
     }
+}
+
+/// Returns the last segment of the path of a type, without generic arguments.
+fn type_tag(type_name: &'static str) -> &'static str {
+    let without_arguments = type_name.split('<').next().unwrap_or(type_name);
+    without_arguments
+        .rsplit("::")
+        .next()
+        .unwrap_or(without_arguments)
 }
 
 /// Sets `current` to `new` if they differ. Returns `true` if `current` was modified.

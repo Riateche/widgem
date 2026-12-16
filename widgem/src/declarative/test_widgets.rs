@@ -7,7 +7,7 @@ use {
         property::Property,
         render_context::RenderContext,
         tree::{Tree, WidgetId},
-        widget::{Render, TypeMismatch, Widget, WidgetArc, WidgetBox, update_field},
+        widget::{Render, TypeMismatch, Widget, WidgetArc, WidgetBox, WidgetCommon, update_field},
         widgets::{Layout, Text},
     },
     anyhow::bail,
@@ -67,11 +67,15 @@ pub fn new_tree(root: WidgetBox) -> Tree {
 #[derive(Debug, Clone)]
 pub struct Proxy {
     pub content: WidgetArc,
+    pub common: WidgetCommon,
 }
 
 impl Proxy {
     pub fn new(content: WidgetArc) -> Self {
-        Self { content }
+        Self {
+            content,
+            common: WidgetCommon::default(),
+        }
     }
 }
 
@@ -83,7 +87,8 @@ impl Render for Proxy {
 
 impl Widget for Proxy {
     fn update(&mut self, new: &dyn Widget) -> Result<bool, TypeMismatch> {
-        let Self { content } = new.downcast_ref::<Self>().ok_or(TypeMismatch)?;
+        let Self { content, common } = new.downcast_ref::<Self>().ok_or(TypeMismatch)?;
+        self.common.update(common);
         if self.content.ptr_eq(content) {
             return Ok(false);
         }
@@ -93,6 +98,14 @@ impl Widget for Proxy {
 
     fn clone_box(&self) -> WidgetBox {
         self.clone().boxed()
+    }
+
+    fn common(&self) -> &WidgetCommon {
+        &self.common
+    }
+
+    fn common_mut(&mut self) -> &mut WidgetCommon {
+        &mut self.common
     }
 }
 
@@ -106,6 +119,7 @@ pub struct Label {
     /// Internal state: not controlled by the creator of the widget.
     #[hidden]
     pub clicks: u32,
+    common: WidgetCommon,
 }
 
 impl Render for Label {
@@ -126,6 +140,7 @@ impl Render for Label {
 pub struct Nest {
     #[required]
     pub depth: usize,
+    common: WidgetCommon,
 }
 
 impl Render for Nest {
@@ -141,7 +156,9 @@ impl Render for Nest {
 
 /// A widget whose `render` fails because it adds two children with the same key.
 #[derive(Debug, Clone, Widget)]
-pub struct Broken;
+pub struct Broken {
+    common: WidgetCommon,
+}
 
 impl Render for Broken {
     fn render(&self, _ctx: &mut RenderContext<'_>) -> anyhow::Result<WidgetArc> {
@@ -153,10 +170,11 @@ impl Render for Broken {
 }
 
 /// Renders a `Text` showing `text`, or fails if `fail` is set.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone)]
 pub struct Flaky {
     pub text: String,
     pub fail: bool,
+    pub common: WidgetCommon,
 }
 
 impl Flaky {
@@ -164,6 +182,7 @@ impl Flaky {
         Self {
             text: text.into(),
             fail: false,
+            common: WidgetCommon::default(),
         }
     }
 
@@ -172,6 +191,7 @@ impl Flaky {
         Self {
             text: text.into(),
             fail: true,
+            common: WidgetCommon::default(),
         }
     }
 }
@@ -187,12 +207,21 @@ impl Render for Flaky {
 
 impl Widget for Flaky {
     fn update(&mut self, new: &dyn Widget) -> Result<bool, TypeMismatch> {
-        let new = new.downcast_ref::<Self>().ok_or(TypeMismatch)?;
-        Ok(update_field(self, new))
+        let Self { text, fail, common } = new.downcast_ref::<Self>().ok_or(TypeMismatch)?;
+        self.common.update(common);
+        Ok(update_field(&mut self.text, text) | update_field(&mut self.fail, fail))
     }
 
     fn clone_box(&self) -> WidgetBox {
         self.clone().boxed()
+    }
+
+    fn common(&self) -> &WidgetCommon {
+        &self.common
+    }
+
+    fn common_mut(&mut self) -> &mut WidgetCommon {
+        &mut self.common
     }
 }
 
@@ -211,6 +240,7 @@ pub struct Clicker {
     pub clicks: u32,
     #[hidden]
     pub typed: String,
+    common: WidgetCommon,
 }
 
 impl Clicker {
@@ -264,6 +294,7 @@ pub struct Panel {
     pub clicker_hidden: bool,
     #[hidden]
     pub fail: bool,
+    common: WidgetCommon,
 }
 
 impl Panel {

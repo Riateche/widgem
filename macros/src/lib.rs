@@ -35,7 +35,7 @@ pub fn test(_attr: TokenStream, item: TokenStream) -> TokenStream {
 /// property getters and setters, event methods and the implementation of the `Widget` trait
 /// (`flags`, `update` and `clone_box`).
 ///
-/// The type must be a struct with named fields or a unit struct. It must implement
+/// The type must be a struct with named fields. It must implement
 /// `Debug`, `Clone` and `Render` (`Render::render` is the part of a widget
 /// that is always written by hand).
 ///
@@ -68,9 +68,18 @@ pub fn test(_attr: TokenStream, item: TokenStream) -> TokenStream {
 /// - **Keyboard events**: a field of type `KeyEvents`. The widget gets the builder methods
 ///   of `key_events_methods!` (`on_keyboard_input`), and `Widget::key_events`
 ///   returns the field. `update` replaces the handlers.
+/// - **Style**: a field of type `StyleProperties`. The widget gets the builder methods
+///   of `style_properties_methods!` (`with_class`, `with_style`), and `Widget::style_properties`
+///   returns the field. `update` replaces the classes and the inline style;
+///   this doesn't make the widget modified.
+/// - **Common data**: a field of type `WidgetCommon`. Every widget must have exactly one.
+///   `Widget::common` and `Widget::common_mut` return the field. `update` replaces it;
+///   this doesn't make the widget modified.
 /// - **Hidden state**: a field marked with `#[hidden]`.
 ///   It is initialized with `Default::default()` and gets no methods.
-///   `update` retains it.
+///   `update` retains it. A hidden field of type `bool` can also be marked with
+///   `#[pseudoclass(active)]`: `Widget::pseudoclasses` then reports the `:active`
+///   pseudo-class while the field is `true`.
 ///
 /// Any other field is an error: it must be marked with `#[required]` or `#[hidden]`.
 ///
@@ -108,7 +117,9 @@ pub fn test(_attr: TokenStream, item: TokenStream) -> TokenStream {
 ///     visible: Property<bool>,
 ///     triggered: EventEmitter<()>,
 ///     #[hidden]
-///     pressed: bool,
+///     #[pseudoclass(active)]
+///     is_active: bool,
+///     common: WidgetCommon,
 /// }
 ///
 /// impl Render for Button {
@@ -117,7 +128,7 @@ pub fn test(_attr: TokenStream, item: TokenStream) -> TokenStream {
 ///     }
 /// }
 /// ```
-#[proc_macro_derive(Widget, attributes(flags, required, hidden, property))]
+#[proc_macro_derive(Widget, attributes(flags, required, hidden, property, pseudoclass))]
 pub fn derive_widget(input: TokenStream) -> TokenStream {
     widget::expand(input.into())
         .unwrap_or_else(Error::into_compile_error)
@@ -139,6 +150,7 @@ pub fn derive_widget(input: TokenStream) -> TokenStream {
 /// pub struct Spacer {
 ///     #[required]
 ///     size: u32,
+///     common: WidgetCommon,
 /// }
 /// ```
 #[proc_macro_derive(Render, attributes(flags))]

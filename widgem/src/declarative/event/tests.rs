@@ -4,7 +4,7 @@ use {
         key::KeyPath,
         test_widgets::log_renders,
         tree::Tree,
-        widget::{Render, TypeMismatch, WidgetArc, WidgetBox, update_field},
+        widget::{Render, TypeMismatch, WidgetArc, WidgetBox, WidgetCommon, update_field},
         widgets::Text,
     },
     anyhow::bail,
@@ -16,12 +16,14 @@ use {
 #[flags(atomic)]
 struct Source {
     triggered: EventEmitter<u32>,
+    common: WidgetCommon,
 }
 
 /// Renders a `Source` and forwards its `triggered` event to its own `triggered` event.
 #[derive(Debug, Clone, Default, Widget)]
 struct Relay {
     triggered: EventEmitter<u32>,
+    common: WidgetCommon,
 }
 
 impl Render for Relay {
@@ -41,6 +43,7 @@ struct Counter {
     use_relay: bool,
     total: u32,
     total_changed: EventEmitter<u32>,
+    common: WidgetCommon,
 }
 
 impl Counter {
@@ -97,16 +100,26 @@ impl Widget for Counter {
             use_relay,
             total: _,
             total_changed,
+            common,
         } = new.downcast_ref::<Self>().ok_or(TypeMismatch)?;
         let mut modified = false;
         modified |= update_field(&mut self.handlers, handlers);
         modified |= update_field(&mut self.use_relay, use_relay);
         self.total_changed.update(total_changed);
+        self.common.update(common);
         Ok(modified)
     }
 
     fn clone_box(&self) -> WidgetBox {
         self.clone().boxed()
+    }
+
+    fn common(&self) -> &WidgetCommon {
+        &self.common
+    }
+
+    fn common_mut(&mut self) -> &mut WidgetCommon {
+        &mut self.common
     }
 }
 
@@ -428,6 +441,7 @@ fn handler_can_emit_events() {
 fn relay(queue: &EventQueueSender, targets: &[u64]) -> (Relay, EventEmitter<u32>) {
     let relay = Relay {
         triggered: emitter(queue, targets),
+        common: WidgetCommon::default(),
     };
     let mut inner = EventEmitter::new();
     inner.add_handler(

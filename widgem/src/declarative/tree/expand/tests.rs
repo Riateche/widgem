@@ -140,11 +140,11 @@ fn persistent_containers_keep_their_children() {
     // The persistent `Layout` still contains the children it was rendered with,
     // and each of them also has a separate persistent widget.
     let expected = [
-        r#"/ Proxy { content: Layout { direction: Unspecified(Column), padding: Specified(10), children: {"a": Text { text: "A", mouse_events: [] }, "b": Label { text: "B", highlighted: Unspecified(false), clicks: 0 }}, mouse_events: [], key_events: [] } }"#,
-        r#"/@ Layout { direction: Unspecified(Column), padding: Specified(10), children: {"a": Text { text: "A", mouse_events: [] }, "b": Label { text: "B", highlighted: Unspecified(false), clicks: 0 }}, mouse_events: [], key_events: [] }"#,
-        r#"/@.a Text { text: "A", mouse_events: [] }"#,
-        r#"/@.b Label { text: "B", highlighted: Unspecified(false), clicks: 0 }"#,
-        r#"/@.b@ Text { text: "B clicks=0 highlighted=false", mouse_events: [] }"#,
+        r#"/ Proxy { content: Layout { direction: Unspecified(Column), padding: Specified(10), children: {"a": Text { text: "A", mouse_events: [], style: StyleProperties, common: WidgetCommon }, "b": Label { text: "B", highlighted: Unspecified(false), clicks: 0, common: WidgetCommon }}, mouse_events: [], key_events: [], style: StyleProperties, common: WidgetCommon }, common: WidgetCommon }"#,
+        r#"/@ Layout { direction: Unspecified(Column), padding: Specified(10), children: {"a": Text { text: "A", mouse_events: [], style: StyleProperties, common: WidgetCommon }, "b": Label { text: "B", highlighted: Unspecified(false), clicks: 0, common: WidgetCommon }}, mouse_events: [], key_events: [], style: StyleProperties, common: WidgetCommon }"#,
+        r#"/@.a Text { text: "A", mouse_events: [], style: StyleProperties, common: WidgetCommon }"#,
+        r#"/@.b Label { text: "B", highlighted: Unspecified(false), clicks: 0, common: WidgetCommon }"#,
+        r#"/@.b@ Text { text: "B clicks=0 highlighted=false", mouse_events: [], style: StyleProperties, common: WidgetCommon }"#,
     ];
     assert_eq!(tree.dump().lines().collect::<Vec<_>>(), expected);
 }
@@ -549,7 +549,7 @@ fn render_error_of_start_widget_is_tolerated() {
 
 #[test]
 fn duplicate_child_key_in_render_is_a_render_error() {
-    let tree = build(Proxy::new(layout(vec![("bad", Broken.arc())]).arc()));
+    let tree = build(Proxy::new(layout(vec![("bad", Broken::new().arc())]).arc()));
     assert_eq!(shape(&tree), ["/ Proxy", "/@ Layout", "/@.bad Broken"]);
 }
 
@@ -559,7 +559,7 @@ fn render_error_is_logged_as_warning() {
     let _tree = build(Proxy::new(
         layout(vec![
             ("flaky", Flaky::failing("v1").arc()),
-            ("broken", Broken.arc()),
+            ("broken", Broken::new().arc()),
         ])
         .arc(),
     ));

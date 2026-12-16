@@ -3,6 +3,7 @@ use {
     crate::declarative::{
         event::{Event, EventEmitter, event_queue},
         property::Property,
+        style::{PseudoClasses, StyleProperties},
         tree::WidgetId,
         widgets::{Image, Line, Text},
     },
@@ -36,6 +37,7 @@ struct Sample {
     changed: EventEmitter<u32>,
     #[hidden]
     clicks: u32,
+    common: WidgetCommon,
 }
 
 impl Sample {
@@ -60,6 +62,7 @@ impl Render for Sample {
 struct Optional {
     #[property(default = true)]
     visible: Property<bool>,
+    common: WidgetCommon,
 }
 
 impl Render for Optional {
@@ -74,6 +77,7 @@ impl Render for Optional {
 struct Leaf {
     #[required]
     size: u32,
+    common: WidgetCommon,
 }
 
 #[test]
@@ -99,8 +103,10 @@ fn derived_render_of_atomic_widget_fails() {
 #[test]
 fn flags_are_empty_by_default() {
     /// A widget with a hand-written `Widget` that does not override `flags`.
-    #[derive(Debug, Clone)]
-    struct Manual;
+    #[derive(Debug, Clone, Default)]
+    struct Manual {
+        common: WidgetCommon,
+    }
 
     impl Render for Manual {
         fn render(&self, _ctx: &mut RenderContext<'_>) -> anyhow::Result<WidgetArc> {
@@ -117,9 +123,17 @@ fn flags_are_empty_by_default() {
         fn clone_box(&self) -> WidgetBox {
             self.clone().boxed()
         }
+
+        fn common(&self) -> &WidgetCommon {
+            &self.common
+        }
+
+        fn common_mut(&mut self) -> &mut WidgetCommon {
+            &mut self.common
+        }
     }
 
-    assert_eq!(Manual.flags(), WidgetFlags::empty());
+    assert_eq!(Manual::default().flags(), WidgetFlags::empty());
     assert_eq!(Text::new("a").flags(), WidgetFlags::atomic);
 }
 
@@ -410,4 +424,223 @@ fn update_field_reports_modification() {
     assert!(update_field(&mut value, &String::from("b")));
     assert_eq!(value, "b");
     assert!(!update_field(&mut value, &String::from("b")));
+}
+
+// Style.
+
+/// A widget that can be styled.
+#[derive(Debug, Clone, Widget)]
+struct Styled {
+    #[required]
+    title: String,
+    style: StyleProperties,
+    common: WidgetCommon,
+}
+
+impl Render for Styled {
+    fn render(&self, _ctx: &mut RenderContext<'_>) -> anyhow::Result<WidgetArc> {
+        Ok(Text::new(&self.title).arc())
+    }
+}
+
+/// A widget with a generic argument.
+#[derive(Debug, Clone, Widget)]
+struct Generic<T: Debug + Clone + Default + Send + Sync + 'static> {
+    #[hidden]
+    value: T,
+    common: WidgetCommon,
+}
+
+impl<T: Debug + Clone + Default + Send + Sync + 'static> Render for Generic<T> {
+    fn render(&self, _ctx: &mut RenderContext<'_>) -> anyhow::Result<WidgetArc> {
+        Ok(Text::new(format!("{:?}", self.value)).arc())
+    }
+}
+
+#[test]
+fn tag_is_type_name_without_module_path() {
+    assert_eq!(Sample::example().tag(), "Sample");
+    assert_eq!(Text::new("text").tag(), "Text");
+    assert_eq!(Image::new("a.png").tag(), "Image");
+}
+
+#[test]
+fn tag_of_type_erased_widget() {
+    let boxed: WidgetBox = Sample::example().boxed();
+    assert_eq!(boxed.tag(), "Sample");
+    let arc: WidgetArc = Text::new("text").arc();
+    assert_eq!(arc.tag(), "Text");
+    let widget: &dyn Widget = &*arc;
+    assert_eq!(widget.tag(), "Text");
+}
+
+#[test]
+fn tag_does_not_include_generic_arguments() {
+    assert_eq!(Generic::<u32>::new().tag(), "Generic");
+    assert_eq!(Generic::<Vec<String>>::new().tag(), "Generic");
+    assert_eq!(Generic::<Option<Mode>>::new().boxed().tag(), "Generic");
+}
+
+#[test]
+fn type_tag_takes_last_path_segment() {
+    assert_eq!(type_tag("Button"), "Button");
+    assert_eq!(type_tag("a::b::Button"), "Button");
+    assert_eq!(type_tag("a::List<b::Item>"), "List");
+    assert_eq!(type_tag("a::Map<b::Key, c::Value<d::Inner>>"), "Map");
+    assert_eq!(type_tag("List<b::Item>"), "List");
+}
+
+#[test]
+fn style_properties_are_absent_by_default() {
+    assert!(Sample::example().style_properties().is_none());
+    assert!(Line::new().style_properties().is_none());
+}
+
+#[test]
+fn derived_style_properties_and_builders() {
+    let plain = Styled::new("title");
+    let properties = plain.style_properties().unwrap();
+    assert!(!properties.has_class("big"));
+    assert_eq!(properties.inline(), "");
+
+    let styled = Styled::new("title")
+        .with_class("big")
+        .with_class(String::from("red"))
+        .with_style("width: 1px")
+        .with_style(String::from("height: 2px"));
+    let properties = styled.style_properties().unwrap();
+    assert!(properties.has_class("big"));
+    assert!(properties.has_class("red"));
+    assert_eq!(properties.inline(), "width: 1px;height: 2px");
+
+    let boxed = styled.boxed();
+    assert!(boxed.style_properties().unwrap().has_class("big"));
+}
+
+/// A widget with a pseudo-class controlled by its state.
+#[derive(Debug, Clone, Widget)]
+struct Pressable {
+    #[hidden]
+    #[pseudoclass(active)]
+    is_pressed: bool,
+    common: WidgetCommon,
+}
+
+impl Render for Pressable {
+    fn render(&self, _ctx: &mut RenderContext<'_>) -> anyhow::Result<WidgetArc> {
+        Ok(Text::new("pressable").arc())
+    }
+}
+
+#[test]
+fn pseudoclasses_are_empty_by_default() {
+    assert_eq!(Sample::example().pseudoclasses(), PseudoClasses::empty());
+    assert_eq!(Styled::new("title").pseudoclasses(), PseudoClasses::empty());
+    assert_eq!(
+        Text::new("text").arc().pseudoclasses(),
+        PseudoClasses::empty()
+    );
+}
+
+#[test]
+fn derived_pseudoclasses_follow_the_field() {
+    let mut widget = Pressable::new();
+    assert_eq!(widget.pseudoclasses(), PseudoClasses::empty());
+    widget.is_pressed = true;
+    assert_eq!(widget.pseudoclasses(), PseudoClasses::ACTIVE);
+    assert_eq!(
+        widget.clone().boxed().pseudoclasses(),
+        PseudoClasses::ACTIVE
+    );
+
+    // The field is internal state: an update from a rendered widget retains it.
+    assert_eq!(widget.update(&Pressable::new()), Ok(false));
+    assert_eq!(widget.pseudoclasses(), PseudoClasses::ACTIVE);
+    widget.is_pressed = false;
+    assert_eq!(widget.pseudoclasses(), PseudoClasses::empty());
+}
+
+// Common data.
+
+#[test]
+fn widget_is_enabled_by_default() {
+    assert!(WidgetCommon::default().is_enabled());
+    assert!(Sample::example().common().is_enabled());
+    assert!(Text::new("text").common().is_enabled());
+    assert!(Line::new().arc().common().is_enabled());
+}
+
+#[test]
+fn with_enabled_sets_the_explicit_state() {
+    let disabled = Styled::new("title").with_enabled(false);
+    assert!(!disabled.common().is_enabled());
+    assert!(disabled.with_enabled(true).common().is_enabled());
+
+    let boxed = Text::new("text").with_enabled(false).boxed();
+    assert!(!boxed.common().is_enabled());
+    let arc = Sample::example().with_enabled(false).arc();
+    assert!(!arc.common().is_enabled());
+}
+
+#[test]
+fn common_mut_changes_a_persistent_widget() {
+    let mut boxed = Styled::new("title").boxed();
+    boxed.common_mut().set_enabled(false);
+    assert!(!boxed.common().is_enabled());
+    boxed.common_mut().set_enabled(true);
+    assert!(boxed.common().is_enabled());
+}
+
+#[test]
+fn derived_update_replaces_common_data_without_modification() {
+    let mut widget = Styled::new("title");
+    assert_eq!(
+        widget.update(&Styled::new("title").with_enabled(false)),
+        Ok(false)
+    );
+    assert!(!widget.common().is_enabled());
+    assert_eq!(widget.update(&Styled::new("title")), Ok(false));
+    assert!(widget.common().is_enabled());
+    assert_eq!(
+        widget.update(&Styled::new("other").with_enabled(false)),
+        Ok(true)
+    );
+    assert!(!widget.common().is_enabled());
+}
+
+#[test]
+fn common_data_is_not_shown_in_debug() {
+    let mut common = WidgetCommon::default();
+    assert_eq!(format!("{common:?}"), "WidgetCommon");
+    common.set_enabled(false);
+    assert_eq!(format!("{common:?}"), "WidgetCommon");
+    assert_eq!(format!("{common:#?}"), "WidgetCommon");
+}
+
+#[test]
+fn derived_update_replaces_style_without_modification() {
+    let mut widget = Styled::new("title").with_class("old");
+
+    let new = Styled::new("title")
+        .with_class("new")
+        .with_style("width: 1px");
+    assert_eq!(widget.update(&new), Ok(false));
+    let properties = widget.style_properties().unwrap();
+    assert!(!properties.has_class("old"));
+    assert!(properties.has_class("new"));
+    assert_eq!(properties.inline(), "width: 1px");
+
+    assert_eq!(widget.update(&Styled::new("other")), Ok(true));
+    assert!(!widget.style_properties().unwrap().has_class("new"));
+}
+
+#[test]
+fn style_properties_are_not_shown_in_debug() {
+    let widget = Styled::new("title")
+        .with_class("big")
+        .with_style("width: 1px");
+    assert_eq!(
+        format!("{widget:?}"),
+        r#"Styled { title: "title", style: StyleProperties, common: WidgetCommon }"#
+    );
 }

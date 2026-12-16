@@ -2,7 +2,10 @@ use crate::declarative::{
     children::Children,
     input::{KeyEvents, MouseEvents, key_events_methods, mouse_events_methods},
     key::Key,
-    widget::{Render, TypeMismatch, Widget, WidgetArc, WidgetBox, WidgetFlags, update_field},
+    style::{StyleProperties, style_properties_methods},
+    widget::{
+        Render, TypeMismatch, Widget, WidgetArc, WidgetBox, WidgetCommon, WidgetFlags, update_field,
+    },
 };
 
 #[cfg(test)]
@@ -16,6 +19,8 @@ pub struct Window {
     children: Children,
     mouse_events: MouseEvents,
     key_events: KeyEvents,
+    style: StyleProperties,
+    common: WidgetCommon,
 }
 
 impl Window {
@@ -25,6 +30,8 @@ impl Window {
             children: Children::new(),
             mouse_events: MouseEvents::default(),
             key_events: KeyEvents::default(),
+            style: StyleProperties::default(),
+            common: WidgetCommon::default(),
         }
     }
 
@@ -40,6 +47,7 @@ impl Window {
 
     mouse_events_methods!(mouse_events);
     key_events_methods!(key_events);
+    style_properties_methods!(style);
 }
 
 impl Widget for Window {
@@ -53,12 +61,16 @@ impl Widget for Window {
             children,
             mouse_events,
             key_events,
+            style,
+            common,
         } = new.downcast_ref::<Self>().ok_or(TypeMismatch)?;
         let mut modified = false;
         modified |= update_field(&mut self.title, title);
         modified |= self.children.update(children);
         self.mouse_events.update(mouse_events);
         self.key_events.update(key_events);
+        self.style.update(style);
+        self.common.update(common);
         Ok(modified)
     }
 
@@ -76,5 +88,17 @@ impl Widget for Window {
 
     fn key_events(&self) -> Option<&KeyEvents> {
         Some(&self.key_events)
+    }
+
+    fn style_properties(&self) -> Option<&StyleProperties> {
+        Some(&self.style)
+    }
+
+    fn common(&self) -> &WidgetCommon {
+        &self.common
+    }
+
+    fn common_mut(&mut self) -> &mut WidgetCommon {
+        &mut self.common
     }
 }

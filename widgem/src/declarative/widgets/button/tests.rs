@@ -4,9 +4,10 @@ use {
         app::App,
         event::event_queue,
         key::{Key, KeyPath},
+        style::PseudoClasses,
         test_widgets::{log_events, log_renders, render_standalone},
         tree::WidgetId,
-        widget::{TypeMismatch, WidgetBox, WidgetFlags, update_field},
+        widget::{TypeMismatch, WidgetBox, WidgetCommon, WidgetFlags, update_field},
     },
 };
 
@@ -17,6 +18,7 @@ struct Host {
     wrapped: bool,
     ignore_button: bool,
     triggered_count: u32,
+    common: WidgetCommon,
 }
 
 impl Host {
@@ -47,15 +49,25 @@ impl Widget for Host {
             wrapped,
             ignore_button,
             triggered_count: _,
+            common,
         } = new.downcast_ref::<Self>().ok_or(TypeMismatch)?;
         let mut modified = false;
         modified |= update_field(&mut self.wrapped, wrapped);
         modified |= update_field(&mut self.ignore_button, ignore_button);
+        self.common.update(common);
         Ok(modified)
     }
 
     fn clone_box(&self) -> WidgetBox {
         self.clone().boxed()
+    }
+
+    fn common(&self) -> &WidgetCommon {
+        &self.common
+    }
+
+    fn common_mut(&mut self) -> &mut WidgetCommon {
+        &mut self.common
     }
 }
 
@@ -63,6 +75,7 @@ impl Widget for Host {
 #[derive(Debug, Clone, Default, Widget)]
 struct Wrapper {
     triggered: EventEmitter<()>,
+    common: WidgetCommon,
 }
 
 impl Render for Wrapper {
@@ -252,16 +265,16 @@ fn tree_shape() {
     assert_eq!(
         app.tree().dump(),
         concat!(
-            "/ Host { wrapped: false, ignore_button: false, triggered_count: 0 }\n",
+            "/ Host { wrapped: false, ignore_button: false, triggered_count: 0, common: WidgetCommon }\n",
             "/@ Button { text: \"OK\", icon: Specified(Some(\"ok.png\")), ",
             "auto_repeat: Unspecified(false), visible: Unspecified(true), ",
-            "triggered: EventEmitter { receivers: 1 } }\n",
+            "triggered: EventEmitter { receivers: 1 }, style: StyleProperties, is_active: false, common: WidgetCommon }\n",
             "/@@ Layout { direction: Specified(Row), padding: Unspecified(0), children: {",
-            "\"icon\": Image { source: \"ok.png\", mouse_events: [] }, ",
-            "\"text\": Text { text: \"OK\", mouse_events: [] }}, ",
-            "mouse_events: [mouse_input], key_events: [keyboard_input] }\n",
-            "/@@.icon Image { source: \"ok.png\", mouse_events: [] }\n",
-            "/@@.text Text { text: \"OK\", mouse_events: [] }\n",
+            "\"icon\": Image { source: \"ok.png\", mouse_events: [], style: StyleProperties, common: WidgetCommon }, ",
+            "\"text\": Text { text: \"OK\", mouse_events: [], style: StyleProperties, common: WidgetCommon }}, ",
+            "mouse_events: [mouse_input], key_events: [keyboard_input], style: StyleProperties, common: WidgetCommon }\n",
+            "/@@.icon Image { source: \"ok.png\", mouse_events: [], style: StyleProperties, common: WidgetCommon }\n",
+            "/@@.text Text { text: \"OK\", mouse_events: [], style: StyleProperties, common: WidgetCommon }\n",
         )
     );
 }
@@ -389,4 +402,78 @@ fn wrapper_forwards_triggered() {
         .unwrap();
     assert_eq!(events.take(), [button, wrapper, host]);
     assert_eq!(triggered_count(&app), 2);
+}
+
+// Style.
+
+fn is_button_active(app: &App) -> bool {
+    app.tree()
+        .widget_at::<Button>(&path("/@"))
+        .unwrap()
+        .pseudoclasses()
+        .contains(PseudoClasses::ACTIVE)
+}
+
+#[test]
+fn style_builders() {
+    let button = Button::new("OK")
+        .with_class("primary")
+        .with_style("color: #ff0000");
+    let properties = button.style_properties().unwrap();
+    assert!(properties.has_class("primary"));
+    assert_eq!(properties.inline(), "color: #ff0000");
+    assert_eq!(button.tag(), "Button");
+}
+
+#[test]
+fn is_active_while_left_mouse_button_is_held() {
+    let mut app = App::new(Host::default()).unwrap();
+    assert!(!is_button_active(&app));
+    app.mouse_input(&path("/@@"), mouse(MouseButton::Left, Action::Down))
+        .unwrap();
+    assert!(is_button_active(&app));
+    app.mouse_input(&path("/@@"), mouse(MouseButton::Left, Action::Up))
+        .unwrap();
+    assert!(!is_button_active(&app));
+    assert_eq!(triggered_count(&app), 1);
+}
+
+#[test]
+fn is_active_while_space_key_is_held() {
+    let mut app = App::new(Host::default()).unwrap();
+    app.keyboard_input(&path("/@@"), key(KeyCode::Space, Action::Down))
+        .unwrap();
+    assert!(is_button_active(&app));
+    app.keyboard_input(&path("/@@"), key(KeyCode::Space, Action::Up))
+        .unwrap();
+    assert!(!is_button_active(&app));
+    assert_eq!(triggered_count(&app), 1);
+}
+
+#[test]
+fn other_input_does_not_change_active_state() {
+    let mut app = App::new(Host::default()).unwrap();
+    app.mouse_input(&path("/@@"), mouse(MouseButton::Right, Action::Down))
+        .unwrap();
+    app.keyboard_input(&path("/@@"), key(KeyCode::Enter, Action::Down))
+        .unwrap();
+    assert!(!is_button_active(&app));
+
+    app.mouse_input(&path("/@@"), mouse(MouseButton::Left, Action::Down))
+        .unwrap();
+    app.mouse_input(&path("/@@"), mouse(MouseButton::Right, Action::Up))
+        .unwrap();
+    app.keyboard_input(&path("/@@"), key(KeyCode::Enter, Action::Up))
+        .unwrap();
+    assert!(is_button_active(&app));
+}
+
+#[test]
+fn active_state_survives_rendering_of_parent() {
+    let mut app = App::new(Host::default()).unwrap();
+    // Triggering the button makes the host handle the event and render the button again.
+    app.mouse_input(&path("/@@"), mouse(MouseButton::Left, Action::Down))
+        .unwrap();
+    assert_eq!(triggered_count(&app), 1);
+    assert!(is_button_active(&app));
 }

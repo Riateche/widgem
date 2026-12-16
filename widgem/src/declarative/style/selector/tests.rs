@@ -27,7 +27,7 @@ fn selector(css: &str) -> Selector {
 struct Item {
     tag: &'static str,
     classes: &'static [&'static str],
-    states: StateFlags,
+    pseudo_classes: PseudoClasses,
 }
 
 /// An element in a chain of elements. The first item is the root.
@@ -45,8 +45,8 @@ impl Element for Chain<'_> {
         self.items.last().unwrap().classes.contains(&class)
     }
 
-    fn states(&self) -> StateFlags {
-        self.items.last().unwrap().states
+    fn pseudoclasses(&self) -> PseudoClasses {
+        self.items.last().unwrap().pseudo_classes
     }
 
     fn parent(&self) -> Option<Self> {
@@ -63,7 +63,7 @@ fn tag(tag: &'static str) -> Item {
     Item {
         tag,
         classes: &[],
-        states: StateFlags::empty(),
+        pseudo_classes: PseudoClasses::empty(),
     }
 }
 
@@ -71,15 +71,15 @@ fn with_classes(tag: &'static str, classes: &'static [&'static str]) -> Item {
     Item {
         tag,
         classes,
-        states: StateFlags::empty(),
+        pseudo_classes: PseudoClasses::empty(),
     }
 }
 
-fn with_states(tag: &'static str, states: StateFlags) -> Item {
+fn with_states(tag: &'static str, pseudo_classes: PseudoClasses) -> Item {
     Item {
         tag,
         classes: &[],
-        states,
+        pseudo_classes,
     }
 }
 
@@ -138,8 +138,8 @@ fn root() {
 
 #[test]
 fn states() {
-    let hovered = with_states("Button", StateFlags::HOVER);
-    let hovered_active = with_states("Button", StateFlags::HOVER | StateFlags::ACTIVE);
+    let hovered = with_states("Button", PseudoClasses::HOVER);
+    let hovered_active = with_states("Button", PseudoClasses::HOVER | PseudoClasses::ACTIVE);
     assert!(matches("Button:hover", &[hovered]));
     assert!(matches("Button:hover", &[hovered_active]));
     assert!(!matches("Button:hover", &[tag("Button")]));
@@ -147,15 +147,35 @@ fn states() {
     assert!(!matches(":hover:active", &[hovered]));
     assert!(matches(
         ":focus",
-        &[with_states("TextInput", StateFlags::FOCUS)]
+        &[with_states("TextInput", PseudoClasses::FOCUS)]
     ));
     assert!(!matches(":focus", &[hovered]));
     assert!(matches(
         ":disabled",
-        &[with_states("Button", StateFlags::DISABLED)]
+        &[with_states("Button", PseudoClasses::DISABLED)]
     ));
     assert!(!matches(":disabled", &[hovered]));
     assert!(matches("Button", &[hovered]));
+}
+
+#[test]
+fn enabled_is_the_opposite_of_disabled() {
+    let disabled = with_states("Button", PseudoClasses::DISABLED | PseudoClasses::HOVER);
+    let hovered = with_states("Button", PseudoClasses::HOVER);
+    assert!(matches(":enabled", &[tag("Button")]));
+    assert!(matches("Button:enabled:hover", &[hovered]));
+    assert!(!matches(":enabled", &[disabled]));
+    assert!(!matches("Button:enabled:hover", &[disabled]));
+    assert!(matches(":disabled:hover", &[disabled]));
+    // Nothing is both enabled and disabled.
+    assert!(!matches(":enabled:disabled", &[disabled]));
+    assert!(!matches(":enabled:disabled", &[hovered]));
+    // The condition applies to the element it is written on.
+    assert!(matches(
+        "Layout:enabled > Button",
+        &[tag("Layout"), disabled]
+    ));
+    assert!(!matches("Button:enabled > Text", &[disabled, tag("Text")]));
 }
 
 #[test]
@@ -189,7 +209,7 @@ fn child() {
 
 #[test]
 fn ancestor_classes_and_states() {
-    let active = with_states("Button", StateFlags::ACTIVE);
+    let active = with_states("Button", PseudoClasses::ACTIVE);
     assert!(matches("Button:active > Layout", &[active, tag("Layout")]));
     assert!(!matches(
         "Button:active > Layout",
@@ -311,7 +331,7 @@ fn selection() {
 
     let nested = selector("Window .dark > TextInput:focus::selection");
     assert!(nested.is_selection());
-    let focused = with_states("TextInput", StateFlags::FOCUS);
+    let focused = with_states("TextInput", PseudoClasses::FOCUS);
     assert!(nested.matches(&Chain {
         items: &[tag("Window"), with_classes("Layout", &["dark"]), focused]
     }));
@@ -392,7 +412,7 @@ fn unsupported_selectors_are_ignored() {
         "Button[disabled]",
         "Button:not(.a)",
         "Button:is(.a, .b)",
-        "Button:enabled",
+        "Button:checked",
         "Button:focus-within",
         "Button:unknown",
         "Button::before",

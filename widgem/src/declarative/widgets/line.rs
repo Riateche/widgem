@@ -1,7 +1,7 @@
 use crate::declarative::{
     input::MouseEvents,
     property::Property,
-    widget::{Render, Widget},
+    widget::{Render, Widget, WidgetCommon},
 };
 
 #[cfg(test)]
@@ -21,4 +21,5 @@ pub struct Line {
     #[property(copy)]
     orientation: Property<Orientation>,
     mouse_events: MouseEvents,
+    common: WidgetCommon,
 }

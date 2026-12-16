@@ -38,14 +38,14 @@ fn new_with_atomic_root() {
     let app = App::new(Text::new("only")).unwrap();
     assert_eq!(
         app.tree().dump(),
-        "/ Text { text: \"only\", mouse_events: [] }\n"
+        "/ Text { text: \"only\", mouse_events: [], style: StyleProperties, common: WidgetCommon }\n"
     );
 }
 
 #[test]
 fn new_tolerates_render_error() {
     // The root renders fine; the widget it renders fails and gets no successor.
-    let app = App::new(Proxy::new(Broken.arc())).unwrap();
+    let app = App::new(Proxy::new(Broken::new().arc())).unwrap();
     assert_eq!(app.tree().len(), 2);
 }
 

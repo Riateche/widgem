@@ -3,7 +3,7 @@
 use crate::declarative::{
     event::{Event, EventEmitter},
     render_context::RenderContext,
-    widget::{Render, Widget, WidgetArc},
+    widget::{Render, Widget, WidgetArc, WidgetCommon},
     widgets::{Button, Layout, Text, TextInput, Window},
 };
 
@@ -16,6 +16,7 @@ mod tests;
 pub struct MyApp {
     #[hidden]
     submitted_name: Option<String>,
+    common: WidgetCommon,
 }
 
 impl MyApp {
@@ -56,6 +57,7 @@ pub struct MyForm {
     submit_count: u32,
     /// Emitted with the name when the form is submitted.
     submitted: EventEmitter<String>,
+    common: WidgetCommon,
 }
 
 impl MyForm {

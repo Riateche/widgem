@@ -9,9 +9,20 @@
 //! A [stylesheet](sheet::StyleSheet) is a list of rules: [selectors](selector::Selector)
 //! with declarations. [`StyleSheets`](sheet::StyleSheets) combines all stylesheets that are
 //! in effect and substitutes variables, which can only be defined in `:root` rules.
+//!
+//! Selectors are matched against widgets. A widget is identified by its
+//! [tag](crate::declarative::widget::Widget::tag) (the name of its type), its classes,
+//! which are stored in [`StyleProperties`] together with the inline style,
+//! and its [pseudo-classes](PseudoClasses).
 
 mod convert;
 pub mod declaration;
+pub mod properties;
 pub mod selector;
 pub mod sheet;
 pub mod values;
+
+pub use {
+    properties::{StyleProperties, style_properties_methods},
+    selector::PseudoClasses,
+};

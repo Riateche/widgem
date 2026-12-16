@@ -7,7 +7,7 @@ use {
         key::{Key, KeyPath},
         test_widgets::{log_events, log_renders, render_standalone},
         tree::WidgetId,
-        widget::{TypeMismatch, WidgetBox, WidgetFlags, update_field},
+        widget::{TypeMismatch, WidgetBox, WidgetCommon, WidgetFlags, update_field},
     },
 };
 
@@ -20,6 +20,7 @@ struct Host {
     read_only: bool,
     name: String,
     edits: Vec<String>,
+    common: WidgetCommon,
 }
 
 impl Host {
@@ -58,15 +59,25 @@ impl Widget for Host {
             read_only,
             name: _,
             edits: _,
+            common,
         } = new.downcast_ref::<Self>().ok_or(TypeMismatch)?;
         let mut modified = false;
         modified |= update_field(&mut self.controlled, controlled);
         modified |= update_field(&mut self.read_only, read_only);
+        self.common.update(common);
         Ok(modified)
     }
 
     fn clone_box(&self) -> WidgetBox {
         self.clone().boxed()
+    }
+
+    fn common(&self) -> &WidgetCommon {
+        &self.common
+    }
+
+    fn common_mut(&mut self) -> &mut WidgetCommon {
+        &mut self.common
     }
 }
 

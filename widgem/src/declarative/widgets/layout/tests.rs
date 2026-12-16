@@ -281,3 +281,41 @@ fn update_reports_new_children_as_modification() {
     assert!(layout.update(&Layout::new()).unwrap());
     assert!(!layout.update(&Layout::new()).unwrap());
 }
+
+#[test]
+fn style_builders_and_update() {
+    let plain = Layout::new();
+    let properties = plain.style_properties().unwrap();
+    assert!(!properties.has_class("dark"));
+    assert_eq!(properties.inline(), "");
+
+    let mut widget = Layout::new()
+        .with_class("dark")
+        .with_style("color: #ffffff");
+    let properties = widget.style_properties().unwrap();
+    assert!(properties.has_class("dark"));
+    assert_eq!(properties.inline(), "color: #ffffff");
+
+    // A change of style doesn't make the widget modified.
+    let new = Layout::new().with_class("light");
+    assert_eq!(widget.update(&new), Ok(false));
+    let properties = widget.style_properties().unwrap();
+    assert!(!properties.has_class("dark"));
+    assert!(properties.has_class("light"));
+    assert_eq!(properties.inline(), "");
+}
+
+#[test]
+fn tag() {
+    assert_eq!(Layout::new().tag(), "Layout");
+}
+
+#[test]
+fn enabled_state_is_updated_without_modification() {
+    let mut widget = Layout::new();
+    assert!(widget.common().is_enabled());
+    assert_eq!(widget.update(&Layout::new().with_enabled(false)), Ok(false));
+    assert!(!widget.common().is_enabled());
+    assert_eq!(widget.update(&Layout::new()), Ok(false));
+    assert!(widget.common().is_enabled());
+}

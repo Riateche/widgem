@@ -44,7 +44,20 @@ const WIDGET_TRAITS: &[WidgetTrait] = &[
         accessor: "key_events",
         methods_macro: "key_events_methods",
     },
+    WidgetTrait {
+        type_name: "StyleProperties",
+        module: "style",
+        accessor: "style_properties",
+        methods_macro: "style_properties_methods",
+    },
 ];
+
+/// Type of the field that every widget must have.
+const COMMON_TYPE: &str = "WidgetCommon";
+
+/// Pseudo-classes that a widget can report with `#[pseudoclass(..)]`.
+/// The other ones are determined by the system.
+const WIDGET_PSEUDOCLASSES: &[&str] = &["active"];
 
 /// Role of a field of a widget struct.
 enum FieldKind {
@@ -57,12 +70,17 @@ enum FieldKind {
         default: Option<Expr>,
         copy: bool,
     },
-    Hidden,
+    Hidden {
+        /// Pseudo-class that the widget has while the field is `true`.
+        pseudoclass: Option<Ident>,
+    },
     Event {
         /// `E` in `EventEmitter<E>`.
         data_type: Type,
     },
     Trait(&'static WidgetTrait),
+    /// The field of type `WidgetCommon`.
+    Common,
 }
 
 struct WidgetField {
@@ -100,7 +118,12 @@ pub fn expand(input: TokenStream) -> Result<TokenStream> {
                 .iter()
                 .map(parse_field)
                 .collect::<Result<Vec<_>>>()?,
-            Fields::Unit => Vec::new(),
+            Fields::Unit => {
+                return Err(Error::new_spanned(
+                    &input.ident,
+                    format!("a widget must have a field of type `{COMMON_TYPE}`"),
+                ));
+            }
             Fields::Unnamed(_) => {
                 return Err(Error::new_spanned(
                     &input.ident,
@@ -129,6 +152,8 @@ pub fn expand(input: TokenStream) -> Result<TokenStream> {
     let mut update_other = Vec::new();
     let mut widget_methods = Vec::new();
     let mut used_traits = Vec::new();
+    let mut pseudoclasses = Vec::new();
+    let mut has_common = false;
 
     for field in &fields {
         let WidgetField {
@@ -222,9 +247,15 @@ pub fn expand(input: TokenStream) -> Result<TokenStream> {
                     self.#ident.reconcile(::core::clone::Clone::clone(#new_value))
                 });
             }
-            FieldKind::Hidden => {
+            FieldKind::Hidden { pseudoclass } => {
                 new_fields.push(quote! { #ident: ::core::default::Default::default() });
                 update_patterns.push(quote! { #ident: _ });
+                if let Some(pseudoclass) = pseudoclass {
+                    let constant = format_ident!("{}", pseudoclass.to_string().to_uppercase());
+                    pseudoclasses.push(quote! {
+                        result.set(#root::style::PseudoClasses::#constant, self.#ident);
+                    });
+                }
             }
             FieldKind::Event { data_type } => {
                 new_fields.push(quote! { #ident: #root::event::EventEmitter::new() });
@@ -278,7 +309,44 @@ pub fn expand(input: TokenStream) -> Result<TokenStream> {
                 update_patterns.push(quote! { #ident: #new_value });
                 update_other.push(quote! { self.#ident.update(#new_value); });
             }
+            FieldKind::Common => {
+                if has_common {
+                    return Err(Error::new_spanned(
+                        ident,
+                        format!("a widget cannot have more than one `{COMMON_TYPE}` field"),
+                    ));
+                }
+                has_common = true;
+                new_fields.push(quote! { #ident: ::core::default::Default::default() });
+                widget_methods.push(quote! {
+                    fn common(&self) -> &#root::widget::WidgetCommon {
+                        &self.#ident
+                    }
+
+                    fn common_mut(&mut self) -> &mut #root::widget::WidgetCommon {
+                        &mut self.#ident
+                    }
+                });
+                update_patterns.push(quote! { #ident: #new_value });
+                update_other.push(quote! { self.#ident.update(#new_value); });
+            }
         }
+    }
+
+    if !has_common {
+        return Err(Error::new_spanned(
+            &input.ident,
+            format!("a widget must have a field of type `{COMMON_TYPE}`"),
+        ));
+    }
+    if !pseudoclasses.is_empty() {
+        widget_methods.push(quote! {
+            fn pseudoclasses(&self) -> #root::style::PseudoClasses {
+                let mut result = #root::style::PseudoClasses::empty();
+                #(#pseudoclasses)*
+                result
+            }
+        });
     }
 
     let new_doc = format!("Creates a new `{name}`.");
@@ -389,6 +457,7 @@ fn parse_field(field: &Field) -> Result<WidgetField> {
     let mut required = None;
     let mut hidden = false;
     let mut property = None;
+    let mut pseudoclass = None;
     let mut docs = Vec::new();
     for attr in &field.attrs {
         let path = attr.path();
@@ -417,6 +486,26 @@ fn parse_field(field: &Field) -> Result<WidgetField> {
                 return Err(Error::new_spanned(attr, "duplicate `#[property]`"));
             }
             property = Some((attr, parse_property_args(attr)?));
+        } else if path.is_ident("pseudoclass") {
+            if pseudoclass.is_some() {
+                return Err(Error::new_spanned(attr, "duplicate `#[pseudoclass]`"));
+            }
+            let name: Ident = attr.parse_args()?;
+            if !WIDGET_PSEUDOCLASSES.iter().any(|item| name == item) {
+                return Err(Error::new_spanned(
+                    &name,
+                    "unknown pseudo-class: a widget can only report `active`",
+                ));
+            }
+            pseudoclass = Some((attr, name));
+        }
+    }
+    if let Some((attr, _)) = &pseudoclass {
+        if !hidden || !is_named(&field.ty, "bool") {
+            return Err(Error::new_spanned(
+                attr,
+                "`#[pseudoclass]` can only be used on a `#[hidden]` field of type `bool`",
+            ));
         }
     }
 
@@ -425,6 +514,7 @@ fn parse_field(field: &Field) -> Result<WidgetField> {
     let widget_trait = WIDGET_TRAITS
         .iter()
         .find(|widget_trait| is_named(&field.ty, widget_trait.type_name));
+    let is_common = is_named(&field.ty, COMMON_TYPE);
     let kind = if hidden {
         if required.is_some() {
             return Err(Error::new_spanned(
@@ -438,7 +528,9 @@ fn parse_field(field: &Field) -> Result<WidgetField> {
                 "`#[property]` cannot be used on a `#[hidden]` field",
             ));
         }
-        FieldKind::Hidden
+        FieldKind::Hidden {
+            pseudoclass: pseudoclass.map(|(_, name)| name),
+        }
     } else if let Some(args) = required {
         if value_type.is_some() {
             return Err(Error::new_spanned(
@@ -459,6 +551,12 @@ fn parse_field(field: &Field) -> Result<WidgetField> {
                     "a `{}` field cannot be `#[required]`",
                     widget_trait.type_name
                 ),
+            ));
+        }
+        if is_common {
+            return Err(Error::new_spanned(
+                &field.ty,
+                format!("a `{COMMON_TYPE}` field cannot be `#[required]`"),
             ));
         }
         if let Some((attr, _)) = property {
@@ -490,13 +588,15 @@ fn parse_field(field: &Field) -> Result<WidgetField> {
             }
         } else if let Some(widget_trait) = widget_trait {
             FieldKind::Trait(widget_trait)
+        } else if is_common {
+            FieldKind::Common
         } else {
             return Err(Error::new_spanned(
                 &ident,
                 "cannot determine the kind of the field: \
                  annotate it with `#[required]` or `#[hidden]`, \
-                 or use `Property<T>`, `EventEmitter<E>`, `MouseEvents` \
-                 or `KeyEvents` as its type",
+                 or use `Property<T>`, `EventEmitter<E>`, `MouseEvents`, \
+                 `KeyEvents`, `StyleProperties` or `WidgetCommon` as its type",
             ));
         }
     };

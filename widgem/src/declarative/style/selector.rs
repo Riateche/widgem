@@ -4,7 +4,8 @@ use {
     anyhow::{Result, bail},
     bitflags::bitflags,
     lightningcss::selector::{
-        Combinator as CssCombinator, Component, PseudoClass, PseudoElement, Selector as CssSelector,
+        Combinator as CssCombinator, Component, PseudoClass as CssPseudoClass, PseudoElement,
+        Selector as CssSelector,
     },
 };
 
@@ -12,9 +13,12 @@ use {
 mod tests;
 
 bitflags! {
-    /// Dynamic states of an element that can be used in selectors as pseudo-classes.
+    /// Pseudo-classes: dynamic states of an element that can be used in selectors.
+    ///
+    /// `:active` is reported by the widget (see `Widget::pseudoclasses`).
+    /// The other ones are determined by the system.
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
-    pub struct StateFlags: u8 {
+    pub struct PseudoClasses: u8 {
         /// `:hover`
         const HOVER = 1;
         /// `:focus`
@@ -31,7 +35,7 @@ pub trait Element: Sized {
     /// Name that is matched by the tag name selector.
     fn tag(&self) -> &str;
     fn has_class(&self, class: &str) -> bool;
-    fn states(&self) -> StateFlags;
+    fn pseudoclasses(&self) -> PseudoClasses;
     /// Returns `None` for the root element.
     fn parent(&self) -> Option<Self>;
 }
@@ -41,7 +45,10 @@ pub trait Element: Sized {
 struct Compound {
     tag: Option<String>,
     classes: Vec<String>,
-    states: StateFlags,
+    /// Pseudo-classes that the element must have.
+    pseudoclasses: PseudoClasses,
+    /// Pseudo-classes that the element must not have (`:enabled` excludes `:disabled`).
+    excluded: PseudoClasses,
     /// `:root`
     root: bool,
 }
@@ -56,7 +63,8 @@ impl Compound {
         if !self.classes.iter().all(|class| element.has_class(class)) {
             return false;
         }
-        if !element.states().contains(self.states) {
+        let pseudoclasses = element.pseudoclasses();
+        if !pseudoclasses.contains(self.pseudoclasses) || pseudoclasses.intersects(self.excluded) {
             return false;
         }
         if self.root && element.parent().is_some() {
@@ -78,7 +86,7 @@ enum Combinator {
 /// A single selector (one item of a selector list).
 ///
 /// Supported syntax: tag name, `*`, `.class`, `:root`, `:hover`, `:focus`, `:active`,
-/// `:disabled`, `:min`, `::selection`, descendant combinator and child combinator (`>`).
+/// `:enabled`, `:disabled`, `:min`, `::selection`, descendant combinator and child combinator (`>`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Selector {
     /// Conditions on the element itself.
@@ -224,11 +232,12 @@ impl Part {
             Component::Class(class) => self.compound.classes.push(class.0.to_string()),
             Component::Root => self.compound.root = true,
             Component::NonTSPseudoClass(class) => match class {
-                PseudoClass::Hover => self.compound.states |= StateFlags::HOVER,
-                PseudoClass::Focus => self.compound.states |= StateFlags::FOCUS,
-                PseudoClass::Active => self.compound.states |= StateFlags::ACTIVE,
-                PseudoClass::Disabled => self.compound.states |= StateFlags::DISABLED,
-                PseudoClass::Custom { name } => {
+                CssPseudoClass::Hover => self.compound.pseudoclasses |= PseudoClasses::HOVER,
+                CssPseudoClass::Focus => self.compound.pseudoclasses |= PseudoClasses::FOCUS,
+                CssPseudoClass::Active => self.compound.pseudoclasses |= PseudoClasses::ACTIVE,
+                CssPseudoClass::Disabled => self.compound.pseudoclasses |= PseudoClasses::DISABLED,
+                CssPseudoClass::Enabled => self.compound.excluded |= PseudoClasses::DISABLED,
+                CssPseudoClass::Custom { name } => {
                     if name.as_ref() == "min" {
                         self.is_min = true;
                     } else {

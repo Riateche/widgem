@@ -1,7 +1,7 @@
 use crate::declarative::{
     children::Children,
     key::Key,
-    widget::{Render, TypeMismatch, Widget, WidgetArc, WidgetBox, WidgetFlags},
+    widget::{Render, TypeMismatch, Widget, WidgetArc, WidgetBox, WidgetCommon, WidgetFlags},
 };
 
 #[cfg(test)]
@@ -13,6 +13,7 @@ mod tests;
 #[flags(atomic)]
 pub struct WidgetVec {
     children: Children,
+    common: WidgetCommon,
 }
 
 impl WidgetVec {
@@ -33,7 +34,8 @@ impl Widget for WidgetVec {
     }
 
     fn update(&mut self, new: &dyn Widget) -> Result<bool, TypeMismatch> {
-        let Self { children } = new.downcast_ref::<Self>().ok_or(TypeMismatch)?;
+        let Self { children, common } = new.downcast_ref::<Self>().ok_or(TypeMismatch)?;
+        self.common.update(common);
         Ok(self.children.update(children))
     }
 
@@ -43,5 +45,13 @@ impl Widget for WidgetVec {
 
     fn children(&self) -> Option<Children> {
         Some(self.children.clone())
+    }
+
+    fn common(&self) -> &WidgetCommon {
+        &self.common
+    }
+
+    fn common_mut(&mut self) -> &mut WidgetCommon {
+        &mut self.common
     }
 }

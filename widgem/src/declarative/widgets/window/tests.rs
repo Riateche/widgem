@@ -205,3 +205,44 @@ fn update_reports_modification() {
     assert!(!window.update(&new).unwrap());
     assert!(window.update(&Window::new("b")).unwrap());
 }
+
+#[test]
+fn style_builders_and_update() {
+    let plain = Window::new("title");
+    let properties = plain.style_properties().unwrap();
+    assert!(!properties.has_class("dark"));
+    assert_eq!(properties.inline(), "");
+
+    let mut widget = Window::new("title")
+        .with_class("dark")
+        .with_style("color: #ffffff");
+    let properties = widget.style_properties().unwrap();
+    assert!(properties.has_class("dark"));
+    assert_eq!(properties.inline(), "color: #ffffff");
+
+    // A change of style doesn't make the widget modified.
+    let new = Window::new("title").with_class("light");
+    assert_eq!(widget.update(&new), Ok(false));
+    let properties = widget.style_properties().unwrap();
+    assert!(!properties.has_class("dark"));
+    assert!(properties.has_class("light"));
+    assert_eq!(properties.inline(), "");
+}
+
+#[test]
+fn tag() {
+    assert_eq!(Window::new("title").tag(), "Window");
+}
+
+#[test]
+fn enabled_state_is_updated_without_modification() {
+    let mut widget = Window::new("title");
+    assert!(widget.common().is_enabled());
+    assert_eq!(
+        widget.update(&Window::new("title").with_enabled(false)),
+        Ok(false)
+    );
+    assert!(!widget.common().is_enabled());
+    assert_eq!(widget.update(&Window::new("title")), Ok(false));
+    assert!(widget.common().is_enabled());
+}
