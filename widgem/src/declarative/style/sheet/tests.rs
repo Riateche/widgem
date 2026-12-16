@@ -7,6 +7,7 @@ use {
         test_utils::{Chain, items},
         values::Length,
     },
+    crate::types::LpxSuffix,
     tracing_test::traced_test,
 };
 
@@ -52,7 +53,7 @@ fn declarations(sheets: &StyleSheets, tag: &'static str) -> Vec<(Property, Value
 }
 
 fn px(value: f32) -> Value {
-    Value::Length(Length::Px(value))
+    Value::Length(Length::Px(value.lpx()))
 }
 
 #[test]
@@ -421,7 +422,7 @@ fn matching_widths(sheets: &StyleSheets, chain: &str) -> Vec<f32> {
     for rule in rules {
         for declaration in rule.declarations.iter() {
             if let Value::Length(Length::Px(width)) = declaration.value {
-                widths.push(width);
+                widths.push(width.to_f32());
             }
         }
     }

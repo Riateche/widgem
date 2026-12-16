@@ -1,6 +1,7 @@
 use {
     super::*,
-    crate::declarative::style::values::{LinearGradient, RelativePoint},
+    crate::declarative::style::values::{EmSuffix, LinearGradient, RelativePoint},
+    crate::types::LpxSuffix,
     tiny_skia::GradientStop,
     tracing_test::traced_test,
 };
@@ -32,11 +33,11 @@ fn rgb(r: u8, g: u8, b: u8) -> Color {
 }
 
 fn px(value: f32) -> Value {
-    Value::Length(Length::Px(value))
+    Value::Length(Length::Px(value.lpx()))
 }
 
 fn em(value: f32) -> Value {
-    Value::Length(Length::Em(value))
+    Value::Length(Length::Em(value.em()))
 }
 
 fn variables(css: &str) -> Variables {
@@ -89,14 +90,14 @@ fn font_size_and_line_height() {
         value("line-height: 18px"),
         (
             Property::LineHeight,
-            Value::LineHeight(LineHeight::Length(Length::Px(18.0)))
+            Value::LineHeight(LineHeight::Length(Length::Px(18.0.lpx())))
         )
     );
     assert_eq!(
         value("line-height: 1.5em"),
         (
             Property::LineHeight,
-            Value::LineHeight(LineHeight::Length(Length::Em(1.5)))
+            Value::LineHeight(LineHeight::Length(Length::Em(1.5.em())))
         )
     );
     assert_eq!(

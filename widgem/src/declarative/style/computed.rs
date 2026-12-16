@@ -79,7 +79,7 @@ impl InheritedStyle {
                 // `em` refers to the font size of the widget that specifies the line height,
                 // not to the font size of the descendant that inherits it.
                 LineHeight::Length(length) => {
-                    LineHeight::Length(Length::Px(length.resolve(style.font_size).to_f32()))
+                    LineHeight::Length(Length::Px(length.resolve(style.font_size)))
                 }
                 LineHeight::Normal | LineHeight::Number(_) => *value,
             };

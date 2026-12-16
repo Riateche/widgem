@@ -1,12 +1,46 @@
 //! Typed values of CSS properties.
 
 use {
-    crate::types::{LogicalPixels, LpxSuffix},
+    crate::types::LogicalPixels,
     tiny_skia::{Color, GradientStop},
 };
 
 #[cfg(test)]
 mod tests;
+
+/// A length relative to the font size of the widget (`em` in CSS):
+/// `Em::new(1.0)` is equal to the font size.
+///
+/// `EmSuffix` allows to write it as `1.5.em()` or `2.em()`.
+#[derive(Debug, Clone, Copy, PartialEq, PartialOrd, Default)]
+pub struct Em(f32);
+
+impl Em {
+    pub const fn new(value: f32) -> Self {
+        Self(value)
+    }
+
+    pub const fn to_f32(self) -> f32 {
+        self.0
+    }
+}
+
+/// Adds the `.em()` method to numbers: `1.5.em()` is `Em::new(1.5)`.
+pub trait EmSuffix {
+    fn em(self) -> Em;
+}
+
+impl EmSuffix for f32 {
+    fn em(self) -> Em {
+        Em::new(self)
+    }
+}
+
+impl EmSuffix for i32 {
+    fn em(self) -> Em {
+        Em::new(self as f32)
+    }
+}
 
 /// A length as specified in CSS.
 ///
@@ -14,26 +48,32 @@ mod tests;
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Length {
     /// Length in logical pixels.
-    Px(f32),
+    Px(LogicalPixels),
     /// Length relative to the font size.
-    Em(f32),
+    Em(Em),
 }
 
 impl Length {
-    pub const ZERO: Self = Self::Px(0.0);
+    pub const ZERO: Self = Self::Px(LogicalPixels::from_f32(0.0));
 
     /// Converts the length to logical pixels, using `font_size` to resolve `em`.
     pub fn resolve(self, font_size: LogicalPixels) -> LogicalPixels {
         match self {
-            Self::Px(value) => value.lpx(),
-            Self::Em(value) => font_size * value,
+            Self::Px(value) => value,
+            Self::Em(value) => font_size * value.to_f32(),
         }
     }
 }
 
 impl From<LogicalPixels> for Length {
     fn from(value: LogicalPixels) -> Self {
-        Self::Px(value.to_f32())
+        Self::Px(value)
+    }
+}
+
+impl From<Em> for Length {
+    fn from(value: Em) -> Self {
+        Self::Em(value)
     }
 }
 

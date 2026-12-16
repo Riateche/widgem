@@ -1,6 +1,7 @@
 use {
     super::*,
     crate::{
+        declarative::style::values::EmSuffix,
         declarative::widgets::{Button, Image, Layout, Text, Window},
         types::LpxSuffix,
     },
@@ -120,7 +121,7 @@ fn debug_does_not_show_content() {
 }
 
 fn px(value: f32) -> Value {
-    Value::Length(Length::Px(value))
+    Value::Length(Length::Px(value.lpx()))
 }
 
 /// Individually set properties as pairs, in the order of increasing priority.
@@ -213,12 +214,6 @@ fn inherited_property_methods() {
             (Property::Zoom, Value::Number(2.0)),
         ]
     );
-
-    let text = Text::new("a").with_font_size(Length::Em(1.5));
-    assert_eq!(
-        declarations(&text),
-        [(Property::FontSize, Value::Length(Length::Em(1.5)))]
-    );
 }
 
 #[test]
@@ -240,7 +235,7 @@ fn invalid_zoom_is_ignored() {
 fn item_property_methods() {
     let text = Text::new("a")
         .with_width(10.lpx())
-        .with_height(Length::Em(2.0))
+        .with_height(2.em())
         .with_size_policy_x(SizePolicy::Expanding)
         .with_size_policy_y(SizePolicy::Fixed)
         .with_position(Position::Relative)
@@ -250,7 +245,7 @@ fn item_property_methods() {
         declarations(&text),
         [
             (Property::Width, px(10.0)),
-            (Property::Height, Value::Length(Length::Em(2.0))),
+            (Property::Height, Value::Length(Length::Em(2.0.em()))),
             (
                 Property::SizePolicyX,
                 Value::SizePolicy(SizePolicy::Expanding)
@@ -282,6 +277,20 @@ fn grid_methods() {
             (Property::GridRowEnd, Value::Integer(3)),
             (Property::GridColumnStart, Value::Integer(2)),
             (Property::GridColumnEnd, Value::Integer(5)),
+        ]
+    );
+
+    // An inclusive range contains numbers of rows or columns.
+    let text = Text::new("a")
+        .with_grid_rows(1..=2)
+        .with_grid_columns(3..=3);
+    assert_eq!(
+        declarations(&text),
+        [
+            (Property::GridRowStart, Value::Integer(1)),
+            (Property::GridRowEnd, Value::Integer(3)),
+            (Property::GridColumnStart, Value::Integer(3)),
+            (Property::GridColumnEnd, Value::Integer(4)),
         ]
     );
 
@@ -343,14 +352,14 @@ fn padding_methods() {
         .with_padding_top(1.lpx())
         .with_padding_right(2.lpx())
         .with_padding_bottom(3.lpx())
-        .with_padding_left(Length::Em(4.0));
+        .with_padding_left(0.5.em());
     assert_eq!(
         declarations(&layout),
         [
             (Property::PaddingTop, px(1.0)),
             (Property::PaddingRight, px(2.0)),
             (Property::PaddingBottom, px(3.0)),
-            (Property::PaddingLeft, Value::Length(Length::Em(4.0))),
+            (Property::PaddingLeft, Value::Length(Length::Em(0.5.em()))),
         ]
     );
 }
@@ -441,4 +450,48 @@ fn set_properties_are_independent_of_classes_and_inline_style() {
     assert_eq!(declarations(&layout).len(), 4);
     assert_eq!(layout.style().inline(), "padding: 1px;gap: 3px");
     assert!(layout.style().has_class("a"));
+}
+
+#[test]
+fn grid_lines_from_ranges() {
+    let lines = |range: (Bound<i32>, Bound<i32>)| grid_lines(range);
+    let integer = Value::Integer;
+    assert_eq!(grid_lines(2..5), (integer(2), integer(5)));
+    assert_eq!(grid_lines(2..=5), (integer(2), integer(6)));
+    assert_eq!(grid_lines(2..), (integer(2), Value::Unset));
+    assert_eq!(grid_lines(..5), (Value::Unset, integer(5)));
+    assert_eq!(grid_lines(..=5), (Value::Unset, integer(6)));
+    assert_eq!(grid_lines(..), (Value::Unset, Value::Unset));
+    // Negative numbers count from the end: the last row ends at the last line.
+    assert_eq!(grid_lines(-3..-1), (integer(-3), integer(-1)));
+    assert_eq!(grid_lines(-2..=-1), (integer(-2), integer(-1)));
+    assert_eq!(
+        lines((Bound::Included(1), Bound::Included(-1))),
+        (integer(1), integer(-1))
+    );
+    assert_eq!(
+        lines((Bound::Excluded(2), Bound::Unbounded)),
+        (integer(3), Value::Unset)
+    );
+    assert_eq!(grid_lines(1..=i32::MAX), (integer(1), integer(i32::MAX)));
+}
+
+#[test]
+fn open_ranges_reset_grid_lines() {
+    let text = Text::new("a").with_grid_rows(1..3).with_grid_rows(2..);
+    assert_eq!(
+        declarations(&text),
+        [
+            (Property::GridRowStart, Value::Integer(2)),
+            (Property::GridRowEnd, Value::Unset),
+        ]
+    );
+    let text = Text::new("a").with_grid_columns(1..3).with_grid_columns(..);
+    assert_eq!(
+        declarations(&text),
+        [
+            (Property::GridColumnStart, Value::Unset),
+            (Property::GridColumnEnd, Value::Unset),
+        ]
+    );
 }

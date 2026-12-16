@@ -10,7 +10,7 @@ use {
         style::{
             ImageStyle, LayoutStyle, StyleComputer, TextStyle, Theme, WidgetWithBackground,
             WidgetWithItemStyle, WidgetWithLayoutStyle, WidgetWithStyle, WindowStyle,
-            values::{Background, BorderStyle, Length},
+            values::{Background, BorderStyle, EmSuffix},
         },
         test_widgets::{IdLog, Proxy, log_styles, new_tree},
         widget::{
@@ -753,7 +753,7 @@ fn set_properties_are_applied() {
         ("c", Button::new("c").with_font_size(20.lpx()).arc()),
     ])
     .with_padding(2.lpx())
-    .with_padding_left(Length::Em(2.0))
+    .with_padding_left(2.em())
     .with_border(1.lpx(), BorderStyle::Solid, green())
     .with_gap(4.lpx())
     .with_background(blue())

@@ -2,9 +2,10 @@
 
 use {
     super::values::{
-        Alignment, Background, BorderStyle, Length, LineHeight, LinearGradient, Position,
+        Alignment, Background, BorderStyle, EmSuffix, Length, LineHeight, LinearGradient, Position,
         RelativePoint,
     },
+    crate::types::LpxSuffix,
     anyhow::{Context, Result, bail},
     lightningcss::{
         properties::{
@@ -44,8 +45,8 @@ pub fn color(value: &CssColor) -> Result<Color> {
 
 pub fn length(value: &LengthValue) -> Result<Length> {
     match value {
-        LengthValue::Px(value) => Ok(Length::Px(*value)),
-        LengthValue::Em(value) => Ok(Length::Em(*value)),
+        LengthValue::Px(value) => Ok(Length::Px((*value).lpx())),
+        LengthValue::Em(value) => Ok(Length::Em((*value).em())),
         _ => bail!("unsupported length unit (use px or em): {value:?}"),
     }
 }
@@ -90,7 +91,7 @@ pub fn font_size(value: &FontSize) -> Result<Length> {
     // `em` is not supported because in CSS it's relative to the parent's font size,
     // unlike `em` in any other property.
     if let FontSize::Length(DimensionPercentage::Dimension(LengthValue::Px(value))) = value {
-        Ok(Length::Px(*value))
+        Ok(Length::Px((*value).lpx()))
     } else {
         bail!("unsupported font size (use px): {value:?}")
     }

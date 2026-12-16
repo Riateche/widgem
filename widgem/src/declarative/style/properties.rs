@@ -5,11 +5,14 @@ use {
         declaration::{Declaration, Property, Value},
         values::{Alignment, Background, BorderStyle, Length, LineHeight, Position, SizePolicy},
     },
-    crate::declarative::widget::{UpdateFlags, Widget},
+    crate::{
+        declarative::widget::{UpdateFlags, Widget},
+        types::LogicalPixels,
+    },
     std::{
         borrow::Cow,
         fmt::{self, Debug},
-        ops::Range,
+        ops::{Bound, RangeBounds},
     },
     tiny_skia::Color,
     tracing::warn,
@@ -191,14 +194,14 @@ pub trait WidgetWithStyle: Widget {
         self
     }
 
-    /// Sets the font size (`font-size`). The value is a length in logical pixels (`10.lpx()`) or a `Length`.
-    /// `Length::Em` is relative to the font size of the parent.
-    fn with_font_size(mut self, size: impl Into<Length>) -> Self
+    /// Sets the font size (`font-size`) in logical pixels (`14.lpx()`).
+    /// A font size cannot be relative.
+    fn with_font_size(mut self, size: LogicalPixels) -> Self
     where
         Self: Sized,
     {
         self.style_mut()
-            .set_property(Property::FontSize, Value::Length(size.into()));
+            .set_property(Property::FontSize, Value::Length(Length::Px(size)));
         self
     }
 
@@ -248,6 +251,38 @@ pub trait WidgetWithStyle: Widget {
     }
 }
 
+/// Converts a range of rows or columns of a grid to the values of the properties
+/// that specify the start line and the end line. A missing bound becomes `Value::Unset`.
+///
+/// Grid lines are numbered from 1: the row `n` is between the lines `n` and `n + 1`.
+/// The start bound and the excluded end bound (`a..b`) are line numbers.
+/// The included end bound (`a..=b`) is the number of the last row, so the end line
+/// is `b + 1`. A negative number counts from the end, as in CSS: the line `-1` is
+/// the last line and the row `-1` is the last row, which ends at the line `-1`.
+///
+/// A range from a positive to a negative number (like `1..-1`) is reported by the compiler
+/// and `clippy` as empty, so the methods that set a single line are a better fit for that.
+fn grid_lines(range: impl RangeBounds<i32>) -> (Value, Value) {
+    let start = match range.start_bound() {
+        Bound::Included(start) => Value::Integer(*start),
+        // Not possible with the range syntax.
+        Bound::Excluded(start) => Value::Integer(start.saturating_add(1)),
+        Bound::Unbounded => Value::Unset,
+    };
+    let end = match range.end_bound() {
+        Bound::Excluded(end) => Value::Integer(*end),
+        Bound::Included(last) => {
+            if *last < 0 {
+                Value::Integer(*last)
+            } else {
+                Value::Integer(last.saturating_add(1))
+            }
+        }
+        Bound::Unbounded => Value::Unset,
+    };
+    (start, end)
+}
+
 /// Widget extension trait for atomic widgets that are items of the layout of their parent
 /// (their style contains `ItemStyle`). It adds the builder methods that set
 /// the CSS properties of an item: size, position in the grid, size policy and offset.
@@ -257,27 +292,35 @@ pub trait WidgetWithStyle: Widget {
 /// The trait has no required methods: it uses the state required for `WidgetWithStyle`.
 /// It should only be implemented for a widget whose `StyleComputer` uses these properties.
 pub trait WidgetWithItemStyle: WidgetWithStyle + Sized {
-    /// Sets the fixed width of the widget (`width`). The value is a length in logical pixels (`10.lpx()`) or a `Length`.
+    /// Sets the fixed width of the widget (`width`). The value is a length in logical pixels (`10.lpx()`), a length relative
+    /// to the font size (`1.5.em()`) or a `Length`.
     fn with_width(mut self, width: impl Into<Length>) -> Self {
         self.style_mut()
             .set_property(Property::Width, Value::Length(width.into()));
         self
     }
 
-    /// Sets the fixed height of the widget (`height`). The value is a length in logical pixels (`10.lpx()`) or a `Length`.
+    /// Sets the fixed height of the widget (`height`). The value is a length in logical pixels (`10.lpx()`), a length relative
+    /// to the font size (`1.5.em()`) or a `Length`.
     fn with_height(mut self, height: impl Into<Length>) -> Self {
         self.style_mut()
             .set_property(Property::Height, Value::Length(height.into()));
         self
     }
 
-    /// Places the widget between two row lines of the grid of its parent
-    /// (`grid-row-start` and `grid-row-end`). Lines are numbered from 1, so `1..2`
-    /// is the first row and `1..3` is the first two rows.
-    fn with_grid_rows(mut self, lines: Range<i32>) -> Self {
+    /// Places the widget in a range of rows of the grid of its parent
+    /// (`grid-row-start` and `grid-row-end`). Rows are numbered from 1:
+    /// `1..3` and `1..=2` are the first two rows.
+    ///
+    /// A missing bound (as in `2..`) resets the corresponding property.
+    /// A negative number counts from the end: `-2..=-1` are the last two rows.
+    /// Use `with_grid_row_start` and `with_grid_row_end` to combine a positive
+    /// and a negative number.
+    fn with_grid_rows(mut self, rows: impl RangeBounds<i32>) -> Self {
+        let (start, end) = grid_lines(rows);
         let style = self.style_mut();
-        style.set_property(Property::GridRowStart, Value::Integer(lines.start));
-        style.set_property(Property::GridRowEnd, Value::Integer(lines.end));
+        style.set_property(Property::GridRowStart, start);
+        style.set_property(Property::GridRowEnd, end);
         self
     }
 
@@ -307,13 +350,19 @@ pub trait WidgetWithItemStyle: WidgetWithStyle + Sized {
         self
     }
 
-    /// Places the widget between two column lines of the grid of its parent
-    /// (`grid-column-start` and `grid-column-end`). Lines are numbered from 1, so `1..2`
-    /// is the first column and `1..3` is the first two columns.
-    fn with_grid_columns(mut self, lines: Range<i32>) -> Self {
+    /// Places the widget in a range of columns of the grid of its parent
+    /// (`grid-column-start` and `grid-column-end`). Columns are numbered from 1:
+    /// `1..3` and `1..=2` are the first two columns.
+    ///
+    /// A missing bound (as in `2..`) resets the corresponding property.
+    /// A negative number counts from the end: `-2..=-1` are the last two columns.
+    /// Use `with_grid_column_start` and `with_grid_column_end` to combine a positive
+    /// and a negative number.
+    fn with_grid_columns(mut self, columns: impl RangeBounds<i32>) -> Self {
+        let (start, end) = grid_lines(columns);
         let style = self.style_mut();
-        style.set_property(Property::GridColumnStart, Value::Integer(lines.start));
-        style.set_property(Property::GridColumnEnd, Value::Integer(lines.end));
+        style.set_property(Property::GridColumnStart, start);
+        style.set_property(Property::GridColumnEnd, end);
         self
     }
 
@@ -365,7 +414,8 @@ pub trait WidgetWithItemStyle: WidgetWithStyle + Sized {
     }
 
     /// Sets the horizontal shift from the normal position (`left`). It is only used
-    /// with `Position::Relative`. The value is a length in logical pixels (`10.lpx()`) or a `Length`.
+    /// with `Position::Relative`. The value is a length in logical pixels (`10.lpx()`), a length relative
+    /// to the font size (`1.5.em()`) or a `Length`.
     fn with_left(mut self, left: impl Into<Length>) -> Self {
         self.style_mut()
             .set_property(Property::Left, Value::Length(left.into()));
@@ -373,7 +423,8 @@ pub trait WidgetWithItemStyle: WidgetWithStyle + Sized {
     }
 
     /// Sets the vertical shift from the normal position (`top`). It is only used
-    /// with `Position::Relative`. The value is a length in logical pixels (`10.lpx()`) or a `Length`.
+    /// with `Position::Relative`. The value is a length in logical pixels (`10.lpx()`), a length relative
+    /// to the font size (`1.5.em()`) or a `Length`.
     fn with_top(mut self, top: impl Into<Length>) -> Self {
         self.style_mut()
             .set_property(Property::Top, Value::Length(top.into()));
@@ -407,7 +458,8 @@ pub trait WidgetWithBackground: WidgetWithStyle + Sized {
 /// It should only be implemented for a widget whose `StyleComputer` uses these properties.
 pub trait WidgetWithLayoutStyle: WidgetWithStyle + Sized {
     /// Sets the space between the border and the content on all sides (`padding`).
-    /// The value is a length in logical pixels (`10.lpx()`) or a `Length`.
+    /// The value is a length in logical pixels (`10.lpx()`), a length relative
+    /// to the font size (`1.5.em()`) or a `Length`.
     fn with_padding(mut self, padding: impl Into<Length>) -> Self {
         let value = Value::Length(padding.into());
         let style = self.style_mut();
@@ -419,7 +471,8 @@ pub trait WidgetWithLayoutStyle: WidgetWithStyle + Sized {
     }
 
     /// Sets the space between the border and the content on the top side
-    /// (`padding-top`). The value is a length in logical pixels (`10.lpx()`) or a `Length`.
+    /// (`padding-top`). The value is a length in logical pixels (`10.lpx()`), a length relative
+    /// to the font size (`1.5.em()`) or a `Length`.
     fn with_padding_top(mut self, padding: impl Into<Length>) -> Self {
         self.style_mut()
             .set_property(Property::PaddingTop, Value::Length(padding.into()));
@@ -427,7 +480,8 @@ pub trait WidgetWithLayoutStyle: WidgetWithStyle + Sized {
     }
 
     /// Sets the space between the border and the content on the right side
-    /// (`padding-right`). The value is a length in logical pixels (`10.lpx()`) or a `Length`.
+    /// (`padding-right`). The value is a length in logical pixels (`10.lpx()`), a length relative
+    /// to the font size (`1.5.em()`) or a `Length`.
     fn with_padding_right(mut self, padding: impl Into<Length>) -> Self {
         self.style_mut()
             .set_property(Property::PaddingRight, Value::Length(padding.into()));
@@ -435,7 +489,8 @@ pub trait WidgetWithLayoutStyle: WidgetWithStyle + Sized {
     }
 
     /// Sets the space between the border and the content on the bottom side
-    /// (`padding-bottom`). The value is a length in logical pixels (`10.lpx()`) or a `Length`.
+    /// (`padding-bottom`). The value is a length in logical pixels (`10.lpx()`), a length relative
+    /// to the font size (`1.5.em()`) or a `Length`.
     fn with_padding_bottom(mut self, padding: impl Into<Length>) -> Self {
         self.style_mut()
             .set_property(Property::PaddingBottom, Value::Length(padding.into()));
@@ -443,7 +498,8 @@ pub trait WidgetWithLayoutStyle: WidgetWithStyle + Sized {
     }
 
     /// Sets the space between the border and the content on the left side
-    /// (`padding-left`). The value is a length in logical pixels (`10.lpx()`) or a `Length`.
+    /// (`padding-left`). The value is a length in logical pixels (`10.lpx()`), a length relative
+    /// to the font size (`1.5.em()`) or a `Length`.
     fn with_padding_left(mut self, padding: impl Into<Length>) -> Self {
         self.style_mut()
             .set_property(Property::PaddingLeft, Value::Length(padding.into()));
@@ -451,7 +507,8 @@ pub trait WidgetWithLayoutStyle: WidgetWithStyle + Sized {
     }
 
     /// Sets the width, the style and the color of the border (`border`).
-    /// The width is a length in logical pixels (`1.lpx()`) or a `Length`.
+    /// The width is a length in logical pixels (`1.lpx()`), a length relative
+    /// to the font size (`0.1.em()`) or a `Length`.
     fn with_border(mut self, width: impl Into<Length>, style: BorderStyle, color: Color) -> Self {
         let properties = self.style_mut();
         properties.set_property(Property::BorderWidth, Value::Length(width.into()));
@@ -461,7 +518,8 @@ pub trait WidgetWithLayoutStyle: WidgetWithStyle + Sized {
     }
 
     /// Sets the width of the border (`border-width`). There is no border unless
-    /// its style is `BorderStyle::Solid`. The value is a length in logical pixels (`10.lpx()`) or a `Length`.
+    /// its style is `BorderStyle::Solid`. The value is a length in logical pixels (`10.lpx()`), a length relative
+    /// to the font size (`1.5.em()`) or a `Length`.
     fn with_border_width(mut self, width: impl Into<Length>) -> Self {
         self.style_mut()
             .set_property(Property::BorderWidth, Value::Length(width.into()));
@@ -483,7 +541,8 @@ pub trait WidgetWithLayoutStyle: WidgetWithStyle + Sized {
     }
 
     /// Sets the radius of the corners of the border (`border-radius`).
-    /// The value is a length in logical pixels (`10.lpx()`) or a `Length`.
+    /// The value is a length in logical pixels (`10.lpx()`), a length relative
+    /// to the font size (`1.5.em()`) or a `Length`.
     fn with_border_radius(mut self, radius: impl Into<Length>) -> Self {
         self.style_mut()
             .set_property(Property::BorderRadius, Value::Length(radius.into()));
@@ -491,7 +550,8 @@ pub trait WidgetWithLayoutStyle: WidgetWithStyle + Sized {
     }
 
     /// Sets the space between rows and between columns of children (`gap`).
-    /// The value is a length in logical pixels (`10.lpx()`) or a `Length`.
+    /// The value is a length in logical pixels (`10.lpx()`), a length relative
+    /// to the font size (`1.5.em()`) or a `Length`.
     fn with_gap(mut self, gap: impl Into<Length>) -> Self {
         let value = Value::Length(gap.into());
         let style = self.style_mut();
@@ -500,14 +560,16 @@ pub trait WidgetWithLayoutStyle: WidgetWithStyle + Sized {
         self
     }
 
-    /// Sets the space between rows of children (`row-gap`). The value is a length in logical pixels (`10.lpx()`) or a `Length`.
+    /// Sets the space between rows of children (`row-gap`). The value is a length in logical pixels (`10.lpx()`), a length relative
+    /// to the font size (`1.5.em()`) or a `Length`.
     fn with_row_gap(mut self, gap: impl Into<Length>) -> Self {
         self.style_mut()
             .set_property(Property::RowGap, Value::Length(gap.into()));
         self
     }
 
-    /// Sets the space between columns of children (`column-gap`). The value is a length in logical pixels (`10.lpx()`) or a `Length`.
+    /// Sets the space between columns of children (`column-gap`). The value is a length in logical pixels (`10.lpx()`), a length relative
+    /// to the font size (`1.5.em()`) or a `Length`.
     fn with_column_gap(mut self, gap: impl Into<Length>) -> Self {
         self.style_mut()
             .set_property(Property::ColumnGap, Value::Length(gap.into()));

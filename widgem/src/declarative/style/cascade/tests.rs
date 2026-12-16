@@ -4,6 +4,7 @@ use {
         test_utils::{Chain, inline, items, sheets},
         values::Length,
     },
+    crate::types::LpxSuffix,
 };
 
 /// Values of a property for a widget.
@@ -31,14 +32,14 @@ fn values(sources: &[&str], chain: &str, inline_css: &str, property: Property) -
 /// Returns the normal value of `width` in pixels.
 fn width(sources: &[&str], chain: &str, inline_css: &str) -> Option<f32> {
     match values(sources, chain, inline_css, Property::Width).normal {
-        Some(Value::Length(Length::Px(value))) => Some(value),
+        Some(Value::Length(Length::Px(value))) => Some(value.to_f32()),
         Some(other) => panic!("unexpected value: {other:?}"),
         None => None,
     }
 }
 
 fn px(value: f32) -> Option<Value> {
-    Some(Value::Length(Length::Px(value)))
+    Some(Value::Length(Length::Px(value.lpx())))
 }
 
 #[test]

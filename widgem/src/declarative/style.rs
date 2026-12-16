@@ -49,4 +49,5 @@ pub use {
     selector::PseudoClasses,
     sheet::StyleSheet,
     theme::Theme,
+    values::{Em, EmSuffix},
 };

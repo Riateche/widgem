@@ -260,7 +260,7 @@ fn line_height_em_uses_font_size_of_the_widget_that_sets_it() {
     assert_eq!(button.line_height(), 30.0.lpx());
     assert_eq!(
         button.line_height_value,
-        LineHeight::Length(Length::Px(30.0))
+        LineHeight::Length(Length::Px(30.0.lpx()))
     );
     assert_eq!(
         inherited(&sources, "Window Button Text").line_height(),
