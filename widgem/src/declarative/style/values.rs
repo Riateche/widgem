@@ -1,0 +1,115 @@
+//! Typed values of CSS properties.
+
+use {
+    crate::types::{LogicalPixels, LpxSuffix},
+    tiny_skia::{Color, GradientStop},
+};
+
+#[cfg(test)]
+mod tests;
+
+/// A length as specified in CSS.
+///
+/// `em` lengths stay relative until the font size of the element is known.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Length {
+    /// Length in logical pixels.
+    Px(f32),
+    /// Length relative to the font size.
+    Em(f32),
+}
+
+impl Length {
+    pub const ZERO: Self = Self::Px(0.0);
+
+    /// Converts the length to logical pixels, using `font_size` to resolve `em`.
+    pub fn resolve(self, font_size: LogicalPixels) -> LogicalPixels {
+        match self {
+            Self::Px(value) => value.lpx(),
+            Self::Em(value) => font_size * value,
+        }
+    }
+}
+
+/// Value of `line-height`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum LineHeight {
+    /// Default line height for the font size.
+    Normal,
+    /// Multiple of the font size.
+    Number(f32),
+    Length(Length),
+}
+
+impl LineHeight {
+    /// Font size multiplier used for `line-height: normal`.
+    pub const NORMAL_FACTOR: f32 = 1.2;
+
+    /// Converts the line height to logical pixels.
+    pub fn resolve(self, font_size: LogicalPixels) -> LogicalPixels {
+        match self {
+            Self::Normal => font_size * Self::NORMAL_FACTOR,
+            Self::Number(value) => font_size * value,
+            Self::Length(value) => value.resolve(font_size),
+        }
+    }
+}
+
+/// A point inside a box. `(0, 0)` is the top left corner, `(1, 1)` is the bottom right corner.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RelativePoint {
+    pub x: f32,
+    pub y: f32,
+}
+
+impl RelativePoint {
+    pub const fn new(x: f32, y: f32) -> Self {
+        Self { x, y }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct LinearGradient {
+    pub start: RelativePoint,
+    pub end: RelativePoint,
+    pub stops: Vec<GradientStop>,
+}
+
+/// Value of `background`.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Background {
+    Color(Color),
+    LinearGradient(LinearGradient),
+}
+
+/// Value of `border-style`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BorderStyle {
+    None,
+    Solid,
+}
+
+/// Value of `text-align` and `vertical-align`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Alignment {
+    Start,
+    Middle,
+    End,
+}
+
+/// Value of `size-policy-x` and `size-policy-y`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SizePolicy {
+    /// The widget keeps its preferred size.
+    Fixed,
+    /// The widget takes extra space when it's available.
+    Expanding,
+}
+
+/// Value of `position`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Position {
+    Static,
+    /// The widget is shifted by `left` and `top` from its normal position.
+    Relative,
+}

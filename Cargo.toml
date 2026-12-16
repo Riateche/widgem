@@ -29,7 +29,7 @@ enigo = { version = "0.6.1", features = ["platform_specific"] }
 fs-err = "3.3.2"
 image = "0.25.10"
 itertools = "0.16.0"
-lightningcss = { version = "1.0.0-alpha.72", features = ["serde"] }
+lightningcss = { version = "1.0.0-alpha.72", features = ["serde", "substitute_variables"] }
 line-straddler = "0.2.3"
 objc2 = "0.6.5"
 objc2-app-kit = "0.3.2"
