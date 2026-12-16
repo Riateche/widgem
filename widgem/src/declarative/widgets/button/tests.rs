@@ -4,7 +4,7 @@ use {
         app::App,
         event::event_queue,
         key::{Key, KeyPath},
-        style::PseudoClasses,
+        style::{PseudoClasses, WidgetWithStyle},
         test_widgets::{log_events, log_renders, render_standalone},
         tree::WidgetId,
         widget::{TypeMismatch, UpdateFlags, WidgetBox, WidgetCommon, WidgetFlags, update_field},
@@ -253,11 +253,21 @@ fn renders_layout_with_text() {
     let text = children.get(&Key::from("text")).unwrap();
     assert_eq!(text.downcast_ref::<Text>().unwrap().text(), "OK");
     assert_eq!(
-        layout.mouse_events().unwrap().mouse_input.receiver_count(),
+        layout
+            .as_widget_with_mouse_events()
+            .unwrap()
+            .mouse_events()
+            .mouse_input
+            .receiver_count(),
         1
     );
     assert_eq!(
-        layout.key_events().unwrap().keyboard_input.receiver_count(),
+        layout
+            .as_widget_with_key_events()
+            .unwrap()
+            .key_events()
+            .keyboard_input
+            .receiver_count(),
         1
     );
 }
@@ -283,13 +293,13 @@ fn tree_shape() {
             "/ Host { wrapped: false, ignore_button: false, triggered_count: 0, common: WidgetCommon }\n",
             "/@ Button { text: \"OK\", icon: Specified(Some(\"ok.png\")), ",
             "auto_repeat: Unspecified(false), ",
-            "triggered: EventEmitter { receivers: 1 }, style: StyleProperties, is_active: false, common: WidgetCommon }\n",
+            "triggered: EventEmitter { receivers: 1 }, style: Style, is_active: false, common: WidgetCommon }\n",
             "/@@ Layout { direction: Specified(Row), children: {",
-            "\"icon\": Image { source: \"ok.png\", mouse_events: [], style: StyleProperties, common: WidgetCommon }, ",
-            "\"text\": Text { text: \"OK\", mouse_events: [], style: StyleProperties, common: WidgetCommon }}, ",
-            "mouse_events: [mouse_input], key_events: [keyboard_input], style: StyleProperties, common: WidgetCommon }\n",
-            "/@@.icon Image { source: \"ok.png\", mouse_events: [], style: StyleProperties, common: WidgetCommon }\n",
-            "/@@.text Text { text: \"OK\", mouse_events: [], style: StyleProperties, common: WidgetCommon }\n",
+            "\"icon\": Image { source: \"ok.png\", mouse_events: [], style: Style, common: WidgetCommon }, ",
+            "\"text\": Text { text: \"OK\", mouse_events: [], style: Style, common: WidgetCommon }}, ",
+            "mouse_events: [mouse_input], key_events: [keyboard_input], style: Style, common: WidgetCommon }\n",
+            "/@@.icon Image { source: \"ok.png\", mouse_events: [], style: Style, common: WidgetCommon }\n",
+            "/@@.text Text { text: \"OK\", mouse_events: [], style: Style, common: WidgetCommon }\n",
         )
     );
 }
@@ -434,7 +444,7 @@ fn style_builders() {
     let button = Button::new("OK")
         .with_class("primary")
         .with_style("color: #ff0000");
-    let properties = button.style_properties().unwrap();
+    let properties = button.as_widget_with_style().unwrap().style();
     assert!(properties.has_class("primary"));
     assert_eq!(properties.inline(), "color: #ff0000");
     assert_eq!(button.tag(), "Button");

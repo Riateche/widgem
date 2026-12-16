@@ -1,7 +1,11 @@
 //! Input events of atomic widgets.
 
 use {
-    crate::declarative::{event::EventEmitter, widget::UpdateFlags},
+    crate::declarative::{
+        event::{EventEmitter, Handler},
+        render_context::RenderContext,
+        widget::{UpdateFlags, Widget},
+    },
     std::fmt::{self, Debug},
 };
 
@@ -57,12 +61,11 @@ impl KeyboardInput {
     }
 }
 
-/// Mouse events of an atomic widget.
+/// Mouse events of an atomic widget: the state required for
+/// the `WidgetWithMouseEvents` extension trait.
 ///
-/// Atomic widgets that are visible store this in a field, return it from
-/// `Widget::mouse_events` and get the `on_<event>` builder methods
-/// from `mouse_events_methods!`. `#[derive(Widget)]` does the last two
-/// for a field of this type.
+/// Atomic widgets that are visible store this in a field and implement
+/// `WidgetWithMouseEvents`. `#[derive(Widget)]` does the latter for a field of this type.
 #[derive(Clone, Default)]
 pub struct MouseEvents {
     pub mouse_input: EventEmitter<MouseInput>,
@@ -88,34 +91,42 @@ impl Debug for MouseEvents {
     }
 }
 
-/// Defines the builder methods that register handlers of mouse events.
+/// Widget extension trait for atomic widgets that receive mouse events.
+/// It adds the builder methods that register handlers of these events.
 ///
-/// Must be used inside an `impl` block of a widget.
-/// The argument is the name of the widget's field of type `MouseEvents`.
-#[doc(hidden)]
-#[macro_export]
-macro_rules! mouse_events_methods {
-    ($field:ident) => {
-        /// Registers a handler of mouse button presses and releases over this widget.
-        pub fn on_mouse_input<W: $crate::declarative::widget::Widget>(
-            mut self,
-            ctx: &$crate::declarative::render_context::RenderContext<'_>,
-            handler: impl $crate::declarative::event::Handler<W, $crate::declarative::input::MouseInput>,
-        ) -> Self {
-            self.$field.mouse_input.add_handler(ctx, handler);
-            self
-        }
-    };
-}
-#[doc(hidden)]
-pub use mouse_events_methods;
+/// The widget stores the state required for this trait (`MouseEvents`) in a field.
+/// An implementation only provides access to that field. `Widget::as_widget_with_mouse_events`
+/// of the widget must return `Some(self)`, and `Widget::update` must update the field
+/// with `MouseEvents::update`. `#[derive(Widget)]` does all of this
+/// for a field of type `MouseEvents`.
+pub trait WidgetWithMouseEvents: Widget {
+    /// Returns the state required for this trait.
+    fn mouse_events(&self) -> &MouseEvents;
 
-/// Keyboard events of an atomic widget.
+    /// Returns the state required for this trait.
+    fn mouse_events_mut(&mut self) -> &mut MouseEvents;
+
+    /// Registers a handler of mouse button presses and releases over this widget.
+    fn on_mouse_input<W: Widget>(
+        mut self,
+        ctx: &RenderContext<'_>,
+        handler: impl Handler<W, MouseInput>,
+    ) -> Self
+    where
+        Self: Sized,
+    {
+        self.mouse_events_mut()
+            .mouse_input
+            .add_handler(ctx, handler);
+        self
+    }
+}
+
+/// Keyboard events of an atomic widget: the state required for
+/// the `WidgetWithKeyEvents` extension trait.
 ///
-/// Atomic widgets that handle the keyboard store this in a field, return it from
-/// `Widget::key_events` and get the `on_<event>` builder methods
-/// from `key_events_methods!`. `#[derive(Widget)]` does the last two
-/// for a field of this type.
+/// Atomic widgets that handle the keyboard store this in a field and implement
+/// `WidgetWithKeyEvents`. `#[derive(Widget)]` does the latter for a field of this type.
 #[derive(Clone, Default)]
 pub struct KeyEvents {
     pub keyboard_input: EventEmitter<KeyboardInput>,
@@ -141,27 +152,33 @@ impl Debug for KeyEvents {
     }
 }
 
-/// Defines the builder methods that register handlers of keyboard events.
+/// Widget extension trait for atomic widgets that handle the keyboard.
+/// It adds the builder methods that register handlers of keyboard events.
 ///
-/// Must be used inside an `impl` block of a widget.
-/// The argument is the name of the widget's field of type `KeyEvents`.
-#[doc(hidden)]
-#[macro_export]
-macro_rules! key_events_methods {
-    ($field:ident) => {
-        /// Registers a handler of key presses and releases received by this widget.
-        pub fn on_keyboard_input<W: $crate::declarative::widget::Widget>(
-            mut self,
-            ctx: &$crate::declarative::render_context::RenderContext<'_>,
-            handler: impl $crate::declarative::event::Handler<
-                W,
-                $crate::declarative::input::KeyboardInput,
-            >,
-        ) -> Self {
-            self.$field.keyboard_input.add_handler(ctx, handler);
-            self
-        }
-    };
+/// The widget stores the state required for this trait (`KeyEvents`) in a field.
+/// An implementation only provides access to that field. `Widget::as_widget_with_key_events`
+/// of the widget must return `Some(self)`, and `Widget::update` must update the field
+/// with `KeyEvents::update`. `#[derive(Widget)]` does all of this
+/// for a field of type `KeyEvents`.
+pub trait WidgetWithKeyEvents: Widget {
+    /// Returns the state required for this trait.
+    fn key_events(&self) -> &KeyEvents;
+
+    /// Returns the state required for this trait.
+    fn key_events_mut(&mut self) -> &mut KeyEvents;
+
+    /// Registers a handler of key presses and releases received by this widget.
+    fn on_keyboard_input<W: Widget>(
+        mut self,
+        ctx: &RenderContext<'_>,
+        handler: impl Handler<W, KeyboardInput>,
+    ) -> Self
+    where
+        Self: Sized,
+    {
+        self.key_events_mut()
+            .keyboard_input
+            .add_handler(ctx, handler);
+        self
+    }
 }
-#[doc(hidden)]
-pub use key_events_methods;

@@ -106,12 +106,12 @@ impl App {
     /// Returns an error if there is no such widget or it does not have mouse events.
     pub fn mouse_input(&mut self, path: &KeyPath, input: MouseInput) -> anyhow::Result<()> {
         let id = self.find(path)?;
-        let events = self
+        let widget = self
             .tree
             .widget(id)?
-            .mouse_events()
+            .as_widget_with_mouse_events()
             .with_context(|| format!("widget at {path} does not have mouse events"))?;
-        events.mouse_input.emit(input);
+        widget.mouse_events().mouse_input.emit(input);
         self.process_events()
     }
 
@@ -120,12 +120,12 @@ impl App {
     /// Returns an error if there is no such widget or it does not have keyboard events.
     pub fn keyboard_input(&mut self, path: &KeyPath, input: KeyboardInput) -> anyhow::Result<()> {
         let id = self.find(path)?;
-        let events = self
+        let widget = self
             .tree
             .widget(id)?
-            .key_events()
+            .as_widget_with_key_events()
             .with_context(|| format!("widget at {path} does not have keyboard events"))?;
-        events.keyboard_input.emit(input);
+        widget.key_events().keyboard_input.emit(input);
         self.process_events()
     }
 

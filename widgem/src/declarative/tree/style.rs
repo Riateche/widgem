@@ -5,7 +5,7 @@ use {
     crate::declarative::{
         key::KeyPath,
         style::{
-            ComputedStyle, InheritedStyle, PseudoClasses, StyleInput, StyleProperties,
+            ComputedStyle, InheritedStyle, PseudoClasses, Style, StyleInput,
             cascade::Cascade,
             declaration::Declaration,
             selector::Element,
@@ -45,7 +45,7 @@ impl RestyleQueue {
 #[derive(Debug, Clone)]
 pub(super) struct NodeStyle {
     /// Classes and inline style of the widget at the time of the calculation.
-    properties: Option<StyleProperties>,
+    widget_style: Option<Style>,
     /// Parsed inline style.
     inline: Arc<[Declaration]>,
     /// Pseudo-classes reported by the widget at the time of the calculation.
@@ -85,6 +85,12 @@ fn own_pseudoclasses(node: &Node) -> PseudoClasses {
     node.widget.pseudoclasses() & PseudoClasses::ACTIVE
 }
 
+/// Returns the classes and the inline style of the widget, if it can be styled.
+fn widget_style(node: &Node) -> Option<&Style> {
+    let widget = node.widget.as_widget_with_style()?;
+    Some(widget.style())
+}
+
 fn same_arc<T>(first: Option<&Arc<T>>, second: Option<&Arc<T>>) -> bool {
     match (first, second) {
         (Some(first), Some(second)) => Arc::ptr_eq(first, second),
@@ -110,16 +116,13 @@ impl Element for NodeElement<'_> {
     }
 
     fn classes(&self) -> impl Iterator<Item = &str> {
-        let properties = self.node.widget.style_properties();
-        let classes = properties.map_or(&[][..], StyleProperties::classes);
+        let widget_style = widget_style(self.node);
+        let classes = widget_style.map_or(&[][..], Style::classes);
         classes.iter().map(|class| &**class)
     }
 
     fn has_class(&self, class: &str) -> bool {
-        self.node
-            .widget
-            .style_properties()
-            .is_some_and(|properties| properties.has_class(class))
+        widget_style(self.node).is_some_and(|properties| properties.has_class(class))
     }
 
     fn pseudoclasses(&self) -> PseudoClasses {
@@ -193,17 +196,17 @@ fn restyle(
     shared: &mut SharedStyles,
 ) -> Option<RestyleOutput> {
     let old = node.style.as_ref();
-    let properties = node.widget.style_properties();
+    let widget_style = widget_style(node);
     let own_pseudoclasses = own_pseudoclasses(node);
     let own_enabled = node.widget.common().is_enabled();
     let parent_inherited = parent.map(|parent| &parent.inherited);
     let parent_enabled = parent.is_none_or(|parent| parent.is_enabled);
-    let old_properties = old.and_then(|old| old.properties.as_ref());
-    let changed_classes: Vec<&str> = match (old_properties, properties) {
+    let old_widget_style = old.and_then(|old| old.widget_style.as_ref());
+    let changed_classes: Vec<&str> = match (old_widget_style, widget_style) {
         (Some(old), Some(new)) => old.changed_classes(new).collect(),
         _ => Vec::new(),
     };
-    let same_inline = match (old_properties, properties) {
+    let same_inline = match (old_widget_style, widget_style) {
         (Some(old), Some(new)) => old.has_same_inline(new),
         (None, None) => true,
         (Some(_), None) | (None, Some(_)) => false,
@@ -224,7 +227,7 @@ fn restyle(
 
     let is_enabled = parent_enabled && own_enabled;
     let reusable_inline = old.filter(|_| same_inline && !sheets_changed);
-    let inline = match (reusable_inline, properties) {
+    let inline = match (reusable_inline, widget_style) {
         (Some(old), _) => Arc::clone(&old.inline),
         (None, Some(properties)) => style_sheets.parse_inline(properties.inline()).into(),
         (None, None) => Arc::default(),
@@ -254,7 +257,7 @@ fn restyle(
                 let key = SharedStyleKey {
                     parent: parent_id,
                     tag: node.tag,
-                    classes: properties
+                    classes: widget_style
                         .map_or_else(Vec::new, |properties| properties.classes().to_vec()),
                     pseudoclasses: effective_pseudoclasses(own_pseudoclasses, is_enabled),
                     computer: node.style_computer.map(|computer| computer as usize),
@@ -301,7 +304,7 @@ fn restyle(
 
     Some(RestyleOutput {
         style: NodeStyle {
-            properties: properties.cloned(),
+            widget_style: widget_style.cloned(),
             inline,
             own_pseudoclasses,
             own_enabled,

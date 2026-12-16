@@ -73,11 +73,21 @@ fn methods_macros_define_builders() {
         .on_mouse_input(&ctx, |_: &mut Layout, _: Event<'_, MouseInput>| Ok(()))
         .on_keyboard_input(&ctx, |_: &mut Layout, _: Event<'_, KeyboardInput>| Ok(()));
     assert_ne!(
-        layout.mouse_events().unwrap().mouse_input.receiver_count(),
+        layout
+            .as_widget_with_mouse_events()
+            .unwrap()
+            .mouse_events()
+            .mouse_input
+            .receiver_count(),
         0
     );
     assert_ne!(
-        layout.key_events().unwrap().keyboard_input.receiver_count(),
+        layout
+            .as_widget_with_key_events()
+            .unwrap()
+            .key_events()
+            .keyboard_input
+            .receiver_count(),
         0
     );
 }

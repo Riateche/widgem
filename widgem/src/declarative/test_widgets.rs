@@ -3,7 +3,9 @@
 use {
     crate::declarative::{
         event::{Event, EventEmitter, event_queue},
-        input::{Action, KeyCode, KeyboardInput, MouseInput},
+        input::{
+            Action, KeyCode, KeyboardInput, MouseInput, WidgetWithKeyEvents, WidgetWithMouseEvents,
+        },
         property::Property,
         render_context::RenderContext,
         tree::{Tree, WidgetId},

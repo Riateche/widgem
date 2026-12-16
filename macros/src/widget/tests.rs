@@ -689,7 +689,7 @@ fn flags_attribute_sets_flags() {
 }
 
 #[test]
-fn widget_trait_fields() {
+fn extension_trait_fields() {
     let output = expand(quote! {
         struct Sample {
             mouse: MouseEvents,
@@ -700,11 +700,21 @@ fn widget_trait_fields() {
     .unwrap();
     let code = text(&output);
     assert!(
-        code.contains("::widgem::declarative::input::mouse_events_methods!(mouse);"),
+        code.contains(
+            "impl::widgem::declarative::input::WidgetWithMouseEventsforSample{\
+             fnmouse_events(&self)->&::widgem::declarative::input::MouseEvents{&self.mouse}\
+             fnmouse_events_mut(&mutself)->&mut::widgem::declarative::input::MouseEvents\
+             {&mutself.mouse}}"
+        ),
         "{code}"
     );
     assert!(
-        code.contains("::widgem::declarative::input::key_events_methods!(keys);"),
+        code.contains(
+            "impl::widgem::declarative::input::WidgetWithKeyEventsforSample{\
+             fnkey_events(&self)->&::widgem::declarative::input::KeyEvents{&self.keys}\
+             fnkey_events_mut(&mutself)->&mut::widgem::declarative::input::KeyEvents\
+             {&mutself.keys}}"
+        ),
         "{code}"
     );
     assert!(
@@ -720,7 +730,7 @@ fn widget_trait_fields() {
     let Item::Impl(widget_impl) = &file.items[1] else {
         panic!("unexpected item");
     };
-    let accessors: Vec<(String, String)> = widget_impl
+    let cast_methods: Vec<(String, String)> = widget_impl
         .items
         .iter()
         .filter_map(|item| {
@@ -732,35 +742,41 @@ fn widget_trait_fields() {
             };
             Some((function.sig.ident.to_string(), text(ty)))
         })
-        .filter(|(name, _)| name.ends_with("_events"))
+        .filter(|(name, _)| name.starts_with("as_"))
         .collect();
     assert_eq!(
-        accessors,
+        cast_methods,
         [
             (
-                "mouse_events".to_string(),
-                "::core::option::Option<&::widgem::declarative::input::MouseEvents>".to_string()
+                "as_widget_with_mouse_events".to_string(),
+                "::core::option::Option<&dyn::widgem::declarative::input::WidgetWithMouseEvents>"
+                    .to_string()
             ),
             (
-                "key_events".to_string(),
-                "::core::option::Option<&::widgem::declarative::input::KeyEvents>".to_string()
+                "as_widget_with_key_events".to_string(),
+                "::core::option::Option<&dyn::widgem::declarative::input::WidgetWithKeyEvents>"
+                    .to_string()
             ),
         ]
     );
 }
 
 #[test]
-fn style_properties_field() {
+fn style_field() {
     let output = expand(quote! {
         struct Sample {
-            style: StyleProperties,
+            style: Style,
             common: WidgetCommon,
         }
     })
     .unwrap();
     let code = text(&output);
     assert!(
-        code.contains("::widgem::declarative::style::style_properties_methods!(style);"),
+        code.contains(
+            "impl::widgem::declarative::style::WidgetWithStyleforSample{\
+             fnstyle(&self)->&::widgem::declarative::style::Style{&self.style}\
+             fnstyle_mut(&mutself)->&mut::widgem::declarative::style::Style{&mutself.style}}"
+        ),
         "{code}"
     );
     assert!(
@@ -771,7 +787,9 @@ fn style_properties_field() {
     );
     assert!(
         code.contains(
-            "fnstyle_properties(&self)->::core::option::Option<&::widgem::declarative::style::StyleProperties>"
+            "fnas_widget_with_style(&self)\
+             ->::core::option::Option<&dyn::widgem::declarative::style::WidgetWithStyle>\
+             {::core::option::Option::Some(self)}"
         ),
         "{code}"
     );
@@ -779,27 +797,27 @@ fn style_properties_field() {
     assert_eq!(
         error(quote! {
             struct Sample {
-                first: StyleProperties,
-                second: style::StyleProperties,
+                first: Style,
+                second: style::Style,
                 common: WidgetCommon,
             }
         }),
-        "a widget cannot have more than one `StyleProperties` field"
+        "a widget cannot have more than one `Style` field"
     );
     assert_eq!(
         error(quote! {
             struct Sample {
                 #[required]
-                style: StyleProperties,
+                style: Style,
                 common: WidgetCommon,
             }
         }),
-        "a `StyleProperties` field cannot be `#[required]`"
+        "a `Style` field cannot be `#[required]`"
     );
 }
 
 #[test]
-fn widget_trait_field_errors() {
+fn extension_trait_field_errors() {
     assert_eq!(
         error(quote! {
             struct Sample {
@@ -833,7 +851,7 @@ fn widget_trait_field_errors() {
 }
 
 #[test]
-fn hidden_widget_trait_field_is_plain_state() {
+fn hidden_extension_trait_field_is_plain_state() {
     let signatures = signatures(quote! {
         struct Sample {
             #[hidden]
@@ -928,7 +946,7 @@ fn update_returns_flags() {
                 title: String,
                 size: Property<u32>,
                 mouse: MouseEvents,
-                style: StyleProperties,
+                style: Style,
                 common: WidgetCommon,
             }
         })

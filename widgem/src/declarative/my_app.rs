@@ -2,7 +2,7 @@
 
 use crate::declarative::{
     event::{Event, EventEmitter},
-    input::{Action, KeyCode, KeyboardInput},
+    input::{Action, KeyCode, KeyboardInput, WidgetWithKeyEvents},
     render_context::RenderContext,
     widget::{Render, Widget, WidgetArc, WidgetCommon},
     widgets::{Button, Layout, Text, TextInput, Window},

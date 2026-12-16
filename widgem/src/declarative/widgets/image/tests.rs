@@ -2,7 +2,7 @@ use {
     super::*,
     crate::declarative::{
         event::{Event, event_queue},
-        input::{Action, MouseButton, MouseInput},
+        input::{Action, MouseButton, MouseInput, WidgetWithMouseEvents},
         render_context::RenderContext,
         test_widgets::render_standalone,
         tree::WidgetId,
@@ -54,8 +54,9 @@ fn mouse_events_are_registered_and_replaced_by_update() {
     let handler = |_: &mut Image, _: Event<'_, MouseInput>| Ok(());
     assert_eq!(
         Image::new("a.png")
-            .mouse_events()
+            .as_widget_with_mouse_events()
             .unwrap()
+            .mouse_events()
             .mouse_input
             .receiver_count(),
         0
@@ -69,7 +70,10 @@ fn mouse_events_are_registered_and_replaced_by_update() {
             .unwrap()
             .contains(UpdateFlags::data_modified)
     );
-    let events = persistent.mouse_events().unwrap();
+    let events = persistent
+        .as_widget_with_mouse_events()
+        .unwrap()
+        .mouse_events();
     assert_ne!(events.mouse_input.receiver_count(), 0);
     // Emitting schedules a call of the handler on the widget of the context.
     events
@@ -92,8 +96,9 @@ fn mouse_events_are_registered_and_replaced_by_update() {
     );
     assert_eq!(
         persistent
-            .mouse_events()
+            .as_widget_with_mouse_events()
             .unwrap()
+            .mouse_events()
             .mouse_input
             .receiver_count(),
         0
@@ -102,7 +107,7 @@ fn mouse_events_are_registered_and_replaced_by_update() {
 
 #[test]
 fn has_no_key_events() {
-    assert!(Image::new("a.png").key_events().is_none());
+    assert!(Image::new("a.png").as_widget_with_key_events().is_none());
 }
 
 #[test]

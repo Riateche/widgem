@@ -94,8 +94,8 @@ fn with_child_rejects_duplicate_key() {
 
 #[test]
 fn has_no_events() {
-    assert!(WidgetVec::new().mouse_events().is_none());
-    assert!(WidgetVec::new().key_events().is_none());
+    assert!(WidgetVec::new().as_widget_with_mouse_events().is_none());
+    assert!(WidgetVec::new().as_widget_with_key_events().is_none());
 }
 
 #[test]

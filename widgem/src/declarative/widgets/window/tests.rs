@@ -108,8 +108,9 @@ fn mouse_events_are_registered_and_replaced_by_update() {
     let handler = |_: &mut Window, _: Event<'_, MouseInput>| Ok(());
     assert_eq!(
         Window::new("a")
-            .mouse_events()
+            .as_widget_with_mouse_events()
             .unwrap()
+            .mouse_events()
             .mouse_input
             .receiver_count(),
         0
@@ -123,7 +124,10 @@ fn mouse_events_are_registered_and_replaced_by_update() {
             .unwrap()
             .contains(UpdateFlags::data_modified)
     );
-    let events = persistent.mouse_events().unwrap();
+    let events = persistent
+        .as_widget_with_mouse_events()
+        .unwrap()
+        .mouse_events();
     assert_ne!(events.mouse_input.receiver_count(), 0);
     // Emitting schedules a call of the handler on the widget of the context.
     events
@@ -146,8 +150,9 @@ fn mouse_events_are_registered_and_replaced_by_update() {
     );
     assert_eq!(
         persistent
-            .mouse_events()
+            .as_widget_with_mouse_events()
             .unwrap()
+            .mouse_events()
             .mouse_input
             .receiver_count(),
         0
@@ -161,8 +166,9 @@ fn key_events_are_registered_and_replaced_by_update() {
     let handler = |_: &mut Window, _: Event<'_, KeyboardInput>| Ok(());
     assert_eq!(
         Window::new("a")
-            .key_events()
+            .as_widget_with_key_events()
             .unwrap()
+            .key_events()
             .keyboard_input
             .receiver_count(),
         0
@@ -176,7 +182,7 @@ fn key_events_are_registered_and_replaced_by_update() {
             .unwrap()
             .contains(UpdateFlags::data_modified)
     );
-    let events = persistent.key_events().unwrap();
+    let events = persistent.as_widget_with_key_events().unwrap().key_events();
     assert_ne!(events.keyboard_input.receiver_count(), 0);
     // Emitting schedules a call of the handler on the widget of the context.
     events
@@ -199,8 +205,9 @@ fn key_events_are_registered_and_replaced_by_update() {
     );
     assert_eq!(
         persistent
-            .key_events()
+            .as_widget_with_key_events()
             .unwrap()
+            .key_events()
             .keyboard_input
             .receiver_count(),
         0
@@ -248,14 +255,14 @@ fn update_reports_modification() {
 #[test]
 fn style_builders_and_update() {
     let plain = Window::new("title");
-    let properties = plain.style_properties().unwrap();
+    let properties = plain.as_widget_with_style().unwrap().style();
     assert!(!properties.has_class("dark"));
     assert_eq!(properties.inline(), "");
 
     let mut widget = Window::new("title")
         .with_class("dark")
         .with_style("color: #ffffff");
-    let properties = widget.style_properties().unwrap();
+    let properties = widget.as_widget_with_style().unwrap().style();
     assert!(properties.has_class("dark"));
     assert_eq!(properties.inline(), "color: #ffffff");
 
@@ -263,7 +270,7 @@ fn style_builders_and_update() {
     let new = Window::new("title").with_class("light");
     assert_eq!(widget.update(&new), Ok(UpdateFlags::style_modified));
     assert_eq!(widget.update(&new), Ok(UpdateFlags::empty()));
-    let properties = widget.style_properties().unwrap();
+    let properties = widget.as_widget_with_style().unwrap().style();
     assert!(!properties.has_class("dark"));
     assert!(properties.has_class("light"));
     assert_eq!(properties.inline(), "");

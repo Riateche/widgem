@@ -171,7 +171,7 @@ fn widget_at() {
     let error = s.tree.widget_at::<Image>(&path("/@.title")).unwrap_err();
     assert_eq!(
         error.to_string(),
-        r#"widget at /@.title is not widgem::declarative::widgets::image::Image: Text { text: "title", mouse_events: [], style: StyleProperties, common: WidgetCommon }"#
+        r#"widget at /@.title is not widgem::declarative::widgets::image::Image: Text { text: "title", mouse_events: [], style: Style, common: WidgetCommon }"#
     );
 }
 
@@ -222,7 +222,7 @@ fn dump_shows_widget_debug() {
     assert_eq!(
         tree.dump(),
         "/ Label { text: \"root\", highlighted: Unspecified(false), clicks: 0, common: WidgetCommon }\n\
-         /@ Image { source: \"a.png\", mouse_events: [], style: StyleProperties, common: WidgetCommon }\n"
+         /@ Image { source: \"a.png\", mouse_events: [], style: Style, common: WidgetCommon }\n"
     );
 }
 

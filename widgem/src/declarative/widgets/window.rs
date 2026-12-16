@@ -1,8 +1,8 @@
 use crate::declarative::{
     children::Children,
-    input::{KeyEvents, MouseEvents, key_events_methods, mouse_events_methods},
+    input::{KeyEvents, MouseEvents, WidgetWithKeyEvents, WidgetWithMouseEvents},
     key::Key,
-    style::{StyleComputer, StyleProperties, WindowStyle, style_properties_methods},
+    style::{Style, StyleComputer, WidgetWithStyle, WindowStyle},
     widget::{
         Render, TypeMismatch, UpdateFlags, Widget, WidgetArc, WidgetBox, WidgetCommon, WidgetFlags,
         update_field,
@@ -20,7 +20,7 @@ pub struct Window {
     children: Children,
     mouse_events: MouseEvents,
     key_events: KeyEvents,
-    style: StyleProperties,
+    style: Style,
     common: WidgetCommon,
 }
 
@@ -31,7 +31,7 @@ impl Window {
             children: Children::new(),
             mouse_events: MouseEvents::default(),
             key_events: KeyEvents::default(),
-            style: StyleProperties::default(),
+            style: Style::default(),
             common: WidgetCommon::default(),
         }
     }
@@ -45,10 +45,6 @@ impl Window {
     pub fn title(&self) -> &str {
         &self.title
     }
-
-    mouse_events_methods!(mouse_events);
-    key_events_methods!(key_events);
-    style_properties_methods!(style);
 }
 
 impl Widget for Window {
@@ -83,16 +79,16 @@ impl Widget for Window {
         Some(self.children.clone())
     }
 
-    fn mouse_events(&self) -> Option<&MouseEvents> {
-        Some(&self.mouse_events)
+    fn as_widget_with_mouse_events(&self) -> Option<&dyn WidgetWithMouseEvents> {
+        Some(self)
     }
 
-    fn key_events(&self) -> Option<&KeyEvents> {
-        Some(&self.key_events)
+    fn as_widget_with_key_events(&self) -> Option<&dyn WidgetWithKeyEvents> {
+        Some(self)
     }
 
-    fn style_properties(&self) -> Option<&StyleProperties> {
-        Some(&self.style)
+    fn as_widget_with_style(&self) -> Option<&dyn WidgetWithStyle> {
+        Some(self)
     }
 
     fn style_computer(&self) -> Option<StyleComputer> {
@@ -105,5 +101,35 @@ impl Widget for Window {
 
     fn common_mut(&mut self) -> &mut WidgetCommon {
         &mut self.common
+    }
+}
+
+impl WidgetWithMouseEvents for Window {
+    fn mouse_events(&self) -> &MouseEvents {
+        &self.mouse_events
+    }
+
+    fn mouse_events_mut(&mut self) -> &mut MouseEvents {
+        &mut self.mouse_events
+    }
+}
+
+impl WidgetWithKeyEvents for Window {
+    fn key_events(&self) -> &KeyEvents {
+        &self.key_events
+    }
+
+    fn key_events_mut(&mut self) -> &mut KeyEvents {
+        &mut self.key_events
+    }
+}
+
+impl WidgetWithStyle for Window {
+    fn style(&self) -> &Style {
+        &self.style
+    }
+
+    fn style_mut(&mut self) -> &mut Style {
+        &mut self.style
     }
 }

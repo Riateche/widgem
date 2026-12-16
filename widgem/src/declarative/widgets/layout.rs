@@ -1,9 +1,9 @@
 use crate::declarative::{
     children::Children,
-    input::{KeyEvents, MouseEvents, key_events_methods, mouse_events_methods},
+    input::{KeyEvents, MouseEvents, WidgetWithKeyEvents, WidgetWithMouseEvents},
     key::Key,
     property::Property,
-    style::{LayoutStyle, StyleComputer, StyleProperties, style_properties_methods},
+    style::{LayoutStyle, Style, StyleComputer, WidgetWithStyle},
     widget::{
         Render, TypeMismatch, UpdateFlags, Widget, WidgetArc, WidgetBox, WidgetCommon, WidgetFlags,
     },
@@ -28,7 +28,7 @@ pub struct Layout {
     children: Children,
     mouse_events: MouseEvents,
     key_events: KeyEvents,
-    style: StyleProperties,
+    style: Style,
     common: WidgetCommon,
 }
 
@@ -51,10 +51,6 @@ impl Layout {
     pub fn direction(&self) -> Direction {
         *self.direction.get()
     }
-
-    mouse_events_methods!(mouse_events);
-    key_events_methods!(key_events);
-    style_properties_methods!(style);
 }
 
 impl Widget for Layout {
@@ -89,16 +85,16 @@ impl Widget for Layout {
         Some(self.children.clone())
     }
 
-    fn mouse_events(&self) -> Option<&MouseEvents> {
-        Some(&self.mouse_events)
+    fn as_widget_with_mouse_events(&self) -> Option<&dyn WidgetWithMouseEvents> {
+        Some(self)
     }
 
-    fn key_events(&self) -> Option<&KeyEvents> {
-        Some(&self.key_events)
+    fn as_widget_with_key_events(&self) -> Option<&dyn WidgetWithKeyEvents> {
+        Some(self)
     }
 
-    fn style_properties(&self) -> Option<&StyleProperties> {
-        Some(&self.style)
+    fn as_widget_with_style(&self) -> Option<&dyn WidgetWithStyle> {
+        Some(self)
     }
 
     fn style_computer(&self) -> Option<StyleComputer> {
@@ -111,5 +107,35 @@ impl Widget for Layout {
 
     fn common_mut(&mut self) -> &mut WidgetCommon {
         &mut self.common
+    }
+}
+
+impl WidgetWithMouseEvents for Layout {
+    fn mouse_events(&self) -> &MouseEvents {
+        &self.mouse_events
+    }
+
+    fn mouse_events_mut(&mut self) -> &mut MouseEvents {
+        &mut self.mouse_events
+    }
+}
+
+impl WidgetWithKeyEvents for Layout {
+    fn key_events(&self) -> &KeyEvents {
+        &self.key_events
+    }
+
+    fn key_events_mut(&mut self) -> &mut KeyEvents {
+        &mut self.key_events
+    }
+}
+
+impl WidgetWithStyle for Layout {
+    fn style(&self) -> &Style {
+        &self.style
+    }
+
+    fn style_mut(&mut self) -> &mut Style {
+        &mut self.style
     }
 }

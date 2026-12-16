@@ -1,6 +1,6 @@
 use crate::declarative::{
     input::MouseEvents,
-    style::{ImageStyle, StyleProperties},
+    style::{ImageStyle, Style},
     widget::{Render, Widget, WidgetCommon},
 };
 
@@ -16,6 +16,6 @@ pub struct Image {
     #[required]
     source: String,
     mouse_events: MouseEvents,
-    style: StyleProperties,
+    style: Style,
     common: WidgetCommon,
 }

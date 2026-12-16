@@ -12,7 +12,7 @@
 //!
 //! Selectors are matched against widgets. A widget is identified by its
 //! [tag](crate::declarative::widget::Widget::tag) (the name of its type), its classes,
-//! which are stored in [`StyleProperties`] together with the inline style,
+//! which are stored in [`Style`] together with the inline style,
 //! and its [pseudo-classes](PseudoClasses).
 //!
 //! The [cascade](cascade::Cascade) chooses the value of each property of a widget among
@@ -41,7 +41,7 @@ pub use {
         ComputedStyle, ImageStyle, InheritedStyle, LayoutStyle, StyleComputer, StyleInput,
         TextStyle, WindowStyle,
     },
-    properties::{StyleProperties, style_properties_methods},
+    properties::{Style, WidgetWithStyle},
     resource::{ResourceOrigin, StyleUrl},
     selector::PseudoClasses,
     sheet::StyleSheet,

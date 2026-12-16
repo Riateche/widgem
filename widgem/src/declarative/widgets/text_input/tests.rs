@@ -244,11 +244,21 @@ fn renders_layout_with_text_and_cursor() {
         Orientation::Vertical
     );
     assert_eq!(
-        layout.key_events().unwrap().keyboard_input.receiver_count(),
+        layout
+            .as_widget_with_key_events()
+            .unwrap()
+            .key_events()
+            .keyboard_input
+            .receiver_count(),
         1
     );
     assert_eq!(
-        layout.mouse_events().unwrap().mouse_input.receiver_count(),
+        layout
+            .as_widget_with_mouse_events()
+            .unwrap()
+            .mouse_events()
+            .mouse_input
+            .receiver_count(),
         0
     );
 }

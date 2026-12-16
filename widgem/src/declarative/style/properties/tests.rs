@@ -2,14 +2,14 @@ use super::*;
 
 #[test]
 fn default_is_empty() {
-    let properties = StyleProperties::default();
+    let properties = Style::default();
     assert!(!properties.has_class("a"));
     assert_eq!(properties.inline(), "");
 }
 
 #[test]
 fn classes() {
-    let mut properties = StyleProperties::default();
+    let mut properties = Style::default();
     properties.add_class("primary");
     properties.add_class(String::from("large"));
     properties.add_class("primary");
@@ -23,7 +23,7 @@ fn classes() {
 #[test]
 fn changed_classes() {
     let with_classes = |classes: &[&'static str]| {
-        let mut properties = StyleProperties::default();
+        let mut properties = Style::default();
         for class in classes {
             properties.add_class(*class);
         }
@@ -43,8 +43,8 @@ fn changed_classes() {
 
 #[test]
 fn same_inline() {
-    let mut first = StyleProperties::default();
-    let mut second = StyleProperties::default();
+    let mut first = Style::default();
+    let mut second = Style::default();
     assert!(first.has_same_inline(&second));
     first.add_style("width: 1px");
     assert!(!first.has_same_inline(&second));
@@ -55,7 +55,7 @@ fn same_inline() {
 
 #[test]
 fn inline_styles_are_joined() {
-    let mut properties = StyleProperties::default();
+    let mut properties = Style::default();
     properties.add_style("width: 1px");
     assert_eq!(properties.inline(), "width: 1px");
     properties.add_style("height: 2px; width: 3px;");
@@ -64,11 +64,11 @@ fn inline_styles_are_joined() {
 
 #[test]
 fn update_replaces_classes_and_inline_style() {
-    let mut properties = StyleProperties::default();
+    let mut properties = Style::default();
     properties.add_class("old");
     properties.add_style("width: 1px");
 
-    let mut new = StyleProperties::default();
+    let mut new = Style::default();
     new.add_class("new");
     new.add_style("height: 2px");
     assert_eq!(properties.update(&new), UpdateFlags::style_modified);
@@ -80,21 +80,18 @@ fn update_replaces_classes_and_inline_style() {
     assert!(properties.has_class("new"));
 
     assert_eq!(
-        properties.update(&StyleProperties::default()),
+        properties.update(&Style::default()),
         UpdateFlags::style_modified
     );
     assert!(!properties.has_class("new"));
     assert_eq!(properties.inline(), "");
-    assert_eq!(
-        properties.update(&StyleProperties::default()),
-        UpdateFlags::empty()
-    );
+    assert_eq!(properties.update(&Style::default()), UpdateFlags::empty());
 }
 
 #[test]
 fn update_reports_change_of_each_part() {
-    let mut properties = StyleProperties::default();
-    let mut new = StyleProperties::default();
+    let mut properties = Style::default();
+    let mut new = Style::default();
     new.add_class("a");
     assert_eq!(properties.update(&new), UpdateFlags::style_modified);
     new.add_style("width: 1px");
@@ -107,13 +104,10 @@ fn update_reports_change_of_each_part() {
 
 #[test]
 fn debug_does_not_show_content() {
-    let mut properties = StyleProperties::default();
+    let mut properties = Style::default();
     properties.add_class("secret");
     properties.add_style("width: 1px");
-    assert_eq!(format!("{properties:?}"), "StyleProperties");
-    assert_eq!(format!("{properties:#?}"), "StyleProperties");
-    assert_eq!(
-        format!("{:?}", StyleProperties::default()),
-        "StyleProperties"
-    );
+    assert_eq!(format!("{properties:?}"), "Style");
+    assert_eq!(format!("{properties:#?}"), "Style");
+    assert_eq!(format!("{:?}", Style::default()), "Style");
 }

@@ -1,9 +1,12 @@
 use crate::declarative::{
     event::{Event, EventEmitter},
-    input::{Action, KeyCode, KeyboardInput, MouseButton, MouseInput},
+    input::{
+        Action, KeyCode, KeyboardInput, MouseButton, MouseInput, WidgetWithKeyEvents,
+        WidgetWithMouseEvents,
+    },
     property::Property,
     render_context::RenderContext,
-    style::StyleProperties,
+    style::Style,
     widget::{Render, Widget, WidgetArc, WidgetCommon},
     widgets::{Direction, Image, Layout, Text},
 };
@@ -29,7 +32,7 @@ pub struct Button {
     auto_repeat: Property<bool>,
     /// Emitted when the button is pressed.
     triggered: EventEmitter<()>,
-    style: StyleProperties,
+    style: Style,
     #[hidden]
     #[pseudoclass(active)]
     is_active: bool,

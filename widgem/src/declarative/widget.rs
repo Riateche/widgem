@@ -3,9 +3,9 @@
 use {
     crate::declarative::{
         children::Children,
-        input::{KeyEvents, MouseEvents},
+        input::{WidgetWithKeyEvents, WidgetWithMouseEvents},
         render_context::RenderContext,
-        style::{PseudoClasses, StyleComputer, StyleProperties},
+        style::{PseudoClasses, StyleComputer, WidgetWithStyle},
     },
     bitflags::bitflags,
     std::{
@@ -36,9 +36,9 @@ bitflags! {
     }
 }
 
-/// Data that every widget has. A widget stores it in a field and returns it
-/// from `Widget::common` and `Widget::common_mut`. `#[derive(Widget)]` does the latter
-/// for a field of this type.
+/// Data that every widget has: the state required for the `Widget` trait.
+/// A widget stores it in a field and returns it from `Widget::common`
+/// and `Widget::common_mut`. `#[derive(Widget)]` does the latter for a field of this type.
 ///
 /// The content can be set but cannot be read by the widget. A change of the content
 /// doesn't cause the widget to be rendered again, so the output of `render`
@@ -96,7 +96,7 @@ bitflags! {
         /// is not the same as before, so the widget must be rendered again.
         const data_modified = 1;
         /// Something that can affect the style of the widget or its descendants
-        /// (`StyleProperties` or `WidgetCommon`) is not the same as before,
+        /// (`Style` or `WidgetCommon`) is not the same as before,
         /// so the styles must be calculated again.
         const style_modified = 1 << 1;
     }
@@ -132,7 +132,11 @@ pub trait Render {
 /// to create or update *persistent* widgets of the same type (see `WidgetBox`),
 /// which keep their state and can be changed in response to events.
 ///
-/// Every widget has a field of type `WidgetCommon`.
+/// Every widget has a field of type `WidgetCommon`: the state required for this trait.
+/// *Widget extension traits* (`WidgetWithStyle`, `WidgetWithMouseEvents`,
+/// `WidgetWithKeyEvents`) add optional functionality to a widget. Each of them has
+/// its own required state that the widget stores in a field, and a method of `Widget`
+/// (`as_widget_with_style` etc.) that gives the system access to the implementation.
 ///
 /// A widget type implements `Render` by hand. `Widget` itself is normally implemented
 /// with `#[derive(Widget)]`, which also generates `new`, getters, `with_<property>`,
@@ -178,17 +182,21 @@ pub trait Widget: Render + Any + Debug + Send + Sync {
         None
     }
 
-    /// Returns the mouse events of this widget.
+    /// Returns this widget as an implementation of the `WidgetWithMouseEvents`
+    /// extension trait.
     ///
-    /// Only atomic widgets that are visible return `Some`.
-    fn mouse_events(&self) -> Option<&MouseEvents> {
+    /// Must return `Some(self)` if the widget implements the trait and `None` otherwise.
+    /// Only atomic widgets that are visible implement it.
+    fn as_widget_with_mouse_events(&self) -> Option<&dyn WidgetWithMouseEvents> {
         None
     }
 
-    /// Returns the keyboard events of this widget.
+    /// Returns this widget as an implementation of the `WidgetWithKeyEvents`
+    /// extension trait.
     ///
-    /// Only atomic widgets that handle the keyboard return `Some`.
-    fn key_events(&self) -> Option<&KeyEvents> {
+    /// Must return `Some(self)` if the widget implements the trait and `None` otherwise.
+    /// Only atomic widgets that handle the keyboard implement it.
+    fn as_widget_with_key_events(&self) -> Option<&dyn WidgetWithKeyEvents> {
         None
     }
 
@@ -200,10 +208,11 @@ pub trait Widget: Render + Any + Debug + Send + Sync {
         type_tag(type_name::<Self>())
     }
 
-    /// Returns the classes and inline style of this widget.
+    /// Returns this widget as an implementation of the `WidgetWithStyle` extension trait.
     ///
-    /// Only widgets that can be styled return `Some`.
-    fn style_properties(&self) -> Option<&StyleProperties> {
+    /// Must return `Some(self)` if the widget implements the trait and `None` otherwise.
+    /// Only widgets that can be styled implement it.
+    fn as_widget_with_style(&self) -> Option<&dyn WidgetWithStyle> {
         None
     }
 
@@ -230,10 +239,10 @@ pub trait Widget: Render + Any + Debug + Send + Sync {
         None
     }
 
-    /// Returns the data that every widget has.
+    /// Returns the state required for this trait.
     fn common(&self) -> &WidgetCommon;
 
-    /// Returns the data that every widget has.
+    /// Returns the state required for this trait.
     fn common_mut(&mut self) -> &mut WidgetCommon;
 
     /// Sets whether the widget is enabled. A widget is enabled by default.

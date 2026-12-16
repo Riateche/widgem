@@ -39,7 +39,7 @@ fn new_with_atomic_root() {
     let app = App::new(Text::new("only")).unwrap();
     assert_eq!(
         app.tree().dump(),
-        "/ Text { text: \"only\", mouse_events: [], style: StyleProperties, common: WidgetCommon }\n"
+        "/ Text { text: \"only\", mouse_events: [], style: Style, common: WidgetCommon }\n"
     );
 }
 
@@ -150,11 +150,21 @@ fn handler_is_not_called_after_it_is_no_longer_registered() {
     // The last render has not registered the mouse handler.
     let layout = app.tree().widget_at::<Layout>(&path("/@")).unwrap();
     assert_eq!(
-        layout.mouse_events().unwrap().mouse_input.receiver_count(),
+        layout
+            .as_widget_with_mouse_events()
+            .unwrap()
+            .mouse_events()
+            .mouse_input
+            .receiver_count(),
         0
     );
     assert_ne!(
-        layout.key_events().unwrap().keyboard_input.receiver_count(),
+        layout
+            .as_widget_with_key_events()
+            .unwrap()
+            .key_events()
+            .keyboard_input
+            .receiver_count(),
         0
     );
 
@@ -231,7 +241,11 @@ fn event_for_removed_widget_is_discarded() {
         .tree()
         .widget_at::<Layout>(&path("/@.clicker@"))
         .unwrap();
-    let mouse_events = layout.mouse_events().unwrap().clone();
+    let mouse_events = layout
+        .as_widget_with_mouse_events()
+        .unwrap()
+        .mouse_events()
+        .clone();
     press(&mut s.app, "/@", KeyCode::Space);
     assert!(!s.app.tree().contains(s.clicker));
     let before = s.app.tree().dump();

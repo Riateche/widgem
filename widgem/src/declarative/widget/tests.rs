@@ -3,7 +3,7 @@ use {
     crate::declarative::{
         event::{Event, EventEmitter, event_queue},
         property::Property,
-        style::{PseudoClasses, StyleProperties},
+        style::{PseudoClasses, Style},
         system::System,
         tree::WidgetId,
         widgets::{Image, Line, Text},
@@ -452,7 +452,7 @@ fn update_field_reports_modification() {
 struct Styled {
     #[required]
     title: String,
-    style: StyleProperties,
+    style: Style,
     common: WidgetCommon,
 }
 
@@ -510,15 +510,15 @@ fn type_tag_takes_last_path_segment() {
 }
 
 #[test]
-fn style_properties_are_absent_by_default() {
-    assert!(Sample::example().style_properties().is_none());
-    assert!(Line::new().style_properties().is_none());
+fn style_is_absent_by_default() {
+    assert!(Sample::example().as_widget_with_style().is_none());
+    assert!(Line::new().as_widget_with_style().is_none());
 }
 
 #[test]
-fn derived_style_properties_and_builders() {
+fn derived_style_and_builders() {
     let plain = Styled::new("title");
-    let properties = plain.style_properties().unwrap();
+    let properties = plain.as_widget_with_style().unwrap().style();
     assert!(!properties.has_class("big"));
     assert_eq!(properties.inline(), "");
 
@@ -527,13 +527,19 @@ fn derived_style_properties_and_builders() {
         .with_class(String::from("red"))
         .with_style("width: 1px")
         .with_style(String::from("height: 2px"));
-    let properties = styled.style_properties().unwrap();
+    let properties = styled.as_widget_with_style().unwrap().style();
     assert!(properties.has_class("big"));
     assert!(properties.has_class("red"));
     assert_eq!(properties.inline(), "width: 1px;height: 2px");
 
     let boxed = styled.boxed();
-    assert!(boxed.style_properties().unwrap().has_class("big"));
+    assert!(
+        boxed
+            .as_widget_with_style()
+            .unwrap()
+            .style()
+            .has_class("big")
+    );
 }
 
 /// A widget with a pseudo-class controlled by its state.
@@ -679,7 +685,7 @@ fn derived_update_reports_change_of_style_as_style_modification() {
         .with_class("new")
         .with_style("width: 1px");
     assert_eq!(widget.update(&new), Ok(UpdateFlags::style_modified));
-    let properties = widget.style_properties().unwrap();
+    let properties = widget.as_widget_with_style().unwrap().style();
     assert!(!properties.has_class("old"));
     assert!(properties.has_class("new"));
     assert_eq!(properties.inline(), "width: 1px");
@@ -692,7 +698,13 @@ fn derived_update_reports_change_of_style_as_style_modification() {
     assert_eq!(widget.update(&new), Ok(UpdateFlags::style_modified));
 
     assert_eq!(widget.update(&Styled::new("other")), Ok(UpdateFlags::all()));
-    assert!(!widget.style_properties().unwrap().has_class("new"));
+    assert!(
+        !widget
+            .as_widget_with_style()
+            .unwrap()
+            .style()
+            .has_class("new")
+    );
     assert_eq!(
         widget.update(&Styled::new("title")),
         Ok(UpdateFlags::data_modified)
@@ -700,12 +712,12 @@ fn derived_update_reports_change_of_style_as_style_modification() {
 }
 
 #[test]
-fn style_properties_are_not_shown_in_debug() {
+fn style_is_not_shown_in_debug() {
     let widget = Styled::new("title")
         .with_class("big")
         .with_style("width: 1px");
     assert_eq!(
         format!("{widget:?}"),
-        r#"Styled { title: "title", style: StyleProperties, common: WidgetCommon }"#
+        r#"Styled { title: "title", style: Style, common: WidgetCommon }"#
     );
 }

@@ -19,40 +19,48 @@ const PRIMITIVES: &[&str] = &[
     "isize", "f32", "f64",
 ];
 
-/// A type that adds extra functionality to a widget when it is used as the type of a field.
-struct WidgetTrait {
-    /// Name of the type.
-    type_name: &'static str,
-    /// Module of `::widgem::declarative` that contains the type and its methods macro.
+/// A widget extension trait that is implemented for a widget
+/// when the state required for the trait is used as the type of a field.
+struct ExtensionTrait {
+    /// Name of the type of the state required for the trait.
+    state_type: &'static str,
+    /// Module of `::widgem::declarative` that contains the trait and its state.
     module: &'static str,
-    /// Method of `Widget` that returns a reference to the field.
+    /// Name of the trait.
+    trait_name: &'static str,
+    /// Method of the trait that returns a shared reference to the state.
+    /// The method that returns a mutable reference has the `_mut` suffix.
     accessor: &'static str,
-    /// Macro that defines the builder methods of the widget. Its argument is the field name.
-    methods_macro: &'static str,
+    /// Method of `Widget` that returns the widget as an implementation of the trait.
+    cast_method: &'static str,
 }
 
-const WIDGET_TRAITS: &[WidgetTrait] = &[
-    WidgetTrait {
-        type_name: "MouseEvents",
+const EXTENSION_TRAITS: &[ExtensionTrait] = &[
+    ExtensionTrait {
+        state_type: "MouseEvents",
         module: "input",
+        trait_name: "WidgetWithMouseEvents",
         accessor: "mouse_events",
-        methods_macro: "mouse_events_methods",
+        cast_method: "as_widget_with_mouse_events",
     },
-    WidgetTrait {
-        type_name: "KeyEvents",
+    ExtensionTrait {
+        state_type: "KeyEvents",
         module: "input",
+        trait_name: "WidgetWithKeyEvents",
         accessor: "key_events",
-        methods_macro: "key_events_methods",
+        cast_method: "as_widget_with_key_events",
     },
-    WidgetTrait {
-        type_name: "StyleProperties",
+    ExtensionTrait {
+        state_type: "Style",
         module: "style",
-        accessor: "style_properties",
-        methods_macro: "style_properties_methods",
+        trait_name: "WidgetWithStyle",
+        accessor: "style",
+        cast_method: "as_widget_with_style",
     },
 ];
 
-/// Type of the field that every widget must have.
+/// Type of the state required for the `Widget` trait. Every widget must have a field
+/// of this type.
 const COMMON_TYPE: &str = "WidgetCommon";
 
 /// Pseudo-classes that a widget can report with `#[pseudoclass(..)]`.
@@ -78,8 +86,9 @@ enum FieldKind {
         /// `E` in `EventEmitter<E>`.
         data_type: Type,
     },
-    Trait(&'static WidgetTrait),
-    /// The field of type `WidgetCommon`.
+    /// State required for a widget extension trait.
+    Extension(&'static ExtensionTrait),
+    /// State required for the `Widget` trait: the field of type `WidgetCommon`.
     Common,
 }
 
@@ -152,7 +161,8 @@ pub fn expand(input: TokenStream) -> Result<TokenStream> {
     // Expressions that update a field and return `UpdateFlags`.
     let mut updates = Vec::new();
     let mut widget_methods = Vec::new();
-    let mut used_traits = Vec::new();
+    let mut used_extensions = Vec::new();
+    let mut extension_impls = Vec::new();
     let mut pseudoclasses = Vec::new();
     let mut has_common = false;
 
@@ -287,24 +297,40 @@ pub fn expand(input: TokenStream) -> Result<TokenStream> {
                 update_patterns.push(quote! { #ident: #new_value });
                 updates.push(quote! { self.#ident.update(#new_value) });
             }
-            FieldKind::Trait(widget_trait) => {
-                let type_name = widget_trait.type_name;
-                if used_traits.contains(&type_name) {
+            FieldKind::Extension(extension) => {
+                let state_type = extension.state_type;
+                if used_extensions.contains(&state_type) {
                     return Err(Error::new_spanned(
                         ident,
-                        format!("a widget cannot have more than one `{type_name}` field"),
+                        format!("a widget cannot have more than one `{state_type}` field"),
                     ));
                 }
-                used_traits.push(type_name);
-                let module = format_ident!("{}", widget_trait.module);
-                let type_ident = format_ident!("{}", type_name);
-                let accessor = format_ident!("{}", widget_trait.accessor);
-                let methods_macro = format_ident!("{}", widget_trait.methods_macro);
+                used_extensions.push(state_type);
+                let module = format_ident!("{}", extension.module);
+                let state_type = format_ident!("{}", state_type);
+                let trait_name = format_ident!("{}", extension.trait_name);
+                let accessor = format_ident!("{}", extension.accessor);
+                let accessor_mut = format_ident!("{}_mut", extension.accessor);
+                let cast_method = format_ident!("{}", extension.cast_method);
                 new_fields.push(quote! { #ident: ::core::default::Default::default() });
-                methods.push(quote! { #root::#module::#methods_macro!(#ident); });
+                extension_impls.push(quote! {
+                    impl #impl_generics #root::#module::#trait_name
+                        for #name #type_generics #where_clause
+                    {
+                        fn #accessor(&self) -> &#root::#module::#state_type {
+                            &self.#ident
+                        }
+
+                        fn #accessor_mut(&mut self) -> &mut #root::#module::#state_type {
+                            &mut self.#ident
+                        }
+                    }
+                });
                 widget_methods.push(quote! {
-                    fn #accessor(&self) -> ::core::option::Option<&#root::#module::#type_ident> {
-                        ::core::option::Option::Some(&self.#ident)
+                    fn #cast_method(&self)
+                        -> ::core::option::Option<&dyn #root::#module::#trait_name>
+                    {
+                        ::core::option::Option::Some(self)
                     }
                 });
                 update_patterns.push(quote! { #ident: #new_value });
@@ -396,6 +422,8 @@ pub fn expand(input: TokenStream) -> Result<TokenStream> {
 
             #(#widget_methods)*
         }
+
+        #(#extension_impls)*
     })
 }
 
@@ -530,9 +558,9 @@ fn parse_field(field: &Field) -> Result<WidgetField> {
 
     let value_type = generic_argument(&field.ty, "Property");
     let data_type = generic_argument(&field.ty, "EventEmitter");
-    let widget_trait = WIDGET_TRAITS
+    let extension = EXTENSION_TRAITS
         .iter()
-        .find(|widget_trait| is_named(&field.ty, widget_trait.type_name));
+        .find(|extension| is_named(&field.ty, extension.state_type));
     let is_common = is_named(&field.ty, COMMON_TYPE);
     let kind = if hidden {
         if required.is_some() {
@@ -563,13 +591,10 @@ fn parse_field(field: &Field) -> Result<WidgetField> {
                 "an `EventEmitter` field is an event and cannot be `#[required]`",
             ));
         }
-        if let Some(widget_trait) = widget_trait {
+        if let Some(extension) = extension {
             return Err(Error::new_spanned(
                 &field.ty,
-                format!(
-                    "a `{}` field cannot be `#[required]`",
-                    widget_trait.type_name
-                ),
+                format!("a `{}` field cannot be `#[required]`", extension.state_type),
             ));
         }
         if is_common {
@@ -605,8 +630,8 @@ fn parse_field(field: &Field) -> Result<WidgetField> {
             FieldKind::Event {
                 data_type: data_type.clone(),
             }
-        } else if let Some(widget_trait) = widget_trait {
-            FieldKind::Trait(widget_trait)
+        } else if let Some(extension) = extension {
+            FieldKind::Extension(extension)
         } else if is_common {
             FieldKind::Common
         } else {
@@ -615,7 +640,7 @@ fn parse_field(field: &Field) -> Result<WidgetField> {
                 "cannot determine the kind of the field: \
                  annotate it with `#[required]` or `#[hidden]`, \
                  or use `Property<T>`, `EventEmitter<E>`, `MouseEvents`, \
-                 `KeyEvents`, `StyleProperties` or `WidgetCommon` as its type",
+                 `KeyEvents`, `Style` or `WidgetCommon` as its type",
             ));
         }
     };

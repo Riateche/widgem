@@ -4,11 +4,11 @@ use {
         app::App,
         children::Children,
         event::Event,
-        input::{Action, KeyCode, KeyboardInput, MouseButton, MouseInput},
+        input::{Action, KeyCode, KeyboardInput, MouseButton, MouseInput, WidgetWithMouseEvents},
         my_app::MyApp,
         render_context::RenderContext,
         style::{
-            ImageStyle, LayoutStyle, StyleComputer, TextStyle, Theme, WindowStyle,
+            ImageStyle, LayoutStyle, StyleComputer, TextStyle, Theme, WidgetWithStyle, WindowStyle,
             values::Background,
         },
         test_widgets::{IdLog, Proxy, log_styles, new_tree},

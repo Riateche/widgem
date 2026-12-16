@@ -1,9 +1,9 @@
 use crate::declarative::{
     event::{Event, EventEmitter},
-    input::{Action, KeyCode, KeyboardInput},
+    input::{Action, KeyCode, KeyboardInput, WidgetWithKeyEvents},
     property::Property,
     render_context::RenderContext,
-    style::StyleProperties,
+    style::Style,
     widget::{Render, Widget, WidgetArc, WidgetCommon},
     widgets::{Direction, Layout, Line, Orientation, Text},
 };
@@ -26,7 +26,7 @@ pub struct TextInput {
     value: Property<String>,
     /// Emitted with the new value when the user edits the text.
     value_edited: EventEmitter<String>,
-    style: StyleProperties,
+    style: Style,
     common: WidgetCommon,
 }
 

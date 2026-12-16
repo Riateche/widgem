@@ -1,7 +1,7 @@
 //! Style-related data of a widget.
 
 use {
-    crate::declarative::widget::UpdateFlags,
+    crate::declarative::widget::{UpdateFlags, Widget},
     std::{
         borrow::Cow,
         fmt::{self, Debug},
@@ -11,24 +11,23 @@ use {
 #[cfg(test)]
 mod tests;
 
-/// CSS classes and inline style of a widget.
+/// CSS classes and inline style of a widget: the state required for
+/// the `WidgetWithStyle` extension trait.
 ///
-/// Widgets that can be styled store this in a field, return it from
-/// `Widget::style_properties` and get the `with_class` and `with_style` builder methods
-/// from `style_properties_methods!`. `#[derive(Widget)]` does the last two
-/// for a field of this type.
+/// Widgets that can be styled store this in a field and implement `WidgetWithStyle`.
+/// `#[derive(Widget)]` does the latter for a field of this type.
 ///
 /// The content can be set but cannot be read by the widget. A change of the content
 /// affects the calculated style of the widget and its descendants, but it doesn't cause
 /// the widget to be rendered again, so the output of `render` must not depend on it.
 #[derive(Clone, Default)]
-pub struct StyleProperties {
+pub struct Style {
     classes: Vec<Cow<'static, str>>,
     /// Inline CSS declarations. Empty if not set.
     inline: String,
 }
 
-impl StyleProperties {
+impl Style {
     /// Adds a CSS class.
     pub fn add_class(&mut self, class: impl Into<Cow<'static, str>>) {
         let class = class.into();
@@ -92,37 +91,43 @@ impl StyleProperties {
 }
 
 /// Doesn't show the content: it's not available to the widget.
-impl Debug for StyleProperties {
+impl Debug for Style {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("StyleProperties")
+        f.write_str("Style")
     }
 }
 
-/// Defines the builder methods that set the style of a widget.
+/// Widget extension trait for widgets that can be styled.
+/// It adds the builder methods that set the classes and the inline style.
 ///
-/// Must be used inside an `impl` block of a widget.
-/// The argument is the name of the widget's field of type `StyleProperties`.
-#[doc(hidden)]
-#[macro_export]
-macro_rules! style_properties_methods {
-    ($field:ident) => {
-        /// Adds a CSS class.
-        pub fn with_class(
-            mut self,
-            class: impl ::core::convert::Into<::std::borrow::Cow<'static, str>>,
-        ) -> Self {
-            self.$field.add_class(class);
-            self
-        }
+/// The widget stores the state required for this trait (`Style`) in a field.
+/// An implementation only provides access to that field. `Widget::as_widget_with_style`
+/// of the widget must return `Some(self)`, and `Widget::update` must update the field
+/// with `Style::update`. `#[derive(Widget)]` does all of this for a field of type `Style`.
+pub trait WidgetWithStyle: Widget {
+    /// Returns the state required for this trait.
+    fn style(&self) -> &Style;
 
-        /// Adds CSS declarations (`name: value; name: value`) that apply to this widget,
-        /// like the `style` attribute in HTML. They take priority over previously added
-        /// declarations and over stylesheets.
-        pub fn with_style(mut self, css: impl ::core::convert::AsRef<str>) -> Self {
-            self.$field.add_style(css.as_ref());
-            self
-        }
-    };
+    /// Returns the state required for this trait.
+    fn style_mut(&mut self) -> &mut Style;
+
+    /// Adds a CSS class.
+    fn with_class(mut self, class: impl Into<Cow<'static, str>>) -> Self
+    where
+        Self: Sized,
+    {
+        self.style_mut().add_class(class);
+        self
+    }
+
+    /// Adds CSS declarations (`name: value; name: value`) that apply to this widget,
+    /// like the `style` attribute in HTML. They take priority over previously added
+    /// declarations and over stylesheets.
+    fn with_style(mut self, css: impl AsRef<str>) -> Self
+    where
+        Self: Sized,
+    {
+        self.style_mut().add_style(css.as_ref());
+        self
+    }
 }
-#[doc(hidden)]
-pub use style_properties_methods;

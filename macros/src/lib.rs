@@ -32,8 +32,9 @@ pub fn test(_attr: TokenStream, item: TokenStream) -> TokenStream {
 }
 
 /// Generates the boilerplate of a declarative widget: the `new` function,
-/// property getters and setters, event methods and the implementation of the `Widget` trait
-/// (`flags`, `update` and `clone_box`).
+/// property getters and setters, event methods, the implementation of the `Widget` trait
+/// (`flags`, `update`, `clone_box`, `common` and `common_mut`) and the implementations
+/// of widget extension traits.
 ///
 /// The type must be a struct with named fields. It must implement
 /// `Debug`, `Clone` and `Render` (`Render::render` is the part of a widget
@@ -69,19 +70,19 @@ pub fn test(_attr: TokenStream, item: TokenStream) -> TokenStream {
 ///   a `forward_<name>` function that returns a handler emitting the same event
 ///   of this widget, for passing an event of a child on.
 ///   `update` replaces the handlers.
-/// - **Mouse events**: a field of type `MouseEvents`. The widget gets the builder methods
-///   of `mouse_events_methods!` (`on_mouse_input`), and `Widget::mouse_events`
-///   returns the field. `update` replaces the handlers.
-/// - **Keyboard events**: a field of type `KeyEvents`. The widget gets the builder methods
-///   of `key_events_methods!` (`on_keyboard_input`), and `Widget::key_events`
-///   returns the field. `update` replaces the handlers.
-/// - **Style**: a field of type `StyleProperties`. The widget gets the builder methods
-///   of `style_properties_methods!` (`with_class`, `with_style`), and `Widget::style_properties`
-///   returns the field. `update` replaces the classes and the inline style;
-///   a change is reported as `UpdateFlags::style_modified`.
-/// - **Common data**: a field of type `WidgetCommon`. Every widget must have exactly one.
-///   `Widget::common` and `Widget::common_mut` return the field. `update` replaces it;
-///   a change is reported as `UpdateFlags::style_modified`.
+/// - **State required for a widget extension trait**: a field of type `MouseEvents`,
+///   `KeyEvents` or `Style`. The widget implements the corresponding extension trait
+///   (`WidgetWithMouseEvents`, `WidgetWithKeyEvents` or `WidgetWithStyle`),
+///   which provides builder methods (`on_mouse_input`, `on_keyboard_input` or
+///   `with_class` and `with_style`). The corresponding method of `Widget`
+///   (`as_widget_with_mouse_events`, `as_widget_with_key_events` or `as_widget_with_style`)
+///   returns the widget. `update` replaces the handlers, the classes and the inline style;
+///   a change of `Style` is reported as `UpdateFlags::style_modified`.
+///   A widget cannot have more than one field of each of these types.
+/// - **State required for the `Widget` trait**: a field of type `WidgetCommon`.
+///   Every widget must have exactly one. `Widget::common` and `Widget::common_mut`
+///   return the field. `update` replaces it; a change is reported
+///   as `UpdateFlags::style_modified`.
 /// - **Hidden state**: a field marked with `#[hidden]`.
 ///   It is initialized with `Default::default()` and gets no methods.
 ///   `update` retains it. A hidden field of type `bool` can also be marked with
