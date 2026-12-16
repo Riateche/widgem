@@ -269,7 +269,11 @@ fn item_property_methods() {
 
 #[test]
 fn grid_methods() {
-    let text = Text::new("a").with_grid_rows(1..3).with_grid_columns(2..5);
+    let text = Text::new("a")
+        .with_grid_rows(1..3)
+        .unwrap()
+        .with_grid_columns(2..5)
+        .unwrap();
     assert_eq!(
         declarations(&text),
         [
@@ -283,7 +287,9 @@ fn grid_methods() {
     // An inclusive range contains numbers of rows or columns.
     let text = Text::new("a")
         .with_grid_rows(1..=2)
-        .with_grid_columns(3..=3);
+        .unwrap()
+        .with_grid_columns(3..=3)
+        .unwrap();
     assert_eq!(
         declarations(&text),
         [
@@ -454,44 +460,58 @@ fn set_properties_are_independent_of_classes_and_inline_style() {
 
 #[test]
 fn grid_lines_from_ranges() {
-    let lines = |range: (Bound<i32>, Bound<i32>)| grid_lines(range);
-    let integer = Value::Integer;
-    assert_eq!(grid_lines(2..5), (integer(2), integer(5)));
-    assert_eq!(grid_lines(2..=5), (integer(2), integer(6)));
-    assert_eq!(grid_lines(2..), (integer(2), Value::Unset));
-    assert_eq!(grid_lines(..5), (Value::Unset, integer(5)));
-    assert_eq!(grid_lines(..=5), (Value::Unset, integer(6)));
-    assert_eq!(grid_lines(..), (Value::Unset, Value::Unset));
-    // Negative numbers count from the end: the last row ends at the last line.
-    assert_eq!(grid_lines(-3..-1), (integer(-3), integer(-1)));
-    assert_eq!(grid_lines(-2..=-1), (integer(-2), integer(-1)));
-    assert_eq!(
-        lines((Bound::Included(1), Bound::Included(-1))),
-        (integer(1), integer(-1))
-    );
-    assert_eq!(
-        lines((Bound::Excluded(2), Bound::Unbounded)),
-        (integer(3), Value::Unset)
-    );
-    assert_eq!(grid_lines(1..=i32::MAX), (integer(1), integer(i32::MAX)));
+    assert_eq!((2..5).grid_lines().unwrap(), (2, 5));
+    assert_eq!((2..=5).grid_lines().unwrap(), (2, 6));
+    assert_eq!((1..2).grid_lines().unwrap(), (1, 2));
+    assert_eq!((3..=3).grid_lines().unwrap(), (3, 4));
+    assert_eq!((1..i32::MAX).grid_lines().unwrap(), (1, i32::MAX));
 }
 
 #[test]
-fn open_ranges_reset_grid_lines() {
-    let text = Text::new("a").with_grid_rows(1..3).with_grid_rows(2..);
+#[allow(clippy::reversed_empty_ranges)]
+fn invalid_grid_ranges() {
+    let error = |range: &dyn GridRange| range.grid_lines().unwrap_err().to_string();
     assert_eq!(
-        declarations(&text),
-        [
-            (Property::GridRowStart, Value::Integer(2)),
-            (Property::GridRowEnd, Value::Unset),
-        ]
+        error(&(0..2)),
+        "invalid grid range 0..2: bounds must be positive"
     );
-    let text = Text::new("a").with_grid_columns(1..3).with_grid_columns(..);
     assert_eq!(
-        declarations(&text),
-        [
-            (Property::GridColumnStart, Value::Unset),
-            (Property::GridColumnEnd, Value::Unset),
-        ]
+        error(&(0..=2)),
+        "invalid grid range 0..=2: bounds must be positive"
     );
+    assert_eq!(
+        error(&(-3..-1)),
+        "invalid grid range -3..-1: bounds must be positive"
+    );
+    assert_eq!(
+        error(&(-2..=-1)),
+        "invalid grid range -2..=-1: bounds must be positive"
+    );
+    assert_eq!(
+        error(&(1..-1)),
+        "invalid grid range 1..-1: bounds must be positive"
+    );
+    assert_eq!(
+        error(&(1..=0)),
+        "invalid grid range 1..=0: bounds must be positive"
+    );
+    assert_eq!(error(&(3..1)), "invalid grid range 3..1: range is inverted");
+    assert_eq!(
+        error(&(3..=1)),
+        "invalid grid range 3..=1: range is inverted"
+    );
+    assert_eq!(error(&(2..2)), "invalid grid range 2..2: range is empty");
+    assert_eq!(
+        error(&(1..=i32::MAX)),
+        "invalid grid range 1..=2147483647: end is too large"
+    );
+}
+
+#[test]
+#[allow(clippy::reversed_empty_ranges)]
+fn invalid_grid_range_is_rejected_by_methods() {
+    assert!(Text::new("a").with_grid_rows(0..2).is_err());
+    assert!(Text::new("a").with_grid_rows(2..=1).is_err());
+    assert!(Text::new("a").with_grid_columns(-2..=-1).is_err());
+    assert!(Text::new("a").with_grid_columns(3..1).is_err());
 }

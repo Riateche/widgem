@@ -9,10 +9,11 @@ use {
         declarative::widget::{UpdateFlags, Widget},
         types::LogicalPixels,
     },
+    anyhow::bail,
     std::{
         borrow::Cow,
         fmt::{self, Debug},
-        ops::{Bound, RangeBounds},
+        ops::{Range, RangeInclusive},
     },
     tiny_skia::Color,
     tracing::warn,
@@ -251,36 +252,67 @@ pub trait WidgetWithStyle: Widget {
     }
 }
 
-/// Converts a range of rows or columns of a grid to the values of the properties
-/// that specify the start line and the end line. A missing bound becomes `Value::Unset`.
+mod sealed {
+    pub trait Sealed {}
+}
+
+/// A range of rows or columns of a grid, accepted by `with_grid_rows` and
+/// `with_grid_columns` of `WidgetWithItemStyle`.
 ///
-/// Grid lines are numbered from 1: the row `n` is between the lines `n` and `n + 1`.
-/// The start bound and the excluded end bound (`a..b`) are line numbers.
-/// The included end bound (`a..=b`) is the number of the last row, so the end line
-/// is `b + 1`. A negative number counts from the end, as in CSS: the line `-1` is
-/// the last line and the row `-1` is the last row, which ends at the line `-1`.
+/// It is implemented for `a..b` and `a..=b` ranges of `i32`. Ranges without a start
+/// or an end (`a..`, `..b`, `..`) don't implement it, so they are rejected at compile time.
+/// The trait cannot be implemented for other types.
 ///
-/// A range from a positive to a negative number (like `1..-1`) is reported by the compiler
-/// and `clippy` as empty, so the methods that set a single line are a better fit for that.
-fn grid_lines(range: impl RangeBounds<i32>) -> (Value, Value) {
-    let start = match range.start_bound() {
-        Bound::Included(start) => Value::Integer(*start),
-        // Not possible with the range syntax.
-        Bound::Excluded(start) => Value::Integer(start.saturating_add(1)),
-        Bound::Unbounded => Value::Unset,
-    };
-    let end = match range.end_bound() {
-        Bound::Excluded(end) => Value::Integer(*end),
-        Bound::Included(last) => {
-            if *last < 0 {
-                Value::Integer(*last)
-            } else {
-                Value::Integer(last.saturating_add(1))
-            }
+/// ```compile_fail
+/// use widgem::declarative::{style::WidgetWithItemStyle, widgets::Text};
+///
+/// let _ = Text::new("a").with_grid_rows(2..);
+/// ```
+pub trait GridRange: sealed::Sealed {
+    /// Returns the numbers of the grid lines where the range starts and ends.
+    ///
+    /// Grid lines are numbered from 1: the row `n` is between the lines `n` and `n + 1`.
+    /// The bounds of `a..b` are line numbers. The end of `a..=b` is the number of
+    /// the last row, so the end line is `b + 1`.
+    ///
+    /// Returns an error if any bound is zero or negative or if the range is empty
+    /// or inverted.
+    fn grid_lines(&self) -> anyhow::Result<(i32, i32)>;
+}
+
+impl sealed::Sealed for Range<i32> {}
+
+impl GridRange for Range<i32> {
+    fn grid_lines(&self) -> anyhow::Result<(i32, i32)> {
+        if self.start < 1 || self.end < 1 {
+            bail!("invalid grid range {self:?}: bounds must be positive");
         }
-        Bound::Unbounded => Value::Unset,
-    };
-    (start, end)
+        if self.start > self.end {
+            bail!("invalid grid range {self:?}: range is inverted");
+        }
+        if self.start == self.end {
+            bail!("invalid grid range {self:?}: range is empty");
+        }
+        Ok((self.start, self.end))
+    }
+}
+
+impl sealed::Sealed for RangeInclusive<i32> {}
+
+impl GridRange for RangeInclusive<i32> {
+    fn grid_lines(&self) -> anyhow::Result<(i32, i32)> {
+        let (first, last) = (*self.start(), *self.end());
+        if first < 1 || last < 1 {
+            bail!("invalid grid range {self:?}: bounds must be positive");
+        }
+        if first > last {
+            bail!("invalid grid range {self:?}: range is inverted");
+        }
+        let Some(end) = last.checked_add(1) else {
+            bail!("invalid grid range {self:?}: end is too large");
+        };
+        Ok((first, end))
+    }
 }
 
 /// Widget extension trait for atomic widgets that are items of the layout of their parent
@@ -312,16 +344,16 @@ pub trait WidgetWithItemStyle: WidgetWithStyle + Sized {
     /// (`grid-row-start` and `grid-row-end`). Rows are numbered from 1:
     /// `1..3` and `1..=2` are the first two rows.
     ///
-    /// A missing bound (as in `2..`) resets the corresponding property.
-    /// A negative number counts from the end: `-2..=-1` are the last two rows.
-    /// Use `with_grid_row_start` and `with_grid_row_end` to combine a positive
-    /// and a negative number.
-    fn with_grid_rows(mut self, rows: impl RangeBounds<i32>) -> Self {
-        let (start, end) = grid_lines(rows);
+    /// Ranges without a start or an end (like `2..`) are not accepted.
+    /// Returns an error if any bound is zero or negative or if the range is empty
+    /// or inverted (like `2..2` or `3..=1`). Use `with_grid_row_start` and
+    /// `with_grid_row_end` to count lines from the end with negative numbers.
+    fn with_grid_rows(mut self, rows: impl GridRange) -> anyhow::Result<Self> {
+        let (start, end) = rows.grid_lines()?;
         let style = self.style_mut();
-        style.set_property(Property::GridRowStart, start);
-        style.set_property(Property::GridRowEnd, end);
-        self
+        style.set_property(Property::GridRowStart, Value::Integer(start));
+        style.set_property(Property::GridRowEnd, Value::Integer(end));
+        Ok(self)
     }
 
     /// Places the widget in the row of the grid of its parent with the specified number,
@@ -354,16 +386,16 @@ pub trait WidgetWithItemStyle: WidgetWithStyle + Sized {
     /// (`grid-column-start` and `grid-column-end`). Columns are numbered from 1:
     /// `1..3` and `1..=2` are the first two columns.
     ///
-    /// A missing bound (as in `2..`) resets the corresponding property.
-    /// A negative number counts from the end: `-2..=-1` are the last two columns.
-    /// Use `with_grid_column_start` and `with_grid_column_end` to combine a positive
-    /// and a negative number.
-    fn with_grid_columns(mut self, columns: impl RangeBounds<i32>) -> Self {
-        let (start, end) = grid_lines(columns);
+    /// Ranges without a start or an end (like `2..`) are not accepted.
+    /// Returns an error if any bound is zero or negative or if the range is empty
+    /// or inverted (like `2..2` or `3..=1`). Use `with_grid_column_start` and
+    /// `with_grid_column_end` to count lines from the end with negative numbers.
+    fn with_grid_columns(mut self, columns: impl GridRange) -> anyhow::Result<Self> {
+        let (start, end) = columns.grid_lines()?;
         let style = self.style_mut();
-        style.set_property(Property::GridColumnStart, start);
-        style.set_property(Property::GridColumnEnd, end);
-        self
+        style.set_property(Property::GridColumnStart, Value::Integer(start));
+        style.set_property(Property::GridColumnEnd, Value::Integer(end));
+        Ok(self)
     }
 
     /// Places the widget in the column of the grid of its parent with the specified number,

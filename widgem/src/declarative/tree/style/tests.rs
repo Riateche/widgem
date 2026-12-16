@@ -744,6 +744,7 @@ fn set_properties_are_applied() {
             Text::new("a")
                 .with_width(7.lpx())
                 .with_grid_rows(1..3)
+                .unwrap()
                 .with_grid_column(2)
                 .with_color(red())
                 .arc(),

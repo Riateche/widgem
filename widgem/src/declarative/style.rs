@@ -43,7 +43,8 @@ pub use {
         TextStyle, WindowStyle,
     },
     properties::{
-        Style, WidgetWithBackground, WidgetWithItemStyle, WidgetWithLayoutStyle, WidgetWithStyle,
+        GridRange, Style, WidgetWithBackground, WidgetWithItemStyle, WidgetWithLayoutStyle,
+        WidgetWithStyle,
     },
     resource::{ResourceOrigin, StyleUrl},
     selector::PseudoClasses,
