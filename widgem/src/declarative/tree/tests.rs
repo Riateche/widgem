@@ -3,7 +3,7 @@ use {
     crate::declarative::{
         event::event_queue,
         test_widgets::{Label, log_events, new_tree},
-        widgets::{Image, Layout, Text, Window},
+        widgets::{Direction, Image, Layout, Text, Window},
     },
 };
 
@@ -388,12 +388,12 @@ fn reconcile_rendered_updates_widget_of_same_type() {
     let mut s = sample();
     let id = s
         .tree
-        .reconcile_rendered(s.form, &Layout::new().with_padding(3).arc())
+        .reconcile_rendered(s.form, &Layout::new().with_direction(Direction::Row).arc())
         .unwrap();
     assert_eq!(id, s.form_layout);
     assert_eq!(s.tree.rendered(s.form).unwrap(), Some(s.form_layout));
     let layout = s.tree.widget_at::<Layout>(&path("/@.form@")).unwrap();
-    assert_eq!(layout.padding(), 3);
+    assert_eq!(layout.direction(), Direction::Row);
     // The subtree is intact.
     assert_eq!(s.tree.find(&path("/@.form@.name")), Some(s.name));
     assert_eq!(s.tree.len(), 7);

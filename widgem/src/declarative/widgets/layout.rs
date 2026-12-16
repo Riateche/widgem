@@ -25,7 +25,6 @@ pub enum Direction {
 #[flags(atomic)]
 pub struct Layout {
     direction: Property<Direction>,
-    padding: Property<u32>,
     children: Children,
     mouse_events: MouseEvents,
     key_events: KeyEvents,
@@ -43,11 +42,6 @@ impl Layout {
         self
     }
 
-    pub fn with_padding(mut self, padding: u32) -> Self {
-        self.padding = Property::specified(padding);
-        self
-    }
-
     /// Adds a child. Returns an error if a child with this key already exists.
     pub fn with_child(mut self, key: impl Into<Key>, widget: WidgetArc) -> anyhow::Result<Self> {
         self.children.add(key, widget)?;
@@ -56,10 +50,6 @@ impl Layout {
 
     pub fn direction(&self) -> Direction {
         *self.direction.get()
-    }
-
-    pub fn padding(&self) -> u32 {
-        *self.padding.get()
     }
 
     mouse_events_methods!(mouse_events);
@@ -75,7 +65,6 @@ impl Widget for Layout {
     fn update(&mut self, new: &dyn Widget) -> Result<UpdateFlags, TypeMismatch> {
         let Self {
             direction,
-            padding,
             children,
             mouse_events,
             key_events,
@@ -84,7 +73,6 @@ impl Widget for Layout {
         } = new.downcast_ref::<Self>().ok_or(TypeMismatch)?;
         let mut flags = UpdateFlags::default();
         flags |= self.direction.reconcile(*direction);
-        flags |= self.padding.reconcile(*padding);
         flags |= self.children.update(children);
         flags |= self.mouse_events.update(mouse_events);
         flags |= self.key_events.update(key_events);

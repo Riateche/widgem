@@ -27,10 +27,6 @@ pub struct Button {
     ///
     /// The value is only stored: repeating needs a timer, which does not exist yet.
     auto_repeat: Property<bool>,
-    /// Whether the button is displayed. A button that is not visible
-    /// renders an empty `Layout` and cannot be triggered.
-    #[property(default = true)]
-    visible: Property<bool>,
     /// Emitted when the button is pressed.
     triggered: EventEmitter<()>,
     style: StyleProperties,
@@ -73,9 +69,6 @@ impl Button {
 impl Render for Button {
     fn render(&self, ctx: &mut RenderContext<'_>) -> anyhow::Result<WidgetArc> {
         let mut layout = Layout::new().with_direction(Direction::Row);
-        if !self.visible() {
-            return Ok(layout.arc());
-        }
         if let Some(icon) = self.icon() {
             layout = layout.with_child("icon", Image::new(icon).arc())?;
         }

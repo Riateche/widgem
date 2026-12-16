@@ -117,18 +117,13 @@ fn new_uses_defaults() {
     assert_eq!(button.text(), "OK");
     assert_eq!(button.icon(), None);
     assert!(!button.auto_repeat());
-    assert!(button.visible());
 }
 
 #[test]
 fn builders() {
-    let button = Button::new("OK")
-        .with_icon("ok.png")
-        .with_auto_repeat(true)
-        .with_visible(false);
+    let button = Button::new("OK").with_icon("ok.png").with_auto_repeat(true);
     assert_eq!(button.icon(), Some("ok.png"));
     assert!(button.auto_repeat());
-    assert!(!button.visible());
 }
 
 #[test]
@@ -151,10 +146,7 @@ fn update_overwrites_text() {
 #[test]
 fn update_takes_specified_properties_and_resets_them_later() {
     let mut button = Button::new("OK");
-    let new = Button::new("OK")
-        .with_icon("ok.png")
-        .with_auto_repeat(true)
-        .with_visible(false);
+    let new = Button::new("OK").with_icon("ok.png").with_auto_repeat(true);
     assert!(
         button
             .update(&new)
@@ -163,7 +155,6 @@ fn update_takes_specified_properties_and_resets_them_later() {
     );
     assert_eq!(button.icon(), Some("ok.png"));
     assert!(button.auto_repeat());
-    assert!(!button.visible());
     assert!(
         !button
             .update(&new)
@@ -179,7 +170,6 @@ fn update_takes_specified_properties_and_resets_them_later() {
     );
     assert_eq!(button.icon(), None);
     assert!(!button.auto_repeat());
-    assert!(button.visible());
 }
 
 #[test]
@@ -206,12 +196,6 @@ fn update_reports_each_property() {
     assert!(
         button
             .update(&Button::new("OK").with_icon("b").with_auto_repeat(true))
-            .unwrap()
-            .contains(UpdateFlags::data_modified)
-    );
-    assert!(
-        button
-            .update(&Button::new("OK").with_icon("b").with_visible(false))
             .unwrap()
             .contains(UpdateFlags::data_modified)
     );
@@ -291,22 +275,6 @@ fn renders_icon_before_text() {
 }
 
 #[test]
-fn invisible_button_renders_empty_layout_without_handlers() {
-    let button = Button::new("OK").with_icon("ok.png").with_visible(false);
-    let rendered = render_standalone(&button).unwrap();
-    let layout = rendered.downcast_ref::<Layout>().unwrap();
-    assert!(layout.children().unwrap().is_empty());
-    assert_eq!(
-        layout.mouse_events().unwrap().mouse_input.receiver_count(),
-        0
-    );
-    assert_eq!(
-        layout.key_events().unwrap().keyboard_input.receiver_count(),
-        0
-    );
-}
-
-#[test]
 fn tree_shape() {
     let app = App::new(Host::default()).unwrap();
     assert_eq!(
@@ -314,9 +282,9 @@ fn tree_shape() {
         concat!(
             "/ Host { wrapped: false, ignore_button: false, triggered_count: 0, common: WidgetCommon }\n",
             "/@ Button { text: \"OK\", icon: Specified(Some(\"ok.png\")), ",
-            "auto_repeat: Unspecified(false), visible: Unspecified(true), ",
+            "auto_repeat: Unspecified(false), ",
             "triggered: EventEmitter { receivers: 1 }, style: StyleProperties, is_active: false, common: WidgetCommon }\n",
-            "/@@ Layout { direction: Specified(Row), padding: Unspecified(0), children: {",
+            "/@@ Layout { direction: Specified(Row), children: {",
             "\"icon\": Image { source: \"ok.png\", mouse_events: [], style: StyleProperties, common: WidgetCommon }, ",
             "\"text\": Text { text: \"OK\", mouse_events: [], style: StyleProperties, common: WidgetCommon }}, ",
             "mouse_events: [mouse_input], key_events: [keyboard_input], style: StyleProperties, common: WidgetCommon }\n",
