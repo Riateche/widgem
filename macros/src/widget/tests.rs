@@ -844,3 +844,66 @@ fn hidden_widget_trait_field_is_plain_state() {
         ]
     );
 }
+
+#[test]
+fn style_computer_attribute() {
+    let code = text(
+        expand(quote! {
+            #[style_computer(style::TextStyle::compute)]
+            struct Sample {
+                common: WidgetCommon,
+            }
+        })
+        .unwrap(),
+    );
+    assert!(
+        code.contains(
+            "fnstyle_computer(&self)->::core::option::Option<::widgem::declarative::style::StyleComputer>{\
+             ::core::option::Option::Some(style::TextStyle::compute)}"
+        ),
+        "{code}"
+    );
+}
+
+#[test]
+fn style_computer_is_not_generated_by_default() {
+    let code = text(
+        expand(quote! {
+            struct Sample {
+                common: WidgetCommon,
+            }
+        })
+        .unwrap(),
+    );
+    assert!(!code.contains("style_computer"), "{code}");
+}
+
+#[test]
+fn style_computer_attribute_errors() {
+    assert_eq!(
+        error(quote! {
+            #[style_computer(TextStyle::compute)]
+            #[style_computer(TextStyle::compute)]
+            struct Sample {
+                common: WidgetCommon,
+            }
+        }),
+        "duplicate `#[style_computer]`"
+    );
+    for input in [
+        quote! {
+            #[style_computer]
+            struct Sample {
+                common: WidgetCommon,
+            }
+        },
+        quote! {
+            #[style_computer(1 + 2)]
+            struct Sample {
+                common: WidgetCommon,
+            }
+        },
+    ] {
+        assert!(expand(input).is_err());
+    }
+}

@@ -2,7 +2,7 @@ use crate::declarative::{
     children::Children,
     input::{KeyEvents, MouseEvents, key_events_methods, mouse_events_methods},
     key::Key,
-    style::{StyleProperties, style_properties_methods},
+    style::{StyleComputer, StyleProperties, WindowStyle, style_properties_methods},
     widget::{
         Render, TypeMismatch, Widget, WidgetArc, WidgetBox, WidgetCommon, WidgetFlags, update_field,
     },
@@ -92,6 +92,10 @@ impl Widget for Window {
 
     fn style_properties(&self) -> Option<&StyleProperties> {
         Some(&self.style)
+    }
+
+    fn style_computer(&self) -> Option<StyleComputer> {
+        Some(WindowStyle::compute)
     }
 
     fn common(&self) -> &WidgetCommon {

@@ -3,7 +3,7 @@ use crate::declarative::{
     input::{KeyEvents, MouseEvents, key_events_methods, mouse_events_methods},
     key::Key,
     property::Property,
-    style::{StyleProperties, style_properties_methods},
+    style::{LayoutStyle, StyleComputer, StyleProperties, style_properties_methods},
     widget::{Render, TypeMismatch, Widget, WidgetArc, WidgetBox, WidgetCommon, WidgetFlags},
 };
 
@@ -109,6 +109,10 @@ impl Widget for Layout {
 
     fn style_properties(&self) -> Option<&StyleProperties> {
         Some(&self.style)
+    }
+
+    fn style_computer(&self) -> Option<StyleComputer> {
+        Some(LayoutStyle::compute)
     }
 
     fn common(&self) -> &WidgetCommon {

@@ -5,7 +5,7 @@ use {
         children::Children,
         input::{KeyEvents, MouseEvents},
         render_context::RenderContext,
-        style::{PseudoClasses, StyleProperties},
+        style::{PseudoClasses, StyleComputer, StyleProperties},
     },
     bitflags::bitflags,
     std::{
@@ -194,6 +194,20 @@ pub trait Widget: Render + Any + Debug + Send + Sync {
     /// must not be returned.
     fn pseudoclasses(&self) -> PseudoClasses {
         PseudoClasses::empty()
+    }
+
+    /// Returns the function that calculates the style of this widget from its CSS properties.
+    /// The type of the style is specific to the type of the widget.
+    ///
+    /// The function doesn't have access to the widget, so the style doesn't depend
+    /// on the content of the widget. The result may only depend on the type of the widget.
+    /// It is read once, when the widget is added to the persistent tree.
+    ///
+    /// Only atomic widgets that can be styled return `Some`. Other widgets only have
+    /// the inherited style. `#[derive(Widget)]` returns the function specified
+    /// in the `#[style_computer(..)]` attribute of the struct.
+    fn style_computer(&self) -> Option<StyleComputer> {
+        None
     }
 
     /// Returns the data that every widget has.

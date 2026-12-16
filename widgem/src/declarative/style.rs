@@ -14,15 +14,28 @@
 //! [tag](crate::declarative::widget::Widget::tag) (the name of its type), its classes,
 //! which are stored in [`StyleProperties`] together with the inline style,
 //! and its [pseudo-classes](PseudoClasses).
+//!
+//! The [cascade](cascade::Cascade) chooses the value of each property of a widget among
+//! the declarations of the matching rules and the inline style. The result is converted
+//! to [computed styles](computed): the [inherited style](computed::InheritedStyle)
+//! that every widget has, and a typed style for each atomic widget.
 
+pub mod cascade;
+pub mod computed;
 mod convert;
 pub mod declaration;
 pub mod properties;
 pub mod selector;
 pub mod sheet;
+#[cfg(test)]
+mod test_utils;
 pub mod values;
 
 pub use {
+    computed::{
+        ComputedStyle, ImageStyle, InheritedStyle, LayoutStyle, StyleComputer, StyleInput,
+        TextStyle, WindowStyle,
+    },
     properties::{StyleProperties, style_properties_methods},
     selector::PseudoClasses,
 };

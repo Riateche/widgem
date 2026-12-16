@@ -45,6 +45,13 @@ pub fn test(_attr: TokenStream, item: TokenStream) -> TokenStream {
 /// names of `WidgetFlags` constants, e.g. `#[flags(atomic)]`.
 /// Without the attribute the widget has no flags.
 ///
+/// # Style
+///
+/// `#[style_computer(path)]` on the struct specifies the function returned by
+/// `Widget::style_computer`: a path to a `StyleComputer`,
+/// e.g. `#[style_computer(TextStyle::compute)]`. Without the attribute the widget
+/// only has the inherited style.
+///
 /// # Fields
 ///
 /// Each field is one of the following:
@@ -128,7 +135,10 @@ pub fn test(_attr: TokenStream, item: TokenStream) -> TokenStream {
 ///     }
 /// }
 /// ```
-#[proc_macro_derive(Widget, attributes(flags, required, hidden, property, pseudoclass))]
+#[proc_macro_derive(
+    Widget,
+    attributes(flags, style_computer, required, hidden, property, pseudoclass)
+)]
 pub fn derive_widget(input: TokenStream) -> TokenStream {
     widget::expand(input.into())
         .unwrap_or_else(Error::into_compile_error)

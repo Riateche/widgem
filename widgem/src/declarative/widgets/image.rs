@@ -1,6 +1,6 @@
 use crate::declarative::{
     input::MouseEvents,
-    style::StyleProperties,
+    style::{ImageStyle, StyleProperties},
     widget::{Render, Widget, WidgetCommon},
 };
 
@@ -10,6 +10,7 @@ mod tests;
 /// Atomic widget that displays a raster or vector image.
 #[derive(Debug, Clone, Widget, Render)]
 #[flags(atomic)]
+#[style_computer(ImageStyle::compute)]
 pub struct Image {
     /// Source of the image (e.g. a file path).
     #[required]

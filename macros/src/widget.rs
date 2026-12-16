@@ -6,7 +6,7 @@ use {
     quote::{format_ident, quote},
     syn::{
         Attribute, Data, DeriveInput, Error, Expr, Field, Fields, GenericArgument, Ident, Meta,
-        PathArguments, Result, Type,
+        Path, PathArguments, Result, Type,
     },
 };
 
@@ -140,6 +140,7 @@ pub fn expand(input: TokenStream) -> Result<TokenStream> {
     };
 
     let flags = parse_flags(&input.attrs)?;
+    let style_computer = parse_style_computer(&input.attrs)?;
     let root = quote! { ::widgem::declarative };
     let name = &input.ident;
     let (impl_generics, type_generics, where_clause) = input.generics.split_for_impl();
@@ -339,6 +340,13 @@ pub fn expand(input: TokenStream) -> Result<TokenStream> {
             format!("a widget must have a field of type `{COMMON_TYPE}`"),
         ));
     }
+    if let Some(style_computer) = style_computer {
+        widget_methods.push(quote! {
+            fn style_computer(&self) -> ::core::option::Option<#root::style::StyleComputer> {
+                ::core::option::Option::Some(#style_computer)
+            }
+        });
+    }
     if !pseudoclasses.is_empty() {
         widget_methods.push(quote! {
             fn pseudoclasses(&self) -> #root::style::PseudoClasses {
@@ -393,6 +401,21 @@ pub fn expand(input: TokenStream) -> Result<TokenStream> {
             #(#widget_methods)*
         }
     })
+}
+
+/// Returns the function specified in the `#[style_computer(..)]` attribute of the struct.
+fn parse_style_computer(attrs: &[Attribute]) -> Result<Option<Path>> {
+    let mut style_computer = None;
+    for attr in attrs {
+        if !attr.path().is_ident("style_computer") {
+            continue;
+        }
+        if style_computer.is_some() {
+            return Err(Error::new_spanned(attr, "duplicate `#[style_computer]`"));
+        }
+        style_computer = Some(attr.parse_args()?);
+    }
+    Ok(style_computer)
 }
 
 /// Returns the return type and the body of a property getter.
