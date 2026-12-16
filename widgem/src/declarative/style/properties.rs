@@ -56,6 +56,23 @@ impl StyleProperties {
         self.classes.iter().any(|item| item == class)
     }
 
+    /// Returns the classes that only one of `self` and `other` has.
+    pub(crate) fn changed_classes<'a>(&'a self, other: &'a Self) -> impl Iterator<Item = &'a str> {
+        let only_in = |first: &'a Self, second: &'a Self| {
+            first
+                .classes
+                .iter()
+                .map(|class| &**class)
+                .filter(|class| !second.has_class(class))
+        };
+        only_in(self, other).chain(only_in(other, self))
+    }
+
+    /// Returns `true` if the inline CSS declarations are the same.
+    pub(crate) fn has_same_inline(&self, other: &Self) -> bool {
+        self.inline == other.inline
+    }
+
     /// Returns the inline CSS declarations. Empty if not set.
     pub(crate) fn inline(&self) -> &str {
         &self.inline

@@ -6,7 +6,7 @@ use {
             Declaration, ParsedProperty, VariableValue, Variables, parse_declaration_block,
             parse_inline,
         },
-        selector::Selector,
+        selector::{PseudoClasses, Selector},
     },
     anyhow::{Result, anyhow},
     lightningcss::{
@@ -15,7 +15,7 @@ use {
         stylesheet::{ParserOptions, StyleSheet as CssStyleSheet},
         traits::ToCss,
     },
-    std::sync::Arc,
+    std::{collections::HashSet, sync::Arc},
     tracing::warn,
 };
 
@@ -122,6 +122,10 @@ pub struct StyleSheets {
     rules: Vec<Rule>,
     /// Variables defined by all stylesheets.
     variables: Variables,
+    /// Classes that some selector requires from an ancestor of the element.
+    ancestor_classes: HashSet<String>,
+    /// Pseudo-classes of an ancestor of the element that some selector depends on.
+    ancestor_pseudoclasses: PseudoClasses,
 }
 
 impl StyleSheets {
@@ -143,6 +147,18 @@ impl StyleSheets {
     /// The rules don't reference variables: all variables are already substituted.
     pub fn rules(&self) -> &[Rule] {
         &self.rules
+    }
+
+    /// Returns `true` if some rule applies to an element depending on whether
+    /// one of its ancestors has this class (e.g. `.class > Text`).
+    pub fn has_ancestor_class(&self, class: &str) -> bool {
+        self.ancestor_classes.contains(class)
+    }
+
+    /// Returns the pseudo-classes whose presence on an ancestor of an element is used
+    /// by some rule to decide if it applies to the element (e.g. `Button:active > Layout`).
+    pub fn ancestor_pseudoclasses(&self) -> PseudoClasses {
+        self.ancestor_pseudoclasses
     }
 
     /// Parses an inline style of a widget (`name: value; name: value`),
@@ -193,6 +209,8 @@ impl StyleSheets {
         let variables = self.variables.lookup();
 
         self.rules.clear();
+        self.ancestor_classes.clear();
+        self.ancestor_pseudoclasses = PseudoClasses::empty();
         for sheet in &self.sheets {
             for rule in &sheet.rules {
                 let mut declarations = Vec::new();
@@ -212,6 +230,12 @@ impl StyleSheets {
                 }
                 let declarations: Arc<[Declaration]> = declarations.into();
                 for selector in &rule.selectors {
+                    for class in selector.ancestor_classes() {
+                        if !self.ancestor_classes.contains(class) {
+                            self.ancestor_classes.insert(class.to_string());
+                        }
+                    }
+                    self.ancestor_pseudoclasses |= selector.ancestor_pseudoclasses();
                     self.rules.push(Rule {
                         selector: selector.clone(),
                         declarations: Arc::clone(&declarations),

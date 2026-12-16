@@ -21,6 +21,39 @@ fn classes() {
 }
 
 #[test]
+fn changed_classes() {
+    let with_classes = |classes: &[&'static str]| {
+        let mut properties = StyleProperties::default();
+        for class in classes {
+            properties.add_class(*class);
+        }
+        properties
+    };
+    let changed = |first: &[&'static str], second: &[&'static str]| -> Vec<String> {
+        let first = with_classes(first);
+        let second = with_classes(second);
+        first.changed_classes(&second).map(str::to_string).collect()
+    };
+    assert_eq!(changed(&[], &[]), [] as [&str; 0]);
+    assert_eq!(changed(&["a", "b"], &["b", "a"]), [] as [&str; 0]);
+    assert_eq!(changed(&["a", "b"], &["b"]), ["a"]);
+    assert_eq!(changed(&["b"], &["a", "b"]), ["a"]);
+    assert_eq!(changed(&["a", "b"], &["b", "c", "d"]), ["a", "c", "d"]);
+}
+
+#[test]
+fn same_inline() {
+    let mut first = StyleProperties::default();
+    let mut second = StyleProperties::default();
+    assert!(first.has_same_inline(&second));
+    first.add_style("width: 1px");
+    assert!(!first.has_same_inline(&second));
+    second.add_style("width: 1px");
+    second.add_class("a");
+    assert!(first.has_same_inline(&second));
+}
+
+#[test]
 fn inline_styles_are_joined() {
     let mut properties = StyleProperties::default();
     properties.add_style("width: 1px");

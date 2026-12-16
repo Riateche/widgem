@@ -204,6 +204,23 @@ impl Selector {
         self.specificity
     }
 
+    /// Classes that the selector requires from ancestors of the element.
+    pub(super) fn ancestor_classes(&self) -> impl Iterator<Item = &str> {
+        self.ancestors
+            .iter()
+            .flat_map(|(_, compound)| &compound.classes)
+            .map(String::as_str)
+    }
+
+    /// Pseudo-classes of ancestors of the element that the selector depends on.
+    pub(super) fn ancestor_pseudoclasses(&self) -> PseudoClasses {
+        self.ancestors
+            .iter()
+            .fold(PseudoClasses::empty(), |all, (_, compound)| {
+                all | compound.pseudoclasses | compound.excluded
+            })
+    }
+
     /// Whether the selector is exactly `:root`.
     pub(super) fn is_root(&self) -> bool {
         let root = Compound {

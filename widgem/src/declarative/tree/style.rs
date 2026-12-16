@@ -5,28 +5,93 @@ use {
     crate::declarative::{
         key::KeyPath,
         style::{
-            ComputedStyle, InheritedStyle, PseudoClasses, StyleInput,
+            ComputedStyle, InheritedStyle, PseudoClasses, StyleInput, StyleProperties,
             cascade::Cascade,
+            declaration::Declaration,
             selector::Element,
             sheet::{StyleSheet, StyleSheets},
         },
         widgets::WidgetVec,
     },
     anyhow::Context,
-    std::{any::type_name, collections::HashMap, sync::Arc},
+    std::{
+        any::type_name,
+        collections::{HashMap, HashSet},
+        mem,
+        sync::Arc,
+    },
 };
 
 #[cfg(test)]
 mod tests;
 
-/// Calculated style-related state of a widget.
+/// Widgets whose styles may be out of date.
+#[derive(Debug, Default)]
+pub(super) struct RestyleQueue {
+    /// Widgets that were created or could have been changed since the last calculation.
+    /// Can contain duplicates and widgets that no longer exist.
+    candidates: Vec<WidgetId>,
+    /// Whether the stylesheets have changed, so everything must be calculated again.
+    all: bool,
+}
+
+impl RestyleQueue {
+    pub(super) fn add(&mut self, id: WidgetId) {
+        self.candidates.push(id);
+    }
+}
+
+/// Calculated style-related state of a widget, together with everything
+/// it was calculated from (except the stylesheets and the ancestors used by selectors).
 #[derive(Debug, Clone)]
 pub(super) struct NodeStyle {
+    /// Classes and inline style of the widget at the time of the calculation.
+    properties: Option<StyleProperties>,
+    /// Parsed inline style.
+    inline: Arc<[Declaration]>,
+    /// Pseudo-classes reported by the widget at the time of the calculation.
+    own_pseudoclasses: PseudoClasses,
+    /// Whether the widget was not explicitly disabled at the time of the calculation.
+    own_enabled: bool,
+    /// Inherited style of the parent that was used. `None` for the root.
+    parent_inherited: Option<Arc<InheritedStyle>>,
+    /// Enabled state of the parent that was used. `true` for the root.
+    parent_enabled: bool,
+
     /// `false` if the widget or any of its ancestors is explicitly disabled.
     is_enabled: bool,
     inherited: Arc<InheritedStyle>,
     /// Style created by the `StyleComputer` of the widget, if it has one.
     computed: Option<Arc<dyn ComputedStyle>>,
+}
+
+impl NodeStyle {
+    /// Pseudo-classes that the widget had for selectors.
+    fn pseudoclasses(&self) -> PseudoClasses {
+        effective_pseudoclasses(self.own_pseudoclasses, self.is_enabled)
+    }
+}
+
+fn effective_pseudoclasses(own: PseudoClasses, is_enabled: bool) -> PseudoClasses {
+    let mut pseudoclasses = own;
+    if !is_enabled {
+        pseudoclasses |= PseudoClasses::DISABLED;
+    }
+    pseudoclasses
+}
+
+/// Returns the pseudo-classes that the widget is allowed to report:
+/// the ones that are not determined by the system.
+fn own_pseudoclasses(node: &Node) -> PseudoClasses {
+    node.widget.pseudoclasses() & PseudoClasses::ACTIVE
+}
+
+fn same_arc<T>(first: Option<&Arc<T>>, second: Option<&Arc<T>>) -> bool {
+    match (first, second) {
+        (Some(first), Some(second)) => Arc::ptr_eq(first, second),
+        (None, None) => true,
+        (Some(_), None) | (None, Some(_)) => false,
+    }
 }
 
 /// A widget of a tree as a subject of selectors.
@@ -53,12 +118,7 @@ impl Element for NodeElement<'_> {
     }
 
     fn pseudoclasses(&self) -> PseudoClasses {
-        // A widget can only report the pseudo-classes that are not determined by the system.
-        let mut pseudoclasses = self.node.widget.pseudoclasses() & PseudoClasses::ACTIVE;
-        if !self.is_enabled {
-            pseudoclasses |= PseudoClasses::DISABLED;
-        }
-        pseudoclasses
+        effective_pseudoclasses(own_pseudoclasses(self.node), self.is_enabled)
     }
 
     fn parent(&self) -> Option<Self> {
@@ -79,43 +139,137 @@ impl Element for NodeElement<'_> {
     }
 }
 
-/// Calculates the style of a widget. `parent` is the style of its parent in the tree.
-fn compute_style(
+/// Result of processing a widget by the style calculation.
+struct RestyleOutput {
+    style: NodeStyle,
+    /// Whether the successors of the widget must be checked.
+    descend: bool,
+    /// Whether the styles of all descendants of the widget must be calculated again.
+    force_descendants: bool,
+}
+
+/// Calculates the style of a widget if it's out of date. `parent` is the style of its parent
+/// in the tree, which must be up to date.
+///
+/// The existing style is considered up to date if everything stored in it is still the same.
+/// `force` skips this check. `sheets_changed` tells that results of parsing done
+/// by the previous calculation cannot be reused.
+///
+/// Returns `None` if the style is up to date.
+fn restyle(
     nodes: &HashMap<WidgetId, Node>,
     style_sheets: &StyleSheets,
     node: &Node,
     parent: Option<&NodeStyle>,
-) -> NodeStyle {
-    let is_enabled =
-        parent.is_none_or(|parent| parent.is_enabled) && node.widget.common().is_enabled();
-    if let Some(parent) = parent {
-        if node.widget.is::<WidgetVec>() {
-            return NodeStyle {
-                is_enabled,
-                inherited: Arc::clone(&parent.inherited),
-                computed: None,
-            };
+    force: bool,
+    sheets_changed: bool,
+) -> Option<RestyleOutput> {
+    let old = node.style.as_ref();
+    let properties = node.widget.style_properties();
+    let own_pseudoclasses = own_pseudoclasses(node);
+    let own_enabled = node.widget.common().is_enabled();
+    let parent_inherited = parent.map(|parent| &parent.inherited);
+    let parent_enabled = parent.is_none_or(|parent| parent.is_enabled);
+    let old_properties = old.and_then(|old| old.properties.as_ref());
+    let changed_classes: Vec<&str> = match (old_properties, properties) {
+        (Some(old), Some(new)) => old.changed_classes(new).collect(),
+        _ => Vec::new(),
+    };
+    let same_inline = match (old_properties, properties) {
+        (Some(old), Some(new)) => old.has_same_inline(new),
+        (None, None) => true,
+        (Some(_), None) | (None, Some(_)) => false,
+    };
+
+    if let Some(old) = old {
+        if !force
+            && changed_classes.is_empty()
+            && same_inline
+            && old.own_pseudoclasses == own_pseudoclasses
+            && old.own_enabled == own_enabled
+            && old.parent_enabled == parent_enabled
+            && same_arc(old.parent_inherited.as_ref(), parent_inherited)
+        {
+            return None;
         }
     }
-    let inline = match node.widget.style_properties() {
-        Some(properties) => style_sheets.parse_inline(properties.inline()),
-        None => Vec::new(),
+
+    let is_enabled = parent_enabled && own_enabled;
+    let reusable_inline = old.filter(|_| same_inline && !sheets_changed);
+    let inline = match (reusable_inline, properties) {
+        (Some(old), _) => Arc::clone(&old.inline),
+        (None, Some(properties)) => style_sheets.parse_inline(properties.inline()).into(),
+        (None, None) => Arc::default(),
     };
-    let element = NodeElement {
-        nodes,
-        node,
-        is_enabled,
+
+    let (mut inherited, mut computed) = match parent_inherited {
+        // `WidgetVec` is not styled itself.
+        Some(parent_inherited) if node.widget.is::<WidgetVec>() => {
+            (Arc::clone(parent_inherited), None)
+        }
+        _ => {
+            let element = NodeElement {
+                nodes,
+                node,
+                is_enabled,
+            };
+            let cascade = Cascade::new(style_sheets.rules(), &element, &inline);
+            let inherited = InheritedStyle::compute(parent_inherited, &cascade);
+            let computed = node
+                .style_computer
+                .map(|computer| computer(&StyleInput::new(&cascade, &inherited)));
+            (inherited, computed)
+        }
     };
-    let cascade = Cascade::new(style_sheets.rules(), &element, &inline);
-    let inherited = InheritedStyle::compute(parent.map(|parent| &parent.inherited), &cascade);
-    let computed = node
-        .style_computer
-        .map(|computer| computer(&StyleInput::new(&cascade, &inherited)));
-    NodeStyle {
-        is_enabled,
-        inherited,
-        computed,
+
+    let mut descend = true;
+    let mut force_descendants = force;
+    if let Some(old) = old {
+        // Keeping the previous value allows to see that nothing has changed
+        // by comparing pointers.
+        if *old.inherited == *inherited {
+            inherited = Arc::clone(&old.inherited);
+        }
+        if let (Some(old), Some(new)) = (&old.computed, &computed) {
+            if old.dyn_eq(&**new) {
+                computed = Some(Arc::clone(old));
+            }
+        }
+
+        // Rules can apply to descendants depending on the classes
+        // and pseudo-classes of this widget.
+        let changed_pseudoclasses =
+            old.pseudoclasses() ^ effective_pseudoclasses(own_pseudoclasses, is_enabled);
+        if style_sheets
+            .ancestor_pseudoclasses()
+            .intersects(changed_pseudoclasses)
+            || changed_classes
+                .iter()
+                .any(|class| style_sheets.has_ancestor_class(class))
+        {
+            force_descendants = true;
+        }
+        // Otherwise the children only depend on what they get from this widget directly.
+        descend = force_descendants
+            || old.is_enabled != is_enabled
+            || !Arc::ptr_eq(&old.inherited, &inherited);
     }
+
+    Some(RestyleOutput {
+        style: NodeStyle {
+            properties: properties.cloned(),
+            inline,
+            own_pseudoclasses,
+            own_enabled,
+            parent_inherited: parent_inherited.cloned(),
+            parent_enabled,
+            is_enabled,
+            inherited,
+            computed,
+        },
+        descend,
+        force_descendants,
+    })
 }
 
 impl Tree {
@@ -124,27 +278,70 @@ impl Tree {
     /// The styles of the widgets are not changed until `update_styles` is called.
     pub fn add_style_sheet(&mut self, sheet: Arc<StyleSheet>) {
         self.style_sheets.add(sheet);
+        self.restyle_queue.all = true;
     }
 
-    /// Calculates the styles of all widgets.
+    /// Brings the styles of all widgets up to date.
     ///
     /// This should be called after the tree is expanded, so that all widgets
     /// that are going to be displayed exist.
+    ///
+    /// Only the styles that can be affected by what has happened since the previous call
+    /// are calculated: styles of new widgets, of widgets whose classes, inline style,
+    /// pseudo-classes or enabled state have changed, and of their descendants
+    /// if the change can affect them. After a stylesheet is added,
+    /// all styles are calculated again.
     pub fn update_styles(&mut self) {
-        let mut stack = vec![self.root];
-        while let Some(id) = stack.pop() {
-            let Some(node) = self.nodes.get(&id) else {
-                continue;
-            };
-            let parent_style = node
-                .parent()
-                .and_then(|parent| self.nodes.get(&parent))
-                .and_then(|parent| parent.style.as_ref());
-            let style = compute_style(&self.nodes, &self.style_sheets, node, parent_style);
-            stack.extend(node.rendered());
-            stack.extend(node.children().values());
-            if let Some(node) = self.nodes.get_mut(&id) {
-                node.style = Some(style);
+        let sheets_changed = mem::take(&mut self.restyle_queue.all);
+        let candidates = mem::take(&mut self.restyle_queue.candidates);
+        let mut starts: Vec<(usize, WidgetId)> = if sheets_changed {
+            vec![(0, self.root)]
+        } else {
+            candidates
+                .into_iter()
+                .filter_map(|id| Some((self.nodes.get(&id)?.depth, id)))
+                .collect()
+        };
+        // A widget must be processed after its ancestors: its style depends on them.
+        starts.sort_unstable();
+        starts.dedup();
+
+        let mut visited = HashSet::new();
+        for (_, start) in starts {
+            // Contains widgets with a flag that forces the calculation.
+            let mut stack = vec![(start, sheets_changed)];
+            while let Some((id, force)) = stack.pop() {
+                if !visited.insert(id) {
+                    continue;
+                }
+                let Some(node) = self.nodes.get(&id) else {
+                    continue;
+                };
+                let parent_style = node
+                    .parent()
+                    .and_then(|parent| self.nodes.get(&parent))
+                    .and_then(|parent| parent.style.as_ref());
+                let Some(restyled) = restyle(
+                    &self.nodes,
+                    &self.style_sheets,
+                    node,
+                    parent_style,
+                    force,
+                    sheets_changed,
+                ) else {
+                    continue;
+                };
+                if restyled.descend {
+                    let successors = node.rendered().into_iter();
+                    let successors = successors.chain(node.children().values().copied());
+                    stack.extend(successors.map(|id| (id, restyled.force_descendants)));
+                }
+                if let Some(hook) = &mut self.hooks.on_style {
+                    hook(id);
+                }
+                if let Some(node) = self.nodes.get_mut(&id) {
+                    node.style = Some(restyled.style);
+                }
             }
         }
     }

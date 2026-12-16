@@ -12,6 +12,7 @@ use {
         event::{EventQueueSender, QueuedCall},
         key::{Key, KeyPath, KeyPathSegment},
         style::{StyleComputer, sheet::StyleSheets},
+        tree::style::RestyleQueue,
         widget::{TypeMismatch, Widget, WidgetArc, WidgetBox, WidgetFlags},
         widgets::WidgetVec,
     },
@@ -174,16 +175,20 @@ pub struct Tree {
     event_queue: EventQueueSender,
     /// Stylesheets that apply to the widgets of this tree.
     style_sheets: StyleSheets,
+    /// Widgets whose styles may be out of date.
+    restyle_queue: RestyleQueue,
     hooks: Hooks,
 }
 
 type Hook = Box<dyn FnMut(WidgetId) + Send>;
 
-/// Callbacks that report what the tree does. See `Tree::on_render` and `Tree::on_event`.
+/// Callbacks that report what the tree does.
+/// See `Tree::on_render`, `Tree::on_event` and `Tree::on_style`.
 #[derive(Default)]
 struct Hooks {
     on_render: Option<Hook>,
     on_event: Option<Hook>,
+    on_style: Option<Hook>,
 }
 
 impl fmt::Debug for Hooks {
@@ -191,6 +196,7 @@ impl fmt::Debug for Hooks {
         f.debug_struct("Hooks")
             .field("on_render", &self.on_render.is_some())
             .field("on_event", &self.on_event.is_some())
+            .field("on_style", &self.on_style.is_some())
             .finish()
     }
 }
@@ -205,6 +211,7 @@ impl Tree {
             next_id: 1,
             event_queue,
             style_sheets: StyleSheets::new(),
+            restyle_queue: RestyleQueue::default(),
             hooks: Hooks::default(),
         };
         tree.insert_node(root_id, root, None, 0);
@@ -228,6 +235,13 @@ impl Tree {
         self.hooks.on_event = Some(Box::new(hook));
     }
 
+    /// Sets a function that is called with the id of a widget each time
+    /// its style is calculated. It replaces the previous one.
+    /// Intended for tests and debugging.
+    pub fn on_style(&mut self, hook: impl FnMut(WidgetId) + Send + 'static) {
+        self.hooks.on_style = Some(Box::new(hook));
+    }
+
     /// Calls a pending event handler on its target widget.
     ///
     /// Returns the target. If the target has been removed since the event was emitted,
@@ -242,6 +256,8 @@ impl Tree {
             hook(id);
         }
         call.invoke(&mut *node.widget);
+        // The handler can change the pseudo-classes of the widget.
+        self.restyle_queue.add(id);
         Some(id)
     }
 
@@ -273,6 +289,7 @@ impl Tree {
     }
 
     pub fn widget_mut(&mut self, id: WidgetId) -> anyhow::Result<&mut WidgetBox> {
+        self.restyle_queue.add(id);
         Ok(&mut self.node_mut(id)?.widget)
     }
 
@@ -616,6 +633,7 @@ impl Tree {
         };
         let tag = widget.tag();
         let style_computer = widget.style_computer();
+        self.restyle_queue.add(id);
         self.nodes.insert(
             id,
             Node {
@@ -651,6 +669,9 @@ impl Tree {
         let node = entry.get_mut();
         match node.widget.update(&**new) {
             Ok(modified) => {
+                // The update can change the classes, the inline style
+                // and the enabled state without making the widget modified.
+                self.restyle_queue.add(existing);
                 let never_rendered = matches!(node.successors, Successors::Rendered(None));
                 Ok((existing, modified || never_rendered))
             }

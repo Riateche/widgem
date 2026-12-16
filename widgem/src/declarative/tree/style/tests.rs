@@ -8,11 +8,12 @@ use {
         style::{
             ImageStyle, LayoutStyle, StyleComputer, TextStyle, WindowStyle, values::Background,
         },
-        test_widgets::{Proxy, new_tree},
+        test_widgets::{IdLog, Proxy, log_styles, new_tree},
         widget::{Render, TypeMismatch, Widget, WidgetArc, WidgetBox, WidgetCommon, WidgetFlags},
         widgets::{Button, Image, Layout, Text, WidgetVec, Window},
     },
     crate::types::LpxSuffix,
+    std::ptr,
     tiny_skia::Color,
     tracing_test::traced_test,
 };
@@ -769,4 +770,331 @@ fn changed_class_and_inline_style_are_applied() {
     set_content(&mut app, content("z", ""));
     assert_eq!(width(&app, "/@.a"), None);
     assert_eq!(text_style(&app, "/@.a").item.height, None);
+}
+
+// Incremental calculation.
+
+const COMMENT_LAYOUT: &str = "/@.form@.comment@";
+
+/// Replaces the content rendered by the root `Proxy` and brings the tree up to date.
+fn set_content(app: &mut App, content: impl Widget) {
+    let tree = app.tree_mut();
+    let root = tree.root();
+    let proxy = tree.widget_mut(root).unwrap();
+    proxy.downcast_mut::<Proxy>().unwrap().content = content.arc();
+    tree.expand(root).unwrap();
+    tree.update_styles();
+}
+
+/// Returns the paths of the widgets whose styles were calculated since the previous call.
+fn restyled(app: &App, log: &IdLog) -> Vec<String> {
+    let mut paths: Vec<String> = log
+        .take()
+        .into_iter()
+        .map(|id| app.tree().path_of(id).unwrap().to_string())
+        .collect();
+    paths.sort();
+    paths
+}
+
+/// A layout with a class that contains a text and a nested layout with a text.
+fn nested(class: &'static str) -> Layout {
+    layout(vec![
+        ("a", Text::new("a").arc()),
+        ("b", layout(vec![("c", Text::new("c").arc())]).arc()),
+    ])
+    .with_class(class)
+}
+
+const NESTED_ALL: [&str; 4] = ["/@", "/@.a", "/@.b", "/@.b.c"];
+const NO_PATHS: [&str; 0] = [];
+
+#[test]
+fn first_calculation_covers_all_widgets() {
+    let mut tree = new_tree(MyApp::new().boxed());
+    let log = log_styles(&mut tree);
+    let root = tree.root();
+    tree.expand(root).unwrap();
+    assert_eq!(log.take(), []);
+
+    tree.update_styles();
+    let mut ids = log.take();
+    let count = ids.len();
+    ids.sort();
+    ids.dedup();
+    assert_eq!(ids.len(), count);
+    assert_eq!(count, tree.len());
+
+    tree.update_styles();
+    assert_eq!(log.take(), []);
+}
+
+#[test]
+fn ancestors_are_styled_before_descendants() {
+    let mut tree = new_tree(MyApp::new().boxed());
+    let log = log_styles(&mut tree);
+    let root = tree.root();
+    tree.expand(root).unwrap();
+    tree.update_styles();
+    let order = log.take();
+    for (index, id) in order.iter().enumerate() {
+        if let Some(parent) = tree.parent(*id).unwrap() {
+            let parent_index = order.iter().position(|item| *item == parent).unwrap();
+            assert!(parent_index < index);
+        }
+    }
+}
+
+#[test]
+fn unrelated_event_restyles_nothing() {
+    let mut app = my_app(
+        "Text { width: 1px }
+        Button:active > Layout { width: 2px }",
+    );
+    let log = log_styles(app.tree_mut());
+    app.keyboard_input(
+        &path(COMMENT_LAYOUT),
+        KeyboardInput::new(KeyCode::Char('a'), Action::Down),
+    )
+    .unwrap();
+    assert_eq!(restyled(&app, &log), NO_PATHS);
+    app.tree_mut().update_styles();
+    assert_eq!(restyled(&app, &log), NO_PATHS);
+}
+
+#[test]
+fn only_new_widgets_are_styled() {
+    let mut app = my_app("Text { width: 1px }");
+    let log = log_styles(app.tree_mut());
+    app.keyboard_input(
+        &path(NAME_LAYOUT),
+        KeyboardInput::new(KeyCode::Char('a'), Action::Down),
+    )
+    .unwrap();
+    assert_eq!(restyled(&app, &log), [GREETING]);
+    assert_eq!(width(&app, GREETING), Some(1.0));
+}
+
+#[test]
+fn new_stylesheet_restyles_everything() {
+    let mut app = my_app("Text { width: 1px }");
+    let log = log_styles(app.tree_mut());
+    add_css(&mut app, "Image { width: 2px }");
+    assert_eq!(restyled(&app, &log), paths_sorted(&app));
+}
+
+fn paths_sorted(app: &App) -> Vec<String> {
+    let mut paths = paths(app);
+    paths.sort();
+    paths
+}
+
+#[test]
+fn class_change_without_dependent_rules_restyles_one_widget() {
+    let mut app = app(
+        nested("x"),
+        ".x { width: 1px } \
+        .y { width: 2px } \
+        Layout > .z { top: 1px }",
+    );
+    let log = log_styles(app.tree_mut());
+    set_content(&mut app, nested("y"));
+    assert_eq!(restyled(&app, &log), ["/@"]);
+    assert_eq!(width(&app, "/@"), Some(2.0));
+
+    // Nothing changes when the same content is rendered again.
+    set_content(&mut app, nested("y"));
+    assert_eq!(restyled(&app, &log), NO_PATHS);
+}
+
+#[test]
+fn class_used_for_ancestors_restyles_descendants() {
+    let mut app = app(nested("x"), ".y Text { width: 1px }");
+    let log = log_styles(app.tree_mut());
+    assert_eq!(width(&app, "/@.b.c"), None);
+
+    set_content(&mut app, nested("y"));
+    assert_eq!(restyled(&app, &log), NESTED_ALL);
+    assert_eq!(width(&app, "/@.a"), Some(1.0));
+    assert_eq!(width(&app, "/@.b.c"), Some(1.0));
+
+    set_content(&mut app, nested("z"));
+    assert_eq!(restyled(&app, &log), NESTED_ALL);
+    assert_eq!(width(&app, "/@.a"), None);
+    assert_eq!(width(&app, "/@.b.c"), None);
+
+    // Neither the old nor the new class is used for ancestors.
+    set_content(&mut app, nested("x"));
+    assert_eq!(restyled(&app, &log), ["/@"]);
+}
+
+#[test]
+fn inherited_change_restyles_descendants() {
+    let mut app = app(nested("x"), ".y { color: #ff0000 }");
+    let log = log_styles(app.tree_mut());
+    set_content(&mut app, nested("y"));
+    assert_eq!(restyled(&app, &log), NESTED_ALL);
+    for at in NESTED_ALL {
+        assert_eq!(color(&app, at), red(), "{at}");
+    }
+    set_content(&mut app, nested("x"));
+    assert_eq!(restyled(&app, &log), NESTED_ALL);
+    assert_eq!(color(&app, "/@.b.c"), Color::BLACK);
+}
+
+#[test]
+fn restyling_stops_at_unchanged_inherited_style() {
+    let mut app = app(
+        nested("x"),
+        ".y { color: #ff0000 } \
+        Layout > Layout { color: #00ff00 }",
+    );
+    let log = log_styles(app.tree_mut());
+    set_content(&mut app, nested("y"));
+    // The nested layout is checked, but its inherited style stays the same.
+    assert_eq!(restyled(&app, &log), ["/@", "/@.a", "/@.b"]);
+    assert_eq!(color(&app, "/@.a"), red());
+    assert_eq!(color(&app, "/@.b.c"), green());
+}
+
+#[test]
+fn inline_style_change_restyles_one_widget() {
+    let content = |style: &'static str| layout(vec![("a", Text::new("a").arc())]).with_style(style);
+    let mut app = app(content("padding: 1px"), "");
+    let log = log_styles(app.tree_mut());
+    set_content(&mut app, content("padding: 2px"));
+    assert_eq!(restyled(&app, &log), ["/@"]);
+    assert_eq!(layout_style(&app, "/@").padding.top, 2.0.lpx());
+
+    set_content(&mut app, content("padding: 2px"));
+    assert_eq!(restyled(&app, &log), NO_PATHS);
+
+    set_content(&mut app, content("padding: 2px; color: #ff0000"));
+    assert_eq!(restyled(&app, &log), ["/@", "/@.a"]);
+}
+
+#[test]
+fn pseudoclass_change_without_dependent_rules_restyles_one_widget() {
+    let mut app = my_app(
+        "Button { width: 1px } \
+        Text:active { width: 2px }",
+    );
+    mouse(&mut app, SUBMIT_LAYOUT, Action::Down);
+    let log = log_styles(app.tree_mut());
+    mouse(&mut app, SUBMIT_LAYOUT, Action::Up);
+    assert_eq!(restyled(&app, &log), [SUBMIT]);
+}
+
+#[test]
+fn pseudoclass_used_for_ancestors_restyles_descendants() {
+    let mut app = my_app("Button:active > Layout { width: 2px }");
+    mouse(&mut app, SUBMIT_LAYOUT, Action::Down);
+    assert_eq!(width(&app, SUBMIT_LAYOUT), Some(2.0));
+    let log = log_styles(app.tree_mut());
+    mouse(&mut app, SUBMIT_LAYOUT, Action::Up);
+    assert_eq!(restyled(&app, &log), [SUBMIT, SUBMIT_LAYOUT, SUBMIT_TEXT]);
+    assert_eq!(width(&app, SUBMIT_LAYOUT), None);
+}
+
+#[test]
+fn pseudoclass_changing_inherited_style_restyles_descendants() {
+    let mut app = my_app("Button:active { color: #ff0000 }");
+    mouse(&mut app, SUBMIT_LAYOUT, Action::Down);
+    assert_eq!(color(&app, SUBMIT_TEXT), red());
+    let log = log_styles(app.tree_mut());
+    mouse(&mut app, SUBMIT_LAYOUT, Action::Up);
+    assert_eq!(restyled(&app, &log), [SUBMIT, SUBMIT_LAYOUT, SUBMIT_TEXT]);
+    assert_eq!(color(&app, SUBMIT_TEXT), Color::BLACK);
+}
+
+#[test]
+fn enabled_change_restyles_descendants() {
+    let mut app = app(nested("x"), "");
+    let log = log_styles(app.tree_mut());
+    set_content(&mut app, nested("x").with_enabled(false));
+    assert_eq!(restyled(&app, &log), NESTED_ALL);
+    for at in NESTED_ALL {
+        assert!(!is_enabled(&app, at), "{at}");
+    }
+    set_content(&mut app, nested("x").with_enabled(false));
+    assert_eq!(restyled(&app, &log), NO_PATHS);
+    set_content(&mut app, nested("x"));
+    assert_eq!(restyled(&app, &log), NESTED_ALL);
+    assert!(is_enabled(&app, "/@.b.c"));
+}
+
+#[test]
+fn change_through_widget_mut_is_noticed() {
+    let mut app = app(nested("x"), "Text:disabled { width: 2px }");
+    let log = log_styles(app.tree_mut());
+    let text = id(&app, "/@.a");
+
+    // Access without a change.
+    app.tree_mut().widget_mut(text).unwrap();
+    app.tree_mut().update_styles();
+    assert_eq!(restyled(&app, &log), NO_PATHS);
+
+    let widget = app.tree_mut().widget_mut(text).unwrap();
+    widget.common_mut().set_enabled(false);
+    app.tree_mut().update_styles();
+    assert_eq!(restyled(&app, &log), ["/@.a"]);
+    assert!(!is_enabled(&app, "/@.a"));
+    assert_eq!(width(&app, "/@.a"), Some(2.0));
+}
+
+#[test]
+fn removed_widgets_are_skipped() {
+    let mut app = app(nested("x"), "");
+    let log = log_styles(app.tree_mut());
+    let inner = id(&app, "/@.b");
+    let text = id(&app, "/@.b.c");
+    let tree = app.tree_mut();
+    tree.widget_mut(text)
+        .unwrap()
+        .common_mut()
+        .set_enabled(false);
+    tree.remove_subtree(inner).unwrap();
+    tree.update_styles();
+    assert_eq!(restyled(&app, &log), NO_PATHS);
+}
+
+#[test]
+fn forced_restyle_passes_through_widget_vec() {
+    let content = |class: &'static str| {
+        layout(vec![(
+            "vec",
+            widget_vec(vec![("a", Text::new("a").arc())]).arc(),
+        )])
+        .with_class(class)
+    };
+    let mut app = app(content("x"), ".y > Text { width: 1px }");
+    let log = log_styles(app.tree_mut());
+    set_content(&mut app, content("y"));
+    assert_eq!(restyled(&app, &log), ["/@", "/@.vec", "/@.vec.a"]);
+    assert_eq!(width(&app, "/@.vec.a"), Some(1.0));
+}
+
+#[test]
+fn new_variables_apply_to_inline_style() {
+    let mut app = app(Text::new("a").with_style("width: var(--size, 1px)"), "");
+    assert_eq!(width(&app, "/@"), Some(1.0));
+    add_css(&mut app, ":root { --size: 5px }");
+    assert_eq!(width(&app, "/@"), Some(5.0));
+}
+
+#[test]
+fn equal_styles_keep_their_allocations() {
+    let mut app = app(nested("x"), ".x { color: #ff0000; padding: 1px }");
+    let inherited_before = Arc::clone(inherited(&app, "/@"));
+    let computed_before: *const LayoutStyle = layout_style(&app, "/@");
+
+    // Everything is calculated again, with the same results.
+    add_css(&mut app, "Image { width: 1px }");
+    assert!(Arc::ptr_eq(&inherited_before, inherited(&app, "/@")));
+    assert!(Arc::ptr_eq(&inherited_before, inherited(&app, "/@.b.c")));
+    assert!(ptr::eq(computed_before, layout_style(&app, "/@")));
+
+    add_css(&mut app, ".x { padding: 2px }");
+    assert!(Arc::ptr_eq(&inherited_before, inherited(&app, "/@")));
+    assert_eq!(layout_style(&app, "/@").padding.top, 2.0.lpx());
 }

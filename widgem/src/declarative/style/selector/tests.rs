@@ -364,6 +364,42 @@ fn selection_without_element_applies_to_root() {
 }
 
 #[test]
+fn ancestor_dependencies() {
+    let classes = |css| -> Vec<String> {
+        selector(css)
+            .ancestor_classes()
+            .map(str::to_string)
+            .collect()
+    };
+    let pseudoclasses = |css| selector(css).ancestor_pseudoclasses();
+
+    assert_eq!(classes("Button.a:active"), [] as [&str; 0]);
+    assert_eq!(
+        pseudoclasses("Button.a:active:disabled"),
+        PseudoClasses::empty()
+    );
+    assert_eq!(
+        pseudoclasses("Window Button:enabled"),
+        PseudoClasses::empty()
+    );
+
+    assert_eq!(classes(".a.b > Layout .c Text.d"), ["c", "a", "b"]);
+    assert_eq!(
+        pseudoclasses("Button:active > Layout Text:hover"),
+        PseudoClasses::ACTIVE
+    );
+    assert_eq!(
+        pseudoclasses(":focus Button:enabled > Text"),
+        PseudoClasses::FOCUS | PseudoClasses::DISABLED
+    );
+    assert_eq!(
+        pseudoclasses(".a:hover Text::selection"),
+        PseudoClasses::HOVER
+    );
+    assert_eq!(classes(".a:hover Text:min"), ["a"]);
+}
+
+#[test]
 fn specificity() {
     let specificity = |css| selector(css).specificity();
     assert!(specificity("*") < specificity("Button"));

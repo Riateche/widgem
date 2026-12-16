@@ -48,6 +48,14 @@ pub fn log_events(tree: &mut Tree) -> IdLog {
     log
 }
 
+/// Starts recording the widgets whose styles are calculated by `tree`.
+pub fn log_styles(tree: &mut Tree) -> IdLog {
+    let log = IdLog::default();
+    let hook_log = log.clone();
+    tree.on_style(move |id| hook_log.push(id));
+    log
+}
+
 /// Calls `render` of a widget that is not in a tree.
 pub fn render_standalone(widget: &dyn Widget) -> anyhow::Result<WidgetArc> {
     let (sender, _receiver) = event_queue(1);

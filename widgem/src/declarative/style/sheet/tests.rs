@@ -108,6 +108,36 @@ fn inline_style_keeps_important() {
 }
 
 #[test]
+fn ancestor_dependencies() {
+    let empty = StyleSheets::new();
+    assert!(!empty.has_ancestor_class("a"));
+    assert_eq!(empty.ancestor_pseudoclasses(), PseudoClasses::empty());
+
+    let mut sheets = sheets(&[
+        ".a > Text { width: 1px } \
+        Text.b:hover {} \
+        Layout.c .d {}",
+        "Button:active > Layout {}",
+    ]);
+    assert!(sheets.has_ancestor_class("a"));
+    assert!(sheets.has_ancestor_class("c"));
+    assert!(!sheets.has_ancestor_class("b"));
+    assert!(!sheets.has_ancestor_class("d"));
+    assert_eq!(sheets.ancestor_pseudoclasses(), PseudoClasses::ACTIVE);
+
+    sheets.add(Arc::new(
+        StyleSheet::parse(".e:enabled Text, .f {}").unwrap(),
+    ));
+    assert!(sheets.has_ancestor_class("a"));
+    assert!(sheets.has_ancestor_class("e"));
+    assert!(!sheets.has_ancestor_class("f"));
+    assert_eq!(
+        sheets.ancestor_pseudoclasses(),
+        PseudoClasses::ACTIVE | PseudoClasses::DISABLED
+    );
+}
+
+#[test]
 fn empty() {
     assert_eq!(StyleSheets::new().rules(), []);
     assert_eq!(sheets(&[""]).rules(), []);
