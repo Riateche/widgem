@@ -9,7 +9,7 @@ mod style;
 use {
     crate::declarative::{
         children::Children,
-        event::{EventQueueSender, QueuedCall},
+        event::{Event, EventQueueSender, QueuedCall},
         key::{Key, KeyPath, KeyPathSegment},
         style::StyleComputer,
         system::System,
@@ -24,7 +24,7 @@ use {
         fmt::{self, Display, Write},
         mem,
     },
-    tracing::debug,
+    tracing::{debug, warn},
 };
 
 /// Identifies a persistent widget in a `Tree`.
@@ -76,6 +76,16 @@ enum Successors {
     Rendered(Option<WidgetId>),
     /// The widget is atomic. Contains its children, ordered by key.
     Children(BTreeMap<Key, WidgetId>),
+}
+
+impl Successors {
+    /// Returns the successors in reverse order.
+    fn into_reversed_ids(self) -> Vec<WidgetId> {
+        match self {
+            Successors::Rendered(rendered) => rendered.into_iter().collect(),
+            Successors::Children(children) => children.into_values().rev().collect(),
+        }
+    }
 }
 
 static NO_CHILDREN: BTreeMap<Key, WidgetId> = BTreeMap::new();
@@ -181,15 +191,26 @@ pub struct Tree {
     hooks: Hooks,
 }
 
+/// What happens to a persistent widget, as reported to the `Tree::on_lifecycle` hook.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum LifecycleAction {
+    /// The widget is added to the tree (see `Widget::added`).
+    Added,
+    /// The widget is removed from the tree (see `Widget::removed`).
+    Removed,
+}
+
 type Hook = Box<dyn FnMut(WidgetId) + Send>;
+type LifecycleHook = Box<dyn FnMut(WidgetId, LifecycleAction) + Send>;
 
 /// Callbacks that report what the tree does.
-/// See `Tree::on_render`, `Tree::on_event` and `Tree::on_style`.
+/// See `Tree::on_render`, `Tree::on_event`, `Tree::on_style` and `Tree::on_lifecycle`.
 #[derive(Default)]
 struct Hooks {
     on_render: Option<Hook>,
     on_event: Option<Hook>,
     on_style: Option<Hook>,
+    on_lifecycle: Option<LifecycleHook>,
 }
 
 impl fmt::Debug for Hooks {
@@ -198,6 +219,7 @@ impl fmt::Debug for Hooks {
             .field("on_render", &self.on_render.is_some())
             .field("on_event", &self.on_event.is_some())
             .field("on_style", &self.on_style.is_some())
+            .field("on_lifecycle", &self.on_lifecycle.is_some())
             .finish()
     }
 }
@@ -241,6 +263,16 @@ impl Tree {
     /// Intended for tests and debugging.
     pub fn on_style(&mut self, hook: impl FnMut(WidgetId) + Send + 'static) {
         self.hooks.on_style = Some(Box::new(hook));
+    }
+
+    /// Sets a function that is called with the id of a widget and the action
+    /// before each call of its `Widget::added` or `Widget::removed`.
+    /// It replaces the previous one. Intended for tests and debugging.
+    ///
+    /// The root widget is added when the tree is created, before a hook can be set,
+    /// so its addition is not reported.
+    pub fn on_lifecycle(&mut self, hook: impl FnMut(WidgetId, LifecycleAction) + Send + 'static) {
+        self.hooks.on_lifecycle = Some(Box::new(hook));
     }
 
     /// Global state of the application.
@@ -502,11 +534,11 @@ impl Tree {
         if id == self.root {
             bail!("cannot remove the root widget");
         }
-        let node = self
+        let mut node = self
             .nodes
             .remove(&id)
             .with_context(|| format!("widget {id} not found"))?;
-        if let Some((parent, segment)) = node.parent {
+        if let Some((parent, segment)) = node.parent.take() {
             let parent_node = self.node_mut(parent)?;
             match segment {
                 KeyPathSegment::Render => *parent_node.rendered_mut()? = None,
@@ -515,7 +547,7 @@ impl Tree {
                 }
             }
         }
-        self.delete_successors(node.successors);
+        self.drop_subtree(node);
         Ok(())
     }
 
@@ -630,10 +662,11 @@ impl Tree {
     }
 
     /// Stores a new node without registering it in its parent.
+    /// Notifies the widget that it is added (see `Widget::added`).
     fn insert_node(
         &mut self,
         id: WidgetId,
-        widget: WidgetBox,
+        mut widget: WidgetBox,
         parent: Option<(WidgetId, KeyPathSegment)>,
         depth: usize,
     ) {
@@ -644,6 +677,12 @@ impl Tree {
         };
         let tag = widget.tag();
         let style_computer = widget.style_computer();
+        if let Some(hook) = &mut self.hooks.on_lifecycle {
+            hook(id, LifecycleAction::Added);
+        }
+        if let Err(error) = widget.added(Event::new((), &mut self.system)) {
+            warn!(%id, "`added` handler failed: {error:#}");
+        }
         self.restyle_queue.add(id);
         self.nodes.insert(
             id,
@@ -688,10 +727,12 @@ impl Tree {
                 Ok((existing, data_modified || never_rendered))
             }
             Err(TypeMismatch) => {
-                let old_node = entry.remove();
-                self.delete_successors(old_node.successors);
+                let mut old_node = entry.remove();
+                let parent = old_node.parent.take();
+                let depth = old_node.depth;
+                self.drop_subtree(old_node);
                 let id = self.allocate_id();
-                self.insert_node(id, new.clone_box(), old_node.parent, old_node.depth);
+                self.insert_node(id, new.clone_box(), parent, depth);
                 Ok((id, true))
             }
         }
@@ -700,23 +741,43 @@ impl Tree {
     /// Deletes a node and all its successors without unregistering it from its parent.
     fn delete_subtree(&mut self, id: WidgetId) {
         if let Some(node) = self.nodes.remove(&id) {
-            self.delete_successors(node.successors);
+            self.drop_subtree(node);
         }
     }
 
-    /// Deletes all nodes below a node that is already deleted.
-    fn delete_successors(&mut self, successors: Successors) {
-        let mut stack = vec![successors];
-        while let Some(successors) = stack.pop() {
-            let ids: Vec<WidgetId> = match successors {
-                Successors::Rendered(rendered) => rendered.into_iter().collect(),
-                Successors::Children(children) => children.into_values().collect(),
-            };
-            for id in ids {
-                if let Some(node) = self.nodes.remove(&id) {
-                    stack.push(node.successors);
+    /// Drops a node that is already taken out of the tree and deletes all its successors.
+    ///
+    /// Each widget is notified that it is removed (see `Widget::removed`) and then dropped.
+    /// This is done for the successors of a widget, in the order of their keys,
+    /// before the widget itself.
+    fn drop_subtree(&mut self, node: Node) {
+        // Contains nodes taken out of the tree
+        // with their successors that are still in the tree, in reverse order.
+        let mut stack = vec![(node.id, node.widget, node.successors.into_reversed_ids())];
+        while let Some((id, mut widget, mut successors)) = stack.pop() {
+            if let Some(successor) = successors.pop() {
+                stack.push((id, widget, successors));
+                if let Some(node) = self.nodes.remove(&successor) {
+                    stack.push((node.id, node.widget, node.successors.into_reversed_ids()));
+                }
+            } else {
+                if let Some(hook) = &mut self.hooks.on_lifecycle {
+                    hook(id, LifecycleAction::Removed);
+                }
+                if let Err(error) = widget.removed(Event::new((), &mut self.system)) {
+                    warn!(%id, "`removed` handler failed: {error:#}");
                 }
             }
+        }
+    }
+}
+
+/// Removes all widgets, notifying each of them (see `Widget::removed`):
+/// the successors of a widget before the widget itself, so the root widget is the last.
+impl Drop for Tree {
+    fn drop(&mut self) {
+        if let Some(root) = self.nodes.remove(&self.root) {
+            self.drop_subtree(root);
         }
     }
 }

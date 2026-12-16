@@ -3,7 +3,8 @@ use {
     crate::declarative::{
         key::KeyPath,
         test_widgets::{
-            Broken, Clicker, Flaky, IdLog, Label, Nest, Panel, Proxy, log_renders, new_tree,
+            Broken, Clicker, Flaky, IdLog, Label, LifecycleLog, Nest, Panel, Proxy, Tracked,
+            log_renders, new_tree,
         },
         tree::Tree,
         widget::{Widget, WidgetArc},
@@ -832,4 +833,120 @@ fn expand_many_reaches_widget_below_failed_render() {
     // The panel fails to render, so its expansion does not include the clicker.
     s.tree.expand_many([s.clicker, s.panel]).unwrap();
     assert_eq!(s.renders.take(), [s.panel, s.clicker]);
+}
+
+const NO_CALLS: [&str; 0] = [];
+
+#[test]
+fn added_is_called_for_each_new_widget() {
+    let log = LifecycleLog::default();
+    let a = Tracked::new("a", &log).with_content(Tracked::new("inner", &log).arc());
+    let tree = build(Proxy::new(
+        layout(vec![("a", a.arc()), ("b", Tracked::new("b", &log).arc())]).arc(),
+    ));
+    assert_eq!(log.take(), ["added a", "added b", "added inner"]);
+    assert_eq!(text_at(&tree, "/@.a@@"), "inner");
+}
+
+#[test]
+fn update_is_not_reported_as_added_or_removed() {
+    let log = LifecycleLog::default();
+    let mut tree = build(Proxy::new(
+        layout(vec![("a", Tracked::new("a", &log).arc())]).arc(),
+    ));
+    let a = id(&tree, "/@.a");
+    log.take();
+
+    // The persistent widget is updated from a new rendered value, which is then discarded.
+    rerender_root(
+        &mut tree,
+        layout(vec![("a", Tracked::new("renamed", &log).arc())]).arc(),
+    );
+    assert_eq!(id(&tree, "/@.a"), a);
+    assert_eq!(text_at(&tree, "/@.a@"), "renamed");
+    assert_eq!(log.take(), NO_CALLS);
+
+    // An unchanged rendered value is discarded as well.
+    rerender_root(
+        &mut tree,
+        layout(vec![("a", Tracked::new("renamed", &log).arc())]).arc(),
+    );
+    assert_eq!(log.take(), NO_CALLS);
+}
+
+#[test]
+fn removed_is_called_for_removed_child_and_its_subtree() {
+    let log = LifecycleLog::default();
+    let a = Tracked::new("a", &log).with_content(Tracked::new("inner", &log).arc());
+    let mut tree = build(Proxy::new(
+        layout(vec![("a", a.arc()), ("b", Tracked::new("b", &log).arc())]).arc(),
+    ));
+    log.take();
+
+    rerender_root(
+        &mut tree,
+        layout(vec![("b", Tracked::new("b", &log).arc())]).arc(),
+    );
+    assert_eq!(log.take(), ["removed inner", "removed a"]);
+    assert_eq!(
+        shape(&tree),
+        ["/ Proxy", "/@ Layout", "/@.b Tracked", "/@.b@ Text"]
+    );
+}
+
+#[test]
+fn type_change_removes_old_widget_and_adds_new_one() {
+    let log = LifecycleLog::default();
+    let old = Tracked::new("old", &log).with_content(Tracked::new("inner", &log).arc());
+    let mut tree = build(Proxy::new(layout(vec![("a", old.arc())]).arc()));
+    log.take();
+
+    // A child is replaced by a widget of another type.
+    rerender_root(&mut tree, layout(vec![("a", text("A"))]).arc());
+    assert_eq!(log.take(), ["removed inner", "removed old"]);
+    rerender_root(
+        &mut tree,
+        layout(vec![("a", Tracked::new("new", &log).arc())]).arc(),
+    );
+    assert_eq!(log.take(), ["added new"]);
+
+    // The same for a rendered successor.
+    rerender_root(&mut tree, Tracked::new("output", &log).arc());
+    assert_eq!(log.take(), ["removed new", "added output"]);
+    rerender_root(&mut tree, text("plain"));
+    assert_eq!(log.take(), ["removed output"]);
+}
+
+#[test]
+fn key_change_removes_old_widget_and_adds_new_one() {
+    let log = LifecycleLog::default();
+    let mut tree = build(Proxy::new(
+        layout(vec![("a", Tracked::new("first", &log).arc())]).arc(),
+    ));
+    log.take();
+
+    rerender_root(
+        &mut tree,
+        layout(vec![("b", Tracked::new("second", &log).arc())]).arc(),
+    );
+    assert_eq!(log.take(), ["removed first", "added second"]);
+}
+
+#[traced_test]
+#[test]
+fn added_and_removed_errors_are_logged_as_warnings() {
+    let log = LifecycleLog::default();
+    let mut tree = build(Proxy::new(
+        layout(vec![("a", Tracked::new("a", &log).failing().arc())]).arc(),
+    ));
+    // The widget is added and rendered anyway.
+    assert_eq!(text_at(&tree, "/@.a@"), "a");
+    assert!(logs_contain("`added` handler failed: cannot add \"a\""));
+
+    rerender_root(&mut tree, layout(vec![]).arc());
+    assert_eq!(shape(&tree), ["/ Proxy", "/@ Layout"]);
+    assert!(logs_contain(
+        "`removed` handler failed: cannot remove \"a\""
+    ));
+    assert_eq!(log.take(), ["added a", "removed a"]);
 }

@@ -2,7 +2,7 @@ use {
     super::*,
     crate::declarative::{
         event::event_queue,
-        test_widgets::{Label, log_events, new_tree},
+        test_widgets::{Label, LifecycleLog, Tracked, log_events, log_lifecycle, new_tree},
         widgets::{Direction, Image, Layout, Text, Window},
     },
 };
@@ -665,4 +665,130 @@ fn on_event_replaces_previous_hook() {
     tree.handle_event(queue.pop().unwrap());
     assert_eq!(old_events.take(), []);
     assert_eq!(events.take(), [root]);
+}
+
+#[test]
+fn root_is_added_when_tree_is_created() {
+    let log = LifecycleLog::default();
+    let tree = new_tree(Tracked::new("root", &log).boxed());
+    assert_eq!(log.take(), ["added root"]);
+
+    drop(tree);
+    assert_eq!(log.take(), ["removed root"]);
+}
+
+#[test]
+fn dropping_tree_removes_all_widgets_root_last() {
+    let log = LifecycleLog::default();
+    let mut tree = new_tree(Tracked::new("root", &log).boxed());
+    let root = tree.root();
+    let layout = tree.reconcile_rendered(root, &Layout::new().arc()).unwrap();
+    let a = tree
+        .add_child(layout, "a", Tracked::new("a", &log).boxed())
+        .unwrap();
+    tree.reconcile_rendered(a, &Tracked::new("inner", &log).arc())
+        .unwrap();
+    tree.add_child(layout, "b", Tracked::new("b", &log).boxed())
+        .unwrap();
+    log.take();
+
+    drop(tree);
+    assert_eq!(
+        log.take(),
+        ["removed inner", "removed a", "removed b", "removed root"]
+    );
+}
+
+#[test]
+fn on_lifecycle_reports_added_and_removed_widgets() {
+    let mut s = sample();
+    let actions = log_lifecycle(&mut s.tree);
+    let extra = s
+        .tree
+        .add_child(s.window, "extra", Text::new("extra").boxed())
+        .unwrap();
+    assert_eq!(actions.take(), [(extra, LifecycleAction::Added)]);
+
+    let icon = s.tree.find(&path("/@.form@.icon")).unwrap();
+    s.tree.remove_subtree(s.form).unwrap();
+    assert_eq!(
+        actions.take(),
+        [
+            (icon, LifecycleAction::Removed),
+            (s.name, LifecycleAction::Removed),
+            (s.form_layout, LifecycleAction::Removed),
+            (s.form, LifecycleAction::Removed),
+        ]
+    );
+
+    // An update of an existing widget is not reported.
+    s.tree
+        .reconcile_rendered(s.root, &Window::new("other").arc())
+        .unwrap();
+    assert_eq!(actions.take(), []);
+
+    let Sample {
+        tree,
+        root,
+        window,
+        title,
+        ..
+    } = s;
+    drop(tree);
+    assert_eq!(
+        actions.take(),
+        [
+            (extra, LifecycleAction::Removed),
+            (title, LifecycleAction::Removed),
+            (window, LifecycleAction::Removed),
+            (root, LifecycleAction::Removed),
+        ]
+    );
+}
+
+#[test]
+fn on_lifecycle_replaces_previous_hook() {
+    let mut tree = new_tree(Layout::new().boxed());
+    let root = tree.root();
+    let old_actions = log_lifecycle(&mut tree);
+    let actions = log_lifecycle(&mut tree);
+    let a = tree.add_child(root, "a", Text::new("a").boxed()).unwrap();
+    assert_eq!(old_actions.take(), []);
+    assert_eq!(actions.take(), [(a, LifecycleAction::Added)]);
+}
+
+#[test]
+fn add_child_and_remove_subtree_notify_widgets() {
+    let log = LifecycleLog::default();
+    let mut tree = new_tree(Layout::new().boxed());
+    let root = tree.root();
+    let a = tree
+        .add_child(root, "a", Tracked::new("a", &log).boxed())
+        .unwrap();
+    assert_eq!(log.take(), ["added a"]);
+    let inner = tree
+        .reconcile_rendered(a, &Tracked::new("inner", &log).arc())
+        .unwrap();
+    assert_eq!(log.take(), ["added inner"]);
+    tree.reconcile_rendered(inner, &Tracked::new("leaf", &log).arc())
+        .unwrap();
+    assert_eq!(log.take(), ["added leaf"]);
+
+    // The successors of a widget are notified before the widget.
+    tree.remove_subtree(a).unwrap();
+    assert_eq!(log.take(), ["removed leaf", "removed inner", "removed a"]);
+    assert_eq!(tree.len(), 1);
+}
+
+#[test]
+fn rejected_child_is_not_notified() {
+    let log = LifecycleLog::default();
+    let mut tree = new_tree(Layout::new().boxed());
+    let root = tree.root();
+    tree.add_child(root, "a", Text::new("a").boxed()).unwrap();
+    let duplicate = Tracked::new("duplicate", &log).boxed();
+    assert!(tree.add_child(root, "a", duplicate).is_err());
+    assert_eq!(log.take(), [] as [&str; 0]);
+    drop(tree);
+    assert_eq!(log.take(), [] as [&str; 0]);
 }

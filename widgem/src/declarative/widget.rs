@@ -3,6 +3,7 @@
 use {
     crate::declarative::{
         children::Children,
+        event::Event,
         input::{WidgetWithKeyEvents, WidgetWithMouseEvents},
         render_context::RenderContext,
         style::{PseudoClasses, StyleComputer, WidgetWithStyle},
@@ -169,6 +170,34 @@ pub trait Widget: Render + Any + Debug + Send + Sync {
     ///
     /// If `new` has a different type, an error is returned and `self` is unchanged.
     fn update(&mut self, new: &dyn Widget) -> Result<UpdateFlags, TypeMismatch>;
+
+    /// Called when this persistent widget is added to the tree, before it is rendered
+    /// for the first time.
+    ///
+    /// It is called once for each persistent widget. It is not called when the widget
+    /// is updated from a newly rendered widget, and it is never called for rendered values:
+    /// widgets returned from `render` or stored as children of another widget.
+    /// The root widget is added when the tree is created.
+    ///
+    /// If an error is returned, it is logged as a warning; the widget is still added.
+    fn added(&mut self, _event: Event<'_, ()>) -> anyhow::Result<()> {
+        Ok(())
+    }
+
+    /// Called when this persistent widget is removed from the tree,
+    /// just before it is dropped.
+    ///
+    /// It is called once for each persistent widget that is removed, including
+    /// the widgets below a removed widget: the successors of a widget are notified
+    /// and dropped before the widget itself. When the tree is dropped, all its widgets
+    /// are removed in this way, the root widget being the last.
+    /// It is not called when the widget is updated from a newly rendered widget,
+    /// and it is never called for rendered values.
+    ///
+    /// If an error is returned, it is logged as a warning.
+    fn removed(&mut self, _event: Event<'_, ()>) -> anyhow::Result<()> {
+        Ok(())
+    }
 
     /// Returns a new persistent widget that is a copy of this widget.
     fn clone_box(&self) -> WidgetBox;

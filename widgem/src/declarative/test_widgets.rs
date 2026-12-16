@@ -8,7 +8,7 @@ use {
         },
         property::Property,
         render_context::RenderContext,
-        tree::{Tree, WidgetId},
+        tree::{LifecycleAction, Tree, WidgetId},
         widget::{
             Render, TypeMismatch, UpdateFlags, Widget, WidgetArc, WidgetBox, WidgetCommon,
             update_field,
@@ -37,6 +37,23 @@ impl IdLog {
     }
 }
 
+/// List of `Widget::added` and `Widget::removed` calls reported by `Tracked` widgets.
+/// Clones share the list.
+#[derive(Debug, Clone, Default)]
+pub struct LifecycleLog(Arc<Mutex<Vec<String>>>);
+
+impl LifecycleLog {
+    /// Returns the calls reported since the previous call, in the order of the reports:
+    /// `added <name>` or `removed <name>` for each of them.
+    pub fn take(&self) -> Vec<String> {
+        mem::take(&mut *self.0.lock().unwrap())
+    }
+
+    fn push(&self, entry: String) {
+        self.0.lock().unwrap().push(entry);
+    }
+}
+
 /// Starts recording the widgets rendered by `tree`.
 pub fn log_renders(tree: &mut Tree) -> IdLog {
     let log = IdLog::default();
@@ -58,6 +75,26 @@ pub fn log_styles(tree: &mut Tree) -> IdLog {
     let log = IdLog::default();
     let hook_log = log.clone();
     tree.on_style(move |id| hook_log.push(id));
+    log
+}
+
+/// List of widgets and actions reported by the `on_lifecycle` hook of a `Tree`.
+/// Clones share the list.
+#[derive(Debug, Clone, Default)]
+pub struct ActionLog(Arc<Mutex<Vec<(WidgetId, LifecycleAction)>>>);
+
+impl ActionLog {
+    /// Returns the reports since the previous call, in the order they were made.
+    pub fn take(&self) -> Vec<(WidgetId, LifecycleAction)> {
+        mem::take(&mut *self.0.lock().unwrap())
+    }
+}
+
+/// Starts recording the widgets added to `tree` and removed from it.
+pub fn log_lifecycle(tree: &mut Tree) -> ActionLog {
+    let log = ActionLog::default();
+    let hook_log = log.clone();
+    tree.on_lifecycle(move |id, action| hook_log.0.lock().unwrap().push((id, action)));
     log
 }
 
@@ -342,5 +379,105 @@ impl Render for Panel {
             layout = layout.with_child("clicker", clicker.arc())?;
         }
         Ok(layout.arc())
+    }
+}
+
+/// Reports calls of its `added` and `removed` to `log`.
+///
+/// Renders `content`, or a `Text` showing `name` if there is none.
+/// `added` and `removed` fail after reporting the call if `fail` is set.
+#[derive(Debug, Clone)]
+pub struct Tracked {
+    pub name: String,
+    pub log: LifecycleLog,
+    pub content: Option<WidgetArc>,
+    pub fail: bool,
+    pub common: WidgetCommon,
+}
+
+impl Tracked {
+    pub fn new(name: impl Into<String>, log: &LifecycleLog) -> Self {
+        Self {
+            name: name.into(),
+            log: log.clone(),
+            content: None,
+            fail: false,
+            common: WidgetCommon::default(),
+        }
+    }
+
+    pub fn with_content(mut self, content: WidgetArc) -> Self {
+        self.content = Some(content);
+        self
+    }
+
+    /// Makes `added` and `removed` fail.
+    pub fn failing(mut self) -> Self {
+        self.fail = true;
+        self
+    }
+}
+
+impl Render for Tracked {
+    fn render(&self, _ctx: &mut RenderContext<'_>) -> anyhow::Result<WidgetArc> {
+        match &self.content {
+            Some(content) => Ok(content.clone()),
+            None => Ok(Text::new(&self.name).arc()),
+        }
+    }
+}
+
+impl Widget for Tracked {
+    fn update(&mut self, new: &dyn Widget) -> Result<UpdateFlags, TypeMismatch> {
+        let Self {
+            name,
+            log,
+            content,
+            fail,
+            common,
+        } = new.downcast_ref::<Self>().ok_or(TypeMismatch)?;
+        let mut flags = UpdateFlags::default();
+        flags |= update_field(&mut self.name, name);
+        self.log = log.clone();
+        let same_content = match (&self.content, content) {
+            (Some(current), Some(new)) => current.ptr_eq(new),
+            (None, None) => true,
+            (Some(_), None) | (None, Some(_)) => false,
+        };
+        if !same_content {
+            self.content = content.clone();
+            flags |= UpdateFlags::data_modified;
+        }
+        self.fail = *fail;
+        flags |= self.common.update(common);
+        Ok(flags)
+    }
+
+    fn added(&mut self, _event: Event<'_, ()>) -> anyhow::Result<()> {
+        self.log.push(format!("added {}", self.name));
+        if self.fail {
+            bail!("cannot add {:?}", self.name);
+        }
+        Ok(())
+    }
+
+    fn removed(&mut self, _event: Event<'_, ()>) -> anyhow::Result<()> {
+        self.log.push(format!("removed {}", self.name));
+        if self.fail {
+            bail!("cannot remove {:?}", self.name);
+        }
+        Ok(())
+    }
+
+    fn clone_box(&self) -> WidgetBox {
+        self.clone().boxed()
+    }
+
+    fn common(&self) -> &WidgetCommon {
+        &self.common
+    }
+
+    fn common_mut(&mut self) -> &mut WidgetCommon {
+        &mut self.common
     }
 }
