@@ -1,0 +1,411 @@
+use {
+    super::*,
+    crate::declarative::style::sheet::{StyleSheet, StyleSheets},
+    std::sync::Arc,
+    tracing_test::traced_test,
+};
+
+/// Parses a selector list. Unsupported selectors are omitted.
+fn selectors(css: &str) -> Vec<Selector> {
+    let mut sheets = StyleSheets::new();
+    sheets.add(Arc::new(StyleSheet::parse(&format!("{css} {{}}")).unwrap()));
+    sheets
+        .rules()
+        .iter()
+        .map(|rule| rule.selector.clone())
+        .collect()
+}
+
+/// Parses a single supported selector.
+fn selector(css: &str) -> Selector {
+    let selectors = selectors(css);
+    assert_eq!(selectors.len(), 1, "{css}: {selectors:?}");
+    selectors.into_iter().next().unwrap()
+}
+
+#[derive(Debug, Clone, Copy)]
+struct Item {
+    tag: &'static str,
+    classes: &'static [&'static str],
+    states: StateFlags,
+}
+
+/// An element in a chain of elements. The first item is the root.
+#[derive(Debug, Clone, Copy)]
+struct Chain<'a> {
+    items: &'a [Item],
+}
+
+impl Element for Chain<'_> {
+    fn tag(&self) -> &str {
+        self.items.last().unwrap().tag
+    }
+
+    fn has_class(&self, class: &str) -> bool {
+        self.items.last().unwrap().classes.contains(&class)
+    }
+
+    fn states(&self) -> StateFlags {
+        self.items.last().unwrap().states
+    }
+
+    fn parent(&self) -> Option<Self> {
+        let items = &self.items[..self.items.len() - 1];
+        if items.is_empty() {
+            None
+        } else {
+            Some(Self { items })
+        }
+    }
+}
+
+fn tag(tag: &'static str) -> Item {
+    Item {
+        tag,
+        classes: &[],
+        states: StateFlags::empty(),
+    }
+}
+
+fn with_classes(tag: &'static str, classes: &'static [&'static str]) -> Item {
+    Item {
+        tag,
+        classes,
+        states: StateFlags::empty(),
+    }
+}
+
+fn with_states(tag: &'static str, states: StateFlags) -> Item {
+    Item {
+        tag,
+        classes: &[],
+        states,
+    }
+}
+
+/// Checks if the selector matches the last element of the chain.
+fn matches(css: &str, items: &[Item]) -> bool {
+    selector(css).matches(&Chain { items })
+}
+
+#[test]
+fn tag_name() {
+    assert!(matches("Button", &[tag("Button")]));
+    assert!(!matches("Button", &[tag("Text")]));
+    assert!(!matches("Button", &[tag("Button"), tag("Text")]));
+}
+
+#[test]
+fn tag_name_is_case_sensitive() {
+    assert!(!matches("button", &[tag("Button")]));
+    assert!(!matches("BUTTON", &[tag("Button")]));
+    assert!(matches("TextInput", &[tag("TextInput")]));
+    assert!(!matches("Textinput", &[tag("TextInput")]));
+}
+
+#[test]
+fn universal() {
+    assert!(matches("*", &[tag("Button")]));
+    assert!(matches("*", &[tag("Window"), tag("Text")]));
+    assert!(matches("Window > *", &[tag("Window"), tag("Text")]));
+}
+
+#[test]
+fn class() {
+    let primary = with_classes("Button", &["primary"]);
+    let primary_large = with_classes("Button", &["large", "primary"]);
+    assert!(matches(".primary", &[primary]));
+    assert!(matches(".primary", &[primary_large]));
+    assert!(!matches(".primary", &[tag("Button")]));
+    assert!(matches("Button.primary", &[primary]));
+    assert!(!matches("Text.primary", &[primary]));
+    assert!(matches(".primary.large", &[primary_large]));
+    assert!(!matches(".primary.large", &[primary]));
+}
+
+#[test]
+fn root() {
+    assert!(matches(":root", &[tag("Window")]));
+    assert!(!matches(":root", &[tag("Window"), tag("Text")]));
+    assert!(matches("Window:root", &[tag("Window")]));
+    assert!(!matches("Text:root", &[tag("Window")]));
+    assert!(matches(":root > Text", &[tag("Window"), tag("Text")]));
+    assert!(!matches(
+        ":root > Text",
+        &[tag("Window"), tag("Layout"), tag("Text")]
+    ));
+}
+
+#[test]
+fn states() {
+    let hovered = with_states("Button", StateFlags::HOVER);
+    let hovered_active = with_states("Button", StateFlags::HOVER | StateFlags::ACTIVE);
+    assert!(matches("Button:hover", &[hovered]));
+    assert!(matches("Button:hover", &[hovered_active]));
+    assert!(!matches("Button:hover", &[tag("Button")]));
+    assert!(matches(":hover:active", &[hovered_active]));
+    assert!(!matches(":hover:active", &[hovered]));
+    assert!(matches(
+        ":focus",
+        &[with_states("TextInput", StateFlags::FOCUS)]
+    ));
+    assert!(!matches(":focus", &[hovered]));
+    assert!(matches(
+        ":disabled",
+        &[with_states("Button", StateFlags::DISABLED)]
+    ));
+    assert!(!matches(":disabled", &[hovered]));
+    assert!(matches("Button", &[hovered]));
+}
+
+#[test]
+fn descendant() {
+    assert!(matches("Window Text", &[tag("Window"), tag("Text")]));
+    assert!(matches(
+        "Window Text",
+        &[tag("Window"), tag("Layout"), tag("Button"), tag("Text")]
+    ));
+    assert!(!matches("Window Text", &[tag("Text")]));
+    assert!(!matches("Window Text", &[tag("Layout"), tag("Text")]));
+    assert!(!matches("Window Text", &[tag("Text"), tag("Window")]));
+    // An element is not its own descendant.
+    assert!(!matches("Text Text", &[tag("Window"), tag("Text")]));
+    assert!(matches("Text Text", &[tag("Text"), tag("Text")]));
+}
+
+#[test]
+fn child() {
+    assert!(matches("Button > Text", &[tag("Button"), tag("Text")]));
+    assert!(matches(
+        "Button > Text",
+        &[tag("Window"), tag("Button"), tag("Text")]
+    ));
+    assert!(!matches(
+        "Button > Text",
+        &[tag("Button"), tag("Layout"), tag("Text")]
+    ));
+    assert!(!matches("Button > Text", &[tag("Text")]));
+}
+
+#[test]
+fn ancestor_classes_and_states() {
+    let active = with_states("Button", StateFlags::ACTIVE);
+    assert!(matches("Button:active > Layout", &[active, tag("Layout")]));
+    assert!(!matches(
+        "Button:active > Layout",
+        &[tag("Button"), tag("Layout")]
+    ));
+    assert!(matches(
+        ".dark Text",
+        &[
+            with_classes("Window", &["dark"]),
+            tag("Layout"),
+            tag("Text")
+        ]
+    ));
+    assert!(!matches(
+        ".dark Text",
+        &[tag("Window"), tag("Layout"), tag("Text")]
+    ));
+}
+
+#[test]
+fn mixed_combinators() {
+    let chain = [tag("Window"), tag("Layout"), tag("Button"), tag("Text")];
+    assert!(matches("Window Button > Text", &chain));
+    assert!(matches("Window > Layout Text", &chain));
+    assert!(matches("Window > Layout > Button > Text", &chain));
+    assert!(matches("Window Layout Button Text", &chain));
+    assert!(!matches("Window > Button > Text", &chain));
+    assert!(!matches("Layout > Window Text", &chain));
+    assert!(!matches("Window Layout > Text", &chain));
+}
+
+#[test]
+fn descendant_combinator_tries_all_ancestors() {
+    // The nearest `Layout` ancestor of `Text` is not a child of `Form`,
+    // but the next one is.
+    let chain = [
+        tag("Form"),
+        tag("Layout"),
+        tag("Button"),
+        tag("Layout"),
+        tag("Text"),
+    ];
+    assert!(matches("Form > Layout Text", &chain));
+    assert!(matches("Form > Layout Layout > Text", &chain));
+    assert!(!matches("Form > Layout > Text", &chain));
+
+    let nearest_is_wrong = [
+        with_classes("Layout", &["a"]),
+        tag("Button"),
+        tag("Layout"),
+        tag("Text"),
+    ];
+    assert!(matches("Layout.a Text", &nearest_is_wrong));
+    assert!(matches(".a > Button Layout > Text", &nearest_is_wrong));
+}
+
+#[test]
+fn selector_list() {
+    let list = selectors("Button, Text.big, Window > Layout");
+    assert_eq!(list.len(), 3);
+    assert!(list[0].matches(&Chain {
+        items: &[tag("Button")]
+    }));
+    assert!(list[1].matches(&Chain {
+        items: &[with_classes("Text", &["big"])]
+    }));
+    assert!(list[2].matches(&Chain {
+        items: &[tag("Window"), tag("Layout")]
+    }));
+    assert!(!list[2].matches(&Chain {
+        items: &[tag("Button")]
+    }));
+}
+
+#[test]
+fn min() {
+    let plain = selector("TextInput");
+    assert!(!plain.is_min());
+    let min = selector("TextInput:min");
+    assert!(min.is_min());
+    assert!(!min.is_selection());
+    // `:min` doesn't affect matching.
+    assert!(min.matches(&Chain {
+        items: &[tag("TextInput")]
+    }));
+    assert!(!min.matches(&Chain {
+        items: &[tag("Button")]
+    }));
+
+    let nested = selector("Button.big > Layout:min");
+    assert!(nested.is_min());
+    assert!(nested.matches(&Chain {
+        items: &[with_classes("Button", &["big"]), tag("Layout")]
+    }));
+
+    let root_min = selector(":root:min");
+    assert!(root_min.is_min());
+    assert!(root_min.matches(&Chain {
+        items: &[tag("Window")]
+    }));
+    assert!(!root_min.matches(&Chain {
+        items: &[tag("Window"), tag("Layout")]
+    }));
+}
+
+#[test]
+fn selection() {
+    assert!(!selector("TextInput").is_selection());
+
+    let input = selector("TextInput::selection");
+    assert!(input.is_selection());
+    assert!(!input.is_min());
+    assert!(input.matches(&Chain {
+        items: &[tag("TextInput")]
+    }));
+    assert!(!input.matches(&Chain {
+        items: &[tag("Text")]
+    }));
+
+    let nested = selector("Window .dark > TextInput:focus::selection");
+    assert!(nested.is_selection());
+    let focused = with_states("TextInput", StateFlags::FOCUS);
+    assert!(nested.matches(&Chain {
+        items: &[tag("Window"), with_classes("Layout", &["dark"]), focused]
+    }));
+    assert!(!nested.matches(&Chain {
+        items: &[tag("Window"), tag("Layout"), focused]
+    }));
+
+    let universal = selector("*::selection");
+    assert!(universal.is_selection());
+    assert!(universal.matches(&Chain {
+        items: &[tag("Window"), tag("Text")]
+    }));
+}
+
+#[test]
+fn selection_without_element_applies_to_root() {
+    let default = selector("::selection");
+    assert!(default.is_selection());
+    assert!(default.matches(&Chain {
+        items: &[tag("Window")]
+    }));
+    assert!(!default.matches(&Chain {
+        items: &[tag("Window"), tag("Text")]
+    }));
+    assert_eq!(default, {
+        let mut root = selector(":root::selection");
+        root.specificity = default.specificity;
+        root
+    });
+}
+
+#[test]
+fn specificity() {
+    let specificity = |css| selector(css).specificity();
+    assert!(specificity("*") < specificity("Button"));
+    assert!(specificity("Button") < specificity("Window Button"));
+    assert!(specificity("Window Button") < specificity(".primary"));
+    assert!(specificity(".primary") < specificity("Button.primary"));
+    assert!(specificity("Button.primary") < specificity(".primary.large"));
+    assert_eq!(specificity(".primary"), specificity(":hover"));
+    assert_eq!(specificity(".primary"), specificity(":root"));
+    assert_eq!(specificity("Button:min"), specificity("Button.primary"));
+    assert_eq!(specificity("Window > Button"), specificity("Window Button"));
+}
+
+#[test]
+fn is_root() {
+    assert!(selector(":root").is_root());
+    for css in [
+        "*",
+        "Window",
+        "Window:root",
+        ":root.dark",
+        ":root:hover",
+        ":root:min",
+        ":root::selection",
+        "::selection",
+        ":root > Text",
+        ":root Text",
+    ] {
+        assert!(!selector(css).is_root(), "{css}");
+    }
+}
+
+#[test]
+#[traced_test]
+fn unsupported_selectors_are_ignored() {
+    assert_eq!(selectors("Button + Text"), []);
+    assert!(logs_contain(
+        "ignored CSS selector `Button + Text`: unsupported combinator"
+    ));
+    assert_eq!(selectors("Button:first-child"), []);
+    assert!(logs_contain("ignored CSS selector `Button:first-child`"));
+
+    for css in [
+        "Button ~ Text",
+        "#id",
+        "Button[disabled]",
+        "Button:not(.a)",
+        "Button:is(.a, .b)",
+        "Button:enabled",
+        "Button:focus-within",
+        "Button:unknown",
+        "Button::before",
+        "Button:min > Text",
+        "Button:min Text",
+    ] {
+        assert_eq!(selectors(css), [], "{css}");
+    }
+}
+
+#[test]
+#[traced_test]
+fn unsupported_selector_does_not_affect_others_in_list() {
+    let list = selectors("Button + Text, Text, #id");
+    assert_eq!(list, [selector("Text")]);
+}

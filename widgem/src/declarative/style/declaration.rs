@@ -149,7 +149,7 @@ pub enum Value {
 /// A supported property with a value.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Declaration {
-    pub id: Property,
+    pub property: Property,
     pub value: Value,
     /// Whether the declaration was marked with `!important`.
     pub important: bool,
@@ -179,6 +179,11 @@ pub struct DeferredProperty {
 }
 
 impl DeferredProperty {
+    /// Name of the property as written in CSS.
+    pub fn name(&self) -> String {
+        self.property.property_id().name().to_string()
+    }
+
     /// Substitutes variables and parses the resulting value.
     ///
     /// Fails if a referenced variable is not defined and the reference has no fallback value,
@@ -318,8 +323,8 @@ pub fn parse_property(property: &CssProperty<'_>, important: bool) -> Result<Par
     Ok(ParsedProperty::Declarations(
         values
             .into_iter()
-            .map(|(id, value)| Declaration {
-                id,
+            .map(|(property, value)| Declaration {
+                property,
                 value,
                 important,
             })

@@ -14,7 +14,7 @@ fn values(css: &str) -> Vec<(Property, Value)> {
         };
         for declaration in declarations {
             assert!(!declaration.important);
-            output.push((declaration.id, declaration.value));
+            output.push((declaration.property, declaration.value));
         }
     }
     output
@@ -62,7 +62,7 @@ fn resolve(css: &str, variables_css: &str) -> Result<Vec<(Property, Value)>> {
     let declarations = deferred.resolve(&variables.lookup())?;
     Ok(declarations
         .into_iter()
-        .map(|declaration| (declaration.id, declaration.value))
+        .map(|declaration| (declaration.property, declaration.value))
         .collect())
 }
 
@@ -452,7 +452,7 @@ fn important() {
             ParsedProperty::Declarations(declarations) => declarations,
             other => panic!("unexpected {other:?}"),
         })
-        .map(|declaration| (declaration.id, declaration.important))
+        .map(|declaration| (declaration.property, declaration.important))
         .collect();
     // Important declarations are listed after normal ones.
     assert_eq!(
@@ -655,7 +655,7 @@ fn important_is_preserved_in_deferred_property() {
     assert_eq!(
         declarations,
         [Declaration {
-            id: Property::Width,
+            property: Property::Width,
             value: px(1.0),
             important: true
         }]
@@ -685,7 +685,7 @@ fn variables_can_be_redefined() {
     assert_eq!(
         deferred.resolve(&variables.lookup()).unwrap(),
         [Declaration {
-            id: Property::Width,
+            property: Property::Width,
             value: px(2.0),
             important: false
         }]
