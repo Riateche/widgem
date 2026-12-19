@@ -36,26 +36,26 @@ fn text_id(app: &App) -> WidgetId {
 /// Size of the text of the application when it's wrapped at `width`.
 fn size(app: &mut App, width: Option<i32>) -> (i32, i32) {
     let id = text_id(app);
-    let size = app
-        .tree_mut()
-        .unrestricted_text_size(id, width.map(|width| width.ppx()))
+    let (tree, system) = app.tree_and_system_mut();
+    let size = tree
+        .unrestricted_text_size(system, id, width.map(|width| width.ppx()))
         .unwrap();
     (size.x().to_i32(), size.y().to_i32())
 }
 
 /// Makes the root widget of the application render a `Text` with another text.
 fn set_text(app: &mut App, text: &str) {
-    let tree = app.tree_mut();
+    let (tree, system) = app.tree_and_system_mut();
     let root = tree.root();
     let proxy = tree.widget_mut(root).unwrap();
     proxy.downcast_mut::<Proxy>().unwrap().content = Text::new(text).arc();
-    tree.expand(root).unwrap();
-    tree.update_styles();
+    tree.expand(system, root).unwrap();
+    tree.update_styles(system);
 }
 
 fn add_css(app: &mut App, css: &str) {
-    app.tree_mut().system_mut().add_css(css).unwrap();
-    app.tree_mut().update_styles();
+    app.system_mut().add_css(css).unwrap();
+    app.update_styles();
 }
 
 #[test]
@@ -332,7 +332,7 @@ fn clone_of_persistent_widget_keeps_text() {
     let id = text_id(&app);
     let mut copy = app.tree().widget(id).unwrap().clone();
     let copy = copy.downcast_mut::<Text>().unwrap();
-    let font_system = app.tree_mut().system_mut().font_system_mut();
+    let font_system = app.system_mut().font_system_mut();
     let size = copy.unrestricted_text_size(font_system, None).unwrap();
     assert_eq!((size.x().to_i32(), size.y().to_i32()), expected);
 }

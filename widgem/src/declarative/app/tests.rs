@@ -1,13 +1,16 @@
 use {
     super::*,
     crate::declarative::{
+        event::Event,
         input::{Action, KeyCode, MouseButton},
+        render_context::RenderContext,
         style::{ImageStyle, InheritedStyle, LayoutStyle, ResourceOrigin, TextStyle},
         test_widgets::{
-            Broken, Clicker, IdLog, Label, Panel, Proxy, log_events, log_renders, test_app,
-            test_app_builder, test_font_path,
+            Broken, Clicker, IdLog, Label, LifecycleLog, Panel, Proxy, Tracked, log_events,
+            log_renders, test_app, test_app_builder, test_font_path,
         },
         tree::WidgetId,
+        widget::{Render, TypeMismatch, UpdateFlags, WidgetArc, WidgetCommon},
         widgets::{Button, Image, Layout, Text, WidgetVec, Window},
     },
     tracing_test::traced_test,
@@ -333,13 +336,13 @@ fn text_width(app: &App) -> Option<f32> {
 #[test]
 fn new_uses_built_in_theme() {
     let app = test_app(Button::new("ok")).unwrap();
-    let rules = app.tree().system().style_sheets().rules().len();
+    let rules = app.system().style_sheets().rules().len();
     assert!(rules > 10);
     let layout = app.tree().style_at::<LayoutStyle>(&"/@".parse().unwrap());
     assert_eq!(layout.unwrap().border.width.to_f32(), 1.0);
 
     let default = test_app_builder(Button::new("ok")).build().unwrap();
-    assert_eq!(default.tree().system().style_sheets().rules().len(), rules);
+    assert_eq!(default.system().style_sheets().rules().len(), rules);
 }
 
 #[test]
@@ -348,7 +351,7 @@ fn builder_without_theme() {
         .with_theme(Theme::empty())
         .build()
         .unwrap();
-    assert!(app.tree().system().style_sheets().rules().is_empty());
+    assert!(app.system().style_sheets().rules().is_empty());
     let tree = app.tree();
     assert_eq!(
         **tree.inherited_style(tree.root()).unwrap(),
@@ -386,10 +389,7 @@ fn css_added_later_takes_priority_over_builder_style_sheets() {
         .unwrap()
         .build()
         .unwrap();
-    app.tree_mut()
-        .system_mut()
-        .add_css("Text { width: 4px }")
-        .unwrap();
+    app.system_mut().add_css("Text { width: 4px }").unwrap();
     assert_eq!(text_width(&app), Some(2.0));
     app.process_events().unwrap();
     assert_eq!(text_width(&app), Some(4.0));
@@ -421,7 +421,7 @@ fn builder_style_sheet_keeps_its_origin() {
 
 /// Font families available to the application.
 fn font_families(app: &mut App) -> Vec<String> {
-    let font_system = app.tree_mut().system_mut().font_system_mut();
+    let font_system = app.system_mut().font_system_mut();
     let mut families: Vec<String> = font_system
         .db()
         .faces()
@@ -449,7 +449,7 @@ fn builder_loads_custom_font_and_makes_it_default() {
         .build()
         .unwrap();
     assert_eq!(font_families(&mut app), ["Noto Sans"]);
-    let font_system = app.tree_mut().system_mut().font_system_mut();
+    let font_system = app.system_mut().font_system_mut();
     assert_eq!(
         font_system
             .db()
@@ -480,4 +480,57 @@ fn builder_keeps_custom_font_with_system_fonts() {
         .build()
         .unwrap();
     assert!(font_families(&mut app).contains(&"Noto Sans".to_string()));
+}
+
+#[test]
+fn dropping_app_removes_all_widgets_root_last() {
+    let log = LifecycleLog::default();
+    let content = Tracked::new("inner", &log).arc();
+    let app = test_app(Tracked::new("root", &log).with_content(content)).unwrap();
+    assert_eq!(log.take(), ["added root", "added inner"]);
+
+    drop(app);
+    assert_eq!(log.take(), ["removed inner", "removed root"]);
+}
+
+#[test]
+fn widgets_are_added_with_the_fonts_of_the_app() {
+    /// Fails in `added` if no fonts are loaded.
+    #[derive(Debug, Clone)]
+    struct NeedsFonts(WidgetCommon);
+
+    impl Render for NeedsFonts {
+        fn render(&self, _ctx: &mut RenderContext<'_>) -> anyhow::Result<WidgetArc> {
+            Ok(Text::new("a").arc())
+        }
+    }
+
+    impl Widget for NeedsFonts {
+        fn update(&mut self, new: &dyn Widget) -> Result<UpdateFlags, TypeMismatch> {
+            new.downcast_ref::<Self>().ok_or(TypeMismatch)?;
+            Ok(UpdateFlags::default())
+        }
+
+        fn added(&mut self, mut event: Event<'_, ()>) -> anyhow::Result<()> {
+            assert_eq!(event.system().font_system_mut().db().len(), 1);
+            Ok(())
+        }
+
+        fn clone_box(&self) -> WidgetBox {
+            self.clone().boxed()
+        }
+
+        fn common(&self) -> &WidgetCommon {
+            &self.0
+        }
+
+        fn common_mut(&mut self) -> &mut WidgetCommon {
+            &mut self.0
+        }
+    }
+
+    test_app_builder(NeedsFonts(WidgetCommon::default()))
+        .with_font(test_font_path())
+        .build()
+        .unwrap();
 }

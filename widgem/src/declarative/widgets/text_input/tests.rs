@@ -339,7 +339,8 @@ fn unspecified_value_survives_render_of_parent() {
     let mut app = test_app(Host::default()).unwrap();
     type_text(&mut app, "ab");
     let root = app.tree().root();
-    app.tree_mut().expand(root).unwrap();
+    let (tree, system) = app.tree_and_system_mut();
+    tree.expand(system, root).unwrap();
     assert_eq!(value(&app), "ab");
     assert_eq!(displayed(&app), "ab");
 }
@@ -398,13 +399,15 @@ fn value_specified_by_parent_replaces_typed_value() {
     let host = host_mut(&mut app);
     host.controlled = true;
     host.name = "given".into();
-    app.tree_mut().expand(root).unwrap();
+    let (tree, system) = app.tree_and_system_mut();
+    tree.expand(system, root).unwrap();
     assert_eq!(value(&app), "given");
     assert_eq!(displayed(&app), "given");
 
     // Without a specified value the input starts from the default again.
     host_mut(&mut app).controlled = false;
-    app.tree_mut().expand(root).unwrap();
+    let (tree, system) = app.tree_and_system_mut();
+    tree.expand(system, root).unwrap();
     assert_eq!(value(&app), "");
     assert_eq!(displayed(&app), "");
 }

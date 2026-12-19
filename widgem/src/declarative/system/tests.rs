@@ -51,8 +51,8 @@ fn set_font_system_replaces_fonts() {
     let mut db = fontdb::Database::new();
     db.load_font_file(crate::declarative::test_widgets::test_font_path())
         .unwrap();
-    let mut system = System::new();
-    system.set_font_system(FontSystem::new_with_locale_and_db("en-US".into(), db));
+    let mut system =
+        System::new_with_font_system(FontSystem::new_with_locale_and_db("en-US".into(), db));
     assert_eq!(system.font_system_mut().db().len(), 1);
     let (font_system, _swash_cache) = system.font_system_and_swash_cache_mut();
     assert_eq!(font_system.db().len(), 1);

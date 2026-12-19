@@ -2,9 +2,12 @@ use {
     super::*,
     crate::declarative::{
         event::event_queue,
-        test_widgets::{Label, LifecycleLog, Proxy, Tracked, log_events, log_lifecycle, new_tree},
+        test_widgets::{
+            Label, LifecycleLog, Proxy, TestTree, Tracked, log_events, log_lifecycle, new_tree,
+        },
         widgets::{Direction, Image, Layout, Text, Window},
     },
+    tracing_test::traced_test,
 };
 
 fn path(text: &str) -> KeyPath {
@@ -46,7 +49,7 @@ fn reconcile_window_children(s: &mut Sample, items: Vec<(&str, WidgetArc)>) -> V
 }
 
 struct Sample {
-    tree: Tree,
+    tree: TestTree,
     root: WidgetId,
     window: WidgetId,
     title: WidgetId,
@@ -481,7 +484,7 @@ fn atomic_children_flattens_widget_vec() {
 }
 
 /// Adds a successor to `id`: a `Label` child if it is atomic, a rendered `Layout` otherwise.
-fn add_successor(tree: &mut Tree, id: WidgetId) -> WidgetId {
+fn add_successor(tree: &mut TestTree, id: WidgetId) -> WidgetId {
     if tree.is_atomic(id).unwrap() {
         tree.add_child(id, "child", Label::new("label").boxed())
             .unwrap()
@@ -630,7 +633,7 @@ fn node() {
 #[test]
 fn handle_event_calls_handler_on_target() {
     let (sender, queue) = event_queue(10);
-    let mut tree = Tree::new(Label::new("a").boxed(), sender.clone());
+    let mut tree = TestTree::new(Label::new("a").boxed(), sender.clone());
     let root = tree.root();
     let events = log_events(&mut tree);
     sender.push(root, |widget, _system| {
@@ -647,7 +650,7 @@ fn handle_event_calls_handler_on_target() {
 #[test]
 fn handle_event_discards_call_for_missing_widget() {
     let (sender, queue) = event_queue(10);
-    let mut tree = Tree::new(Label::new("a").boxed(), sender.clone());
+    let mut tree = TestTree::new(Label::new("a").boxed(), sender.clone());
     let events = log_events(&mut tree);
     sender.push(WidgetId(99), |_, _| {});
     assert_eq!(tree.handle_event(queue.pop().unwrap()), None);
@@ -657,7 +660,7 @@ fn handle_event_discards_call_for_missing_widget() {
 #[test]
 fn on_event_replaces_previous_hook() {
     let (sender, queue) = event_queue(10);
-    let mut tree = Tree::new(Label::new("a").boxed(), sender.clone());
+    let mut tree = TestTree::new(Label::new("a").boxed(), sender.clone());
     let root = tree.root();
     let old_events = log_events(&mut tree);
     let events = log_events(&mut tree);
@@ -819,4 +822,52 @@ fn unrestricted_text_size_requires_text_widget() {
             .to_string(),
         "no fonts are loaded"
     );
+}
+
+#[test]
+fn clear_removes_all_widgets_root_last() {
+    let log = LifecycleLog::default();
+    let mut tree = new_tree(Tracked::new("root", &log).boxed());
+    let root = tree.root();
+    tree.expand(root).unwrap();
+    let layout = tree.reconcile_rendered(root, &Layout::new().arc()).unwrap();
+    tree.add_child(layout, "a", Tracked::new("a", &log).boxed())
+        .unwrap();
+    log.take();
+
+    let TestTree { tree, system } = &mut tree;
+    tree.clear(system);
+    assert_eq!(log.take(), ["removed a", "removed root"]);
+    assert!(tree.is_empty());
+    assert!(!tree.contains(root));
+
+    // Nothing is left to remove.
+    tree.clear(system);
+    assert_eq!(log.take(), Vec::<String>::new());
+}
+
+#[test]
+#[traced_test]
+fn tree_dropped_without_clear_does_not_notify_widgets() {
+    let log = LifecycleLog::default();
+    let (sender, _receiver) = event_queue(1);
+    let mut system = System::new();
+    let tree = Tree::new(&mut system, Tracked::new("root", &log).boxed(), sender);
+    assert_eq!(log.take(), ["added root"]);
+
+    drop(tree);
+    assert_eq!(log.take(), Vec::<String>::new());
+    assert!(logs_contain(
+        "tree is dropped without `clear`: 1 widgets are not notified"
+    ));
+}
+
+#[test]
+#[traced_test]
+fn cleared_tree_is_dropped_silently() {
+    let log = LifecycleLog::default();
+    let tree = new_tree(Tracked::new("root", &log).boxed());
+    drop(tree);
+    assert_eq!(log.take(), ["added root", "removed root"]);
+    assert!(!logs_contain("tree is dropped without `clear`"));
 }

@@ -6,7 +6,7 @@ use {
         input::{KeyboardInput, MouseInput},
         key::KeyPath,
         style::{StyleSheet, Theme},
-        system::DEFAULT_LOCALE,
+        system::{DEFAULT_LOCALE, System},
         tree::{Tree, WidgetId},
         widget::{Widget, WidgetBox},
     },
@@ -24,6 +24,8 @@ mod tests;
 #[derive(Debug)]
 pub struct App {
     tree: Tree,
+    /// Global state of the application, including the stylesheets and the fonts.
+    system: System,
     /// Pending event handler calls for the widgets of the tree.
     event_receiver: EventQueueReceiver,
 }
@@ -102,23 +104,24 @@ impl AppBuilder {
     /// and calculates the styles.
     pub fn build(self) -> anyhow::Result<App> {
         let (sender, event_receiver) = event_queue(DEFAULT_EVENT_QUEUE_CAPACITY);
-        let font_system = self.create_font_system();
-        let mut tree = Tree::new(self.root, sender);
-        let system = tree.system_mut();
-        system.set_font_system(font_system);
+        let mut system = System::new_with_font_system(self.create_font_system());
         for sheet in self.theme.style_sheets() {
             system.add_style_sheet(Arc::clone(sheet));
         }
         for sheet in self.style_sheets {
             system.add_style_sheet(sheet);
         }
-        let root = tree.root();
-        tree.expand(root)?;
-        tree.update_styles();
-        Ok(App {
+        let tree = Tree::new(&mut system, self.root, sender);
+        // The widgets are removed properly if an error is returned below.
+        let mut app = App {
             tree,
+            system,
             event_receiver,
-        })
+        };
+        let root = app.tree.root();
+        app.tree.expand(&mut app.system, root)?;
+        app.update_styles();
+        Ok(app)
     }
 }
 
@@ -148,6 +151,26 @@ impl App {
 
     pub fn tree_mut(&mut self) -> &mut Tree {
         &mut self.tree
+    }
+
+    /// Global state of the application.
+    pub fn system(&self) -> &System {
+        &self.system
+    }
+
+    /// Global state of the application.
+    pub fn system_mut(&mut self) -> &mut System {
+        &mut self.system
+    }
+
+    /// The widget tree together with the global state that its methods require.
+    pub fn tree_and_system_mut(&mut self) -> (&mut Tree, &mut System) {
+        (&mut self.tree, &mut self.system)
+    }
+
+    /// Brings the styles of all widgets up to date (see `Tree::update_styles`).
+    pub fn update_styles(&mut self) {
+        self.tree.update_styles(&mut self.system);
     }
 
     /// Emits the `mouse_input` event of the atomic widget at `path` and processes all events.
@@ -184,7 +207,7 @@ impl App {
     pub fn process_events(&mut self) -> anyhow::Result<()> {
         let result = self.handle_events_and_expand_changed();
         // Whatever was expanded successfully must be styled.
-        self.tree.update_styles();
+        self.update_styles();
         result
     }
 
@@ -192,12 +215,12 @@ impl App {
         loop {
             let mut changed = Vec::new();
             while let Some(call) = self.event_receiver.pop() {
-                changed.extend(self.tree.handle_event(call));
+                changed.extend(self.tree.handle_event(&mut self.system, call));
             }
             if changed.is_empty() {
                 return Ok(());
             }
-            self.tree.expand_many(changed)?;
+            self.tree.expand_many(&mut self.system, changed)?;
         }
     }
 
@@ -205,5 +228,13 @@ impl App {
         self.tree
             .find(path)
             .with_context(|| format!("no widget at {path}"))
+    }
+}
+
+/// Removes all widgets, notifying each of them (see `Widget::removed`):
+/// the successors of a widget before the widget itself, so the root widget is the last.
+impl Drop for App {
+    fn drop(&mut self) {
+        self.tree.clear(&mut self.system);
     }
 }

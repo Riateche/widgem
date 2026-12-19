@@ -189,8 +189,9 @@ pub trait Widget: Render + Any + Debug + Send + Sync {
     ///
     /// It is called once for each persistent widget that is removed, including
     /// the widgets below a removed widget: the successors of a widget are notified
-    /// and dropped before the widget itself. When the tree is dropped, all its widgets
-    /// are removed in this way, the root widget being the last.
+    /// and dropped before the widget itself. When the application is dropped,
+    /// all its widgets are removed in this way, the root widget being the last
+    /// (see `Tree::clear`).
     /// It is not called when the widget is updated from a newly rendered widget,
     /// and it is never called for rendered values.
     ///

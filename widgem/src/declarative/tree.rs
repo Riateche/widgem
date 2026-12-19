@@ -185,8 +185,6 @@ pub struct Tree {
     next_id: u64,
     /// Receives handler calls for events emitted by the widgets of this tree.
     event_sender: EventQueueSender,
-    /// Global state of the application, including the stylesheets.
-    system: System,
     /// Widgets whose styles may be out of date.
     restyle_queue: RestyleQueue,
     hooks: Hooks,
@@ -227,18 +225,17 @@ impl fmt::Debug for Hooks {
 
 impl Tree {
     /// Creates a tree containing only the root widget.
-    pub fn new(root: WidgetBox, event_sender: EventQueueSender) -> Self {
+    pub fn new(system: &mut System, root: WidgetBox, event_sender: EventQueueSender) -> Self {
         let root_id = WidgetId(0);
         let mut tree = Self {
             nodes: HashMap::new(),
             root: root_id,
             next_id: 1,
             event_sender,
-            system: System::new(),
             restyle_queue: RestyleQueue::default(),
             hooks: Hooks::default(),
         };
-        tree.insert_node(root_id, root, None, 0);
+        tree.insert_node(system, root_id, root, None, 0);
         tree
     }
 
@@ -276,21 +273,11 @@ impl Tree {
         self.hooks.on_lifecycle = Some(Box::new(hook));
     }
 
-    /// Global state of the application.
-    pub fn system(&self) -> &System {
-        &self.system
-    }
-
-    /// Global state of the application.
-    pub fn system_mut(&mut self) -> &mut System {
-        &mut self.system
-    }
-
     /// Calls a pending event handler on its target widget.
     ///
     /// Returns the target. If the target has been removed since the event was emitted,
     /// the call is discarded and `None` is returned.
-    pub fn handle_event(&mut self, call: QueuedCall) -> Option<WidgetId> {
+    pub fn handle_event(&mut self, system: &mut System, call: QueuedCall) -> Option<WidgetId> {
         let id = call.target();
         let Some(node) = self.nodes.get_mut(&id) else {
             debug!(%id, "event for a removed widget discarded");
@@ -299,7 +286,7 @@ impl Tree {
         if let Some(hook) = &mut self.hooks.on_event {
             hook(id);
         }
-        call.invoke(&mut *node.widget, &mut self.system);
+        call.invoke(&mut *node.widget, system);
         // The handler can change the pseudo-classes of the widget.
         self.restyle_queue.add(id);
         Some(id)
@@ -347,6 +334,7 @@ impl Tree {
     /// or if no fonts are loaded (see `AppBuilder`).
     pub fn unrestricted_text_size(
         &mut self,
+        system: &mut System,
         id: WidgetId,
         width: Option<PhysicalPixels>,
     ) -> anyhow::Result<Size> {
@@ -358,7 +346,7 @@ impl Tree {
             .widget
             .downcast_mut::<Text>()
             .with_context(|| format!("widget {id} is not a Text"))?;
-        text.unrestricted_text_size(self.system.font_system_mut(), width)
+        text.unrestricted_text_size(system.font_system_mut(), width)
     }
 
     pub fn parent(&self, id: WidgetId) -> anyhow::Result<Option<WidgetId>> {
@@ -407,13 +395,15 @@ impl Tree {
     /// Returns an error if `parent` is atomic.
     pub fn reconcile_rendered(
         &mut self,
+        system: &mut System,
         parent: WidgetId,
         new_widget: &WidgetArc,
     ) -> anyhow::Result<WidgetId> {
         let parent_node = self.node_mut(parent)?;
         let child_depth = parent_node.depth + 1;
         let old_id = *parent_node.rendered_mut()?;
-        let (id, _) = self.reconcile_rendered_with(parent, child_depth, old_id, new_widget)?;
+        let (id, _) =
+            self.reconcile_rendered_with(system, parent, child_depth, old_id, new_widget)?;
         Ok(id)
     }
 
@@ -426,16 +416,18 @@ impl Tree {
     /// Also returns whether the rendered successor needs to be expanded (see `reconcile_node`).
     fn reconcile_rendered_with(
         &mut self,
+        system: &mut System,
         parent: WidgetId,
         child_depth: usize,
         old_id: Option<WidgetId>,
         new_widget: &WidgetArc,
     ) -> anyhow::Result<(WidgetId, bool)> {
         let (id, needs_expand) = if let Some(old_id) = old_id {
-            self.reconcile_node(old_id, new_widget)?
+            self.reconcile_node(system, old_id, new_widget)?
         } else {
             let id = self.allocate_id();
             self.insert_node(
+                system,
                 id,
                 new_widget.clone_box(),
                 Some((parent, KeyPathSegment::Render)),
@@ -459,6 +451,7 @@ impl Tree {
     /// Returns an error if `parent` is not atomic.
     pub fn reconcile_children(
         &mut self,
+        system: &mut System,
         parent: WidgetId,
     ) -> anyhow::Result<&BTreeMap<Key, WidgetId>> {
         let parent_node = self.node_mut(parent)?;
@@ -467,6 +460,7 @@ impl Tree {
         let new_children = parent_node.widget.children().unwrap_or_default();
         let mut needs_expand = Vec::new();
         self.reconcile_children_with(
+            system,
             parent,
             child_depth,
             old_children,
@@ -485,6 +479,7 @@ impl Tree {
     /// are added to `needs_expand` in the order of their keys.
     fn reconcile_children_with(
         &mut self,
+        system: &mut System,
         parent: WidgetId,
         child_depth: usize,
         old_children: BTreeMap<Key, WidgetId>,
@@ -502,12 +497,13 @@ impl Tree {
                     matching = Some((old_key, old_id));
                 } else {
                     // This key is not present in `new_children`.
-                    self.delete_subtree(old_id);
+                    self.delete_subtree(system, old_id);
                 }
             }
             let (key, id) = match matching {
                 Some((old_key, old_id)) => {
-                    let (id, child_needs_expand) = self.reconcile_node(old_id, new_widget)?;
+                    let (id, child_needs_expand) =
+                        self.reconcile_node(system, old_id, new_widget)?;
                     if child_needs_expand {
                         needs_expand.push(id);
                     }
@@ -517,7 +513,7 @@ impl Tree {
                     let id = self.allocate_id();
                     let segment = KeyPathSegment::Key(key.clone());
                     let new_widget = new_widget.clone_box();
-                    self.insert_node(id, new_widget, Some((parent, segment)), child_depth);
+                    self.insert_node(system, id, new_widget, Some((parent, segment)), child_depth);
                     needs_expand.push(id);
                     (key.clone(), id)
                 }
@@ -525,7 +521,7 @@ impl Tree {
             children.insert(key, id);
         }
         for (_, old_id) in old_children {
-            self.delete_subtree(old_id);
+            self.delete_subtree(system, old_id);
         }
         let parent_node_children = self.node_mut(parent)?.children_mut()?;
         *parent_node_children = children;
@@ -536,6 +532,7 @@ impl Tree {
     /// or if a child with this key already exists.
     pub fn add_child(
         &mut self,
+        system: &mut System,
         parent: WidgetId,
         key: impl Into<Key>,
         widget: WidgetBox,
@@ -550,12 +547,18 @@ impl Tree {
                 entry.insert(id);
             }
         }
-        self.insert_node(id, widget, Some((parent, KeyPathSegment::Key(key))), depth);
+        self.insert_node(
+            system,
+            id,
+            widget,
+            Some((parent, KeyPathSegment::Key(key))),
+            depth,
+        );
         Ok(id)
     }
 
     /// Removes a widget and all its successors. The root widget cannot be removed.
-    pub fn remove_subtree(&mut self, id: WidgetId) -> anyhow::Result<()> {
+    pub fn remove_subtree(&mut self, system: &mut System, id: WidgetId) -> anyhow::Result<()> {
         if id == self.root {
             bail!("cannot remove the root widget");
         }
@@ -572,8 +575,19 @@ impl Tree {
                 }
             }
         }
-        self.drop_subtree(node);
+        self.drop_subtree(system, node);
         Ok(())
+    }
+
+    /// Removes all widgets, notifying each of them (see `Widget::removed`):
+    /// the successors of a widget before the widget itself, so the root widget is the last.
+    ///
+    /// This must be done before the tree is dropped: dropping a tree
+    /// that still has widgets doesn't notify them. The tree cannot be used afterwards.
+    pub fn clear(&mut self, system: &mut System) {
+        if let Some(root) = self.nodes.remove(&self.root) {
+            self.drop_subtree(system, root);
+        }
     }
 
     /// Returns the widget at the specified path.
@@ -690,6 +704,7 @@ impl Tree {
     /// Notifies the widget that it is added (see `Widget::added`).
     fn insert_node(
         &mut self,
+        system: &mut System,
         id: WidgetId,
         mut widget: WidgetBox,
         parent: Option<(WidgetId, KeyPathSegment)>,
@@ -705,7 +720,7 @@ impl Tree {
         if let Some(hook) = &mut self.hooks.on_lifecycle {
             hook(id, LifecycleAction::Added);
         }
-        if let Err(error) = widget.added(Event::new((), &mut self.system)) {
+        if let Err(error) = widget.added(Event::new((), system)) {
             warn!(%id, "`added` handler failed: {error:#}");
         }
         self.restyle_queue.add(id);
@@ -735,6 +750,7 @@ impl Tree {
     /// rendered successfully. Otherwise everything below it is already up to date.
     fn reconcile_node(
         &mut self,
+        system: &mut System,
         existing: WidgetId,
         new: &WidgetArc,
     ) -> anyhow::Result<(WidgetId, bool)> {
@@ -755,18 +771,18 @@ impl Tree {
                 let mut old_node = entry.remove();
                 let parent = old_node.parent.take();
                 let depth = old_node.depth;
-                self.drop_subtree(old_node);
+                self.drop_subtree(system, old_node);
                 let id = self.allocate_id();
-                self.insert_node(id, new.clone_box(), parent, depth);
+                self.insert_node(system, id, new.clone_box(), parent, depth);
                 Ok((id, true))
             }
         }
     }
 
     /// Deletes a node and all its successors without unregistering it from its parent.
-    fn delete_subtree(&mut self, id: WidgetId) {
+    fn delete_subtree(&mut self, system: &mut System, id: WidgetId) {
         if let Some(node) = self.nodes.remove(&id) {
-            self.drop_subtree(node);
+            self.drop_subtree(system, node);
         }
     }
 
@@ -775,7 +791,7 @@ impl Tree {
     /// Each widget is notified that it is removed (see `Widget::removed`) and then dropped.
     /// This is done for the successors of a widget, in the order of their keys,
     /// before the widget itself.
-    fn drop_subtree(&mut self, node: Node) {
+    fn drop_subtree(&mut self, system: &mut System, node: Node) {
         // Contains nodes taken out of the tree
         // with their successors that are still in the tree, in reverse order.
         let mut stack = vec![(node.id, node.widget, node.successors.into_reversed_ids())];
@@ -789,7 +805,7 @@ impl Tree {
                 if let Some(hook) = &mut self.hooks.on_lifecycle {
                     hook(id, LifecycleAction::Removed);
                 }
-                if let Err(error) = widget.removed(Event::new((), &mut self.system)) {
+                if let Err(error) = widget.removed(Event::new((), system)) {
                     warn!(%id, "`removed` handler failed: {error:#}");
                 }
             }
@@ -797,12 +813,14 @@ impl Tree {
     }
 }
 
-/// Removes all widgets, notifying each of them (see `Widget::removed`):
-/// the successors of a widget before the widget itself, so the root widget is the last.
+/// Dropping a tree that still has widgets doesn't notify them (see `Tree::clear`).
 impl Drop for Tree {
     fn drop(&mut self) {
-        if let Some(root) = self.nodes.remove(&self.root) {
-            self.drop_subtree(root);
+        if !self.nodes.is_empty() {
+            warn!(
+                "tree is dropped without `clear`: {} widgets are not notified",
+                self.nodes.len()
+            );
         }
     }
 }

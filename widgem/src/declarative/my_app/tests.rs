@@ -292,10 +292,10 @@ fn input_sent_to_other_widgets_is_rejected_or_ignored() {
     app.keyboard_input(&path("/@.form@"), key).unwrap();
     assert_eq!(events.take(), []);
     // The window only reacts to its shortcut.
-    let rules = app.tree().system().style_sheets().rules().len();
+    let rules = app.system().style_sheets().rules().len();
     app.keyboard_input(&path("/@"), key).unwrap();
     assert_eq!(events.take(), [id(&app, "/")]);
-    assert_eq!(app.tree().system().style_sheets().rules().len(), rules);
+    assert_eq!(app.system().style_sheets().rules().len(), rules);
     assert_eq!(form(&app).name(), "");
 }
 
@@ -378,7 +378,7 @@ fn styles_come_from_theme_added_css_and_handlers() {
     assert_eq!(text(&app, STATUS), "Submitted 1 times");
 
     // A handler adds a stylesheet that redefines variables of the theme.
-    let sheets_before = app.tree().system().style_sheets().rules().len();
+    let sheets_before = app.system().style_sheets().rules().len();
     let key = KeyboardInput::new(KeyCode::Char('d'), Action::Down);
     app.keyboard_input(&path("/@"), key).unwrap();
     assert_eq!(
@@ -395,8 +395,5 @@ fn styles_come_from_theme_added_css_and_handlers() {
 
     // The stylesheet is added only once.
     app.keyboard_input(&path("/@"), key).unwrap();
-    assert_eq!(
-        app.tree().system().style_sheets().rules().len(),
-        sheets_before + 1
-    );
+    assert_eq!(app.system().style_sheets().rules().len(), sheets_before + 1);
 }

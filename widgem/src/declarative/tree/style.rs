@@ -7,11 +7,9 @@ use {
         key::KeyPath,
         style::{
             ComputedStyle, InheritedStyle, PseudoClasses, Style, StyleChange, StyleInput,
-            cascade::Cascade,
-            declaration::Declaration,
-            selector::Element,
-            sheet::{StyleSheet, StyleSheets},
+            cascade::Cascade, declaration::Declaration, selector::Element, sheet::StyleSheets,
         },
+        system::System,
         widgets::WidgetVec,
     },
     anyhow::Context,
@@ -329,13 +327,6 @@ fn restyle(
 }
 
 impl Tree {
-    /// Adds a stylesheet that takes priority over all previously added stylesheets.
-    ///
-    /// The styles of the widgets are not changed until `update_styles` is called.
-    pub fn add_style_sheet(&mut self, sheet: Arc<StyleSheet>) {
-        self.system.add_style_sheet(sheet);
-    }
-
     /// Brings the styles of all widgets up to date.
     ///
     /// This should be called after the tree is expanded, so that all widgets
@@ -349,8 +340,8 @@ impl Tree {
     ///
     /// A widget whose style is calculated for the first time or has become different
     /// is notified (see `Widget::style_changed`).
-    pub fn update_styles(&mut self) {
-        let sheets_changed = self.system.take_style_sheets_changed();
+    pub fn update_styles(&mut self, system: &mut System) {
+        let sheets_changed = system.take_style_sheets_changed();
         let candidates = mem::take(&mut self.restyle_queue.candidates);
         let mut starts: Vec<(usize, WidgetId)> = if sheets_changed {
             vec![(0, self.root)]
@@ -382,7 +373,7 @@ impl Tree {
                     .and_then(|parent| parent.style.as_ref());
                 let Some(restyled) = restyle(
                     &self.nodes,
-                    self.system.style_sheets(),
+                    system.style_sheets(),
                     node,
                     parent_style,
                     force,
@@ -409,7 +400,7 @@ impl Tree {
                 let style = node.style.insert(restyled.style);
                 if is_changed {
                     let change = StyleChange::new(&style.inherited, style.computed.as_deref());
-                    let event = Event::new(change, &mut self.system);
+                    let event = Event::new(change, system);
                     if let Err(error) = node.widget.style_changed(event) {
                         warn!(%id, "`style_changed` handler failed: {error:#}");
                     }

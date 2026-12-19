@@ -10,6 +10,7 @@ use {
         style::{
             ImageStyle, LayoutStyle, StyleComputer, TextStyle, Theme, WidgetWithBackground,
             WidgetWithItemStyle, WidgetWithLayoutStyle, WidgetWithStyle, WindowStyle,
+            sheet::StyleSheet,
             values::{Background, BorderStyle, EmSuffix},
         },
         test_widgets::{
@@ -61,9 +62,9 @@ fn id(app: &App, at: &str) -> WidgetId {
 }
 
 fn add_css(app: &mut App, css: &str) {
-    app.tree_mut()
+    app.system_mut()
         .add_style_sheet(Arc::new(StyleSheet::parse(css).unwrap()));
-    app.tree_mut().update_styles();
+    app.update_styles();
 }
 
 /// Creates an application with the example widgets and a stylesheet.
@@ -260,9 +261,9 @@ fn each_atomic_widget_has_style_of_its_type() {
 fn stylesheet_applies_after_update() {
     let mut app = test_app(Proxy::new(Text::new("a").arc())).unwrap();
     let sheet = Arc::new(StyleSheet::parse("Text { width: 5px }").unwrap());
-    app.tree_mut().add_style_sheet(sheet);
+    app.system_mut().add_style_sheet(sheet);
     assert_eq!(width(&app, "/@"), None);
-    app.tree_mut().update_styles();
+    app.update_styles();
     assert_eq!(width(&app, "/@"), Some(5.0));
 }
 
@@ -602,13 +603,13 @@ fn enabled_state_follows_the_rendered_widget() {
     assert!(!is_enabled(&app, "/@.a"));
     assert_eq!(width(&app, "/@.a"), Some(2.0));
 
-    let tree = app.tree_mut();
+    let (tree, system) = app.tree_and_system_mut();
     let root = tree.root();
     let proxy = tree.widget_mut(root).unwrap();
     proxy.downcast_mut::<Proxy>().unwrap().content =
         layout(vec![("a", Text::new("a").arc())]).arc();
-    tree.expand(root).unwrap();
-    tree.update_styles();
+    tree.expand(system, root).unwrap();
+    tree.update_styles(system);
     assert_eq!(id(&app, "/@.a"), text);
     assert!(is_enabled(&app, "/@"));
     assert!(is_enabled(&app, "/@.a"));
@@ -886,12 +887,12 @@ fn changed_class_and_inline_style_are_applied() {
         .y { width: 2px }",
     );
     let set_content = |app: &mut App, content: WidgetArc| {
-        let tree = app.tree_mut();
+        let (tree, system) = app.tree_and_system_mut();
         let root = tree.root();
         let proxy = tree.widget_mut(root).unwrap();
         proxy.downcast_mut::<Proxy>().unwrap().content = content;
-        tree.expand(root).unwrap();
-        tree.update_styles();
+        tree.expand(system, root).unwrap();
+        tree.update_styles(system);
     };
 
     set_content(&mut app, content("x", "height: 5px"));
@@ -915,12 +916,12 @@ const COMMENT_LAYOUT: &str = "/@.form@.comment@";
 
 /// Replaces the content rendered by the root `Proxy` and brings the tree up to date.
 fn set_content(app: &mut App, content: impl Widget) {
-    let tree = app.tree_mut();
+    let (tree, system) = app.tree_and_system_mut();
     let root = tree.root();
     let proxy = tree.widget_mut(root).unwrap();
     proxy.downcast_mut::<Proxy>().unwrap().content = content.arc();
-    tree.expand(root).unwrap();
-    tree.update_styles();
+    tree.expand(system, root).unwrap();
+    tree.update_styles(system);
 }
 
 /// Returns the paths of the widgets whose styles were calculated since the previous call.
@@ -995,7 +996,7 @@ fn unrelated_event_restyles_nothing() {
     )
     .unwrap();
     assert_eq!(restyled(&app, &log), NO_PATHS);
-    app.tree_mut().update_styles();
+    app.update_styles();
     assert_eq!(restyled(&app, &log), NO_PATHS);
 }
 
@@ -1168,12 +1169,12 @@ fn change_through_widget_mut_is_noticed() {
 
     // Access without a change.
     app.tree_mut().widget_mut(text).unwrap();
-    app.tree_mut().update_styles();
+    app.update_styles();
     assert_eq!(restyled(&app, &log), NO_PATHS);
 
     let widget = app.tree_mut().widget_mut(text).unwrap();
     widget.common_mut().set_enabled(false);
-    app.tree_mut().update_styles();
+    app.update_styles();
     assert_eq!(restyled(&app, &log), ["/@.a"]);
     assert!(!is_enabled(&app, "/@.a"));
     assert_eq!(width(&app, "/@.a"), Some(2.0));
@@ -1185,13 +1186,13 @@ fn removed_widgets_are_skipped() {
     let log = log_styles(app.tree_mut());
     let inner = id(&app, "/@.b");
     let text = id(&app, "/@.b.c");
-    let tree = app.tree_mut();
+    let (tree, system) = app.tree_and_system_mut();
     tree.widget_mut(text)
         .unwrap()
         .common_mut()
         .set_enabled(false);
-    tree.remove_subtree(inner).unwrap();
-    tree.update_styles();
+    tree.remove_subtree(system, inner).unwrap();
+    tree.update_styles(system);
     assert_eq!(restyled(&app, &log), NO_PATHS);
 }
 
@@ -1279,9 +1280,9 @@ fn themer_failures(app: &App) -> u32 {
 #[test]
 fn handler_adds_css_to_the_system_of_the_tree() {
     let mut app = app(Themer::new("Text { color: #ff0000 }"), "");
-    assert!(app.tree().system().style_sheets().rules().is_empty());
+    assert!(app.system().style_sheets().rules().is_empty());
     mouse(&mut app, "/@@", Action::Down);
-    assert_eq!(app.tree().system().style_sheets().rules().len(), 1);
+    assert_eq!(app.system().style_sheets().rules().len(), 1);
     assert_eq!(themer_failures(&app), 0);
 }
 
@@ -1320,7 +1321,7 @@ fn invalid_css_error_is_returned_to_the_handler() {
     let log = log_styles(app.tree_mut());
     mouse(&mut app, "/@@", Action::Down);
     assert_eq!(themer_failures(&app), 1);
-    assert_eq!(app.tree().system().style_sheets().rules().len(), 1);
+    assert_eq!(app.system().style_sheets().rules().len(), 1);
     assert_eq!(color(&app, "/@@.text"), blue());
     // Only the widgets affected by the handler and the re-render are restyled.
     assert!(restyled(&app, &log).len() < paths_sorted(&app).len());

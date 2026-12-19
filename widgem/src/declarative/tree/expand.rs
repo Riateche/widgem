@@ -3,7 +3,7 @@
 
 use {
     super::{Successors, Tree, WidgetId},
-    crate::declarative::render_context::RenderContext,
+    crate::declarative::{render_context::RenderContext, system::System},
     anyhow::bail,
     std::{collections::HashSet, mem},
     tracing::warn,
@@ -32,8 +32,8 @@ impl Tree {
     /// so the depth of the tree is not limited by the size of the call stack.
     ///
     /// An error is returned only if `start` does not exist.
-    pub fn expand(&mut self, start: WidgetId) -> anyhow::Result<()> {
-        self.expand_with_hook(start, |_| {})
+    pub fn expand(&mut self, system: &mut System, start: WidgetId) -> anyhow::Result<()> {
+        self.expand_with_hook(system, start, |_| {})
     }
 
     /// Calls `expand` for each of the specified widgets, shallowest first.
@@ -43,6 +43,7 @@ impl Tree {
     /// are skipped, so every widget is expanded at most once.
     pub fn expand_many(
         &mut self,
+        system: &mut System,
         starts: impl IntoIterator<Item = WidgetId>,
     ) -> anyhow::Result<()> {
         let mut starts: Vec<(usize, WidgetId)> = starts
@@ -53,7 +54,7 @@ impl Tree {
         let mut expanded = HashSet::new();
         for (_, id) in starts {
             if self.contains(id) && !expanded.contains(&id) {
-                self.expand_with_hook(id, |id| {
+                self.expand_with_hook(system, id, |id| {
                     expanded.insert(id);
                 })?;
             }
@@ -64,6 +65,7 @@ impl Tree {
     /// Implements `expand`. Calls `on_expand` for every expanded widget.
     fn expand_with_hook(
         &mut self,
+        system: &mut System,
         start: WidgetId,
         mut on_expand: impl FnMut(WidgetId),
     ) -> anyhow::Result<()> {
@@ -83,8 +85,13 @@ impl Tree {
                     }
                     match node.widget.render(&mut RenderContext::new(id, &queue)) {
                         Ok(output) => {
-                            let (rendered, needs_expand) =
-                                self.reconcile_rendered_with(id, child_depth, old_id, &output)?;
+                            let (rendered, needs_expand) = self.reconcile_rendered_with(
+                                system,
+                                id,
+                                child_depth,
+                                old_id,
+                                &output,
+                            )?;
                             if needs_expand {
                                 pending.push(rendered);
                             }
@@ -100,6 +107,7 @@ impl Tree {
                     let new_children = node.widget.children().unwrap_or_default();
                     let first = pending.len();
                     self.reconcile_children_with(
+                        system,
                         id,
                         child_depth,
                         old_children,

@@ -3,8 +3,7 @@ use {
     crate::declarative::{
         key::KeyPath,
         system::System,
-        test_widgets::log_renders,
-        tree::Tree,
+        test_widgets::{TestTree, log_renders},
         widget::{
             Render, TypeMismatch, UpdateFlags, WidgetArc, WidgetBox, WidgetCommon, update_field,
         },
@@ -575,9 +574,9 @@ fn emitter_debug_shows_receiver_count() {
 
 // Handlers registered by the render pass.
 
-fn build(root: Counter) -> (Tree, EventQueueReceiver) {
+fn build(root: Counter) -> (TestTree, EventQueueReceiver) {
     let (sender, queue) = new_queue();
-    let mut tree = Tree::new(root.boxed(), sender);
+    let mut tree = TestTree::new(root.boxed(), sender);
     let root = tree.root();
     tree.expand(root).unwrap();
     (tree, queue)
@@ -587,13 +586,13 @@ fn path(path: &str) -> KeyPath {
     path.parse().unwrap()
 }
 
-fn counter(tree: &mut Tree) -> &mut Counter {
+fn counter(tree: &mut TestTree) -> &mut Counter {
     let root = tree.root();
     tree.widget_mut(root).unwrap().downcast_mut().unwrap()
 }
 
 /// Invokes all queued calls on their targets. Returns the targets.
-fn process(tree: &mut Tree, queue: &EventQueueReceiver) -> Vec<WidgetId> {
+fn process(tree: &mut TestTree, queue: &EventQueueReceiver) -> Vec<WidgetId> {
     let mut targets = Vec::new();
     while let Some(call) = queue.pop() {
         let target = call.target();

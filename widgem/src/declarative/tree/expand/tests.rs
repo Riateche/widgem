@@ -3,8 +3,8 @@ use {
     crate::declarative::{
         key::KeyPath,
         test_widgets::{
-            Broken, Clicker, Flaky, IdLog, Label, LifecycleLog, Nest, Panel, Proxy, Tracked,
-            log_renders, new_tree,
+            Broken, Clicker, Flaky, IdLog, Label, LifecycleLog, Nest, Panel, Proxy, TestTree,
+            Tracked, log_renders, new_tree,
         },
         tree::Tree,
         widget::{Widget, WidgetArc},
@@ -13,7 +13,7 @@ use {
     tracing_test::traced_test,
 };
 
-fn build(root: impl Widget) -> Tree {
+fn build(root: impl Widget) -> TestTree {
     let mut tree = new_tree(root.boxed());
     let root = tree.root();
     tree.expand(root).unwrap();
@@ -61,7 +61,7 @@ fn shape(tree: &Tree) -> Vec<String> {
 }
 
 /// Changes the render output of the root `Proxy` and runs the render pass.
-fn rerender_root(tree: &mut Tree, content: WidgetArc) {
+fn rerender_root(tree: &mut TestTree, content: WidgetArc) {
     let root = tree.root();
     let proxy = tree.widget_mut(root).unwrap();
     proxy.downcast_mut::<Proxy>().unwrap().content = content;
@@ -656,7 +656,7 @@ fn deep_tree_does_not_overflow_stack() {
 }
 
 struct PanelTree {
-    tree: Tree,
+    tree: TestTree,
     panel: WidgetId,
     clicker: WidgetId,
     /// Widgets rendered after the initial expansion.

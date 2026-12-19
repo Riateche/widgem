@@ -11,7 +11,8 @@ mod tests;
 
 /// Global state of an application.
 ///
-/// It is owned by the `Tree`. An event handler gets access to it through `Event::system`.
+/// It is owned by the `App` and passed to the methods of the `Tree` that call the widgets.
+/// An event handler gets access to it through `Event::system`.
 #[derive(Debug)]
 pub struct System {
     style_sheets: StyleSheets,
@@ -62,9 +63,11 @@ impl System {
     ///
     /// Texts that are already shaped are not updated, so this should be done
     /// before the widgets are measured or drawn.
-    pub fn set_font_system(&mut self, font_system: FontSystem) {
-        self.font_system = font_system;
-        self.swash_cache = SwashCache::new();
+    pub fn new_with_font_system(font_system: FontSystem) -> Self {
+        Self {
+            font_system,
+            ..Self::default()
+        }
     }
 
     /// Parses a stylesheet and adds it to the application. It takes priority over

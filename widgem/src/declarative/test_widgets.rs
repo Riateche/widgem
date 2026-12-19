@@ -3,13 +3,15 @@
 use {
     crate::declarative::{
         app::{App, AppBuilder},
-        event::{Event, EventEmitter, event_queue},
+        event::{Event, EventEmitter, EventQueueSender, QueuedCall, event_queue},
         input::{
             Action, KeyCode, KeyboardInput, MouseInput, WidgetWithKeyEvents, WidgetWithMouseEvents,
         },
+        key::Key,
         property::Property,
         render_context::RenderContext,
         style::StyleChange,
+        system::System,
         tree::{LifecycleAction, Tree, WidgetId},
         widget::{
             Render, TypeMismatch, UpdateFlags, Widget, WidgetArc, WidgetBox, WidgetCommon,
@@ -17,9 +19,12 @@ use {
         },
         widgets::{Layout, Text},
     },
+    crate::types::{PhysicalPixels, Size},
     anyhow::bail,
     std::{
+        collections::BTreeMap,
         mem,
+        ops::{Deref, DerefMut},
         path::PathBuf,
         sync::{Arc, Mutex},
     },
@@ -124,10 +129,111 @@ pub fn test_font_path() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../tester/assets/fonts/NotoSans-Regular.ttf")
 }
 
+/// A tree together with the global state that its methods require.
+///
+/// It has the methods of `Tree` that require the global state, without that parameter.
+/// Other methods of `Tree` are available through `Deref`.
+/// All widgets are removed when it is dropped (see `Tree::clear`).
+#[derive(Debug)]
+pub struct TestTree {
+    pub tree: Tree,
+    pub system: System,
+}
+
+impl TestTree {
+    /// Creates a tree containing only the root widget, without stylesheets and fonts.
+    pub fn new(root: WidgetBox, event_sender: EventQueueSender) -> Self {
+        let mut system = System::new();
+        let tree = Tree::new(&mut system, root, event_sender);
+        Self { tree, system }
+    }
+
+    pub fn system_mut(&mut self) -> &mut System {
+        &mut self.system
+    }
+
+    pub fn handle_event(&mut self, call: QueuedCall) -> Option<WidgetId> {
+        self.tree.handle_event(&mut self.system, call)
+    }
+
+    pub fn unrestricted_text_size(
+        &mut self,
+        id: WidgetId,
+        width: Option<PhysicalPixels>,
+    ) -> anyhow::Result<Size> {
+        self.tree
+            .unrestricted_text_size(&mut self.system, id, width)
+    }
+
+    pub fn reconcile_rendered(
+        &mut self,
+        parent: WidgetId,
+        new_widget: &WidgetArc,
+    ) -> anyhow::Result<WidgetId> {
+        self.tree
+            .reconcile_rendered(&mut self.system, parent, new_widget)
+    }
+
+    pub fn reconcile_children(
+        &mut self,
+        parent: WidgetId,
+    ) -> anyhow::Result<&BTreeMap<Key, WidgetId>> {
+        self.tree.reconcile_children(&mut self.system, parent)
+    }
+
+    pub fn add_child(
+        &mut self,
+        parent: WidgetId,
+        key: impl Into<Key>,
+        widget: WidgetBox,
+    ) -> anyhow::Result<WidgetId> {
+        self.tree.add_child(&mut self.system, parent, key, widget)
+    }
+
+    pub fn remove_subtree(&mut self, id: WidgetId) -> anyhow::Result<()> {
+        self.tree.remove_subtree(&mut self.system, id)
+    }
+
+    pub fn expand(&mut self, start: WidgetId) -> anyhow::Result<()> {
+        self.tree.expand(&mut self.system, start)
+    }
+
+    pub fn expand_many(
+        &mut self,
+        starts: impl IntoIterator<Item = WidgetId>,
+    ) -> anyhow::Result<()> {
+        self.tree.expand_many(&mut self.system, starts)
+    }
+
+    pub fn update_styles(&mut self) {
+        self.tree.update_styles(&mut self.system);
+    }
+}
+
+impl Deref for TestTree {
+    type Target = Tree;
+
+    fn deref(&self) -> &Tree {
+        &self.tree
+    }
+}
+
+impl DerefMut for TestTree {
+    fn deref_mut(&mut self) -> &mut Tree {
+        &mut self.tree
+    }
+}
+
+impl Drop for TestTree {
+    fn drop(&mut self) {
+        self.tree.clear(&mut self.system);
+    }
+}
+
 /// Creates a tree whose event queue is not processed.
-pub fn new_tree(root: WidgetBox) -> Tree {
+pub fn new_tree(root: WidgetBox) -> TestTree {
     let (sender, _receiver) = event_queue(1);
-    Tree::new(root, sender)
+    TestTree::new(root, sender)
 }
 
 /// Renders a copy of the widget stored in `content`.
