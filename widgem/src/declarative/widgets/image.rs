@@ -1,20 +1,24 @@
-use crate::declarative::{
-    input::MouseEvents,
-    style::{ImageStyle, Style, WidgetWithItemStyle},
-    widget::{Render, Widget, WidgetCommon},
+use crate::{
+    declarative::{
+        input::MouseEvents,
+        style::{ImageStyle, Style, WidgetWithItemStyle},
+        widget::{Render, Widget, WidgetCommon},
+    },
+    pixmap::Pixmap,
 };
 
 #[cfg(test)]
 mod tests;
 
-/// Atomic widget that displays a raster or vector image.
+/// Atomic widget that displays an image.
 #[derive(Debug, Clone, Widget, Render)]
 #[flags(atomic)]
 #[style_computer(ImageStyle::compute)]
 pub struct Image {
-    /// Source of the image (e.g. a file path).
+    /// The image to display. The widget is modified by an update only if the new pixmap
+    /// is not a clone of the current one (see `Pixmap`).
     #[required]
-    source: String,
+    pixmap: Pixmap,
     mouse_events: MouseEvents,
     style: Style,
     common: WidgetCommon,

@@ -4,7 +4,7 @@ use {
         key::KeyPath,
         test_widgets::{
             Broken, Clicker, Flaky, IdLog, Label, LifecycleLog, Nest, Panel, Proxy, TestTree,
-            Tracked, log_renders, new_tree,
+            Tracked, log_renders, new_tree, test_pixmap,
         },
         tree::Tree,
         widget::{Widget, WidgetArc},
@@ -316,7 +316,11 @@ fn child_type_changed() {
 
     rerender_root(
         &mut tree,
-        layout(vec![("a", Image::new("a.png").arc()), ("b", text("B"))]).arc(),
+        layout(vec![
+            ("a", Image::new(test_pixmap()).arc()),
+            ("b", text("B")),
+        ])
+        .arc(),
     );
     assert_eq!(
         shape(&tree),

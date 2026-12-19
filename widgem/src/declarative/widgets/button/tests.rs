@@ -5,11 +5,18 @@ use {
         event::event_queue,
         key::{Key, KeyPath},
         style::{PseudoClasses, WidgetWithStyle},
-        test_widgets::{log_events, log_renders, render_standalone, test_app},
+        test_widgets::{log_events, log_renders, render_standalone, test_app, test_pixmap},
         tree::WidgetId,
         widget::{TypeMismatch, UpdateFlags, WidgetBox, WidgetCommon, WidgetFlags, update_field},
     },
+    std::sync::LazyLock,
 };
+
+/// An icon. All calls return clones of the same pixmap.
+fn ok_icon() -> Pixmap {
+    static ICON: LazyLock<Pixmap> = LazyLock::new(test_pixmap);
+    ICON.clone()
+}
 
 /// Renders a button (wrapped in a `Wrapper` if `wrapped` is set)
 /// and counts how many times it was triggered.
@@ -35,7 +42,7 @@ impl Render for Host {
                 .on_triggered(ctx, Self::button_triggered)
                 .arc());
         }
-        let mut button = Button::new("OK").with_icon("ok.png");
+        let mut button = Button::new("OK").with_icon(ok_icon());
         if !self.ignore_button {
             button = button.on_triggered(ctx, Self::button_triggered);
         }
@@ -121,8 +128,10 @@ fn new_uses_defaults() {
 
 #[test]
 fn builders() {
-    let button = Button::new("OK").with_icon("ok.png").with_auto_repeat(true);
-    assert_eq!(button.icon(), Some("ok.png"));
+    let button = Button::new("OK")
+        .with_icon(ok_icon())
+        .with_auto_repeat(true);
+    assert_eq!(button.icon(), Some(&ok_icon()));
     assert!(button.auto_repeat());
 }
 
@@ -146,14 +155,16 @@ fn update_overwrites_text() {
 #[test]
 fn update_takes_specified_properties_and_resets_them_later() {
     let mut button = Button::new("OK");
-    let new = Button::new("OK").with_icon("ok.png").with_auto_repeat(true);
+    let new = Button::new("OK")
+        .with_icon(ok_icon())
+        .with_auto_repeat(true);
     assert!(
         button
             .update(&new)
             .unwrap()
             .contains(UpdateFlags::data_modified)
     );
-    assert_eq!(button.icon(), Some("ok.png"));
+    assert_eq!(button.icon(), Some(&ok_icon()));
     assert!(button.auto_repeat());
     assert!(
         !button
@@ -175,6 +186,7 @@ fn update_takes_specified_properties_and_resets_them_later() {
 #[test]
 fn update_reports_each_property() {
     let mut button = Button::new("OK");
+    let b = test_pixmap();
     assert!(
         !button
             .update(&Button::new("OK"))
@@ -183,19 +195,23 @@ fn update_reports_each_property() {
     );
     assert!(
         button
-            .update(&Button::new("OK").with_icon("a"))
+            .update(&Button::new("OK").with_icon(test_pixmap()))
             .unwrap()
             .contains(UpdateFlags::data_modified)
     );
     assert!(
         button
-            .update(&Button::new("OK").with_icon("b"))
+            .update(&Button::new("OK").with_icon(b.clone()))
             .unwrap()
             .contains(UpdateFlags::data_modified)
     );
     assert!(
         button
-            .update(&Button::new("OK").with_icon("b").with_auto_repeat(true))
+            .update(
+                &Button::new("OK")
+                    .with_icon(b.clone())
+                    .with_auto_repeat(true)
+            )
             .unwrap()
             .contains(UpdateFlags::data_modified)
     );
@@ -235,10 +251,10 @@ fn update_replaces_handlers_without_modification() {
 
 #[test]
 fn clone_box() {
-    let copy = Button::new("OK").with_icon("ok.png").clone_box();
+    let copy = Button::new("OK").with_icon(ok_icon()).clone_box();
     let copy = copy.downcast_ref::<Button>().unwrap();
     assert_eq!(copy.text(), "OK");
-    assert_eq!(copy.icon(), Some("ok.png"));
+    assert_eq!(copy.icon(), Some(&ok_icon()));
 }
 
 // Rendered widgets.
@@ -274,14 +290,14 @@ fn renders_layout_with_text() {
 
 #[test]
 fn renders_icon_before_text() {
-    let rendered = render_standalone(&Button::new("OK").with_icon("ok.png")).unwrap();
+    let rendered = render_standalone(&Button::new("OK").with_icon(ok_icon())).unwrap();
     let children = rendered.children().unwrap();
     assert_eq!(
         children.keys().collect::<Vec<_>>(),
         [&Key::from("icon"), &Key::from("text")]
     );
     let icon = children.get(&Key::from("icon")).unwrap();
-    assert_eq!(icon.downcast_ref::<Image>().unwrap().source(), "ok.png");
+    assert_eq!(icon.downcast_ref::<Image>().unwrap().pixmap(), &ok_icon());
 }
 
 #[test]
@@ -291,14 +307,14 @@ fn tree_shape() {
         app.tree().dump(),
         concat!(
             "/ Host { wrapped: false, ignore_button: false, triggered_count: 0, common: WidgetCommon }\n",
-            "/@ Button { text: \"OK\", icon: Specified(Some(\"ok.png\")), ",
+            "/@ Button { text: \"OK\", icon: Specified(Some(Pixmap(Pixmap { data: \"...\", width: 1, height: 1 }))), ",
             "auto_repeat: Unspecified(false), ",
             "triggered: EventEmitter { receivers: 1 }, style: Style, is_active: false, common: WidgetCommon }\n",
             "/@@ Layout { direction: Specified(Row), children: {",
-            "\"icon\": Image { source: \"ok.png\", mouse_events: [], style: Style, common: WidgetCommon }, ",
+            "\"icon\": Image { pixmap: Pixmap(Pixmap { data: \"...\", width: 1, height: 1 }), mouse_events: [], style: Style, common: WidgetCommon }, ",
             "\"text\": Text { text: \"OK\", mouse_events: [], style: Style, common: WidgetCommon }}, ",
             "mouse_events: [mouse_input], key_events: [keyboard_input], style: Style, common: WidgetCommon }\n",
-            "/@@.icon Image { source: \"ok.png\", mouse_events: [], style: Style, common: WidgetCommon }\n",
+            "/@@.icon Image { pixmap: Pixmap(Pixmap { data: \"...\", width: 1, height: 1 }), mouse_events: [], style: Style, common: WidgetCommon }\n",
             "/@@.text Text { text: \"OK\", mouse_events: [], style: Style, common: WidgetCommon }\n",
         )
     );

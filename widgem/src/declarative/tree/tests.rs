@@ -4,6 +4,7 @@ use {
         event::event_queue,
         test_widgets::{
             Label, LifecycleLog, Proxy, TestTree, Tracked, log_events, log_lifecycle, new_tree,
+            test_pixmap,
         },
         widgets::{Direction, Image, Layout, Text, Window},
     },
@@ -83,7 +84,7 @@ fn sample() -> Sample {
     let name = tree
         .add_child(form_layout, "name", Text::new("name").boxed())
         .unwrap();
-    tree.add_child(form_layout, "icon", Image::new("icon.png").boxed())
+    tree.add_child(form_layout, "icon", Image::new(test_pixmap()).boxed())
         .unwrap();
     Sample {
         tree,
@@ -220,12 +221,12 @@ fn dump() {
 #[test]
 fn dump_shows_widget_debug() {
     let mut tree = new_tree(Label::new("root").boxed());
-    tree.reconcile_rendered(tree.root(), &Image::new("a.png").arc())
+    tree.reconcile_rendered(tree.root(), &Image::new(test_pixmap()).arc())
         .unwrap();
     assert_eq!(
         tree.dump(),
         "/ Label { text: \"root\", highlighted: Unspecified(false), clicks: 0, common: WidgetCommon }\n\
-         /@ Image { source: \"a.png\", mouse_events: [], style: Style, common: WidgetCommon }\n"
+         /@ Image { pixmap: Pixmap(Pixmap { data: \"...\", width: 1, height: 1 }), mouse_events: [], style: Style, common: WidgetCommon }\n"
     );
 }
 

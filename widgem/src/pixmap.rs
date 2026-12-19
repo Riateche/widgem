@@ -1,15 +1,18 @@
-use std::{path::Path, rc::Rc};
+use std::{path::Path, sync::Arc};
 
 use anyhow::Context as _;
 
 use crate::types::{PhysicalPixels, PpxSuffix, Size};
 
+/// An immutable image that is cheap to clone.
+///
+/// Two pixmaps are equal if they share the same pixel data, i.e. if one is a clone of another.
 #[derive(Debug, Clone)]
-pub struct Pixmap(Rc<tiny_skia::Pixmap>);
+pub struct Pixmap(Arc<tiny_skia::Pixmap>);
 
 impl PartialEq for Pixmap {
     fn eq(&self, other: &Self) -> bool {
-        Rc::ptr_eq(&self.0, &other.0)
+        Arc::ptr_eq(&self.0, &other.0)
     }
 }
 
@@ -19,7 +22,7 @@ impl Pixmap {
     pub fn load_png<P: AsRef<Path>>(path: P) -> anyhow::Result<Self> {
         tiny_skia::Pixmap::load_png(path.as_ref())
             .with_context(|| format!("failed to load file as png: {:?}", path.as_ref().display()))
-            .map(Rc::new)
+            .map(Arc::new)
             .map(Self)
     }
 
@@ -45,12 +48,12 @@ impl Pixmap {
 
 impl From<tiny_skia::Pixmap> for Pixmap {
     fn from(value: tiny_skia::Pixmap) -> Self {
-        Self(Rc::new(value))
+        Self(Arc::new(value))
     }
 }
 
-impl From<Rc<tiny_skia::Pixmap>> for Pixmap {
-    fn from(value: Rc<tiny_skia::Pixmap>) -> Self {
+impl From<Arc<tiny_skia::Pixmap>> for Pixmap {
+    fn from(value: Arc<tiny_skia::Pixmap>) -> Self {
         Self(value)
     }
 }

@@ -1,6 +1,7 @@
 use {
     super::*,
     crate::declarative::{
+        test_widgets::test_pixmap,
         widget::Widget,
         widgets::{Image, Text},
     },
@@ -9,7 +10,7 @@ use {
 fn sample() -> Children {
     let mut children = Children::new();
     children.add("b", Text::new("first").arc()).unwrap();
-    children.add("a", Image::new("second.png").arc()).unwrap();
+    children.add("a", Image::new(test_pixmap()).arc()).unwrap();
     children
         .add(String::from("c"), Text::new("third").arc())
         .unwrap();
@@ -42,10 +43,7 @@ fn iter() {
     let children = sample();
     let (key, widget) = children.iter().next().unwrap();
     assert_eq!(key.as_str(), "a");
-    assert_eq!(
-        widget.downcast_ref::<Image>().unwrap().source(),
-        "second.png"
-    );
+    assert!(widget.is::<Image>());
 
     let mut count = 0;
     for (_key, _widget) in &children {
@@ -58,10 +56,7 @@ fn iter() {
 fn get() {
     let children = sample();
     let widget = children.get(&Key::new("a")).unwrap();
-    assert_eq!(
-        widget.downcast_ref::<Image>().unwrap().source(),
-        "second.png"
-    );
+    assert!(widget.is::<Image>());
     assert!(children.get(&Key::new("missing")).is_none());
 }
 

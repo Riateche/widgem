@@ -2,6 +2,7 @@ use {
     super::*,
     crate::{
         declarative::style::values::EmSuffix,
+        declarative::test_widgets::test_pixmap,
         declarative::widgets::{Button, Image, Layout, Text, Window},
         types::LpxSuffix,
     },
@@ -258,7 +259,7 @@ fn item_property_methods() {
     );
     // The methods are also available for other widgets that are layout items.
     assert_eq!(
-        declarations(&Image::new("a.png").with_width(1.lpx())),
+        declarations(&Image::new(test_pixmap()).with_width(1.lpx())),
         [(Property::Width, px(1.0))]
     );
     assert_eq!(

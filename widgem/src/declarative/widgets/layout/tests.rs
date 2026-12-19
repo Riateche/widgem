@@ -4,7 +4,7 @@ use {
         event::{Event, event_queue},
         input::{Action, KeyCode, KeyboardInput, MouseButton, MouseInput},
         render_context::RenderContext,
-        test_widgets::render_standalone,
+        test_widgets::{render_standalone, test_pixmap},
         tree::WidgetId,
         widgets::{Image, Text},
     },
@@ -28,7 +28,7 @@ fn builders() {
         .with_direction(Direction::Row)
         .with_child("b", Text::new("text").arc())
         .unwrap()
-        .with_child("a", Image::new("icon.png").arc())
+        .with_child("a", Image::new(test_pixmap()).arc())
         .unwrap();
     assert_eq!(layout.direction(), Direction::Row);
     assert!(layout.direction.is_specified());
@@ -98,7 +98,7 @@ fn update_replaces_children() {
             &Layout::new()
                 .with_child("c", Text::new("new c").arc())
                 .unwrap()
-                .with_child("a", Image::new("new a.png").arc())
+                .with_child("a", Image::new(test_pixmap()).arc())
                 .unwrap(),
         )
         .unwrap();

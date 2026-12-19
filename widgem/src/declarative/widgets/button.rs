@@ -1,14 +1,17 @@
-use crate::declarative::{
-    event::{Event, EventEmitter},
-    input::{
-        Action, KeyCode, KeyboardInput, MouseButton, MouseInput, WidgetWithKeyEvents,
-        WidgetWithMouseEvents,
+use crate::{
+    declarative::{
+        event::{Event, EventEmitter},
+        input::{
+            Action, KeyCode, KeyboardInput, MouseButton, MouseInput, WidgetWithKeyEvents,
+            WidgetWithMouseEvents,
+        },
+        property::Property,
+        render_context::RenderContext,
+        style::Style,
+        widget::{Render, Widget, WidgetArc, WidgetCommon},
+        widgets::{Direction, Image, Layout, Text},
     },
-    property::Property,
-    render_context::RenderContext,
-    style::Style,
-    widget::{Render, Widget, WidgetArc, WidgetCommon},
-    widgets::{Direction, Image, Layout, Text},
+    pixmap::Pixmap,
 };
 
 #[cfg(test)]
@@ -24,8 +27,8 @@ mod tests;
 pub struct Button {
     #[required]
     text: String,
-    /// The source of the image displayed before the text.
-    icon: Property<Option<String>>,
+    /// The image displayed before the text.
+    icon: Property<Option<Pixmap>>,
     /// Whether `triggered` is emitted repeatedly while the button is held down.
     ///
     /// The value is only stored: repeating needs a timer, which does not exist yet.
@@ -73,7 +76,7 @@ impl Render for Button {
     fn render(&self, ctx: &mut RenderContext<'_>) -> anyhow::Result<WidgetArc> {
         let mut layout = Layout::new().with_direction(Direction::Row);
         if let Some(icon) = self.icon() {
-            layout = layout.with_child("icon", Image::new(icon).arc())?;
+            layout = layout.with_child("icon", Image::new(icon.clone()).arc())?;
         }
         Ok(layout
             .with_child("text", Text::new(&self.text).arc())?

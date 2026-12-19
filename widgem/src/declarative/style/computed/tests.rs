@@ -5,6 +5,7 @@ use {
             test_utils::{Chain, inline, items, sheets},
             values::{LinearGradient, RelativePoint},
         },
+        test_widgets::test_pixmap,
         widget::Widget,
         widgets::{Button, Image, Layout, Line, Text, TextInput, WidgetVec, Window},
     },
@@ -797,7 +798,7 @@ fn atomic_widgets_have_style_computers() {
         Some("TextStyle")
     );
     assert_eq!(
-        style_type(Image::new("a.png").style_computer()),
+        style_type(Image::new(test_pixmap()).style_computer()),
         Some("ImageStyle")
     );
     assert_eq!(

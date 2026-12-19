@@ -4,7 +4,7 @@ use {
         event::{Event, event_queue},
         input::{Action, MouseButton, MouseInput, WidgetWithMouseEvents},
         render_context::RenderContext,
-        test_widgets::render_standalone,
+        test_widgets::{render_standalone, test_pixmap},
         tree::WidgetId,
         widget::{TypeMismatch, UpdateFlags, WidgetFlags},
         widgets::Text,
@@ -13,12 +13,13 @@ use {
 
 #[test]
 fn new() {
-    assert_eq!(Image::new("icon.png").source(), "icon.png");
+    let pixmap = test_pixmap();
+    assert_eq!(Image::new(pixmap.clone()).pixmap(), &pixmap);
 }
 
 #[test]
 fn is_atomic() {
-    let image = Image::new("icon.png");
+    let image = Image::new(test_pixmap());
     assert!(image.flags().contains(WidgetFlags::atomic));
     let error = render_standalone(&image).unwrap_err();
     assert_eq!(
@@ -28,23 +29,26 @@ fn is_atomic() {
 }
 
 #[test]
-fn update_overwrites_source() {
-    let mut image = Image::new("old.png");
-    image.update(&Image::new("new.png")).unwrap();
-    assert_eq!(image.source(), "new.png");
+fn update_overwrites_pixmap() {
+    let new = test_pixmap();
+    let mut image = Image::new(test_pixmap());
+    image.update(&Image::new(new.clone())).unwrap();
+    assert_eq!(image.pixmap(), &new);
 }
 
 #[test]
 fn update_rejects_other_type() {
-    let mut image = Image::new("old.png");
+    let old = test_pixmap();
+    let mut image = Image::new(old.clone());
     assert_eq!(image.update(&Text::new("text")), Err(TypeMismatch));
-    assert_eq!(image.source(), "old.png");
+    assert_eq!(image.pixmap(), &old);
 }
 
 #[test]
 fn clone_box() {
-    let copy = Image::new("icon.png").clone_box();
-    assert_eq!(copy.downcast_ref::<Image>().unwrap().source(), "icon.png");
+    let pixmap = test_pixmap();
+    let copy = Image::new(pixmap.clone()).clone_box();
+    assert_eq!(copy.downcast_ref::<Image>().unwrap().pixmap(), &pixmap);
 }
 
 #[test]
@@ -52,8 +56,9 @@ fn mouse_events_are_registered_and_replaced_by_update() {
     let (sender, queue) = event_queue(10);
     let ctx = RenderContext::new(WidgetId::for_tests(1), &sender);
     let handler = |_: &mut Image, _: Event<'_, MouseInput>| Ok(());
+    let pixmap = test_pixmap();
     assert_eq!(
-        Image::new("a.png")
+        Image::new(pixmap.clone())
             .as_widget_with_mouse_events()
             .unwrap()
             .mouse_events()
@@ -63,10 +68,10 @@ fn mouse_events_are_registered_and_replaced_by_update() {
     );
 
     // Registering a handler does not modify the widget.
-    let mut persistent = Image::new("a.png");
+    let mut persistent = Image::new(pixmap.clone());
     assert!(
         !persistent
-            .update(&Image::new("a.png").on_mouse_input(&ctx, handler))
+            .update(&Image::new(pixmap.clone()).on_mouse_input(&ctx, handler))
             .unwrap()
             .contains(UpdateFlags::data_modified)
     );
@@ -84,13 +89,13 @@ fn mouse_events_are_registered_and_replaced_by_update() {
     // Replacing or removing handlers does not modify the widget.
     assert!(
         !persistent
-            .update(&Image::new("a.png").on_mouse_input(&ctx, handler))
+            .update(&Image::new(pixmap.clone()).on_mouse_input(&ctx, handler))
             .unwrap()
             .contains(UpdateFlags::data_modified)
     );
     assert!(
         !persistent
-            .update(&Image::new("a.png"))
+            .update(&Image::new(pixmap.clone()))
             .unwrap()
             .contains(UpdateFlags::data_modified)
     );
@@ -107,27 +112,44 @@ fn mouse_events_are_registered_and_replaced_by_update() {
 
 #[test]
 fn has_no_key_events() {
-    assert!(Image::new("a.png").as_widget_with_key_events().is_none());
+    assert!(
+        Image::new(test_pixmap())
+            .as_widget_with_key_events()
+            .is_none()
+    );
 }
 
 #[test]
 fn update_reports_modification() {
-    let mut image = Image::new("a.png");
+    let a = test_pixmap();
+    let b = test_pixmap();
+    let mut image = Image::new(a.clone());
     assert!(
         !image
-            .update(&Image::new("a.png"))
+            .update(&Image::new(a))
             .unwrap()
             .contains(UpdateFlags::data_modified)
     );
     assert!(
         image
-            .update(&Image::new("b.png"))
+            .update(&Image::new(b.clone()))
             .unwrap()
             .contains(UpdateFlags::data_modified)
     );
     assert!(
         !image
-            .update(&Image::new("b.png"))
+            .update(&Image::new(b))
+            .unwrap()
+            .contains(UpdateFlags::data_modified)
+    );
+}
+
+#[test]
+fn pixmaps_with_same_content_are_different() {
+    let mut image = Image::new(test_pixmap());
+    assert!(
+        image
+            .update(&Image::new(test_pixmap()))
             .unwrap()
             .contains(UpdateFlags::data_modified)
     );

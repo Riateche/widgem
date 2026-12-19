@@ -15,7 +15,7 @@ use {
         },
         test_widgets::{
             IdLog, LifecycleLog, Proxy, StyleTracked, log_styles, new_tree, test_app,
-            test_app_builder,
+            test_app_builder, test_pixmap,
         },
         widget::{
             Render, TypeMismatch, UpdateFlags, Widget, WidgetArc, WidgetBox, WidgetCommon,
@@ -227,7 +227,7 @@ fn typed_style_errors() {
 #[test]
 fn each_atomic_widget_has_style_of_its_type() {
     let content = layout(vec![
-        ("image", Image::new("a.png").arc()),
+        ("image", Image::new(test_pixmap()).arc()),
         ("text", Text::new("a").arc()),
         ("window", Window::new("b").arc()),
         ("vec", widget_vec(vec![]).arc()),
@@ -1428,7 +1428,7 @@ fn widgets_with_different_pseudoclasses_do_not_share_styles() {
 fn widgets_with_different_types_do_not_share_styles() {
     let content = layout(vec![
         ("a", Text::new("a").arc()),
-        ("b", Image::new("a.png").arc()),
+        ("b", Image::new(test_pixmap()).arc()),
         ("c", Layout::new().arc()),
     ]);
     let app = app(content, "* { width: 1px }");

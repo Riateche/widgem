@@ -8,7 +8,9 @@ use {
             render_context::RenderContext,
             style::Theme,
             system::System,
-            test_widgets::{Proxy, new_tree, render_standalone, test_app_builder, test_font_path},
+            test_widgets::{
+                Proxy, new_tree, render_standalone, test_app_builder, test_font_path, test_pixmap,
+            },
             tree::WidgetId,
             widget::{TypeMismatch, UpdateFlags, WidgetFlags},
             widgets::Image,
@@ -85,7 +87,7 @@ fn update_overwrites_text() {
 #[test]
 fn update_rejects_other_type() {
     let mut text = Text::new("old");
-    assert_eq!(text.update(&Image::new("icon.png")), Err(TypeMismatch));
+    assert_eq!(text.update(&Image::new(test_pixmap())), Err(TypeMismatch));
     assert_eq!(text.text(), "old");
 }
 

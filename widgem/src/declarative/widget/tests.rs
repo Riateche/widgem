@@ -5,6 +5,7 @@ use {
         property::Property,
         style::{PseudoClasses, Style},
         system::System,
+        test_widgets::test_pixmap,
         tree::WidgetId,
         widgets::{Image, Line, Text},
     },
@@ -338,7 +339,7 @@ fn downcast_mut() {
 #[test]
 fn type_mismatch() {
     let mut text = Text::new("a");
-    let error = text.update(&Image::new("a.png")).unwrap_err();
+    let error = text.update(&Image::new(test_pixmap())).unwrap_err();
     assert_eq!(error, TypeMismatch);
     assert_eq!(error.to_string(), "widget type mismatch");
 }
@@ -346,7 +347,7 @@ fn type_mismatch() {
 #[test]
 fn leaf_widgets_have_no_children() {
     assert!(Text::new("a").children().is_none());
-    assert!(Image::new("a.png").children().is_none());
+    assert!(Image::new(test_pixmap()).children().is_none());
     assert!(Line::new().children().is_none());
 }
 
@@ -480,7 +481,7 @@ impl<T: Debug + Clone + Default + Send + Sync + 'static> Render for Generic<T> {
 fn tag_is_type_name_without_module_path() {
     assert_eq!(Sample::example().tag(), "Sample");
     assert_eq!(Text::new("text").tag(), "Text");
-    assert_eq!(Image::new("a.png").tag(), "Image");
+    assert_eq!(Image::new(test_pixmap()).tag(), "Image");
 }
 
 #[test]

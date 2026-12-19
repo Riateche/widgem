@@ -19,6 +19,7 @@ use {
         },
         widgets::{Layout, Text},
     },
+    crate::pixmap::Pixmap,
     crate::types::{PhysicalPixels, Size},
     anyhow::bail,
     std::{
@@ -122,6 +123,11 @@ pub fn test_app_builder(root: impl Widget) -> AppBuilder {
 /// the fonts installed in the OS.
 pub fn test_app(root: impl Widget) -> anyhow::Result<App> {
     test_app_builder(root).build()
+}
+
+/// Creates a new 1x1 image. Each call returns a pixmap that is not equal to the others.
+pub fn test_pixmap() -> Pixmap {
+    tiny_skia::Pixmap::new(1, 1).unwrap().into()
 }
 
 /// A font file for the tests that measure texts.

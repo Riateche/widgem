@@ -7,7 +7,7 @@ use {
         style::{ImageStyle, InheritedStyle, LayoutStyle, ResourceOrigin, TextStyle},
         test_widgets::{
             Broken, Clicker, IdLog, Label, LifecycleLog, Panel, Proxy, Tracked, log_events,
-            log_renders, test_app, test_app_builder, test_font_path,
+            log_renders, test_app, test_app_builder, test_font_path, test_pixmap,
         },
         tree::WidgetId,
         widget::{Render, TypeMismatch, UpdateFlags, WidgetArc, WidgetCommon},
@@ -408,7 +408,7 @@ fn builder_style_sheet_keeps_its_origin() {
     let sheet = StyleSheet::parse("Image { content: url('a.svg') }")
         .unwrap()
         .with_origin(ResourceOrigin::bundle([("a.svg", &b"<svg/>"[..])]));
-    let app = test_app_builder(Image::new("b.svg"))
+    let app = test_app_builder(Image::new(test_pixmap()))
         .with_theme(Theme::empty())
         .with_style_sheet(Arc::new(sheet))
         .build()
