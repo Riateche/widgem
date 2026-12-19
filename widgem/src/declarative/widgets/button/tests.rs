@@ -5,7 +5,7 @@ use {
         event::event_queue,
         key::{Key, KeyPath},
         style::{PseudoClasses, WidgetWithStyle},
-        test_widgets::{log_events, log_renders, render_standalone},
+        test_widgets::{log_events, log_renders, render_standalone, test_app},
         tree::WidgetId,
         widget::{TypeMismatch, UpdateFlags, WidgetBox, WidgetCommon, WidgetFlags, update_field},
     },
@@ -286,7 +286,7 @@ fn renders_icon_before_text() {
 
 #[test]
 fn tree_shape() {
-    let app = App::new(Host::default()).unwrap();
+    let app = test_app(Host::default()).unwrap();
     assert_eq!(
         app.tree().dump(),
         concat!(
@@ -308,7 +308,7 @@ fn tree_shape() {
 
 #[test]
 fn left_mouse_button_press_triggers() {
-    let mut app = App::new(Host::default()).unwrap();
+    let mut app = test_app(Host::default()).unwrap();
     let (host, button) = (id(&app, "/"), id(&app, "/@"));
     let events = log_events(app.tree_mut());
     app.mouse_input(&path("/@@"), mouse(MouseButton::Left, Action::Down))
@@ -323,7 +323,7 @@ fn left_mouse_button_press_triggers() {
 
 #[test]
 fn space_key_press_triggers() {
-    let mut app = App::new(Host::default()).unwrap();
+    let mut app = test_app(Host::default()).unwrap();
     app.keyboard_input(&path("/@@"), key(KeyCode::Space, Action::Down))
         .unwrap();
     assert_eq!(triggered_count(&app), 1);
@@ -331,7 +331,7 @@ fn space_key_press_triggers() {
 
 #[test]
 fn other_mouse_input_does_not_trigger() {
-    let mut app = App::new(Host::default()).unwrap();
+    let mut app = test_app(Host::default()).unwrap();
     let button = id(&app, "/@");
     let events = log_events(app.tree_mut());
     for input in [
@@ -349,7 +349,7 @@ fn other_mouse_input_does_not_trigger() {
 
 #[test]
 fn other_keyboard_input_does_not_trigger() {
-    let mut app = App::new(Host::default()).unwrap();
+    let mut app = test_app(Host::default()).unwrap();
     for input in [
         key(KeyCode::Space, Action::Up),
         key(KeyCode::Enter, Action::Down),
@@ -365,7 +365,7 @@ fn other_keyboard_input_does_not_trigger() {
 #[test]
 fn children_do_not_take_button_input() {
     // There is no event bubbling: input must be sent to the layout of the button.
-    let mut app = App::new(Host::default()).unwrap();
+    let mut app = test_app(Host::default()).unwrap();
     let events = log_events(app.tree_mut());
     app.mouse_input(&path("/@@.text"), mouse(MouseButton::Left, Action::Down))
         .unwrap();
@@ -381,7 +381,7 @@ fn triggering_without_handler_does_nothing() {
         ignore_button: true,
         ..Host::default()
     };
-    let mut app = App::new(host).unwrap();
+    let mut app = test_app(host).unwrap();
     let button = id(&app, "/@");
     let events = log_events(app.tree_mut());
     app.mouse_input(&path("/@@"), mouse(MouseButton::Left, Action::Down))
@@ -392,7 +392,7 @@ fn triggering_without_handler_does_nothing() {
 
 #[test]
 fn triggering_renders_button_and_handler_widget_only() {
-    let mut app = App::new(Host::default()).unwrap();
+    let mut app = test_app(Host::default()).unwrap();
     let (host, button) = (id(&app, "/"), id(&app, "/@"));
     let layout = id(&app, "/@@");
     let renders = log_renders(app.tree_mut());
@@ -410,7 +410,7 @@ fn wrapper_forwards_triggered() {
         wrapped: true,
         ..Host::default()
     };
-    let mut app = App::new(host).unwrap();
+    let mut app = test_app(host).unwrap();
     let (host, wrapper, button) = (id(&app, "/"), id(&app, "/@"), id(&app, "/@@"));
     assert_eq!(
         app.tree().widget_at::<Button>(&path("/@@")).unwrap().text(),
@@ -452,7 +452,7 @@ fn style_builders() {
 
 #[test]
 fn is_active_while_left_mouse_button_is_held() {
-    let mut app = App::new(Host::default()).unwrap();
+    let mut app = test_app(Host::default()).unwrap();
     assert!(!is_button_active(&app));
     app.mouse_input(&path("/@@"), mouse(MouseButton::Left, Action::Down))
         .unwrap();
@@ -465,7 +465,7 @@ fn is_active_while_left_mouse_button_is_held() {
 
 #[test]
 fn is_active_while_space_key_is_held() {
-    let mut app = App::new(Host::default()).unwrap();
+    let mut app = test_app(Host::default()).unwrap();
     app.keyboard_input(&path("/@@"), key(KeyCode::Space, Action::Down))
         .unwrap();
     assert!(is_button_active(&app));
@@ -477,7 +477,7 @@ fn is_active_while_space_key_is_held() {
 
 #[test]
 fn other_input_does_not_change_active_state() {
-    let mut app = App::new(Host::default()).unwrap();
+    let mut app = test_app(Host::default()).unwrap();
     app.mouse_input(&path("/@@"), mouse(MouseButton::Right, Action::Down))
         .unwrap();
     app.keyboard_input(&path("/@@"), key(KeyCode::Enter, Action::Down))
@@ -495,7 +495,7 @@ fn other_input_does_not_change_active_state() {
 
 #[test]
 fn active_state_survives_rendering_of_parent() {
-    let mut app = App::new(Host::default()).unwrap();
+    let mut app = test_app(Host::default()).unwrap();
     // Triggering the button makes the host handle the event and render the button again.
     app.mouse_input(&path("/@@"), mouse(MouseButton::Left, Action::Down))
         .unwrap();

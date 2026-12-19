@@ -50,6 +50,7 @@ softbuffer = "0.4.8"
 strict-num = "0.2.0"
 strum = { version = "0.28.0", features = ["derive"] }
 syn = { version = "3.0.10", features = ["full"] }
+sys-locale = "0.3.2"
 thiserror = "2.0.21"
 tiny-skia = "0.12.0"
 tracing = "0.1.45"

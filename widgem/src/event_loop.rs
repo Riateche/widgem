@@ -6,6 +6,7 @@ use {
         shared_window::{WindowId, WindowRequest},
         style::defaults::default_style,
         system::{OrWarn, SharedSystemDataInner, SystemConfig},
+        text::use_first_font_as_default_family,
         timer::Timers,
         widgets::{RootWidget, get_widget_by_address_mut, get_widget_by_id_mut},
         window_handler::WindowHandler,
@@ -321,33 +322,4 @@ fn dispatch_widget_callback(
     };
     (callback.func)(widget, event).or_warn();
     widget.update_accessibility_node();
-}
-
-/// Makes the first loaded font the default (sans-serif) font
-/// if the configured sans-serif family is not available.
-///
-/// Text without an explicit font family uses the generic sans-serif family,
-/// which `fontdb` maps to "Arial" by default. If that family is not loaded,
-/// `cosmic-text` picks fonts using its platform-specific fallback lists and then
-/// arbitrary loaded fonts, so different glyphs of the same text
-/// (e.g. spaces) may come from different fonts depending on the OS.
-fn use_first_font_as_default_family(db: &mut fontdb::Database) {
-    let sans_serif_family = db.family_name(&fontdb::Family::SansSerif);
-    let is_available = db.faces().any(|face| {
-        face.families
-            .iter()
-            .any(|(name, _)| name == sans_serif_family)
-    });
-    if is_available {
-        return;
-    }
-    let Some(first_family) = db
-        .faces()
-        .next()
-        .and_then(|face| face.families.first())
-        .map(|(name, _)| name.clone())
-    else {
-        return;
-    };
-    db.set_sans_serif_family(first_family);
 }

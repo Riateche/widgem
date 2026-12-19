@@ -6,11 +6,15 @@ use {
         input::{KeyboardInput, MouseInput},
         key::KeyPath,
         style::{StyleSheet, Theme},
+        system::DEFAULT_LOCALE,
         tree::{Tree, WidgetId},
         widget::{Widget, WidgetBox},
     },
+    crate::text::use_first_font_as_default_family,
     anyhow::Context,
-    std::sync::Arc,
+    cosmic_text::{FontSystem, fontdb},
+    std::{path::PathBuf, sync::Arc},
+    tracing::warn,
 };
 
 #[cfg(test)]
@@ -30,9 +34,49 @@ pub struct AppBuilder {
     root: WidgetBox,
     theme: Theme,
     style_sheets: Vec<Arc<StyleSheet>>,
+    system_fonts: bool,
+    custom_font_paths: Vec<PathBuf>,
 }
 
 impl AppBuilder {
+    /// Sets whether the fonts installed in the OS are available to the application.
+    /// Default is `true`.
+    ///
+    /// Without them, only the fonts added with `with_font` are available,
+    /// and the first of them is the default font.
+    pub fn with_system_fonts(mut self, enable: bool) -> Self {
+        self.system_fonts = enable;
+        self
+    }
+
+    /// Makes the fonts from a font file available to the application.
+    ///
+    /// The file is loaded by `build`. If that fails, a warning is logged.
+    pub fn with_font(mut self, path: impl Into<PathBuf>) -> Self {
+        self.custom_font_paths.push(path.into());
+        self
+    }
+
+    /// Loads the fonts.
+    fn create_font_system(&self) -> FontSystem {
+        let mut db = fontdb::Database::new();
+        for path in &self.custom_font_paths {
+            if let Err(error) = db.load_font_file(path) {
+                warn!("failed to load font from {path:?}: {error}");
+            }
+        }
+        if self.system_fonts {
+            db.load_system_fonts();
+        } else {
+            use_first_font_as_default_family(&mut db);
+        }
+        let locale = sys_locale::get_locale().unwrap_or_else(|| {
+            warn!("failed to get system locale, falling back to {DEFAULT_LOCALE}");
+            DEFAULT_LOCALE.into()
+        });
+        FontSystem::new_with_locale_and_db(locale, db)
+    }
+
     /// Replaces the built-in theme. Use `Theme::empty()` to have no theme.
     pub fn with_theme(mut self, theme: Theme) -> Self {
         self.theme = theme;
@@ -54,11 +98,14 @@ impl AppBuilder {
         self
     }
 
-    /// Creates the application, expands the widget tree and calculates the styles.
+    /// Creates the application, loads the fonts, expands the widget tree
+    /// and calculates the styles.
     pub fn build(self) -> anyhow::Result<App> {
         let (sender, event_receiver) = event_queue(DEFAULT_EVENT_QUEUE_CAPACITY);
+        let font_system = self.create_font_system();
         let mut tree = Tree::new(self.root, sender);
         let system = tree.system_mut();
+        system.set_font_system(font_system);
         for sheet in self.theme.style_sheets() {
             system.add_style_sheet(Arc::clone(sheet));
         }
@@ -90,6 +137,8 @@ impl App {
             root: root.boxed(),
             theme: Theme::default(),
             style_sheets: Vec::new(),
+            system_fonts: true,
+            custom_font_paths: Vec::new(),
         }
     }
 

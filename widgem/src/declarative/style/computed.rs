@@ -238,6 +238,40 @@ impl dyn ComputedStyle {
     }
 }
 
+/// Data of `Widget::style_changed`: the new style of the widget.
+#[derive(Debug, Clone, Copy)]
+pub struct StyleChange<'a> {
+    inherited: &'a InheritedStyle,
+    computed: Option<&'a dyn ComputedStyle>,
+}
+
+impl<'a> StyleChange<'a> {
+    pub(crate) fn new(
+        inherited: &'a InheritedStyle,
+        computed: Option<&'a dyn ComputedStyle>,
+    ) -> Self {
+        Self {
+            inherited,
+            computed,
+        }
+    }
+
+    /// Inherited style of the widget.
+    pub fn inherited(&self) -> &'a InheritedStyle {
+        self.inherited
+    }
+
+    /// Style created by the `StyleComputer` of the widget, if it has one.
+    pub fn computed(&self) -> Option<&'a dyn ComputedStyle> {
+        self.computed
+    }
+
+    /// Style created by the `StyleComputer` of the widget, if it has the type `S`.
+    pub fn style<S: ComputedStyle>(&self) -> Option<&'a S> {
+        self.computed?.downcast_ref()
+    }
+}
+
 /// A function that calculates the style of a widget. See `Widget::style_computer`.
 pub type StyleComputer = fn(&StyleInput<'_>) -> Arc<dyn ComputedStyle>;
 

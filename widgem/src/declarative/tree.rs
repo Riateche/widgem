@@ -15,8 +15,9 @@ use {
         system::System,
         tree::style::RestyleQueue,
         widget::{TypeMismatch, UpdateFlags, Widget, WidgetArc, WidgetBox, WidgetFlags},
-        widgets::WidgetVec,
+        widgets::{Text, WidgetVec},
     },
+    crate::types::{PhysicalPixels, Size},
     anyhow::{Context, bail},
     std::{
         any::type_name,
@@ -334,6 +335,30 @@ impl Tree {
     pub fn widget_mut(&mut self, id: WidgetId) -> anyhow::Result<&mut WidgetBox> {
         self.restyle_queue.add(id);
         Ok(&mut self.node_mut(id)?.widget)
+    }
+
+    /// Returns the size of the text of a `Text` widget when its height is not restricted.
+    ///
+    /// If `width` is specified, the text is wrapped at that width. Otherwise, its width
+    /// is not restricted either. The size depends on the style of the widget,
+    /// so the styles should be up to date (see `update_styles`).
+    ///
+    /// Returns an error if there is no such widget, if it's not a `Text`,
+    /// or if no fonts are loaded (see `AppBuilder`).
+    pub fn unrestricted_text_size(
+        &mut self,
+        id: WidgetId,
+        width: Option<PhysicalPixels>,
+    ) -> anyhow::Result<Size> {
+        let node = self
+            .nodes
+            .get_mut(&id)
+            .with_context(|| format!("widget {id} not found"))?;
+        let text = node
+            .widget
+            .downcast_mut::<Text>()
+            .with_context(|| format!("widget {id} is not a Text"))?;
+        text.unrestricted_text_size(self.system.font_system_mut(), width)
     }
 
     pub fn parent(&self, id: WidgetId) -> anyhow::Result<Option<WidgetId>> {

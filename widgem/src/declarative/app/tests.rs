@@ -3,7 +3,10 @@ use {
     crate::declarative::{
         input::{Action, KeyCode, MouseButton},
         style::{ImageStyle, InheritedStyle, LayoutStyle, ResourceOrigin, TextStyle},
-        test_widgets::{Broken, Clicker, IdLog, Label, Panel, Proxy, log_events, log_renders},
+        test_widgets::{
+            Broken, Clicker, IdLog, Label, Panel, Proxy, log_events, log_renders, test_app,
+            test_app_builder, test_font_path,
+        },
         tree::WidgetId,
         widgets::{Button, Image, Layout, Text, WidgetVec, Window},
     },
@@ -24,7 +27,7 @@ fn new_expands_root() {
             .unwrap()
             .arc(),
     );
-    let app = App::new(root).unwrap();
+    let app = test_app(root).unwrap();
     let tree = app.tree();
     assert_eq!(tree.len(), 5);
     let path = "/@.content.label@".parse().unwrap();
@@ -36,7 +39,7 @@ fn new_expands_root() {
 
 #[test]
 fn new_with_atomic_root() {
-    let app = App::new(Text::new("only")).unwrap();
+    let app = test_app(Text::new("only")).unwrap();
     assert_eq!(
         app.tree().dump(),
         "/ Text { text: \"only\", mouse_events: [], style: Style, common: WidgetCommon }\n"
@@ -46,7 +49,7 @@ fn new_with_atomic_root() {
 #[test]
 fn new_tolerates_render_error() {
     // The root renders fine; the widget it renders fails and gets no successor.
-    let app = App::new(Proxy::new(Broken::new().arc())).unwrap();
+    let app = test_app(Proxy::new(Broken::new().arc())).unwrap();
     assert_eq!(app.tree().len(), 2);
 }
 
@@ -92,7 +95,7 @@ struct PanelApp {
 }
 
 fn panel_app() -> PanelApp {
-    let mut app = App::new(Panel::new()).unwrap();
+    let mut app = test_app(Panel::new()).unwrap();
     assert_eq!(app.tree().len(), 6);
     PanelApp {
         panel: app.tree().root(),
@@ -105,7 +108,7 @@ fn panel_app() -> PanelApp {
 
 #[test]
 fn mouse_input_calls_handler_and_rerenders() {
-    let mut app = App::new(Clicker::new(10)).unwrap();
+    let mut app = test_app(Clicker::new(10)).unwrap();
     assert_eq!(text(&app, "/@.text"), r#"clicks=0 typed="""#);
     click(&mut app, "/@");
     assert_eq!(text(&app, "/@.text"), r#"clicks=1 typed="""#);
@@ -120,7 +123,7 @@ fn mouse_input_calls_handler_and_rerenders() {
 
 #[test]
 fn keyboard_input_calls_handler_and_rerenders() {
-    let mut app = App::new(Clicker::new(10)).unwrap();
+    let mut app = test_app(Clicker::new(10)).unwrap();
     press(&mut app, "/@", KeyCode::Char('h'));
     press(&mut app, "/@", KeyCode::Char('i'));
     press(&mut app, "/@", KeyCode::Space);
@@ -131,7 +134,7 @@ fn keyboard_input_calls_handler_and_rerenders() {
 
 #[test]
 fn input_keeps_persistent_widgets() {
-    let mut app = App::new(Clicker::new(10)).unwrap();
+    let mut app = test_app(Clicker::new(10)).unwrap();
     let ids = |app: &App| ["/", "/@", "/@.text"].map(|at| app.tree().find(&path(at)).unwrap());
     let before = ids(&app);
     click(&mut app, "/@");
@@ -141,7 +144,7 @@ fn input_keeps_persistent_widgets() {
 
 #[test]
 fn handler_is_not_called_after_it_is_no_longer_registered() {
-    let mut app = App::new(Clicker::new(2)).unwrap();
+    let mut app = test_app(Clicker::new(2)).unwrap();
     let events = log_events(app.tree_mut());
     click(&mut app, "/@");
     click(&mut app, "/@");
@@ -270,7 +273,7 @@ fn process_events_without_events_does_nothing() {
 #[traced_test]
 #[test]
 fn failed_handler_is_logged_and_widget_is_rerendered() {
-    let mut app = App::new(Clicker::new(10)).unwrap();
+    let mut app = test_app(Clicker::new(10)).unwrap();
     let root = app.tree().root();
     let renders = log_renders(app.tree_mut());
     press(&mut app, "/@", KeyCode::Enter);
@@ -283,7 +286,7 @@ fn failed_handler_is_logged_and_widget_is_rerendered() {
 
 #[test]
 fn input_at_unknown_path_is_an_error() {
-    let mut app = App::new(Clicker::new(10)).unwrap();
+    let mut app = test_app(Clicker::new(10)).unwrap();
     let error = app
         .mouse_input(&path("/@.missing"), mouse_down())
         .unwrap_err();
@@ -298,7 +301,7 @@ fn input_on_widget_without_events_is_an_error() {
     let widget_vec = WidgetVec::new()
         .with_child("a", Text::new("a").arc())
         .unwrap();
-    let mut app = App::new(Proxy::new(widget_vec.arc())).unwrap();
+    let mut app = test_app(Proxy::new(widget_vec.arc())).unwrap();
     let key = KeyboardInput::new(KeyCode::Space, Action::Down);
 
     // A `WidgetVec` has no events.
@@ -329,19 +332,19 @@ fn text_width(app: &App) -> Option<f32> {
 
 #[test]
 fn new_uses_built_in_theme() {
-    let app = App::new(Button::new("ok")).unwrap();
+    let app = test_app(Button::new("ok")).unwrap();
     let rules = app.tree().system().style_sheets().rules().len();
     assert!(rules > 10);
     let layout = app.tree().style_at::<LayoutStyle>(&"/@".parse().unwrap());
     assert_eq!(layout.unwrap().border.width.to_f32(), 1.0);
 
-    let default = App::builder(Button::new("ok")).build().unwrap();
+    let default = test_app_builder(Button::new("ok")).build().unwrap();
     assert_eq!(default.tree().system().style_sheets().rules().len(), rules);
 }
 
 #[test]
 fn builder_without_theme() {
-    let app = App::builder(Button::new("ok"))
+    let app = test_app_builder(Button::new("ok"))
         .with_theme(Theme::empty())
         .build()
         .unwrap();
@@ -360,7 +363,7 @@ fn builder_style_sheets_take_priority_in_order_of_addition() {
     let theme = Theme::empty()
         .with_style_sheet(Arc::new(StyleSheet::parse("Text { width: 1px }").unwrap()));
     let build = |sheets: &[&str]| {
-        let mut builder = App::builder(Text::new("a")).with_theme(theme.clone());
+        let mut builder = test_app_builder(Text::new("a")).with_theme(theme.clone());
         for css in sheets {
             builder = builder.with_css(css).unwrap();
         }
@@ -378,7 +381,7 @@ fn builder_style_sheets_take_priority_in_order_of_addition() {
 
 #[test]
 fn css_added_later_takes_priority_over_builder_style_sheets() {
-    let mut app = App::builder(Text::new("a"))
+    let mut app = test_app_builder(Text::new("a"))
         .with_css("Text { width: 2px }")
         .unwrap()
         .build()
@@ -394,7 +397,7 @@ fn css_added_later_takes_priority_over_builder_style_sheets() {
 
 #[test]
 fn builder_rejects_invalid_css() {
-    let err = App::builder(Text::new("a"))
+    let err = test_app_builder(Text::new("a"))
         .with_css("Text > { width: 1px }")
         .unwrap_err();
     assert!(err.to_string().contains("invalid CSS"), "{err}");
@@ -405,7 +408,7 @@ fn builder_style_sheet_keeps_its_origin() {
     let sheet = StyleSheet::parse("Image { content: url('a.svg') }")
         .unwrap()
         .with_origin(ResourceOrigin::bundle([("a.svg", &b"<svg/>"[..])]));
-    let app = App::builder(Image::new("b.svg"))
+    let app = test_app_builder(Image::new("b.svg"))
         .with_theme(Theme::empty())
         .with_style_sheet(Arc::new(sheet))
         .build()
@@ -414,4 +417,67 @@ fn builder_style_sheet_keeps_its_origin() {
     let content = style.unwrap().content.as_ref().unwrap();
     assert_eq!(content.path(), "a.svg");
     assert_eq!(&*content.load().unwrap(), b"<svg/>");
+}
+
+/// Font families available to the application.
+fn font_families(app: &mut App) -> Vec<String> {
+    let font_system = app.tree_mut().system_mut().font_system_mut();
+    let mut families: Vec<String> = font_system
+        .db()
+        .faces()
+        .flat_map(|face| face.families.iter().map(|(name, _)| name.clone()))
+        .collect();
+    families.sort();
+    families.dedup();
+    families
+}
+
+#[test]
+fn builder_without_fonts() {
+    let mut app = App::builder(Text::new("a"))
+        .with_system_fonts(false)
+        .build()
+        .unwrap();
+    assert_eq!(font_families(&mut app), Vec::<String>::new());
+}
+
+#[test]
+fn builder_loads_custom_font_and_makes_it_default() {
+    let mut app = App::builder(Text::new("a"))
+        .with_system_fonts(false)
+        .with_font(test_font_path())
+        .build()
+        .unwrap();
+    assert_eq!(font_families(&mut app), ["Noto Sans"]);
+    let font_system = app.tree_mut().system_mut().font_system_mut();
+    assert_eq!(
+        font_system
+            .db()
+            .family_name(&cosmic_text::fontdb::Family::SansSerif),
+        "Noto Sans"
+    );
+}
+
+#[test]
+#[traced_test]
+fn builder_skips_missing_font_file() {
+    let mut app = App::builder(Text::new("a"))
+        .with_system_fonts(false)
+        .with_font("/nonexistent/font.ttf")
+        .with_font(test_font_path())
+        .build()
+        .unwrap();
+    assert_eq!(font_families(&mut app), ["Noto Sans"]);
+    assert!(logs_contain(
+        "failed to load font from \"/nonexistent/font.ttf\""
+    ));
+}
+
+#[test]
+fn builder_keeps_custom_font_with_system_fonts() {
+    let mut app = App::builder(Text::new("a"))
+        .with_font(test_font_path())
+        .build()
+        .unwrap();
+    assert!(font_families(&mut app).contains(&"Noto Sans".to_string()));
 }

@@ -2,12 +2,14 @@
 
 use {
     crate::declarative::{
+        app::{App, AppBuilder},
         event::{Event, EventEmitter, event_queue},
         input::{
             Action, KeyCode, KeyboardInput, MouseInput, WidgetWithKeyEvents, WidgetWithMouseEvents,
         },
         property::Property,
         render_context::RenderContext,
+        style::StyleChange,
         tree::{LifecycleAction, Tree, WidgetId},
         widget::{
             Render, TypeMismatch, UpdateFlags, Widget, WidgetArc, WidgetBox, WidgetCommon,
@@ -18,6 +20,7 @@ use {
     anyhow::bail,
     std::{
         mem,
+        path::PathBuf,
         sync::{Arc, Mutex},
     },
 };
@@ -37,7 +40,7 @@ impl IdLog {
     }
 }
 
-/// List of `Widget::added` and `Widget::removed` calls reported by `Tracked` widgets.
+/// List of calls reported by `Tracked` and `StyleTracked` widgets.
 /// Clones share the list.
 #[derive(Debug, Clone, Default)]
 pub struct LifecycleLog(Arc<Mutex<Vec<String>>>);
@@ -102,6 +105,23 @@ pub fn log_lifecycle(tree: &mut Tree) -> ActionLog {
 pub fn render_standalone(widget: &dyn Widget) -> anyhow::Result<WidgetArc> {
     let (sender, _receiver) = event_queue(1);
     widget.render(&mut RenderContext::new(WidgetId::for_tests(0), &sender))
+}
+
+/// Starts creating an application that doesn't load the fonts installed in the OS:
+/// loading them is slow and makes the result depend on the environment.
+pub fn test_app_builder(root: impl Widget) -> AppBuilder {
+    App::builder(root).with_system_fonts(false)
+}
+
+/// Creates an application with the built-in theme that doesn't load
+/// the fonts installed in the OS.
+pub fn test_app(root: impl Widget) -> anyhow::Result<App> {
+    test_app_builder(root).build()
+}
+
+/// A font file for the tests that measure texts.
+pub fn test_font_path() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../tester/assets/fonts/NotoSans-Regular.ttf")
 }
 
 /// Creates a tree whose event queue is not processed.
@@ -465,6 +485,79 @@ impl Widget for Tracked {
         self.log.push(format!("removed {}", self.name));
         if self.fail {
             bail!("cannot remove {:?}", self.name);
+        }
+        Ok(())
+    }
+
+    fn clone_box(&self) -> WidgetBox {
+        self.clone().boxed()
+    }
+
+    fn common(&self) -> &WidgetCommon {
+        &self.common
+    }
+
+    fn common_mut(&mut self) -> &mut WidgetCommon {
+        &mut self.common
+    }
+}
+
+/// Reports calls of its `style_changed` to `log` as `style <name> <font size>`.
+///
+/// Renders a `Text` showing `name`. `style_changed` fails after reporting the call
+/// if `fail` is set.
+#[derive(Debug, Clone)]
+pub struct StyleTracked {
+    pub name: String,
+    pub log: LifecycleLog,
+    pub fail: bool,
+    pub common: WidgetCommon,
+}
+
+impl StyleTracked {
+    pub fn new(name: impl Into<String>, log: &LifecycleLog) -> Self {
+        Self {
+            name: name.into(),
+            log: log.clone(),
+            fail: false,
+            common: WidgetCommon::default(),
+        }
+    }
+
+    /// Makes `style_changed` fail.
+    pub fn failing(mut self) -> Self {
+        self.fail = true;
+        self
+    }
+}
+
+impl Render for StyleTracked {
+    fn render(&self, _ctx: &mut RenderContext<'_>) -> anyhow::Result<WidgetArc> {
+        Ok(Text::new(&self.name).arc())
+    }
+}
+
+impl Widget for StyleTracked {
+    fn update(&mut self, new: &dyn Widget) -> Result<UpdateFlags, TypeMismatch> {
+        let Self {
+            name,
+            log,
+            fail,
+            common,
+        } = new.downcast_ref::<Self>().ok_or(TypeMismatch)?;
+        let mut flags = UpdateFlags::default();
+        flags |= update_field(&mut self.name, name);
+        self.log = log.clone();
+        self.fail = *fail;
+        flags |= self.common.update(common);
+        Ok(flags)
+    }
+
+    fn style_changed(&mut self, event: Event<'_, StyleChange<'_>>) -> anyhow::Result<()> {
+        let font_size = event.data().inherited().font_size.to_f32();
+        self.log.push(format!("style {} {font_size}", self.name));
+        if self.fail {
+            bail!("cannot style {:?}", self.name);
         }
         Ok(())
     }

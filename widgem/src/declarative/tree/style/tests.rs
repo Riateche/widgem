@@ -12,7 +12,10 @@ use {
             WidgetWithItemStyle, WidgetWithLayoutStyle, WidgetWithStyle, WindowStyle,
             values::{Background, BorderStyle, EmSuffix},
         },
-        test_widgets::{IdLog, Proxy, log_styles, new_tree},
+        test_widgets::{
+            IdLog, LifecycleLog, Proxy, StyleTracked, log_styles, new_tree, test_app,
+            test_app_builder,
+        },
         widget::{
             Render, TypeMismatch, UpdateFlags, Widget, WidgetArc, WidgetBox, WidgetCommon,
             WidgetFlags,
@@ -65,7 +68,7 @@ fn add_css(app: &mut App, css: &str) {
 
 /// Creates an application with the example widgets and a stylesheet.
 fn my_app(css: &str) -> App {
-    let mut app = App::builder(MyApp::new())
+    let mut app = test_app_builder(MyApp::new())
         .with_theme(Theme::empty())
         .build()
         .unwrap();
@@ -76,7 +79,7 @@ fn my_app(css: &str) -> App {
 /// Creates an application whose root widget (a `Proxy`) renders `content`.
 /// `content` is at `/@`.
 fn app(content: impl Widget, css: &str) -> App {
-    let mut app = App::builder(Proxy::new(content.arc()))
+    let mut app = test_app_builder(Proxy::new(content.arc()))
         .with_theme(Theme::empty())
         .build()
         .unwrap();
@@ -255,7 +258,7 @@ fn each_atomic_widget_has_style_of_its_type() {
 
 #[test]
 fn stylesheet_applies_after_update() {
-    let mut app = App::new(Proxy::new(Text::new("a").arc())).unwrap();
+    let mut app = test_app(Proxy::new(Text::new("a").arc())).unwrap();
     let sheet = Arc::new(StyleSheet::parse("Text { width: 5px }").unwrap());
     app.tree_mut().add_style_sheet(sheet);
     assert_eq!(width(&app, "/@"), None);
@@ -726,7 +729,7 @@ fn disabled_widget_vec_disables_children() {
 
 #[test]
 fn root_widget_vec_has_default_style() {
-    let app = App::builder(widget_vec(vec![("a", Text::new("a").arc())]))
+    let app = test_app_builder(widget_vec(vec![("a", Text::new("a").arc())]))
         .with_theme(Theme::empty())
         .build()
         .unwrap();
@@ -1456,4 +1459,76 @@ fn unchanged_sibling_keeps_its_style_when_another_one_changes() {
     assert_eq!(restyled(&app, &log), ["/@.a"]);
     assert_eq!(width(&app, "/@.a"), Some(1.0));
     assert!(ptr::eq(before, text_style(&app, "/@.b")));
+}
+
+#[test]
+fn widget_is_notified_when_its_style_changes() {
+    let log = LifecycleLog::default();
+    let mut tree = new_tree(StyleTracked::new("a", &log).boxed());
+    let root = tree.root();
+    tree.expand(root).unwrap();
+    assert_eq!(log.take(), Vec::<String>::new());
+
+    // First calculation.
+    tree.update_styles();
+    assert_eq!(log.take(), ["style a 13"]);
+
+    // Nothing to calculate.
+    tree.update_styles();
+    assert_eq!(log.take(), Vec::<String>::new());
+
+    // The style is calculated again with the same result.
+    let styles = log_styles(&mut tree);
+    tree.system_mut()
+        .add_css("Image { font-size: 30px }")
+        .unwrap();
+    tree.update_styles();
+    assert!(styles.take().contains(&root));
+    assert_eq!(log.take(), Vec::<String>::new());
+
+    tree.system_mut()
+        .add_css("StyleTracked { font-size: 20px }")
+        .unwrap();
+    tree.update_styles();
+    assert_eq!(log.take(), ["style a 20"]);
+}
+
+#[test]
+fn widget_is_notified_when_inherited_value_changes() {
+    let log = LifecycleLog::default();
+    let content = layout(vec![
+        ("a", StyleTracked::new("a", &log).arc()),
+        ("b", StyleTracked::new("b", &log).arc()),
+    ]);
+    let mut app = app(content, "");
+    // The order of siblings is not specified.
+    let take_sorted = || {
+        let mut calls = log.take();
+        calls.sort();
+        calls
+    };
+    assert_eq!(take_sorted(), ["style a 13", "style b 13"]);
+
+    add_css(&mut app, "Layout { font-size: 20px }");
+    assert_eq!(take_sorted(), ["style a 20", "style b 20"]);
+
+    // A change of the computed style of another widget is not reported.
+    add_css(&mut app, "Layout { padding: 1px }");
+    assert_eq!(log.take(), Vec::<String>::new());
+}
+
+#[test]
+#[traced_test]
+fn failed_style_changed_is_logged() {
+    let log = LifecycleLog::default();
+    let mut tree = new_tree(StyleTracked::new("a", &log).failing().boxed());
+    let root = tree.root();
+    tree.expand(root).unwrap();
+    tree.update_styles();
+    assert_eq!(log.take(), ["style a 13"]);
+    assert!(logs_contain(
+        "`style_changed` handler failed: cannot style \"a\""
+    ));
+    // The style is stored anyway.
+    assert!(tree.inherited_style(root).is_ok());
 }

@@ -2,6 +2,7 @@
 
 use {
     crate::declarative::style::sheet::{StyleSheet, StyleSheets},
+    cosmic_text::{FontSystem, SwashCache, fontdb},
     std::{mem, sync::Arc},
 };
 
@@ -11,16 +12,59 @@ mod tests;
 /// Global state of an application.
 ///
 /// It is owned by the `Tree`. An event handler gets access to it through `Event::system`.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct System {
     style_sheets: StyleSheets,
     /// Whether the stylesheets have changed since the styles were calculated.
     style_sheets_changed: bool,
+    font_system: FontSystem,
+    swash_cache: SwashCache,
 }
 
+impl Default for System {
+    fn default() -> Self {
+        Self {
+            style_sheets: StyleSheets::default(),
+            style_sheets_changed: false,
+            font_system: FontSystem::new_with_locale_and_db(
+                DEFAULT_LOCALE.into(),
+                fontdb::Database::new(),
+            ),
+            swash_cache: SwashCache::new(),
+        }
+    }
+}
+
+/// Locale of the font system that is used when the locale of the OS is not known.
+pub(crate) const DEFAULT_LOCALE: &str = "en-US";
+
 impl System {
+    /// Creates a state without stylesheets and without fonts.
+    ///
+    /// `AppBuilder::build` loads the fonts. A state that is created in another way
+    /// has no fonts until `set_font_system` is called, and texts cannot be measured
+    /// without fonts.
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Fonts of the application and the state needed to shape a text.
+    pub fn font_system_mut(&mut self) -> &mut FontSystem {
+        &mut self.font_system
+    }
+
+    /// Fonts of the application and the cache of glyph images.
+    pub fn font_system_and_swash_cache_mut(&mut self) -> (&mut FontSystem, &mut SwashCache) {
+        (&mut self.font_system, &mut self.swash_cache)
+    }
+
+    /// Replaces the fonts of the application. The cache of glyph images is cleared.
+    ///
+    /// Texts that are already shaped are not updated, so this should be done
+    /// before the widgets are measured or drawn.
+    pub fn set_font_system(&mut self, font_system: FontSystem) {
+        self.font_system = font_system;
+        self.swash_cache = SwashCache::new();
     }
 
     /// Parses a stylesheet and adds it to the application. It takes priority over

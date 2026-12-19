@@ -5,7 +5,7 @@ use {
         event::event_queue,
         input::{MouseButton, MouseInput},
         key::{Key, KeyPath},
-        test_widgets::{log_events, log_renders, render_standalone},
+        test_widgets::{log_events, log_renders, render_standalone, test_app},
         tree::WidgetId,
         widget::{TypeMismatch, UpdateFlags, WidgetBox, WidgetCommon, WidgetFlags, update_field},
     },
@@ -265,7 +265,7 @@ fn renders_layout_with_text_and_cursor() {
 
 #[test]
 fn tree_shape() {
-    let app = App::new(Host::controlled("abc")).unwrap();
+    let app = test_app(Host::controlled("abc")).unwrap();
     let paths: Vec<_> = app
         .tree()
         .dump()
@@ -289,7 +289,7 @@ fn tree_shape() {
 
 #[test]
 fn typing_updates_unspecified_value() {
-    let mut app = App::new(Host::default()).unwrap();
+    let mut app = test_app(Host::default()).unwrap();
     type_text(&mut app, "ab");
     press(&mut app, KeyCode::Space);
     type_text(&mut app, "c");
@@ -300,7 +300,7 @@ fn typing_updates_unspecified_value() {
 
 #[test]
 fn backspace_removes_last_character() {
-    let mut app = App::new(Host::default()).unwrap();
+    let mut app = test_app(Host::default()).unwrap();
     type_text(&mut app, "aé");
     press(&mut app, KeyCode::Backspace);
     assert_eq!(value(&app), "a");
@@ -312,7 +312,7 @@ fn backspace_removes_last_character() {
 
 #[test]
 fn input_that_does_not_change_value_emits_nothing() {
-    let mut app = App::new(Host::default()).unwrap();
+    let mut app = test_app(Host::default()).unwrap();
     let input = id(&app, "/@");
     let events = log_events(app.tree_mut());
     press(&mut app, KeyCode::Backspace);
@@ -327,7 +327,7 @@ fn input_that_does_not_change_value_emits_nothing() {
 
 #[test]
 fn mouse_input_is_ignored() {
-    let mut app = App::new(Host::default()).unwrap();
+    let mut app = test_app(Host::default()).unwrap();
     let events = log_events(app.tree_mut());
     let click = MouseInput::new(MouseButton::Left, Action::Down);
     app.mouse_input(&path("/@@"), click).unwrap();
@@ -336,7 +336,7 @@ fn mouse_input_is_ignored() {
 
 #[test]
 fn unspecified_value_survives_render_of_parent() {
-    let mut app = App::new(Host::default()).unwrap();
+    let mut app = test_app(Host::default()).unwrap();
     type_text(&mut app, "ab");
     let root = app.tree().root();
     app.tree_mut().expand(root).unwrap();
@@ -346,7 +346,7 @@ fn unspecified_value_survives_render_of_parent() {
 
 #[test]
 fn typing_without_handler_updates_unspecified_value() {
-    let mut app = App::new(TextInput::new()).unwrap();
+    let mut app = test_app(TextInput::new()).unwrap();
     let key = KeyboardInput::new(KeyCode::Char('a'), Action::Down);
     app.keyboard_input(&path("/@"), key).unwrap();
     let input = app.tree().widget_at::<TextInput>(&path("/")).unwrap();
@@ -359,7 +359,7 @@ fn typing_without_handler_updates_unspecified_value() {
 
 #[test]
 fn specified_value_follows_handler() {
-    let mut app = App::new(Host::controlled("ab")).unwrap();
+    let mut app = test_app(Host::controlled("ab")).unwrap();
     let (host_id, input) = (id(&app, "/"), id(&app, "/@"));
     let events = log_events(app.tree_mut());
     let renders = log_renders(app.tree_mut());
@@ -380,7 +380,7 @@ fn specified_value_follows_handler() {
 
 #[test]
 fn specified_value_stays_if_handler_does_not_change_it() {
-    let mut app = App::new(Host::controlled("ab")).unwrap();
+    let mut app = test_app(Host::controlled("ab")).unwrap();
     host_mut(&mut app).read_only = true;
     type_text(&mut app, "cd");
     press(&mut app, KeyCode::Backspace);
@@ -392,7 +392,7 @@ fn specified_value_stays_if_handler_does_not_change_it() {
 
 #[test]
 fn value_specified_by_parent_replaces_typed_value() {
-    let mut app = App::new(Host::default()).unwrap();
+    let mut app = test_app(Host::default()).unwrap();
     type_text(&mut app, "typed");
     let root = app.tree().root();
     let host = host_mut(&mut app);

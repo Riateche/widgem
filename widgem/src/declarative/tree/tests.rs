@@ -2,7 +2,7 @@ use {
     super::*,
     crate::declarative::{
         event::event_queue,
-        test_widgets::{Label, LifecycleLog, Tracked, log_events, log_lifecycle, new_tree},
+        test_widgets::{Label, LifecycleLog, Proxy, Tracked, log_events, log_lifecycle, new_tree},
         widgets::{Direction, Image, Layout, Text, Window},
     },
 };
@@ -791,4 +791,32 @@ fn rejected_child_is_not_notified() {
     assert_eq!(log.take(), [] as [&str; 0]);
     drop(tree);
     assert_eq!(log.take(), [] as [&str; 0]);
+}
+
+#[test]
+fn unrestricted_text_size_requires_text_widget() {
+    let mut tree = new_tree(Proxy::new(Text::new("a").arc()).boxed());
+    let root = tree.root();
+    tree.expand(root).unwrap();
+    assert_eq!(
+        tree.unrestricted_text_size(root, None)
+            .unwrap_err()
+            .to_string(),
+        format!("widget {root} is not a Text")
+    );
+    let missing = WidgetId::for_tests(100);
+    assert_eq!(
+        tree.unrestricted_text_size(missing, None)
+            .unwrap_err()
+            .to_string(),
+        format!("widget {missing} not found")
+    );
+    // The tree has no fonts.
+    let text = tree.find(&"/@".parse().unwrap()).unwrap();
+    assert_eq!(
+        tree.unrestricted_text_size(text, None)
+            .unwrap_err()
+            .to_string(),
+        "no fonts are loaded"
+    );
 }

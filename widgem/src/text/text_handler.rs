@@ -25,7 +25,7 @@ use {
             action::Action,
             edit::Edit,
             editor::{Editor, EditorDrawStyle},
-            text_without_preedit,
+            text_without_preedit, unrestricted_text_size,
         },
         timer::TimerId,
         types::{PhysicalPixels, Point, PpxSuffix, Rect, Size},
@@ -33,10 +33,7 @@ use {
     },
     accesskit::{NodeId, Role, TextDirection, TextPosition, TextSelection},
     anyhow::{Context as _, Result, bail},
-    cosmic_text::{
-        Affinity, Attrs, AttrsList, BorrowedWithFontSystem, Buffer, Cursor, Motion, Selection,
-        Shaping, Wrap,
-    },
+    cosmic_text::{Affinity, Attrs, AttrsList, Buffer, Cursor, Motion, Selection, Shaping, Wrap},
     line_straddler::{GlyphStyle, LineGenerator, LineType},
     range_ext::intersect::Intersect,
     std::{
@@ -1397,37 +1394,6 @@ impl Drop for TextHandler {
             }
         }
     }
-}
-
-const MEASURE_MAX_SIZE: f32 = 10_000.;
-
-fn unrestricted_text_size(
-    buffer: &mut BorrowedWithFontSystem<'_, Buffer>,
-    width: Option<f32>,
-) -> Size {
-    let old_size = buffer.size();
-    buffer.set_size(
-        Some(width.unwrap_or(MEASURE_MAX_SIZE)),
-        Some(MEASURE_MAX_SIZE),
-    );
-    buffer.set_scroll(cosmic_text::Scroll::default());
-    buffer.shape_until_scroll(false);
-    let mut width = 0.ppx();
-    let mut height = 0.ppx();
-    for layout_run in buffer.layout_runs() {
-        width = max(
-            width,
-            PhysicalPixels::from_i32(layout_run.line_w.ceil() as i32),
-        );
-        height = max(
-            height,
-            PhysicalPixels::from_i32((layout_run.line_top + layout_run.line_height).ceil() as i32),
-        );
-    }
-    buffer.set_scroll(cosmic_text::Scroll::default());
-    buffer.set_size(old_size.0, old_size.1);
-
-    Size::new(width, height)
 }
 
 fn convert_color(color: Color) -> cosmic_text::Color {

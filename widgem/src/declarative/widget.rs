@@ -6,7 +6,7 @@ use {
         event::Event,
         input::{WidgetWithKeyEvents, WidgetWithMouseEvents},
         render_context::RenderContext,
-        style::{PseudoClasses, StyleComputer, WidgetWithStyle},
+        style::{PseudoClasses, StyleChange, StyleComputer, WidgetWithStyle},
     },
     bitflags::bitflags,
     std::{
@@ -196,6 +196,17 @@ pub trait Widget: Render + Any + Debug + Send + Sync {
     ///
     /// If an error is returned, it is logged as a warning.
     fn removed(&mut self, _event: Event<'_, ()>) -> anyhow::Result<()> {
+        Ok(())
+    }
+
+    /// Called when the style of this persistent widget is calculated for the first time
+    /// and each time it becomes different afterwards. The event contains the new style.
+    ///
+    /// It is not called when the style is calculated again with the same result,
+    /// and it is never called for rendered values.
+    ///
+    /// If an error is returned, it is logged as a warning.
+    fn style_changed(&mut self, _event: Event<'_, StyleChange<'_>>) -> anyhow::Result<()> {
         Ok(())
     }
 

@@ -39,8 +39,8 @@ pub mod values;
 
 pub use {
     computed::{
-        ComputedStyle, ImageStyle, InheritedStyle, LayoutStyle, StyleComputer, StyleInput,
-        TextStyle, WindowStyle,
+        ComputedStyle, ImageStyle, InheritedStyle, LayoutStyle, StyleChange, StyleComputer,
+        StyleInput, TextStyle, WindowStyle,
     },
     properties::{
         GridRange, Style, WidgetWithBackground, WidgetWithItemStyle, WidgetWithLayoutStyle,

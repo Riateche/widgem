@@ -5,7 +5,7 @@ use {
         input::{Action, KeyCode, KeyboardInput, MouseButton, MouseInput},
         key::KeyPath,
         style::{InheritedStyle, LayoutStyle, TextStyle, WindowStyle, values::Background},
-        test_widgets::{log_events, log_renders},
+        test_widgets::{log_events, log_renders, test_app, test_app_builder},
         tree::WidgetId,
     },
     crate::types::LpxSuffix,
@@ -21,7 +21,7 @@ const GREETING: &str = "/@.form@.greeting";
 const STATUS: &str = "/@.form@.status";
 
 fn new_app() -> App {
-    App::new(MyApp::new()).unwrap()
+    test_app(MyApp::new()).unwrap()
 }
 
 fn path(path: &str) -> KeyPath {
@@ -318,7 +318,7 @@ fn window_background(app: &App) -> Option<Background> {
 
 #[test]
 fn styles_come_from_theme_added_css_and_handlers() {
-    let mut app = App::builder(MyApp::new())
+    let mut app = test_app_builder(MyApp::new())
         .with_css(
             "MyForm > Layout { padding: 5px }
              Text { color: #0000ff }
