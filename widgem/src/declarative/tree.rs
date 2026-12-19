@@ -184,7 +184,7 @@ pub struct Tree {
     root: WidgetId,
     next_id: u64,
     /// Receives handler calls for events emitted by the widgets of this tree.
-    event_queue: EventQueueSender,
+    event_sender: EventQueueSender,
     /// Global state of the application, including the stylesheets.
     system: System,
     /// Widgets whose styles may be out of date.
@@ -227,13 +227,13 @@ impl fmt::Debug for Hooks {
 
 impl Tree {
     /// Creates a tree containing only the root widget.
-    pub fn new(root: WidgetBox, event_queue: EventQueueSender) -> Self {
+    pub fn new(root: WidgetBox, event_sender: EventQueueSender) -> Self {
         let root_id = WidgetId(0);
         let mut tree = Self {
             nodes: HashMap::new(),
             root: root_id,
             next_id: 1,
-            event_queue,
+            event_sender,
             system: System::new(),
             restyle_queue: RestyleQueue::default(),
             hooks: Hooks::default(),

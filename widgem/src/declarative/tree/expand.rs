@@ -67,7 +67,7 @@ impl Tree {
         start: WidgetId,
         mut on_expand: impl FnMut(WidgetId),
     ) -> anyhow::Result<()> {
-        let queue = self.event_queue.clone();
+        let queue = self.event_sender.clone();
         let mut pending = vec![start];
         while let Some(id) = pending.pop() {
             let Some(node) = self.nodes.get_mut(&id) else {
