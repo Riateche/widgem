@@ -69,11 +69,18 @@ struct ExtensionTrait {
     cast_method: &'static str,
 }
 
-const EXTENSION_TRAITS: &[ExtensionTrait] = &[ExtensionTrait {
-    module: "layout",
-    trait_name: "WidgetWithSizeHint",
-    cast_method: "as_widget_with_size_hint",
-}];
+const EXTENSION_TRAITS: &[ExtensionTrait] = &[
+    ExtensionTrait {
+        module: "layout",
+        trait_name: "WidgetWithSizeHint",
+        cast_method: "as_widget_with_size_hint",
+    },
+    ExtensionTrait {
+        module: "draw",
+        trait_name: "WidgetWithDraw",
+        cast_method: "as_widget_with_draw",
+    },
+];
 
 /// Type of the state required for the `Widget` trait. Every widget must have a field
 /// of this type.

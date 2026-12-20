@@ -3,6 +3,7 @@
 #[cfg(test)]
 mod tests;
 
+mod draw;
 mod expand;
 mod layout;
 mod style;

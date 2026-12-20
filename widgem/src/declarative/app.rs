@@ -251,6 +251,16 @@ impl App {
         Ok(())
     }
 
+    /// Draws a `Window` and the widgets in it into `pixmap` (see `Tree::draw_window`).
+    /// The styles and the layout should be up to date.
+    pub fn draw_window(
+        &mut self,
+        id: WidgetId,
+        pixmap: &mut tiny_skia::Pixmap,
+    ) -> anyhow::Result<()> {
+        self.tree.draw_window(&mut self.system, id, pixmap)
+    }
+
     /// Sets the scale of a `Window` (see `Window::scale`) and updates the styles
     /// and the layout. Nothing is changed if the scale of all windows is set
     /// with `AppBuilder::with_scale`.
@@ -291,6 +301,20 @@ impl App {
             self.window(*window)
                 .is_ok_and(|window| window.winit_id() == Some(id))
         })
+    }
+
+    /// Returns the OS window of a `Window`, if it exists.
+    pub(crate) fn native_window(&self, id: WidgetId) -> Option<Arc<winit::window::Window>> {
+        self.window(id).ok()?.native_window()
+    }
+
+    /// Requests all OS windows to be drawn again.
+    pub(crate) fn request_redraw(&self) {
+        for id in self.tree.windows() {
+            if let Ok(window) = self.window(id) {
+                window.request_redraw();
+            }
+        }
     }
 
     /// Returns the status that the application should quit with, or `None`

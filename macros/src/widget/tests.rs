@@ -908,6 +908,32 @@ fn extensions_attribute() {
     // The trait itself is implemented by hand.
     assert!(!code.contains("fn size_hint"), "{code}");
     assert!(!code.contains("WidgetWithSizeHint for"), "{code}");
+    assert!(!code.contains("as_widget_with_draw"), "{code}");
+}
+
+#[test]
+fn extensions_attribute_with_many_traits() {
+    let code = text(
+        expand(quote! {
+            #[extensions(WidgetWithSizeHint, WidgetWithDraw)]
+            struct Sample {
+                common: WidgetCommon,
+            }
+        })
+        .unwrap(),
+    );
+    assert!(code.contains("fn as_widget_with_size_hint"), "{code}");
+    assert!(
+        code.contains(
+            "fn as_widget_with_draw ( & mut self ) -> :: core :: option :: Option < \
+             & mut dyn :: widgem :: declarative :: draw :: WidgetWithDraw > { \
+             :: core :: option :: Option :: Some ( self ) }"
+        ),
+        "{code}"
+    );
+    // The trait itself is implemented by hand.
+    assert!(!code.contains("fn draw"), "{code}");
+    assert!(!code.contains("WidgetWithDraw for"), "{code}");
 }
 
 #[test]
@@ -922,6 +948,7 @@ fn extensions_are_not_generated_by_default() {
         .unwrap(),
     );
     assert!(!code.contains("as_widget_with_size_hint"), "{code}");
+    assert!(!code.contains("as_widget_with_draw"), "{code}");
 }
 
 #[test]
@@ -953,7 +980,8 @@ fn extensions_attribute_errors() {
                 common: WidgetCommon,
             }
         }),
-        "unknown extension `WidgetWithStyle` (supported: `WidgetWithSizeHint`)"
+        "unknown extension `WidgetWithStyle` \
+         (supported: `WidgetWithSizeHint`, `WidgetWithDraw`)"
     );
     for input in [
         quote! {

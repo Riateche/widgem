@@ -1,6 +1,7 @@
 use {
     super::*,
     crate::declarative::{
+        draw::Painter,
         event::{Event, event_queue},
         input::{Action, MouseButton, MouseInput, WidgetWithMouseEvents},
         render_context::RenderContext,
@@ -191,4 +192,53 @@ fn size_hint_is_scaled_by_zoom() {
 fn size_hint_does_not_depend_on_width() {
     assert_eq!(size_hint((30, 20), 1.0, Some(10)), (30, 20));
     assert_eq!(size_hint((30, 20), 2.0, Some(100)), (60, 40));
+}
+
+/// Draws an image with a 2x2 red pixmap at 1,1 in a white pixmap of 8x8.
+/// Returns whether each pixel of the result is red.
+fn draw(zoom: f32) -> Vec<bool> {
+    let mut source = tiny_skia::Pixmap::new(2, 2).unwrap();
+    source.fill(tiny_skia::Color::from_rgba8(255, 0, 0, 255));
+    let mut image = Image::new(source.into());
+    let mut pixmap = tiny_skia::Pixmap::new(8, 8).unwrap();
+    pixmap.fill(tiny_skia::Color::WHITE);
+    let style = InheritedStyle {
+        zoom,
+        ..InheritedStyle::default()
+    };
+    let mut system = System::new();
+    let mut ctx = DrawContext::new(
+        Painter::new(
+            &mut pixmap,
+            Point::new(PhysicalPixels::from_i32(1), PhysicalPixels::from_i32(1)),
+            None,
+        ),
+        &mut system,
+        &style,
+        Size::default(),
+    );
+    image.as_widget_with_draw().unwrap().draw(&mut ctx).unwrap();
+    pixmap
+        .pixels()
+        .iter()
+        .map(|color| (color.red(), color.green(), color.blue()) == (255, 0, 0))
+        .collect()
+}
+
+/// Whether each pixel of a 8x8 pixmap is in the square of the specified size at 1,1.
+fn square(size: usize) -> Vec<bool> {
+    (0..64)
+        .map(|index| (1..1 + size).contains(&(index % 8)) && (1..1 + size).contains(&(index / 8)))
+        .collect()
+}
+
+#[test]
+fn pixmap_is_drawn_at_position_of_widget() {
+    assert_eq!(draw(1.0), square(2));
+}
+
+#[test]
+fn drawn_pixmap_is_scaled_by_zoom() {
+    assert_eq!(draw(2.0), square(4));
+    assert_eq!(draw(3.0), square(6));
 }

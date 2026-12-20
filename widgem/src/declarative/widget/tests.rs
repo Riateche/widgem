@@ -88,6 +88,14 @@ fn widget_has_no_size_hint_by_default() {
 }
 
 #[test]
+fn widget_does_not_draw_by_default() {
+    assert!(Layout::new().as_widget_with_draw().is_none());
+    assert!(Text::new("a").as_widget_with_draw().is_some());
+    // `#[extensions(WidgetWithDraw)]`
+    assert!(Image::new(test_pixmap()).as_widget_with_draw().is_some());
+}
+
+#[test]
 fn derived_new_and_getters() {
     let sample = Sample::new("title", 1, Mode::Compact, vec!["a".into()]);
     let title: &str = sample.title();

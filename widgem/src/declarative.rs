@@ -1,5 +1,6 @@
 pub mod app;
 pub mod children;
+pub mod draw;
 pub mod event;
 mod event_loop;
 pub mod input;
@@ -9,6 +10,7 @@ pub mod property;
 pub mod render_context;
 pub mod render_output;
 pub mod style;
+mod surface;
 pub mod system;
 pub mod tree;
 pub mod widget;

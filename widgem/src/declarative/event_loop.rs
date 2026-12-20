@@ -4,8 +4,11 @@ use {
     crate::declarative::{
         app::{App, AppBuilder},
         event::{EventQueueSender, QueuedCall},
+        surface::WindowSurface,
+        tree::WidgetId,
     },
     scoped_tls::scoped_thread_local,
+    std::collections::{HashMap, hash_map},
     tracing::warn,
     winit::{
         application::ApplicationHandler,
@@ -40,6 +43,9 @@ struct Handler {
     builder: Option<AppBuilder>,
     proxy: EventLoopProxy<UserEvent>,
     app: Option<App>,
+    /// Surfaces of the OS windows that have been drawn on. A surface keeps
+    /// its window open.
+    surfaces: HashMap<WindowId, WindowSurface>,
     /// Whether something has happened since the styles, the layout and the windows
     /// were brought up to date.
     needs_update: bool,
@@ -82,12 +88,34 @@ impl Handler {
         if let Err(error) = app.process_events() {
             warn!("failed to update the application: {error:#}");
         }
+        // The windows of the removed widgets are closed by this.
+        self.surfaces
+            .retain(|id, _| app.window_by_winit_id(*id).is_some());
+        // Anything could have changed.
+        app.request_redraw();
         if self.exit_status.is_none() {
             if let Some(status) = app.exit_status() {
                 self.exit_status = Some(status);
                 event_loop.exit();
             }
         }
+    }
+
+    /// Draws the widgets of a window on its OS window.
+    fn draw(&mut self, winit_id: WindowId, window: WidgetId) -> anyhow::Result<()> {
+        let Some(app) = &mut self.app else {
+            return Ok(());
+        };
+        let surface = match self.surfaces.entry(winit_id) {
+            hash_map::Entry::Occupied(entry) => entry.into_mut(),
+            hash_map::Entry::Vacant(entry) => {
+                let Some(native_window) = app.native_window(window) else {
+                    return Ok(());
+                };
+                entry.insert(WindowSurface::new(native_window)?)
+            }
+        };
+        surface.draw(app, window)
     }
 }
 
@@ -133,6 +161,14 @@ impl ApplicationHandler<UserEvent> for Handler {
                 return;
             };
             let result = match event {
+                WindowEvent::RedrawRequested => {
+                    if let Err(error) = self.draw(window_id, window) {
+                        warn!("failed to draw a window: {error:#}");
+                    }
+                    // Nothing is changed by drawing, and an update requests
+                    // the windows to be drawn again.
+                    return;
+                }
                 WindowEvent::CloseRequested => app.close_requested(window),
                 WindowEvent::ScaleFactorChanged { scale_factor, .. } => {
                     app.set_window_scale(window, scale_factor as f32)
@@ -153,7 +189,10 @@ impl ApplicationHandler<UserEvent> for Handler {
     fn exiting(&mut self, event_loop: &ActiveEventLoop) {
         // The widgets are removed while the event loop still exists,
         // so the windows are closed properly.
-        ACTIVE_EVENT_LOOP.set(event_loop, || self.app = None)
+        ACTIVE_EVENT_LOOP.set(event_loop, || {
+            self.surfaces.clear();
+            self.app = None;
+        })
     }
 }
 
@@ -164,6 +203,7 @@ pub(crate) fn run(builder: AppBuilder) -> anyhow::Result<i32> {
         builder: Some(builder),
         proxy: event_loop.create_proxy(),
         app: None,
+        surfaces: HashMap::new(),
         needs_update: false,
         exit_status: None,
         error: None,

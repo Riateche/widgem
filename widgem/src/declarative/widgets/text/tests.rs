@@ -3,6 +3,7 @@ use {
     crate::{
         declarative::{
             app::App,
+            draw::Painter,
             event::{Event, event_queue},
             input::{Action, MouseButton, MouseInput, WidgetWithMouseEvents},
             render_context::RenderContext,
@@ -13,7 +14,7 @@ use {
             },
             tree::WidgetId,
             widget::{TypeMismatch, UpdateFlags},
-            widgets::Image,
+            widgets::{Image, Window},
         },
         types::PpxSuffix,
     },
@@ -390,4 +391,170 @@ fn clone_of_persistent_widget_keeps_text() {
     let font_system = app.system_mut().font_system_mut();
     let size = copy.unrestricted_text_size(font_system, None).unwrap();
     assert_eq!((size.x().to_i32(), size.y().to_i32()), expected);
+}
+
+// Drawing.
+
+const TAMPERED: [u8; 4] = [0, 0, 255, 255];
+
+/// Creates an application with a font and a stylesheet whose root widget is a `Window`
+/// that contains a `Text` at `.text`.
+fn window_app(text: &str, css: &str) -> App {
+    let window = Window::new("window")
+        .with_child("text", Text::new(text).arc())
+        .unwrap();
+    test_app_builder(window)
+        .with_font(test_font_path())
+        .with_theme(Theme::empty())
+        .with_css(css)
+        .unwrap()
+        .build()
+        .unwrap()
+}
+
+fn drawn_text_id(app: &App) -> WidgetId {
+    app.tree().find(&".text".parse().unwrap()).unwrap()
+}
+
+/// The persistent `Text` of an application created by `window_app`.
+fn drawn_text(app: &mut App) -> &mut Text {
+    let id = drawn_text_id(app);
+    let widget = app.tree_mut().widget_mut(id).unwrap();
+    widget.downcast_mut::<Text>().unwrap()
+}
+
+/// Draws the window of an application created by `window_app`.
+fn draw_window(app: &mut App) -> Pixmap {
+    let root = app.tree().root();
+    let mut pixmap = Pixmap::new(200, 100).unwrap();
+    app.draw_window(root, &mut pixmap).unwrap();
+    pixmap
+}
+
+fn pixel(pixmap: &Pixmap, x: u32, y: u32) -> [u8; 4] {
+    let color = pixmap.pixel(x, y).unwrap();
+    [color.red(), color.green(), color.blue(), color.alpha()]
+}
+
+/// Replaces the stored image of the text with a color that the text is not drawn with,
+/// so it's visible whether the image is drawn again.
+fn tamper(app: &mut App) {
+    let image = drawn_text(app).image.as_mut().unwrap();
+    image.pixmap.fill(Color::from_rgba8(0, 0, 255, 255));
+}
+
+/// Size of the stored image of the text.
+fn image_size(app: &mut App) -> (u32, u32) {
+    let image = drawn_text(app).image.as_ref().unwrap();
+    (image.pixmap.width(), image.pixmap.height())
+}
+
+#[test]
+fn widget_that_is_not_in_tree_is_not_drawn() {
+    let mut pixmap = Pixmap::new(10, 10).unwrap();
+    let mut system = System::new();
+    let style = InheritedStyle::default();
+    let mut ctx = DrawContext::new(
+        Painter::new(&mut pixmap, Point::default(), None),
+        &mut system,
+        &style,
+        Size::new(10.ppx(), 10.ppx()),
+    );
+    let error = Text::new("Hello").draw(&mut ctx).unwrap_err();
+    assert_eq!(error.to_string(), "Text is not added to a tree");
+}
+
+#[test]
+fn image_has_size_of_widget() {
+    let mut app = window_app("Hello", "");
+    assert!(drawn_text(&mut app).image.is_none());
+    draw_window(&mut app);
+    let id = drawn_text_id(&app);
+    let size = app.tree().geometry(id).unwrap().unwrap().size;
+    assert_eq!(
+        image_size(&mut app),
+        (size.x().to_i32() as u32, size.y().to_i32() as u32)
+    );
+}
+
+#[test]
+fn image_is_stored_while_nothing_changes() {
+    let mut app = window_app("Hello", "");
+    let first = draw_window(&mut app);
+    assert_ne!(pixel(&first, 0, 0), TAMPERED);
+    tamper(&mut app);
+    let pixmap = draw_window(&mut app);
+    assert_eq!(pixel(&pixmap, 0, 0), TAMPERED);
+    assert_eq!(pixel(&draw_window(&mut app), 0, 0), TAMPERED);
+}
+
+#[test]
+fn image_is_drawn_again_when_text_changes() {
+    let mut app = window_app("Hello", "");
+    let first = draw_window(&mut app);
+    tamper(&mut app);
+    drawn_text(&mut app).update(&Text::new("Hello")).unwrap();
+    assert_eq!(pixel(&draw_window(&mut app), 0, 0), TAMPERED);
+
+    drawn_text(&mut app).update(&Text::new("World")).unwrap();
+    let pixmap = draw_window(&mut app);
+    assert_ne!(pixel(&pixmap, 0, 0), TAMPERED);
+    assert_ne!(pixmap.data(), first.data());
+}
+
+#[test]
+fn image_is_drawn_again_when_color_changes() {
+    let mut app = window_app("Hello", "Text { color: #ff0000 }");
+    let first = draw_window(&mut app);
+    assert!(first.pixels().iter().all(|color| color.red() == 255));
+    tamper(&mut app);
+    app.system_mut().add_css("Text { color: #00ff00 }").unwrap();
+    app.update_styles();
+    app.update_layout();
+    let pixmap = draw_window(&mut app);
+    assert!(pixmap.pixels().iter().all(|color| color.green() == 255));
+    assert!(pixmap.pixels().iter().any(|color| color.red() < 128));
+}
+
+#[test]
+fn image_is_drawn_again_when_font_size_changes() {
+    let mut app = window_app("Hello", "");
+    draw_window(&mut app);
+    let old_size = image_size(&mut app);
+    tamper(&mut app);
+    app.system_mut()
+        .add_css("Text { font-size: 30px }")
+        .unwrap();
+    app.update_styles();
+    app.update_layout();
+    let pixmap = draw_window(&mut app);
+    assert_ne!(pixel(&pixmap, 0, 0), TAMPERED);
+    let new_size = image_size(&mut app);
+    assert!(
+        new_size.0 > old_size.0 && new_size.1 > old_size.1,
+        "{new_size:?}"
+    );
+}
+
+#[test]
+fn text_is_wrapped_at_width_of_widget() {
+    let mut app = window_app("Hello world hello world", "");
+    let wide = draw_window(&mut app);
+    let (width, height) = image_size(&mut app);
+    assert!(width > 120, "{width}");
+    tamper(&mut app);
+
+    app.system_mut().add_css("Text { width: 60px }").unwrap();
+    app.update_styles();
+    app.update_layout();
+    let pixmap = draw_window(&mut app);
+    assert_ne!(pixel(&pixmap, 0, 0), TAMPERED);
+    let (new_width, new_height) = image_size(&mut app);
+    assert_eq!(new_width, 60);
+    assert!(new_height >= height * 2, "{new_height}");
+    // The next lines are drawn, and nothing is drawn outside of the widget.
+    let is_drawn = |x, y| pixel(&pixmap, x, y) != [255; 4];
+    assert!((height..new_height).any(|y| (0..new_width).any(|x| is_drawn(x, y))));
+    assert!(!(0..100).any(|y| (new_width..200).any(|x| is_drawn(x, y))));
+    assert_ne!(pixmap.data(), wide.data());
 }

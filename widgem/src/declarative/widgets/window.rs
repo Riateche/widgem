@@ -16,6 +16,7 @@ use {
         },
         types::Size,
     },
+    std::sync::Arc,
     tracing::info,
     winit::{
         dpi::PhysicalSize,
@@ -33,7 +34,8 @@ const SCALE_TOLERANCE: f32 = 0.1;
 /// OS window of a `Window` that is in a tree. A clone doesn't have it.
 #[derive(Debug, Default)]
 struct NativeWindow {
-    window: Option<winit::window::Window>,
+    /// It's shared with the surface that the window is drawn on.
+    window: Option<Arc<winit::window::Window>>,
     /// Whether creating the window has failed. It's not attempted again.
     creation_failed: bool,
 }
@@ -50,7 +52,8 @@ impl Clone for NativeWindow {
 ///
 /// The OS window exists while the widget is in the tree of an application
 /// that is running in an event loop (see `AppBuilder::run`). It's created
-/// with the preferred size of the widget. The window is closed when the widget
+/// with the preferred size of the widget and displays the widgets in it
+/// (see `Tree::draw_window`). The window is closed when the widget
 /// is removed from the tree. The close button of the window only emits
 /// the `close_requested` event: to close the window, the widget that renders
 /// it must handle the event and stop rendering it.
@@ -120,6 +123,18 @@ impl Window {
         Some(self.native.window.as_ref()?.id())
     }
 
+    /// Returns the OS window, if it exists.
+    pub(crate) fn native_window(&self) -> Option<Arc<winit::window::Window>> {
+        self.native.window.clone()
+    }
+
+    /// Requests the OS window to be drawn again, if it exists.
+    pub(crate) fn request_redraw(&self) {
+        if let Some(window) = &self.native.window {
+            window.request_redraw();
+        }
+    }
+
     /// Returns `true` if the OS window doesn't exist and can be created.
     pub(crate) fn needs_native(&self) -> bool {
         self.native.window.is_none() && !self.native.creation_failed
@@ -146,7 +161,7 @@ impl Window {
             }
         };
         let real_scale = window.scale_factor() as f32;
-        self.native.window = Some(window);
+        self.native.window = Some(Arc::new(window));
         if system.fixed_scale().is_none() && (self.scale - real_scale).abs() >= SCALE_TOLERANCE {
             info!(
                 "rescaling window after creating it: {} -> {real_scale}",
@@ -221,7 +236,8 @@ impl Widget for Window {
         Ok(())
     }
 
-    /// Closes the OS window.
+    /// Releases the OS window. It's closed when its surface is dropped as well,
+    /// which the event loop does after the pending events are handled.
     fn removed(&mut self, _event: Event<'_, ()>) -> anyhow::Result<()> {
         self.native = NativeWindow::default();
         Ok(())

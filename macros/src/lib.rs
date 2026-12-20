@@ -53,8 +53,9 @@ pub fn test(_attr: TokenStream, item: TokenStream) -> TokenStream {
 /// `#[extensions(..)]` on the struct lists the widget extension traits without
 /// required state that are implemented for the widget by hand,
 /// e.g. `#[extensions(WidgetWithSizeHint)]`. The corresponding method of `Widget`
-/// (`as_widget_with_size_hint`) returns the widget. `WidgetWithSizeHint` is the only
-/// such trait. The extension traits with required state are described below.
+/// (`as_widget_with_size_hint`) returns the widget. `WidgetWithSizeHint`
+/// and `WidgetWithDraw` are such traits. The extension traits with required state
+/// are described below.
 ///
 /// # Fields
 ///

@@ -1,6 +1,7 @@
 use {
     crate::{
         declarative::{
+            draw::{DrawContext, WidgetWithDraw},
             event::Event,
             input::{MouseEvents, WidgetWithMouseEvents},
             layout::WidgetWithSizeHint,
@@ -15,12 +16,17 @@ use {
                 Render, TypeMismatch, UpdateFlags, Widget, WidgetBox, WidgetCommon, update_field,
             },
         },
-        text::{edit::Edit, editor::Editor, unrestricted_text_size},
-        types::{LogicalPixels, PhysicalPixels, Size},
+        text::{
+            edit::Edit,
+            editor::{Editor, EditorDrawStyle},
+            unrestricted_text_size,
+        },
+        types::{LogicalPixels, PhysicalPixels, Point, PpxSuffix, Size},
     },
     anyhow::{Context, bail},
     cosmic_text::{Attrs, Buffer, FontSystem, Metrics, Shaping},
     std::fmt::{self, Debug},
+    tiny_skia::{Color, Paint, Pixmap, Shader, Transform},
 };
 
 #[cfg(test)]
@@ -35,6 +41,47 @@ pub struct Text {
     common: WidgetCommon,
     /// Shaped text. It exists only in a persistent widget: it's created by `added`.
     editor: Option<Editor<'static>>,
+    /// Image of the text that was drawn last. It exists only in a persistent widget.
+    image: Option<TextImage>,
+}
+
+/// Image of a text and what it depends on, apart from the content of the buffer.
+#[derive(Clone)]
+struct TextImage {
+    pixmap: Pixmap,
+    colors: TextColors,
+}
+
+/// Colors that a text is drawn with.
+#[derive(Clone, Copy, PartialEq)]
+struct TextColors {
+    text: Color,
+    selected_text: Color,
+    selection_background: Color,
+}
+
+impl TextColors {
+    fn new(style: &InheritedStyle) -> Self {
+        Self {
+            text: style.color,
+            selected_text: style.selection_color.unwrap_or(style.color),
+            selection_background: style.selection_background.unwrap_or(Color::TRANSPARENT),
+        }
+    }
+
+    fn editor_style(&self) -> EditorDrawStyle {
+        EditorDrawStyle {
+            text_color: to_cosmic_color(self.text),
+            cursor_color: to_cosmic_color(self.text),
+            selection_color: to_cosmic_color(self.selection_background),
+            selected_text_color: to_cosmic_color(self.selected_text),
+        }
+    }
+}
+
+fn to_cosmic_color(color: Color) -> cosmic_text::Color {
+    let color = color.to_color_u8();
+    cosmic_text::Color::rgba(color.red(), color.green(), color.blue(), color.alpha())
 }
 
 impl Text {
@@ -45,6 +92,7 @@ impl Text {
             style: Style::default(),
             common: WidgetCommon::default(),
             editor: None,
+            image: None,
         }
     }
 
@@ -106,6 +154,7 @@ impl Debug for Text {
             style,
             common,
             editor: _,
+            image: _,
         } = self;
         f.debug_struct("Text")
             .field("text", text)
@@ -131,6 +180,7 @@ impl Widget for Text {
             style,
             common,
             editor: _,
+            image: _,
         } = new.downcast_ref::<Self>().ok_or(TypeMismatch)?;
         let mut flags = UpdateFlags::default();
         let text_flags = update_field(&mut self.text, text);
@@ -187,6 +237,10 @@ impl Widget for Text {
         Some(self)
     }
 
+    fn as_widget_with_draw(&mut self) -> Option<&mut dyn WidgetWithDraw> {
+        Some(self)
+    }
+
     fn style_computer(&self) -> Option<StyleComputer> {
         Some(TextStyle::compute)
     }
@@ -233,5 +287,87 @@ impl WidgetWithSizeHint for Text {
         // by `style_changed`.
         let width = width.map(|width| width.max(PhysicalPixels::ZERO));
         self.unrestricted_text_size(system.font_system_mut(), width)
+    }
+}
+
+impl WidgetWithDraw for Text {
+    /// Draws the text wrapped at the width of the widget, with the text color
+    /// of the style. The text that doesn't fit into the size of the widget is not drawn.
+    ///
+    /// The image of the text is stored and drawn again while the text, the size
+    /// and the style stay the same.
+    ///
+    /// Nothing is drawn if the application has no fonts. Returns an error
+    /// if this is not a persistent widget.
+    fn draw(&mut self, ctx: &mut DrawContext<'_>) -> anyhow::Result<()> {
+        let editor = self
+            .editor
+            .as_mut()
+            .context("Text is not added to a tree")?;
+        let size = ctx.size();
+        if size.x() <= 0.ppx() || size.y() <= 0.ppx() {
+            return Ok(());
+        }
+        let colors = TextColors::new(ctx.style());
+        let (font_system, swash_cache) = ctx.system().font_system_and_swash_cache_mut();
+        if font_system.db().is_empty() {
+            return Ok(());
+        }
+        let buffer_size = (
+            Some(size.x().to_i32() as f32),
+            Some(size.y().to_i32() as f32),
+        );
+        editor.with_buffer_mut(|buffer| {
+            // Changing the size sets the redraw flag of the buffer.
+            if buffer.size() != buffer_size {
+                buffer
+                    .borrow_with(font_system)
+                    .set_size(buffer_size.0, buffer_size.1);
+            }
+        });
+        let pixmap_width = size.x().to_i32() as u32;
+        let pixmap_height = size.y().to_i32() as u32;
+        let is_image_valid = !editor.redraw()
+            && self.image.as_ref().is_some_and(|image| {
+                image.colors == colors
+                    && image.pixmap.width() == pixmap_width
+                    && image.pixmap.height() == pixmap_height
+            });
+        if !is_image_valid {
+            editor.with_buffer_mut(|buffer| {
+                buffer.borrow_with(font_system).shape_until_scroll(false);
+            });
+            let mut pixmap =
+                Pixmap::new(pixmap_width, pixmap_height).context("failed to create pixmap")?;
+            editor.draw(
+                font_system,
+                swash_cache,
+                &colors.editor_style(),
+                |x, y, width, height, color| {
+                    let Some(rect) =
+                        tiny_skia::Rect::from_xywh(x as f32, y as f32, width as f32, height as f32)
+                    else {
+                        return;
+                    };
+                    let color = Color::from_rgba8(color.r(), color.g(), color.b(), color.a());
+                    let paint = Paint {
+                        shader: Shader::SolidColor(color),
+                        anti_alias: false,
+                        ..Paint::default()
+                    };
+                    pixmap.fill_rect(rect, &paint, Transform::default(), None);
+                },
+            );
+            editor.set_redraw(false);
+            self.image = Some(TextImage { pixmap, colors });
+        }
+        if let Some(image) = &self.image {
+            ctx.painter().draw_pixmap(
+                Point::default(),
+                image.pixmap.as_ref(),
+                Transform::default(),
+            );
+        }
+        Ok(())
     }
 }

@@ -2,6 +2,7 @@
 
 use {
     crate::declarative::{
+        draw::WidgetWithDraw,
         event::Event,
         input::{WidgetWithKeyEvents, WidgetWithMouseEvents},
         layout::WidgetWithSizeHint,
@@ -125,7 +126,8 @@ pub trait Render {
 ///
 /// Every widget has a field of type `WidgetCommon`: the state required for this trait.
 /// *Widget extension traits* (`WidgetWithStyle`, `WidgetWithMouseEvents`,
-/// `WidgetWithKeyEvents`, `WidgetWithSizeHint`) add optional functionality to a widget.
+/// `WidgetWithKeyEvents`, `WidgetWithSizeHint`, `WidgetWithDraw`) add optional
+/// functionality to a widget.
 /// Each of them has a method of `Widget` (`as_widget_with_style` etc.) that gives
 /// the system access to the implementation. Most of them have their own required state
 /// that the widget stores in a field.
@@ -257,6 +259,16 @@ pub trait Widget: Render + Any + Debug + Send + Sync {
     /// `#[derive(Widget)]` returns the widget if the struct has
     /// the `#[extensions(WidgetWithSizeHint)]` attribute.
     fn as_widget_with_size_hint(&mut self) -> Option<&mut dyn WidgetWithSizeHint> {
+        None
+    }
+
+    /// Returns this widget as an implementation of the `WidgetWithDraw` extension trait.
+    ///
+    /// Must return `Some(self)` if the widget implements the trait and `None` otherwise.
+    /// Only widgets that draw content of their own implement it (e.g. `Text`).
+    /// `#[derive(Widget)]` returns the widget if the struct has
+    /// the `#[extensions(WidgetWithDraw)]` attribute.
+    fn as_widget_with_draw(&mut self) -> Option<&mut dyn WidgetWithDraw> {
         None
     }
 

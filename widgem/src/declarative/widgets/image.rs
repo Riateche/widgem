@@ -1,15 +1,19 @@
-use crate::{
-    declarative::{
-        input::MouseEvents,
-        layout::WidgetWithSizeHint,
-        render_context::RenderContext,
-        render_output::RenderOutput,
-        style::{ImageStyle, InheritedStyle, Style, WidgetWithItemStyle},
-        system::System,
-        widget::{Render, Widget, WidgetCommon},
+use {
+    crate::{
+        declarative::{
+            draw::{DrawContext, WidgetWithDraw},
+            input::MouseEvents,
+            layout::WidgetWithSizeHint,
+            render_context::RenderContext,
+            render_output::RenderOutput,
+            style::{ImageStyle, InheritedStyle, Style, WidgetWithItemStyle},
+            system::System,
+            widget::{Render, Widget, WidgetCommon},
+        },
+        pixmap::Pixmap,
+        types::{PhysicalPixels, Point, Size},
     },
-    pixmap::Pixmap,
-    types::{PhysicalPixels, Size},
+    tiny_skia::Transform,
 };
 
 #[cfg(test)]
@@ -18,7 +22,7 @@ mod tests;
 /// A widget that displays an image.
 #[derive(Debug, Clone, Widget)]
 #[style_computer(ImageStyle::compute)]
-#[extensions(WidgetWithSizeHint)]
+#[extensions(WidgetWithSizeHint, WidgetWithDraw)]
 pub struct Image {
     /// The image to display. The widget is modified by an update only if the new pixmap
     /// is not a clone of the current one (see `Pixmap`).
@@ -50,6 +54,20 @@ impl WidgetWithSizeHint for Image {
             size.x().mul_f32_ceil(style.total_scale()),
             size.y().mul_f32_ceil(style.total_scale()),
         ))
+    }
+}
+
+impl WidgetWithDraw for Image {
+    /// Draws the pixmap scaled by the zoom and the window scale of the style,
+    /// so it takes the size returned by `size_hint`.
+    fn draw(&mut self, ctx: &mut DrawContext<'_>) -> anyhow::Result<()> {
+        let scale = ctx.style().total_scale();
+        ctx.painter().draw_pixmap(
+            Point::default(),
+            self.pixmap.as_tiny_skia_ref(),
+            Transform::from_scale(scale, scale),
+        );
+        Ok(())
     }
 }
 

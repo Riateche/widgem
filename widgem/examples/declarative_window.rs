@@ -1,17 +1,54 @@
-//! Shows a window using the declarative widgets. The application quits
+//! Shows a window using the declarative widgets: a text, an image and a button
+//! in a window with a background and a border. The application quits
 //! when the window is closed.
 
 use {
-    std::process,
-    widgem::declarative::{
-        app::App,
-        event::Event,
-        render_context::RenderContext,
-        render_output::RenderOutput,
-        widget::{Render, Widget, WidgetCommon},
-        widgets::{Layout, Text, Window},
+    std::{process, sync::LazyLock},
+    tiny_skia::{Color, Paint, Rect, Transform},
+    widgem::{
+        Pixmap,
+        declarative::{
+            app::App,
+            event::Event,
+            render_context::RenderContext,
+            render_output::RenderOutput,
+            style::WidgetWithStyle,
+            widget::{Render, Widget, WidgetCommon},
+            widgets::{Button, Image, Layout, Text, Window},
+        },
     },
 };
+
+const CSS: &str = "
+    Window { background: #e8f0ff; padding: 12px; gap: 8px }
+    .frame { background: #ffffff; border: 2px solid #4060a0; border-radius: 6px; padding: 8px }
+    Text { color: #203050 }
+";
+
+/// A checkered image.
+static IMAGE: LazyLock<Pixmap> = LazyLock::new(|| {
+    const CELL: u32 = 8;
+    const CELLS: u32 = 6;
+    let mut pixmap =
+        tiny_skia::Pixmap::new(CELL * CELLS, CELL * CELLS).expect("the size is not zero");
+    pixmap.fill(Color::from_rgba8(64, 96, 160, 255));
+    let mut paint = Paint::default();
+    paint.set_color_rgba8(255, 200, 64, 255);
+    for row in 0..CELLS {
+        for column in (row % 2..CELLS).step_by(2) {
+            let rect = Rect::from_xywh(
+                (column * CELL) as f32,
+                (row * CELL) as f32,
+                CELL as f32,
+                CELL as f32,
+            );
+            if let Some(rect) = rect {
+                pixmap.fill_rect(rect, &paint, Transform::identity(), None);
+            }
+        }
+    }
+    pixmap.into()
+});
 
 /// Renders a window until the user requests to close it.
 #[derive(Debug, Clone, Default, Widget)]
@@ -32,9 +69,14 @@ impl Render for Root {
     fn render(&self, ctx: &mut RenderContext<'_>) -> anyhow::Result<RenderOutput> {
         let mut layout = Layout::new();
         if !self.closed {
+            let frame = Layout::new()
+                .with_class("frame")
+                .with_child("image", Image::new(IMAGE.clone()).arc())?
+                .with_child("text", Text::new("Close the window to quit").arc())?;
             let window = Window::new("Declarative window")
                 .on_close_requested(ctx, Self::close_requested)
-                .with_child("text", Text::new("Close the window to quit").arc())?;
+                .with_child("1 frame", frame.arc())?
+                .with_child("2 button", Button::new("Button").arc())?;
             layout = layout.with_child("window", window.arc())?;
         }
         Ok(layout.arc().into())
@@ -43,6 +85,6 @@ impl Render for Root {
 
 fn main() -> anyhow::Result<()> {
     tracing_subscriber::fmt::init();
-    let status = App::run(Root::new())?;
+    let status = App::builder(Root::new()).with_css(CSS)?.run()?;
     process::exit(status);
 }
