@@ -142,6 +142,27 @@ pub fn scale_segments(
         .collect()
 }
 
+/// Returns the total space that the paddings, the tracks and the gaps take with
+/// their minimal sizes and with their preferred sizes.
+pub fn axis_totals(
+    tracks: &[TrackHint],
+    options: &AxisOptions,
+) -> (PhysicalPixels, PhysicalPixels) {
+    let gap_count = tracks.len().saturating_sub(1) as i32;
+    let min_total = options.min_padding_start
+        + options.min_padding_end
+        + options.min_gap * gap_count
+        + tracks.iter().map(|track| track.min).sum::<PhysicalPixels>();
+    let preferred_total = max(options.padding_start, options.min_padding_start)
+        + max(options.padding_end, options.min_padding_end)
+        + max(options.gap, options.min_gap) * gap_count
+        + tracks
+            .iter()
+            .map(|track| max(track.preferred, track.min))
+            .sum::<PhysicalPixels>();
+    (min_total, preferred_total)
+}
+
 /// Distributes `total` space between the tracks, the paddings and the gaps.
 ///
 /// - If there is more space than needed for the preferred sizes, the paddings,
@@ -183,8 +204,7 @@ pub fn solve_axis(
         .collect();
 
     let sum = |values: &[PhysicalPixels]| values.iter().sum::<PhysicalPixels>();
-    let preferred_total = sum(&spacing_preferred) + sum(&sizes_preferred);
-    let min_total = sum(&spacing_min) + sum(&sizes_min);
+    let (min_total, preferred_total) = axis_totals(tracks, options);
 
     let (spacing, sizes) = if total >= preferred_total {
         let mut sizes = sizes_preferred;

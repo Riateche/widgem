@@ -1,0 +1,188 @@
+//! Size hints and arrangement of the items of a container.
+
+use {
+    super::{
+        align::{Extent, align_offset, place_in_cell, span_extent, track_extents},
+        grid::Placement,
+        solve::{AxisOptions, TrackHint, axis_totals, solve_axis},
+        track::{AxisHint, TrackItem, track_hints},
+    },
+    crate::{
+        declarative::style::{computed::ContainerStyle, values::SizePolicy},
+        types::{Axis, PhysicalPixels},
+    },
+    std::cmp::{max, min},
+};
+
+#[cfg(test)]
+mod tests;
+
+/// Returns the space around and between the tracks of a container along `axis`.
+///
+/// - The border of the container is added to the paddings, unless
+///   `layout_ignores_border` is set.
+/// - If `border_collapse` is set, the gaps are reduced by `max_item_border`:
+///   the largest width of the borders of the items of the grid. A gap can
+///   become negative: then the borders of adjacent items overlap.
+pub fn axis_options(
+    style: &ContainerStyle,
+    axis: Axis,
+    max_item_border: PhysicalPixels,
+) -> AxisOptions {
+    let border = if style.layout_ignores_border {
+        PhysicalPixels::ZERO
+    } else {
+        style.border.width
+    };
+    let collapse = if style.border_collapse {
+        max_item_border
+    } else {
+        PhysicalPixels::ZERO
+    };
+    let (padding, min_padding) = (&style.padding, &style.min_padding);
+    let (start, end, min_start, min_end, gap, min_gap) = match axis {
+        Axis::X => (
+            padding.left,
+            padding.right,
+            min_padding.left,
+            min_padding.right,
+            style.gap.column,
+            style.min_gap.column,
+        ),
+        Axis::Y => (
+            padding.top,
+            padding.bottom,
+            min_padding.top,
+            min_padding.bottom,
+            style.gap.row,
+            style.min_gap.row,
+        ),
+    };
+    AxisOptions {
+        padding_start: start + border,
+        padding_end: end + border,
+        min_padding_start: min_start + border,
+        min_padding_end: min_end + border,
+        gap: gap - collapse,
+        min_gap: min_gap - collapse,
+    }
+}
+
+/// Applies the style of an item to its size hint along one axis.
+///
+/// - `size` (`width` or `height` of the item) replaces the preferred size.
+/// - `min_size` (the same property for calculating the minimal size) replaces
+///   the minimal size. Without it, the minimal size is not larger than
+///   the preferred size.
+/// - `policy` (`size-policy-x` or `size-policy-y`) replaces `expanding`.
+pub fn item_hint(
+    hint: AxisHint,
+    size: Option<PhysicalPixels>,
+    min_size: Option<PhysicalPixels>,
+    policy: Option<SizePolicy>,
+) -> AxisHint {
+    let preferred = size.unwrap_or(hint.preferred);
+    let min = min_size.unwrap_or(min(hint.min, preferred));
+    let expanding = match policy {
+        Some(SizePolicy::Fixed) => false,
+        Some(SizePolicy::Expanding) => true,
+        None => hint.expanding,
+    };
+    AxisHint {
+        min,
+        preferred: max(preferred, min),
+        expanding,
+    }
+}
+
+/// A container with items placed in its grid.
+///
+/// Sizes are calculated separately for each axis, and widths never depend on heights:
+///
+/// 1. `hint(Axis::X, widths)` is the width hint of the container.
+/// 2. `extents(Axis::X, width, widths)` gives the widths of the items for a width
+///    of the container.
+/// 3. With the height hints of the items for these widths, `hint(Axis::Y, heights)`
+///    is the height hint of the container for that width, and
+///    `extents(Axis::Y, height, heights)` gives the heights of the items.
+#[derive(Debug, Clone, Copy)]
+pub struct Grid<'a> {
+    pub style: &'a ContainerStyle,
+    pub placement: &'a Placement,
+    /// The largest width of the borders of the items. Only used
+    /// if `border_collapse` is set.
+    pub max_item_border: PhysicalPixels,
+}
+
+impl Grid<'_> {
+    fn tracks(&self, axis: Axis, items: &[AxisHint], options: &AxisOptions) -> Vec<TrackHint> {
+        debug_assert_eq!(items.len(), self.placement.cells.len());
+        let count = match axis {
+            Axis::X => self.placement.column_count,
+            Axis::Y => self.placement.row_count,
+        };
+        let items: Vec<TrackItem> = self
+            .placement
+            .cells
+            .iter()
+            .zip(items)
+            .map(|(cell, hint)| TrackItem {
+                tracks: match axis {
+                    Axis::X => cell.columns.clone(),
+                    Axis::Y => cell.rows.clone(),
+                },
+                hint: *hint,
+            })
+            .collect();
+        track_hints(count, &items, options.min_gap, options.gap)
+    }
+
+    /// Returns the size hint of the container along `axis`. `items` are the hints
+    /// of the items along this axis, in the order of the cells of the placement.
+    ///
+    /// The container is expanding if any of its tracks is.
+    pub fn hint(&self, axis: Axis, items: &[AxisHint]) -> AxisHint {
+        let options = axis_options(self.style, axis, self.max_item_border);
+        let tracks = self.tracks(axis, items, &options);
+        let (min, preferred) = axis_totals(&tracks, &options);
+        AxisHint {
+            min,
+            preferred,
+            expanding: tracks.iter().any(|track| track.expanding),
+        }
+    }
+
+    /// Returns the positions and the sizes of the items along `axis` in a container
+    /// that has the size `total` along this axis. `items` are the hints of the items
+    /// along this axis, in the order of the cells of the placement.
+    ///
+    /// If the tracks don't take all the space, they are placed according to
+    /// `text_align` (for `Axis::X`) or `vertical_align` (for `Axis::Y`).
+    pub fn extents(&self, axis: Axis, total: PhysicalPixels, items: &[AxisHint]) -> Vec<Extent> {
+        let options = axis_options(self.style, axis, self.max_item_border);
+        let tracks = self.tracks(axis, items, &options);
+        let solution = solve_axis(&tracks, total, &options);
+        let alignment = match axis {
+            Axis::X => self.style.text_align,
+            Axis::Y => self.style.vertical_align,
+        };
+        let offset = align_offset(alignment, total, solution.used());
+        let track_extents = track_extents(&solution, offset);
+        self.placement
+            .cells
+            .iter()
+            .zip(items)
+            .map(|(cell, hint)| {
+                let tracks = match axis {
+                    Axis::X => cell.columns.clone(),
+                    Axis::Y => cell.rows.clone(),
+                };
+                place_in_cell(
+                    span_extent(&track_extents, tracks),
+                    hint.preferred,
+                    hint.expanding,
+                )
+            })
+            .collect()
+    }
+}

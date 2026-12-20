@@ -419,6 +419,33 @@ fn no_tracks() {
 }
 
 #[test]
+fn totals_match_the_stages_of_the_solution() {
+    let tracks = [fixed(20, 10), expanding(5, 8), fixed(3, 30)];
+    let options = AxisOptions {
+        padding_start: 1.ppx(),
+        padding_end: 5.ppx(),
+        min_padding_start: 3.ppx(),
+        min_padding_end: 2.ppx(),
+        gap: 0.ppx(),
+        min_gap: 4.ppx(),
+    };
+    let (min_total, preferred_total) = axis_totals(&tracks, &options);
+    assert_eq!((min_total, preferred_total), (41.ppx(), 74.ppx()));
+    assert_eq!(
+        solve(&tracks, 41, &options),
+        ((3, 2), vec![20, 5, 3], vec![4, 4])
+    );
+    assert_eq!(
+        solve(&tracks, 74, &options),
+        ((3, 5), vec![20, 8, 30], vec![4, 4])
+    );
+    assert_eq!(
+        axis_totals(&[], &AxisOptions::default()),
+        (0.ppx(), 0.ppx())
+    );
+}
+
+#[test]
 fn used_adds_everything_up() {
     let solution = AxisSolution {
         padding_start: 1.ppx(),
