@@ -4,7 +4,10 @@ use {
         declarative::{
             app::App,
             style::{Theme, WidgetWithStyle},
-            test_widgets::{Nest, Proxy, new_tree, test_app_builder, test_font_path},
+            test_widgets::{
+                IdLog, Nest, Proxy, SizeHintLog, log_layouts, log_size_hints, new_tree,
+                test_app_builder, test_font_path,
+            },
             widget::{Widget, WidgetArc},
             widgets::{Image, Layout, Text, WidgetVec, Window},
         },
@@ -823,4 +826,555 @@ fn deep_tree_does_not_overflow_stack() {
         tree.rect_in_window(leaf).unwrap(),
         Some(rect(DEPTH as i32, 2 * DEPTH as i32, 0, 0))
     );
+}
+
+// Incremental updates.
+
+/// Starts recording the size hints calculated by the application
+/// and the widgets that arrange the widgets they contain.
+fn logs(app: &mut App) -> (SizeHintLog, IdLog) {
+    (log_size_hints(app.tree_mut()), log_layouts(app.tree_mut()))
+}
+
+fn path(app: &App, id: WidgetId) -> String {
+    app.tree().path_of(id).unwrap().to_string()
+}
+
+/// Returns the paths of the widgets whose size hints were calculated,
+/// without repetitions, in the order of the paths.
+fn hint_paths(app: &App, log: &SizeHintLog) -> Vec<String> {
+    let mut paths: Vec<String> = log
+        .take()
+        .into_iter()
+        .map(|(id, _)| path(app, id))
+        .collect();
+    paths.sort();
+    paths.dedup();
+    paths
+}
+
+/// Returns the paths of the widgets that arranged the widgets they contain, in that order.
+fn layout_paths(app: &App, log: &IdLog) -> Vec<String> {
+    log.take().into_iter().map(|id| path(app, id)).collect()
+}
+
+/// Makes the root widget of the application (a `Proxy`) render another widget
+/// and updates the styles and the layout.
+fn set_content(app: &mut App, content: WidgetArc) {
+    render_content(app, content);
+    app.update_layout();
+}
+
+/// Makes the root widget of the application (a `Proxy`) render another widget
+/// and updates the styles.
+fn render_content(app: &mut App, content: WidgetArc) {
+    let (tree, system) = app.tree_and_system_mut();
+    let root = tree.root();
+    let proxy = tree.widget_mut(root).unwrap();
+    proxy.downcast_mut::<Proxy>().unwrap().content = content;
+    tree.expand(system, root).unwrap();
+    app.update_styles();
+}
+
+/// Returns all widgets of the tree.
+fn all_ids(app: &App) -> Vec<WidgetId> {
+    let tree = app.tree();
+    let mut ids = Vec::new();
+    let mut stack = vec![tree.root()];
+    while let Some(id) = stack.pop() {
+        ids.push(id);
+        stack.extend(tree.rendered(id).unwrap());
+        stack.extend(tree.children(id).unwrap().values());
+    }
+    ids
+}
+
+/// Returns the layout and the size hints of all widgets.
+fn layout_state(app: &mut App) -> (String, Vec<(WidgetId, Option<SizeHints>)>) {
+    let dump = app.tree().layout_dump();
+    let ids = all_ids(app);
+    let (tree, system) = app.tree_and_system_mut();
+    let hints = ids
+        .into_iter()
+        .map(|id| (id, tree.size_hint(system, id, None).ok()))
+        .collect();
+    (dump, hints)
+}
+
+/// Checks that the layout is the same as the layout calculated from scratch.
+#[track_caller]
+fn assert_same_as_full_layout(app: &mut App, context: &str) {
+    let incremental = layout_state(app);
+    app.tree_mut().invalidate_layout();
+    app.update_layout();
+    let full = layout_state(app);
+    assert_eq!(incremental.0, full.0, "{context}");
+    assert_eq!(incremental.1, full.1, "{context}");
+}
+
+#[test]
+fn nothing_is_calculated_when_nothing_changes() {
+    let mut app = app(
+        window(vec![("a", sized("a")), ("t", Text::new("Hello").arc())]),
+        "",
+    );
+    let (hints, layouts) = logs(&mut app);
+    app.update_styles();
+    app.update_layout();
+    app.process_events().unwrap();
+    assert_eq!(hints.take(), []);
+    assert_eq!(layouts.take(), []);
+}
+
+#[test]
+fn style_change_that_only_affects_painting_calculates_nothing() {
+    let mut app = app(
+        window(vec![("a", sized("a")), ("t", Text::new("Hello").arc())]),
+        "Window { border: 1px solid black }",
+    );
+    let dump = app.tree().layout_dump();
+    let (hints, layouts) = logs(&mut app);
+    add_css(
+        &mut app,
+        "
+        Window { border-color: red; border-radius: 3px; background: blue; color: green }
+        .a { background: red }
+        ",
+    );
+    let t = id(&app, "/.t");
+    assert_eq!(
+        app.tree().inherited_style(t).unwrap().color,
+        tiny_skia::Color::from_rgba8(0, 128, 0, 255)
+    );
+    assert_eq!(hints.take(), []);
+    assert_eq!(layouts.take(), []);
+    assert_eq!(app.tree().layout_dump(), dump);
+}
+
+#[test]
+fn text_change_with_the_same_size_stops_at_the_text() {
+    let content = |text: &str| window(vec![("t", Text::new(text).arc()), ("a", sized("a"))]).arc();
+    let mut app = app(Proxy::new(content("Hello")), "Text { width: 50px }");
+    let dump = app.tree().layout_dump();
+    let (hints, layouts) = logs(&mut app);
+    set_content(&mut app, content("World"));
+    assert_eq!(hint_paths(&app, &hints), ["/@.t"]);
+    assert_eq!(layout_paths(&app, &layouts), [""; 0]);
+    assert_eq!(app.tree().layout_dump(), dump);
+}
+
+#[test]
+fn text_change_with_another_size_updates_only_its_ancestors() {
+    let content = |text: &str| {
+        window(vec![
+            ("x", layout(vec![("t", Text::new(text).arc())]).arc()),
+            ("y", layout(vec![("a", sized("a"))]).arc()),
+        ])
+        .arc()
+    };
+    let mut app = app(Proxy::new(content("Hello")), "");
+    let old_width = hints(&mut app, "/@", None).preferred.x();
+    let (hint_log, layouts) = logs(&mut app);
+    set_content(&mut app, content("Hello world hello world"));
+    assert_eq!(hint_paths(&app, &hint_log), ["/@", "/@.x", "/@.x.t"]);
+    assert_eq!(layout_paths(&app, &layouts), ["/@", "/@.x"]);
+    assert!(hints(&mut app, "/@", None).preferred.x() > old_width);
+    assert_same_as_full_layout(&mut app, "");
+}
+
+#[test]
+fn font_size_change_updates_text() {
+    let mut app = app(
+        window(vec![("t", Text::new("Hello").arc()), ("a", sized("a"))]),
+        "",
+    );
+    assert_eq!(hints(&mut app, "/.t", None).preferred.y(), 16.ppx());
+    let (hint_log, layouts) = logs(&mut app);
+    add_css(&mut app, "Window { font-size: 20px }");
+    assert_eq!(hint_paths(&app, &hint_log), ["/", "/.t"]);
+    assert_eq!(layout_paths(&app, &layouts), ["/"]);
+    assert_eq!(hints(&mut app, "/.t", None).preferred.y(), 24.ppx());
+    assert_same_as_full_layout(&mut app, "");
+}
+
+#[test]
+fn window_resize_calculates_no_horizontal_hints() {
+    let mut app = app(
+        window(vec![("a", sized("a")), ("b", sized("b"))]),
+        ".b { size-policy-x: expanding }",
+    );
+    let (hint_log, layouts) = logs(&mut app);
+    resize(&mut app, "/", 100, 80);
+    let b = id(&app, "/.b");
+    // The second widget has another width now.
+    assert_eq!(hint_log.take(), [(b, Some(100.ppx()))]);
+    assert_eq!(layout_paths(&app, &layouts), ["/", "/.b"]);
+
+    // Nothing changes inside the window.
+    resize(&mut app, "/", 100, 90);
+    assert_eq!(hint_log.take(), []);
+    assert_eq!(layout_paths(&app, &layouts), ["/"]);
+
+    // The same size.
+    resize(&mut app, "/", 100, 90);
+    assert_eq!(hint_log.take(), []);
+    assert_eq!(layout_paths(&app, &layouts), ["/"]);
+    assert_same_as_full_layout(&mut app, "");
+}
+
+#[test]
+fn moved_widget_does_not_arrange_its_content() {
+    let outer = layout(vec![("x", sized("b"))]).arc();
+    let mut app = app(window(vec![("a", sized("a")), ("o", outer)]), "");
+    let x = id(&app, "/.o.x");
+    assert_eq!(
+        app.tree().rect_in_window(x).unwrap(),
+        Some(rect(0, 10, 50, 20))
+    );
+    let (hint_log, layouts) = logs(&mut app);
+    add_css(&mut app, ".a { height: 40px }");
+    assert_eq!(hint_paths(&app, &hint_log), ["/", "/.a"]);
+    // The widget that has another size is a container without content.
+    assert_eq!(layout_paths(&app, &layouts), ["/", "/.a"]);
+    assert_eq!(
+        app.tree().rect_in_window(x).unwrap(),
+        Some(rect(0, 40, 50, 20))
+    );
+    assert_same_as_full_layout(&mut app, "");
+}
+
+#[test]
+fn widget_that_becomes_cut_off_updates_its_content() {
+    let middle = layout(vec![("x", sized("b"))]).arc();
+    let outer = layout(vec![("m", middle)]).arc();
+    let mut app = app(window(vec![("o", outer)]), "");
+    let (_, layouts) = logs(&mut app);
+    let full = "\
+        /.o 0,0 50x20\n\
+        /.o.m 0,0 50x20\n\
+        /.o.m.x 0,0 50x20\n";
+
+    resize(&mut app, "/", 20, 10);
+    assert_eq!(
+        app.tree().layout_dump(),
+        "\
+        / 0,0 20x10\n\
+        /.o 0,0 50x20 (shown: 0,0 20x10)\n\
+        /.o.m 0,0 50x20 (shown: 0,0 20x10)\n\
+        /.o.m.x 0,0 50x20 (shown: 0,0 20x10)\n"
+    );
+    assert_eq!(
+        layout_paths(&app, &layouts),
+        ["/", "/.o", "/.o.m", "/.o.m.x"]
+    );
+
+    resize(&mut app, "/", 200, 100);
+    assert_eq!(app.tree().layout_dump(), format!("/ 0,0 200x100\n{full}"));
+    assert_eq!(
+        layout_paths(&app, &layouts),
+        ["/", "/.o", "/.o.m", "/.o.m.x"]
+    );
+
+    // Everything is still shown.
+    resize(&mut app, "/", 300, 100);
+    assert_eq!(app.tree().layout_dump(), format!("/ 0,0 300x100\n{full}"));
+    assert_eq!(layout_paths(&app, &layouts), ["/"]);
+}
+
+#[test]
+fn hidden_widget_is_arranged_again_when_it_is_shown() {
+    let content = |class: &'static str| {
+        let outer = layout(vec![("x", sized("b"))]).with_class(class).arc();
+        window(vec![("a", sized("a")), ("o", outer), ("z", sized("a"))]).arc()
+    };
+    let mut app = app(Proxy::new(content("shown")), ".hidden { display: none }");
+    let shown = "\
+        /@ 0,0 50x40\n\
+        /@.a 0,0 30x10\n\
+        /@.o 0,10 50x20\n\
+        /@.o.x 0,0 50x20\n\
+        /@.z 0,30 30x10\n";
+    assert_eq!(app.tree().layout_dump(), shown);
+
+    set_content(&mut app, content("hidden"));
+    assert_eq!(
+        app.tree().layout_dump(),
+        "\
+        /@ 0,0 30x20\n\
+        /@.a 0,0 30x10\n\
+        /@.z 0,10 30x10\n"
+    );
+    assert_same_as_full_layout(&mut app, "hidden");
+
+    set_content(&mut app, content("shown"));
+    assert_eq!(app.tree().layout_dump(), shown);
+    assert_same_as_full_layout(&mut app, "shown");
+}
+
+#[test]
+fn added_and_removed_widgets_update_the_layout() {
+    let mut app = app(Proxy::new(window(vec![("a", sized("a"))]).arc()), "");
+    let (_, layouts) = logs(&mut app);
+
+    set_content(
+        &mut app,
+        window(vec![("a", sized("a")), ("b", sized("b"))]).arc(),
+    );
+    assert_eq!(
+        app.tree().layout_dump(),
+        "\
+        /@ 0,0 50x30\n\
+        /@.a 0,0 30x10\n\
+        /@.b 0,10 50x20\n"
+    );
+    assert_eq!(layout_paths(&app, &layouts), ["/@", "/@.b"]);
+
+    set_content(&mut app, window(vec![("b", sized("b"))]).arc());
+    assert_eq!(
+        app.tree().layout_dump(),
+        "\
+        /@ 0,0 50x20\n\
+        /@.b 0,0 50x20\n"
+    );
+    assert_eq!(layout_paths(&app, &layouts), ["/@"]);
+
+    // A widget inside a `WidgetVec`.
+    let vec = |keys: &[&'static str]| {
+        let mut vec = WidgetVec::new();
+        for key in keys {
+            vec = vec.with_child(*key, sized("a")).unwrap();
+        }
+        window(vec![("b", sized("b")), ("v", vec.arc())]).arc()
+    };
+    set_content(&mut app, vec(&["x", "y"]));
+    assert_eq!(
+        app.tree().layout_dump(),
+        "\
+        /@ 0,0 50x40\n\
+        /@.b 0,0 50x20\n\
+        /@.v.x 0,20 30x10\n\
+        /@.v.y 0,30 30x10\n"
+    );
+    set_content(&mut app, vec(&["y"]));
+    assert_eq!(
+        app.tree().layout_dump(),
+        "\
+        /@ 0,0 50x30\n\
+        /@.b 0,0 50x20\n\
+        /@.v.y 0,20 30x10\n"
+    );
+    assert_same_as_full_layout(&mut app, "");
+}
+
+#[test]
+fn size_hint_is_up_to_date_before_layout_is_updated() {
+    let content = |class: &'static str| window(vec![("x", sized(class))]).arc();
+    let mut app = app(Proxy::new(content("a")), "");
+    assert_eq!(hints(&mut app, "/@", None), fixed_hints(30, 10));
+    render_content(&mut app, content("b"));
+    assert_eq!(hints(&mut app, "/@", None), fixed_hints(50, 20));
+    assert_eq!(hints(&mut app, "/@.x", None), fixed_hints(50, 20));
+    // The geometry is not updated yet.
+    let window = id(&app, "/@");
+    assert_eq!(
+        app.tree().geometry(window).unwrap().unwrap().size,
+        size(30, 10)
+    );
+    app.update_layout();
+    assert_eq!(
+        app.tree().geometry(window).unwrap().unwrap().size,
+        size(50, 20)
+    );
+}
+
+#[test]
+fn access_to_widget_updates_its_hints() {
+    let mut app = app(
+        window(vec![("t", Text::new("Hello").arc()), ("a", sized("a"))]),
+        "",
+    );
+    let (hint_log, layouts) = logs(&mut app);
+    let t = id(&app, "/.t");
+    app.tree_mut().widget_mut(t).unwrap();
+    app.update_layout();
+    assert_eq!(hint_paths(&app, &hint_log), ["/.t"]);
+    assert_eq!(layouts.take(), []);
+}
+
+#[test]
+fn invalidated_layout_is_calculated_again() {
+    let outer = layout(vec![("x", sized("b"))]).arc();
+    let mut app = app(window(vec![("a", sized("a")), ("o", outer)]), "");
+    resize(&mut app, "/", 70, 60);
+    let dump = app.tree().layout_dump();
+    let (hint_log, layouts) = logs(&mut app);
+    app.tree_mut().invalidate_layout();
+    app.update_layout();
+    assert_eq!(hint_paths(&app, &hint_log), ["/", "/.a", "/.o", "/.o.x"]);
+    assert_eq!(layout_paths(&app, &layouts), ["/", "/.a", "/.o", "/.o.x"]);
+    assert_eq!(app.tree().layout_dump(), dump);
+    // The size of the window is kept.
+    let root = app.tree().root();
+    assert_eq!(
+        app.tree().geometry(root).unwrap().unwrap().size,
+        size(70, 60)
+    );
+}
+
+#[test]
+fn incremental_layout_is_the_same_as_full_layout() {
+    // `texts` are the texts of two `Text` widgets; `extra` is the number
+    // of additional widgets; `class` is the class of a container.
+    let content = |texts: [&str; 2], extra: usize, class: &'static str| {
+        let mut list = WidgetVec::new();
+        for index in 0..extra {
+            let widget = if index % 2 == 0 {
+                sized("a")
+            } else {
+                sized("b")
+            };
+            list = list.with_child(format!("{index}"), widget).unwrap();
+        }
+        let form = layout(vec![
+            ("label", Text::new(texts[0]).arc()),
+            ("value", Text::new(texts[1]).with_class("value").arc()),
+            ("list", list.arc()),
+        ])
+        .with_class(class)
+        .arc();
+        let side = layout(vec![
+            ("box", sized("b")),
+            ("inner", Proxy::new(sized("a")).arc()),
+        ])
+        .with_class("side")
+        .arc();
+        let popup = window(vec![("text", Text::new(texts[1]).arc())]).arc();
+        window(vec![("form", form), ("side", side), ("popup", popup)])
+            .with_class("main")
+            .arc()
+    };
+    let mut app = app(
+        Proxy::new(content(["Name", "Value"], 2, "form")),
+        "
+        .main { grid-auto-flow: column; padding: 4px; gap: 3px }
+        .form { size-policy-x: expanding; gap: 2px }
+        .value { grid-column-start: 2; width: 120px }
+        .value:min { width: 20px }
+        .hidden { display: none }
+        ",
+    );
+    assert_same_as_full_layout(&mut app, "initial");
+
+    let main = "/@";
+    let popup = "/@.popup";
+    type Step = Box<dyn Fn(&mut App)>;
+    let steps: Vec<(&str, Step)> = vec![
+        ("resize", Box::new(|app| resize(app, main, 300, 200))),
+        ("shrink", Box::new(|app| resize(app, main, 90, 40))),
+        (
+            "text",
+            Box::new(move |app| {
+                set_content(
+                    app,
+                    content(["Name", "A longer value of the field"], 2, "form"),
+                );
+            }),
+        ),
+        ("resize 1", Box::new(|app| resize(app, main, 100, 200))),
+        ("resize 2", Box::new(|app| resize(app, main, 120, 200))),
+        ("resize 3", Box::new(|app| resize(app, main, 140, 200))),
+        ("resize 4", Box::new(|app| resize(app, main, 160, 200))),
+        ("resize 5", Box::new(|app| resize(app, main, 180, 200))),
+        ("resize 6", Box::new(|app| resize(app, main, 200, 200))),
+        (
+            "text after resizes",
+            Box::new(move |app| {
+                set_content(app, content(["Name of the field", "Short"], 2, "form"));
+            }),
+        ),
+        (
+            "more widgets",
+            Box::new(move |app| {
+                set_content(app, content(["Name of the field", "Short"], 5, "form"));
+            }),
+        ),
+        (
+            "fewer widgets",
+            Box::new(move |app| {
+                set_content(app, content(["Name of the field", "Short"], 1, "form"));
+            }),
+        ),
+        (
+            "padding",
+            Box::new(|app| add_css(app, ".side { padding: 7px; border: 2px solid black }")),
+        ),
+        (
+            "collapse",
+            Box::new(|app| add_css(app, ".main { border-collapse: collapse; gap: 0px }")),
+        ),
+        (
+            "hide",
+            Box::new(move |app| {
+                set_content(app, content(["Name of the field", "Short"], 1, "hidden"));
+            }),
+        ),
+        ("resize hidden", Box::new(|app| resize(app, main, 250, 100))),
+        (
+            "show",
+            Box::new(move |app| {
+                set_content(app, content(["Name", "Other"], 3, "form"));
+            }),
+        ),
+        ("zoom", Box::new(|app| add_css(app, ".side { zoom: 1.5 }"))),
+        (
+            "font",
+            Box::new(|app| add_css(app, ".main { font-size: 17px; line-height: 2 }")),
+        ),
+        (
+            "flow",
+            Box::new(|app| add_css(app, ".form { grid-auto-flow: column }")),
+        ),
+        (
+            "position",
+            Box::new(|app| add_css(app, ".side { position: absolute; left: 20px; top: 30px }")),
+        ),
+        (
+            "alignment",
+            Box::new(|app| add_css(app, ".main { text-align: right; vertical-align: bottom }")),
+        ),
+        ("resize popup", Box::new(|app| resize(app, popup, 15, 10))),
+        (
+            "hide popup",
+            Box::new(|app| add_css(app, "Window Window { display: none }")),
+        ),
+        (
+            "policy",
+            Box::new(|app| add_css(app, ".a { size-policy-y: expanding }")),
+        ),
+        (
+            "preferred size",
+            Box::new(|app| {
+                let window = id(app, main);
+                app.set_window_size(window, None).unwrap();
+            }),
+        ),
+        (
+            "text at the end",
+            Box::new(move |app| {
+                set_content(
+                    app,
+                    content(["N", "A longer value of the field"], 3, "form"),
+                );
+            }),
+        ),
+    ];
+    let mut dumps = Vec::new();
+    for (name, step) in steps {
+        step(&mut app);
+        assert_same_as_full_layout(&mut app, name);
+        dumps.push(app.tree().layout_dump());
+    }
+    // The steps really change the layout.
+    dumps.dedup();
+    assert!(dumps.len() >= 20, "{}", dumps.len());
 }

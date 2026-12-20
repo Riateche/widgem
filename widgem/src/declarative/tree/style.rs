@@ -87,6 +87,51 @@ impl Styles {
     }
 }
 
+/// What the layout has to do after the styles of a widget are calculated.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum LayoutImpact {
+    /// The styles that the layout uses are the same.
+    None,
+    /// The size of the content of the widget could have changed.
+    Content,
+    /// The widget could have changed as an item of the layout or as a container,
+    /// or it has been shown or hidden.
+    Structure,
+}
+
+impl Styles {
+    /// Returns what the layout has to do when the styles of a widget are replaced
+    /// by these styles. `old` is `None` if the styles are calculated for the first time.
+    fn layout_impact(&self, old: Option<&Self>) -> LayoutImpact {
+        let Some(old) = old else {
+            return LayoutImpact::Structure;
+        };
+        if self.inherited.is_hidden != old.inherited.is_hidden
+            || !same_arc(self.item.as_ref(), old.item.as_ref())
+        {
+            return LayoutImpact::Structure;
+        }
+        match (&self.container, &old.container) {
+            (Some(container), Some(old_container)) => {
+                // A change of how the widget is painted is not important.
+                if !Arc::ptr_eq(container, old_container) && container.affects_layout(old_container)
+                {
+                    return LayoutImpact::Structure;
+                }
+            }
+            (None, None) => {
+                if !Arc::ptr_eq(&self.inherited, &old.inherited)
+                    && self.inherited.affects_content_size(&old.inherited)
+                {
+                    return LayoutImpact::Content;
+                }
+            }
+            (Some(_), None) | (None, Some(_)) => return LayoutImpact::Structure,
+        }
+        LayoutImpact::None
+    }
+}
+
 /// Replaces `new` with `old` if they are equal, so that the previous allocation is kept.
 fn keep_equal<T: PartialEq>(old: &Option<Arc<T>>, new: &mut Option<Arc<T>>) {
     if let (Some(old), Some(new_value)) = (old, &*new) {
@@ -456,6 +501,9 @@ impl Tree {
                     .style
                     .as_ref()
                     .is_none_or(|old| !old.styles.ptr_eq(&restyled.style.styles));
+                let old_styles = node.style.as_ref().map(|old| &old.styles);
+                let layout_impact = restyled.style.styles.layout_impact(old_styles);
+                let is_hidden = restyled.style.styles.inherited.is_hidden;
                 let style = node.style.insert(restyled.style);
                 if is_changed {
                     let styles = &style.styles;
@@ -469,6 +517,15 @@ impl Tree {
                     if let Err(error) = node.widget.style_changed(event) {
                         warn!(%id, "`style_changed` handler failed: {error:#}");
                     }
+                }
+                match layout_impact {
+                    LayoutImpact::None => {}
+                    LayoutImpact::Content => self.mark_hints_dirty(id),
+                    LayoutImpact::Structure => self.mark_layout_structure_dirty(id),
+                }
+                if is_hidden {
+                    // A hidden widget is not in the layout.
+                    self.clear_geometry(id);
                 }
             }
         }

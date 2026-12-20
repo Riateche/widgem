@@ -87,6 +87,39 @@ pub fn log_styles(tree: &mut Tree) -> IdLog {
     log
 }
 
+/// Starts recording the widgets that arrange the widgets they contain in `tree`.
+pub fn log_layouts(tree: &mut Tree) -> IdLog {
+    let log = IdLog::default();
+    let hook_log = log.clone();
+    tree.on_layout(move |id| hook_log.push(id));
+    log
+}
+
+/// A size hint reported by the `on_size_hint` hook of a `Tree`: the widget
+/// and the width that its vertical size hint is calculated for,
+/// or `None` for its horizontal size hint.
+pub type SizeHintReport = (WidgetId, Option<PhysicalPixels>);
+
+/// List of size hints reported by the `on_size_hint` hook of a `Tree`.
+/// Clones share the list.
+#[derive(Debug, Clone, Default)]
+pub struct SizeHintLog(Arc<Mutex<Vec<SizeHintReport>>>);
+
+impl SizeHintLog {
+    /// Returns the reports since the previous call, in the order they were made.
+    pub fn take(&self) -> Vec<SizeHintReport> {
+        mem::take(&mut *self.0.lock().unwrap())
+    }
+}
+
+/// Starts recording the size hints calculated by `tree`.
+pub fn log_size_hints(tree: &mut Tree) -> SizeHintLog {
+    let log = SizeHintLog::default();
+    let hook_log = log.clone();
+    tree.on_size_hint(move |id, width| hook_log.0.lock().unwrap().push((id, width)));
+    log
+}
+
 /// List of widgets and actions reported by the `on_lifecycle` hook of a `Tree`.
 /// Clones share the list.
 #[derive(Debug, Clone, Default)]

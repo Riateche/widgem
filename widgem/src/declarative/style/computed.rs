@@ -67,6 +67,24 @@ impl Default for InheritedStyle {
 }
 
 impl InheritedStyle {
+    /// Returns `true` if the content of a widget with this style (e.g. a text)
+    /// can have a different size than with the style `old`: the font size,
+    /// the line height or the zoom is different.
+    pub fn affects_content_size(&self, old: &Self) -> bool {
+        let Self {
+            font_size,
+            line_height_value,
+            color: _,
+            is_hidden: _,
+            zoom,
+            selection_color: _,
+            selection_background: _,
+        } = self;
+        *font_size != old.font_size
+            || *line_height_value != old.line_height_value
+            || *zoom != old.zoom
+    }
+
     /// Calculates the style of a widget from the style of its parent (`None` for the root)
     /// and the properties of the widget.
     ///
@@ -446,6 +464,35 @@ pub struct ContainerStyle {
 }
 
 impl ContainerStyle {
+    /// Returns `true` if the layout of a widget with this style can be different
+    /// from the layout of a widget with the style `old`: something other than
+    /// the background, the color and the radius of the border is different.
+    pub fn affects_layout(&self, old: &Self) -> bool {
+        let Self {
+            background: _,
+            border,
+            padding,
+            min_padding,
+            gap,
+            min_gap,
+            flow,
+            text_align,
+            vertical_align,
+            border_collapse,
+            layout_ignores_border,
+        } = self;
+        border.width != old.border.width
+            || *padding != old.padding
+            || *min_padding != old.min_padding
+            || *gap != old.gap
+            || *min_gap != old.min_gap
+            || *flow != old.flow
+            || *text_align != old.text_align
+            || *vertical_align != old.vertical_align
+            || *border_collapse != old.border_collapse
+            || *layout_ignores_border != old.layout_ignores_border
+    }
+
     pub fn new(input: &StyleInput<'_>) -> Self {
         let padding = |min: bool| Padding {
             top: input.physical_length_for(Property::PaddingTop, min),

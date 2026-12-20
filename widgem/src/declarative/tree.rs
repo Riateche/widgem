@@ -16,7 +16,10 @@ use {
         key::{Key, KeyPath, KeyPathSegment},
         style::StyleComputer,
         system::System,
-        tree::{layout::NodeLayout, style::RestyleQueue},
+        tree::{
+            layout::{LayoutQueue, NodeLayout},
+            style::RestyleQueue,
+        },
         widget::{TypeMismatch, UpdateFlags, Widget, WidgetArc, WidgetBox, WidgetFlags},
         widgets::{Text, WidgetVec, Window},
     },
@@ -197,6 +200,8 @@ pub struct Tree {
     restyle_queue: RestyleQueue,
     /// All `Window` widgets of the tree.
     windows: BTreeSet<WidgetId>,
+    /// Widgets whose layout may be out of date.
+    layout_queue: LayoutQueue,
     hooks: Hooks,
 }
 
@@ -211,15 +216,19 @@ pub enum LifecycleAction {
 
 type Hook = Box<dyn FnMut(WidgetId) + Send>;
 type LifecycleHook = Box<dyn FnMut(WidgetId, LifecycleAction) + Send>;
+type SizeHintHook = Box<dyn FnMut(WidgetId, Option<PhysicalPixels>) + Send>;
 
 /// Callbacks that report what the tree does.
-/// See `Tree::on_render`, `Tree::on_event`, `Tree::on_style` and `Tree::on_lifecycle`.
+/// See `Tree::on_render`, `Tree::on_event`, `Tree::on_style`, `Tree::on_lifecycle`,
+/// `Tree::on_size_hint` and `Tree::on_layout`.
 #[derive(Default)]
 struct Hooks {
     on_render: Option<Hook>,
     on_event: Option<Hook>,
     on_style: Option<Hook>,
     on_lifecycle: Option<LifecycleHook>,
+    on_size_hint: Option<SizeHintHook>,
+    on_layout: Option<Hook>,
 }
 
 impl fmt::Debug for Hooks {
@@ -229,6 +238,8 @@ impl fmt::Debug for Hooks {
             .field("on_event", &self.on_event.is_some())
             .field("on_style", &self.on_style.is_some())
             .field("on_lifecycle", &self.on_lifecycle.is_some())
+            .field("on_size_hint", &self.on_size_hint.is_some())
+            .field("on_layout", &self.on_layout.is_some())
             .finish()
     }
 }
@@ -244,6 +255,7 @@ impl Tree {
             event_sender,
             restyle_queue: RestyleQueue::default(),
             windows: BTreeSet::new(),
+            layout_queue: LayoutQueue::default(),
             hooks: Hooks::default(),
         };
         tree.insert_node(system, root_id, root, None, 0);
@@ -284,6 +296,24 @@ impl Tree {
         self.hooks.on_lifecycle = Some(Box::new(hook));
     }
 
+    /// Sets a function that is called with the id of a widget each time
+    /// a size hint of the widget is calculated: with `None` for the horizontal hint,
+    /// and with a width for the vertical hint of the widget that has this width.
+    /// It replaces the previous one. Intended for tests and debugging.
+    pub fn on_size_hint(
+        &mut self,
+        hook: impl FnMut(WidgetId, Option<PhysicalPixels>) + Send + 'static,
+    ) {
+        self.hooks.on_size_hint = Some(Box::new(hook));
+    }
+
+    /// Sets a function that is called with the id of a widget each time
+    /// the widget arranges the widgets it contains. It replaces the previous one.
+    /// Intended for tests and debugging.
+    pub fn on_layout(&mut self, hook: impl FnMut(WidgetId) + Send + 'static) {
+        self.hooks.on_layout = Some(Box::new(hook));
+    }
+
     /// Calls a pending event handler on its target widget.
     ///
     /// Returns the target. If the target has been removed since the event was emitted,
@@ -300,6 +330,10 @@ impl Tree {
         call.invoke(&mut *node.widget, system);
         // The handler can change the pseudo-classes of the widget.
         self.restyle_queue.add(id);
+        if !node.is_container {
+            // The handler can change the content of the widget.
+            self.layout_queue.add_hints(id, &mut node.layout);
+        }
         Some(id)
     }
 
@@ -332,6 +366,7 @@ impl Tree {
 
     pub fn widget_mut(&mut self, id: WidgetId) -> anyhow::Result<&mut WidgetBox> {
         self.restyle_queue.add(id);
+        self.mark_hints_dirty(id);
         Ok(&mut self.node_mut(id)?.widget)
     }
 
@@ -578,6 +613,7 @@ impl Tree {
             .remove(&id)
             .with_context(|| format!("widget {id} not found"))?;
         if let Some((parent, segment)) = node.parent.take() {
+            self.mark_successor_removed(parent);
             let parent_node = self.node_mut(parent)?;
             match segment {
                 KeyPathSegment::Render => *parent_node.rendered_mut()? = None,
@@ -788,6 +824,10 @@ impl Tree {
                     self.restyle_queue.add(existing);
                 }
                 let data_modified = flags.contains(UpdateFlags::data_modified);
+                if data_modified && !node.is_container {
+                    // The size of the content could have changed.
+                    self.layout_queue.add_hints(existing, &mut node.layout);
+                }
                 let never_rendered = matches!(node.successors, Successors::Rendered(None));
                 Ok((existing, data_modified || never_rendered))
             }
@@ -795,6 +835,9 @@ impl Tree {
                 let mut old_node = entry.remove();
                 let parent = old_node.parent.take();
                 let depth = old_node.depth;
+                if let Some((parent, _)) = &parent {
+                    self.mark_successor_removed(*parent);
+                }
                 self.drop_subtree(system, old_node);
                 let id = self.allocate_id();
                 self.insert_node(system, id, new.clone_box(), parent, depth);
@@ -806,6 +849,9 @@ impl Tree {
     /// Deletes a node and all its successors without unregistering it from its parent.
     fn delete_subtree(&mut self, system: &mut System, id: WidgetId) {
         if let Some(node) = self.nodes.remove(&id) {
+            if let Some((parent, _)) = &node.parent {
+                self.mark_successor_removed(*parent);
+            }
             self.drop_subtree(system, node);
         }
     }
