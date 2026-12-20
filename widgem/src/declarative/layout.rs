@@ -15,6 +15,9 @@ pub mod grid;
 pub mod solve;
 pub mod track;
 
+#[cfg(test)]
+mod tests;
+
 /// Widget extension trait of a widget that has content of its own
 /// and knows the size of it (e.g. `Text` and `Image`).
 ///
