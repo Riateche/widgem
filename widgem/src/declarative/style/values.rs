@@ -161,7 +161,20 @@ pub enum SizePolicy {
 /// Value of `position`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Position {
+    /// The widget is placed in the grid of its parent.
     Static,
-    /// The widget is shifted by `left` and `top` from its normal position.
-    Relative,
+    /// The widget is not placed in the grid of its parent. Its position
+    /// in the parent is specified by `left` and `top`.
+    Absolute,
+}
+
+/// Value of `grid-auto-flow`: how children without an explicit position
+/// are placed in the grid.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum GridAutoFlow {
+    /// Each child is placed in a new row, so children are arranged vertically.
+    #[default]
+    Row,
+    /// Each child is placed in a new column, so children are arranged horizontally.
+    Column,
 }

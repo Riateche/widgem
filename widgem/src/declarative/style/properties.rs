@@ -3,7 +3,10 @@
 use {
     super::{
         declaration::{Declaration, Property, Value},
-        values::{Alignment, Background, BorderStyle, Length, LineHeight, Position, SizePolicy},
+        values::{
+            Alignment, Background, BorderStyle, GridAutoFlow, Length, LineHeight, Position,
+            SizePolicy,
+        },
     },
     crate::{
         declarative::widget::{UpdateFlags, Widget},
@@ -445,8 +448,8 @@ pub trait WidgetWithItemStyle: WidgetWithStyle + Sized {
         self
     }
 
-    /// Sets the horizontal shift from the normal position (`left`). It is only used
-    /// with `Position::Relative`. The value is a length in logical pixels (`10.lpx()`), a length relative
+    /// Sets the horizontal position of the widget in its parent (`left`). It is only used
+    /// with `Position::Absolute`. The value is a length in logical pixels (`10.lpx()`), a length relative
     /// to the font size (`1.5.em()`) or a `Length`.
     fn with_left(mut self, left: impl Into<Length>) -> Self {
         self.style_mut()
@@ -454,8 +457,8 @@ pub trait WidgetWithItemStyle: WidgetWithStyle + Sized {
         self
     }
 
-    /// Sets the vertical shift from the normal position (`top`). It is only used
-    /// with `Position::Relative`. The value is a length in logical pixels (`10.lpx()`), a length relative
+    /// Sets the vertical position of the widget in its parent (`top`). It is only used
+    /// with `Position::Absolute`. The value is a length in logical pixels (`10.lpx()`), a length relative
     /// to the font size (`1.5.em()`) or a `Length`.
     fn with_top(mut self, top: impl Into<Length>) -> Self {
         self.style_mut()
@@ -634,6 +637,15 @@ pub trait WidgetWithLayoutStyle: WidgetWithStyle + Sized {
     fn with_layout_ignores_border(mut self, ignore: bool) -> Self {
         self.style_mut()
             .set_property(Property::LayoutIgnoresBorder, Value::Bool(ignore));
+        self
+    }
+
+    /// Sets how children without an explicit position are placed in the grid
+    /// (`grid-auto-flow`): vertically (`GridAutoFlow::Row`, the default)
+    /// or horizontally (`GridAutoFlow::Column`).
+    fn with_grid_auto_flow(mut self, flow: GridAutoFlow) -> Self {
+        self.style_mut()
+            .set_property(Property::GridAutoFlow, Value::GridAutoFlow(flow));
         self
     }
 }

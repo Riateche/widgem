@@ -391,8 +391,8 @@ fn size_policy() {
 #[test]
 fn position() {
     assert_eq!(
-        value("position: relative"),
-        (Property::Position, Value::Position(Position::Relative))
+        value("position: absolute"),
+        (Property::Position, Value::Position(Position::Absolute))
     );
     assert_eq!(
         value("position: static"),
@@ -401,6 +401,28 @@ fn position() {
     assert_eq!(value("left: 5px"), (Property::Left, px(5.0)));
     assert_eq!(value("top: -1.5em"), (Property::Top, em(-1.5)));
     assert_eq!(value("left: auto"), (Property::Left, Value::Unset));
+}
+
+#[test]
+fn grid_auto_flow() {
+    assert_eq!(
+        value("grid-auto-flow: row"),
+        (
+            Property::GridAutoFlow,
+            Value::GridAutoFlow(GridAutoFlow::Row)
+        )
+    );
+    assert_eq!(
+        value("grid-auto-flow: column"),
+        (
+            Property::GridAutoFlow,
+            Value::GridAutoFlow(GridAutoFlow::Column)
+        )
+    );
+    assert_eq!(
+        value("grid-auto-flow: unset"),
+        (Property::GridAutoFlow, Value::Unset)
+    );
 }
 
 #[test]
@@ -497,7 +519,11 @@ fn unsupported_properties_and_values_are_ignored() {
         "color: currentColor",
         "color: lab(50% 40 59.5)",
         "display: block",
-        "position: absolute",
+        "position: relative",
+        "position: fixed",
+        "grid-auto-flow: dense",
+        "grid-auto-flow: column dense",
+        "grid-auto-flow: diagonal",
         "text-align: justify",
         "vertical-align: baseline",
         "background: url('a.png')",

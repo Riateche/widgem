@@ -428,7 +428,7 @@ fn layout_properties() {
         grid-column-end: 4;
         size-policy-x: fixed;
         size-policy-y: expanding;
-        position: relative;
+        position: absolute;
         left: 11px;
         top: 12px;
     }"];
@@ -580,7 +580,7 @@ fn min_rules_do_not_change_other_values() {
         border: 1px solid; \
         text-align: right; \
         left: 5px; \
-        position: relative; \
+        position: absolute; \
         grid-row-start: 2; \
         color: #00ff00 \
     }"];
@@ -599,7 +599,7 @@ fn min_values_use_em() {
 }
 
 #[test]
-fn offset_needs_relative_position() {
+fn offset_needs_absolute_position() {
     let offset = |css| {
         let item = layout(&[], "Layout", css).item;
         (item.offset_x.to_f32(), item.offset_y.to_f32())
@@ -607,13 +607,13 @@ fn offset_needs_relative_position() {
     assert_eq!(offset("left: 5px; top: 6px"), (0.0, 0.0));
     assert_eq!(offset("left: 5px; top: 6px; position: static"), (0.0, 0.0));
     assert_eq!(
-        offset("left: 5px; top: 6px; position: relative"),
+        offset("left: 5px; top: 6px; position: absolute"),
         (5.0, 6.0)
     );
-    assert_eq!(offset("position: relative"), (0.0, 0.0));
-    assert_eq!(offset("position: relative; top: -2px"), (0.0, -2.0));
+    assert_eq!(offset("position: absolute"), (0.0, 0.0));
+    assert_eq!(offset("position: absolute; top: -2px"), (0.0, -2.0));
     assert_eq!(
-        offset("position: relative; left: 1em; font-size: 10px"),
+        offset("position: absolute; left: 1em; font-size: 10px"),
         (10.0, 0.0)
     );
 }
@@ -676,7 +676,7 @@ fn image_style() {
         content: url('icons/ok.png'); \
         width: 16px; \
         height: 1em; \
-        position: relative; \
+        position: absolute; \
         top: 1px; \
         background: #0000ff; \
     }"];

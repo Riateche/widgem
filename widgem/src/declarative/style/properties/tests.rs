@@ -239,7 +239,7 @@ fn item_property_methods() {
         .with_height(2.em())
         .with_size_policy_x(SizePolicy::Expanding)
         .with_size_policy_y(SizePolicy::Fixed)
-        .with_position(Position::Relative)
+        .with_position(Position::Absolute)
         .with_left(3.5.lpx())
         .with_top((-4).lpx());
     assert_eq!(
@@ -252,7 +252,7 @@ fn item_property_methods() {
                 Value::SizePolicy(SizePolicy::Expanding)
             ),
             (Property::SizePolicyY, Value::SizePolicy(SizePolicy::Fixed)),
-            (Property::Position, Value::Position(Position::Relative)),
+            (Property::Position, Value::Position(Position::Absolute)),
             (Property::Left, px(3.5)),
             (Property::Top, px(-4.0)),
         ]
@@ -433,7 +433,8 @@ fn gap_and_alignment_methods() {
         .with_text_align(Alignment::Middle)
         .with_vertical_align(Alignment::End)
         .with_border_collapse(true)
-        .with_layout_ignores_border(false);
+        .with_layout_ignores_border(false)
+        .with_grid_auto_flow(GridAutoFlow::Column);
     assert_eq!(
         declarations(&layout),
         [
@@ -443,6 +444,10 @@ fn gap_and_alignment_methods() {
             (Property::VerticalAlign, Value::Alignment(Alignment::End)),
             (Property::BorderCollapse, Value::Bool(true)),
             (Property::LayoutIgnoresBorder, Value::Bool(false)),
+            (
+                Property::GridAutoFlow,
+                Value::GridAutoFlow(GridAutoFlow::Column)
+            ),
         ]
     );
 }

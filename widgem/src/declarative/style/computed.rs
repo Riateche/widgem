@@ -300,20 +300,20 @@ pub struct ItemStyle {
     pub size_policy_x: Option<SizePolicy>,
     /// `None` if the policy is chosen by the widget.
     pub size_policy_y: Option<SizePolicy>,
-    /// Horizontal shift from the normal position (`left` with `position: relative`).
+    /// Horizontal position in the parent (`left` with `position: absolute`).
     pub offset_x: LogicalPixels,
-    /// Vertical shift from the normal position (`top` with `position: relative`).
+    /// Vertical position in the parent (`top` with `position: absolute`).
     pub offset_y: LogicalPixels,
 }
 
 impl ItemStyle {
     pub fn new(input: &StyleInput<'_>) -> Self {
-        let is_relative = matches!(
+        let is_absolute = matches!(
             input.value(Property::Position),
-            Some(Value::Position(Position::Relative))
+            Some(Value::Position(Position::Absolute))
         );
         let offset = |property| {
-            if is_relative {
+            if is_absolute {
                 input.length(property).unwrap_or_default()
             } else {
                 LogicalPixels::default()

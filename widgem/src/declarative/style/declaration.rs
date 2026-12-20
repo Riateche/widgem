@@ -4,7 +4,10 @@ use {
     super::{
         convert,
         resource::StyleUrl,
-        values::{Alignment, Background, BorderStyle, Length, LineHeight, Position, SizePolicy},
+        values::{
+            Alignment, Background, BorderStyle, GridAutoFlow, Length, LineHeight, Position,
+            SizePolicy,
+        },
     },
     anyhow::{Context, Result, anyhow, bail},
     lightningcss::{
@@ -53,6 +56,7 @@ pub enum Property {
     VerticalAlign,
     BorderCollapse,
     LayoutIgnoresBorder,
+    GridAutoFlow,
     Width,
     Height,
     Zoom,
@@ -103,6 +107,7 @@ fn desugar_shorthands(name: &str) -> Option<&'static [Property]> {
         "vertical-align" => &[Property::VerticalAlign],
         "border-collapse" => &[Property::BorderCollapse],
         "layout-ignores-border" => &[Property::LayoutIgnoresBorder],
+        "grid-auto-flow" => &[Property::GridAutoFlow],
         "width" => &[Property::Width],
         "height" => &[Property::Height],
         "zoom" => &[Property::Zoom],
@@ -143,6 +148,7 @@ pub enum Value {
     Integer(i32),
     SizePolicy(SizePolicy),
     Position(Position),
+    GridAutoFlow(GridAutoFlow),
     /// Value of `content`.
     Url(StyleUrl),
 }
@@ -603,6 +609,10 @@ fn typed_values(property: &CssProperty<'_>) -> Result<Vec<(Property, Value)>> {
         CssProperty::GridColumnEnd(value) => vec![(
             Property::GridColumnEnd,
             integer_or_unset(convert::grid_line(value)?),
+        )],
+        CssProperty::GridAutoFlow(value) => vec![(
+            Property::GridAutoFlow,
+            Value::GridAutoFlow(convert::grid_auto_flow(value)?),
         )],
         CssProperty::Position(value) => {
             vec![(

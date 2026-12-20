@@ -2,8 +2,8 @@
 
 use {
     super::values::{
-        Alignment, Background, BorderStyle, EmSuffix, Length, LineHeight, LinearGradient, Position,
-        RelativePoint,
+        Alignment, Background, BorderStyle, EmSuffix, GridAutoFlow, Length, LineHeight,
+        LinearGradient, Position, RelativePoint,
     },
     crate::types::LpxSuffix,
     anyhow::{Context, Result, bail},
@@ -13,7 +13,7 @@ use {
             background,
             border::{BorderSideWidth, LineStyle},
             font::{self, FontSize, VerticalAlign, VerticalAlignKeyword},
-            grid::GridLine,
+            grid::{self, GridLine},
             position,
             size::Size,
             text::TextAlign,
@@ -223,8 +223,18 @@ pub fn vertical_align(value: &VerticalAlign) -> Result<Alignment> {
 pub fn position(value: &position::Position) -> Result<Position> {
     match value {
         position::Position::Static => Ok(Position::Static),
-        position::Position::Relative => Ok(Position::Relative),
-        _ => bail!("unsupported position (use static or relative): {value:?}"),
+        position::Position::Absolute => Ok(Position::Absolute),
+        _ => bail!("unsupported position (use static or absolute): {value:?}"),
+    }
+}
+
+pub fn grid_auto_flow(value: &grid::GridAutoFlow) -> Result<GridAutoFlow> {
+    if *value == grid::GridAutoFlow::Row {
+        Ok(GridAutoFlow::Row)
+    } else if *value == grid::GridAutoFlow::Column {
+        Ok(GridAutoFlow::Column)
+    } else {
+        bail!("unsupported grid-auto-flow (use row or column): {value:?}")
     }
 }
 
