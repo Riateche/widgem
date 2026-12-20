@@ -3,10 +3,12 @@ use {
         declarative::{
             event::Event,
             input::{MouseEvents, WidgetWithMouseEvents},
+            layout::WidgetWithSizeHint,
             style::{
                 InheritedStyle, Style, StyleChange, StyleComputer, TextStyle, WidgetWithItemStyle,
                 WidgetWithStyle,
             },
+            system::System,
             widget::{
                 Render, TypeMismatch, UpdateFlags, Widget, WidgetBox, WidgetCommon, WidgetFlags,
                 update_field,
@@ -182,6 +184,10 @@ impl Widget for Text {
         Some(self)
     }
 
+    fn as_widget_with_size_hint(&mut self) -> Option<&mut dyn WidgetWithSizeHint> {
+        Some(self)
+    }
+
     fn style_computer(&self) -> Option<StyleComputer> {
         Some(TextStyle::compute)
     }
@@ -216,3 +222,17 @@ impl WidgetWithStyle for Text {
 }
 
 impl WidgetWithItemStyle for Text {}
+
+impl WidgetWithSizeHint for Text {
+    fn size_hint(
+        &mut self,
+        system: &mut System,
+        _style: &InheritedStyle,
+        width: Option<PhysicalPixels>,
+    ) -> anyhow::Result<Size> {
+        // The font size and the line height of `_style` are already applied
+        // by `style_changed`.
+        let width = width.map(|width| width.max(PhysicalPixels::ZERO));
+        self.unrestricted_text_size(system.font_system_mut(), width)
+    }
+}

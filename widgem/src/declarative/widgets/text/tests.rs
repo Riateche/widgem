@@ -318,6 +318,64 @@ fn tiny_font_size_is_supported() {
     assert_eq!(size(&mut app, None).1, 1);
 }
 
+/// Result of `Widget::size_hint` of the text of the application.
+fn size_hint(app: &mut App, width: Option<i32>) -> (i32, i32) {
+    let id = text_id(app);
+    let (tree, system) = app.tree_and_system_mut();
+    let style = tree.inherited_style(id).unwrap().clone();
+    let size = tree
+        .widget_mut(id)
+        .unwrap()
+        .as_widget_with_size_hint()
+        .unwrap()
+        .size_hint(system, &style, width.map(|width| width.ppx()))
+        .unwrap();
+    (size.x().to_i32(), size.y().to_i32())
+}
+
+#[test]
+fn size_hint_is_the_size_of_the_text() {
+    let mut app = app("Hello world hello world", "Text { zoom: 2 }");
+    let (full_width, height) = size(&mut app, None);
+    assert_eq!(size_hint(&mut app, None), (full_width, height));
+    assert_eq!(size_hint(&mut app, Some(full_width)), (full_width, height));
+    assert_eq!(
+        size_hint(&mut app, Some(full_width * 2)),
+        (full_width, height)
+    );
+}
+
+#[test]
+fn size_hint_for_smaller_width_is_the_size_of_wrapped_text() {
+    let mut app = app("Hello world hello world", "");
+    let (full_width, _) = size(&mut app, None);
+    let (width, height) = size_hint(&mut app, Some(full_width / 2));
+    assert_eq!((width, height), size(&mut app, Some(full_width / 2)));
+    assert!(width <= full_width / 2, "{width} <= {full_width} / 2");
+    assert!(height >= 16 * 2, "{height}");
+    // A word is not broken, so the text can be wider than requested.
+    let narrowest = size_hint(&mut app, Some(0));
+    assert!(narrowest.0 > 0, "{narrowest:?}");
+    assert_eq!(size_hint(&mut app, Some(-10)), narrowest);
+}
+
+#[test]
+fn size_hint_fails_without_fonts() {
+    let mut system = System::new();
+    let mut tree = new_tree(Text::new("Hello").boxed());
+    let root = tree.root();
+    tree.update_styles();
+    let style = tree.inherited_style(root).unwrap().clone();
+    let error = tree
+        .widget_mut(root)
+        .unwrap()
+        .as_widget_with_size_hint()
+        .unwrap()
+        .size_hint(&mut system, &style, None)
+        .unwrap_err();
+    assert_eq!(error.to_string(), "no fonts are loaded");
+}
+
 #[test]
 fn text_cannot_be_measured_without_fonts() {
     let mut tree = new_tree(Text::new("Hello").boxed());

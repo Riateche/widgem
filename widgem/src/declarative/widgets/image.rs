@@ -1,10 +1,13 @@
 use crate::{
     declarative::{
         input::MouseEvents,
-        style::{ImageStyle, Style, WidgetWithItemStyle},
+        layout::WidgetWithSizeHint,
+        style::{ImageStyle, InheritedStyle, Style, WidgetWithItemStyle},
+        system::System,
         widget::{Render, Widget, WidgetCommon},
     },
     pixmap::Pixmap,
+    types::{PhysicalPixels, Size},
 };
 
 #[cfg(test)]
@@ -14,6 +17,7 @@ mod tests;
 #[derive(Debug, Clone, Widget, Render)]
 #[flags(atomic)]
 #[style_computer(ImageStyle::compute)]
+#[extensions(WidgetWithSizeHint)]
 pub struct Image {
     /// The image to display. The widget is modified by an update only if the new pixmap
     /// is not a clone of the current one (see `Pixmap`).
@@ -22,6 +26,23 @@ pub struct Image {
     mouse_events: MouseEvents,
     style: Style,
     common: WidgetCommon,
+}
+
+impl WidgetWithSizeHint for Image {
+    /// Returns the size of the image: the size of the pixmap scaled by the zoom
+    /// of `style`, rounded up. The image is not scaled to fit into `width`.
+    fn size_hint(
+        &mut self,
+        _system: &mut System,
+        style: &InheritedStyle,
+        _width: Option<PhysicalPixels>,
+    ) -> anyhow::Result<Size> {
+        let size = self.pixmap.size();
+        Ok(Size::new(
+            size.x().mul_f32_ceil(style.zoom),
+            size.y().mul_f32_ceil(style.zoom),
+        ))
+    }
 }
 
 impl WidgetWithItemStyle for Image {}

@@ -4,6 +4,8 @@ use {
         event::{Event, event_queue},
         input::{Action, MouseButton, MouseInput, WidgetWithMouseEvents},
         render_context::RenderContext,
+        style::InheritedStyle,
+        system::System,
         test_widgets::{render_standalone, test_pixmap},
         tree::WidgetId,
         widget::{TypeMismatch, UpdateFlags, WidgetFlags},
@@ -153,4 +155,45 @@ fn pixmaps_with_same_content_are_different() {
             .unwrap()
             .contains(UpdateFlags::data_modified)
     );
+}
+
+/// Returns the size hint of an image with a pixmap of the specified size.
+fn size_hint(pixmap_size: (u32, u32), zoom: f32, width: Option<i32>) -> (i32, i32) {
+    let pixmap = tiny_skia::Pixmap::new(pixmap_size.0, pixmap_size.1).unwrap();
+    let mut image = Image::new(pixmap.into());
+    let style = InheritedStyle {
+        zoom,
+        ..InheritedStyle::default()
+    };
+    let size = image
+        .as_widget_with_size_hint()
+        .unwrap()
+        .size_hint(
+            &mut System::new(),
+            &style,
+            width.map(PhysicalPixels::from_i32),
+        )
+        .unwrap();
+    (size.x().to_i32(), size.y().to_i32())
+}
+
+#[test]
+fn size_hint_is_the_size_of_the_pixmap() {
+    assert_eq!(size_hint((30, 20), 1.0, None), (30, 20));
+    assert_eq!(size_hint((1, 1), 1.0, None), (1, 1));
+}
+
+#[test]
+fn size_hint_is_scaled_by_zoom() {
+    assert_eq!(size_hint((30, 20), 2.0, None), (60, 40));
+    assert_eq!(size_hint((30, 20), 0.5, None), (15, 10));
+    // The size is rounded up.
+    assert_eq!(size_hint((3, 5), 1.5, None), (5, 8));
+    assert_eq!(size_hint((1, 1), 0.25, None), (1, 1));
+}
+
+#[test]
+fn size_hint_does_not_depend_on_width() {
+    assert_eq!(size_hint((30, 20), 1.0, Some(10)), (30, 20));
+    assert_eq!(size_hint((30, 20), 2.0, Some(100)), (60, 40));
 }

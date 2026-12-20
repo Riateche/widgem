@@ -140,6 +140,18 @@ fn flags_are_empty_by_default() {
 }
 
 #[test]
+fn widget_has_no_size_hint_by_default() {
+    assert!(Layout::new().as_widget_with_size_hint().is_none());
+    assert!(Text::new("a").as_widget_with_size_hint().is_some());
+    // `#[extensions(WidgetWithSizeHint)]`
+    assert!(
+        Image::new(test_pixmap())
+            .as_widget_with_size_hint()
+            .is_some()
+    );
+}
+
+#[test]
 fn derived_new_and_getters() {
     let sample = Sample::new("title", 1, Mode::Compact, vec!["a".into()]);
     let title: &str = sample.title();

@@ -6,7 +6,7 @@ use {
     quote::{format_ident, quote},
     syn::{
         Attribute, Data, DeriveInput, Error, Expr, Field, Fields, GenericArgument, Ident, Meta,
-        Path, PathArguments, Result, Type,
+        Path, PathArguments, Result, Token, Type, punctuated::Punctuated,
     },
 };
 
@@ -21,7 +21,7 @@ const PRIMITIVES: &[&str] = &[
 
 /// A widget extension trait that is implemented for a widget
 /// when the state required for the trait is used as the type of a field.
-struct ExtensionTrait {
+struct ExtensionTraitWithState {
     /// Name of the type of the state required for the trait.
     state_type: &'static str,
     /// Module of `::widgem::declarative` that contains the trait and its state.
@@ -35,22 +35,22 @@ struct ExtensionTrait {
     cast_method: &'static str,
 }
 
-const EXTENSION_TRAITS: &[ExtensionTrait] = &[
-    ExtensionTrait {
+const EXTENSION_TRAITS_WITH_STATE: &[ExtensionTraitWithState] = &[
+    ExtensionTraitWithState {
         state_type: "MouseEvents",
         module: "input",
         trait_name: "WidgetWithMouseEvents",
         accessor: "mouse_events",
         cast_method: "as_widget_with_mouse_events",
     },
-    ExtensionTrait {
+    ExtensionTraitWithState {
         state_type: "KeyEvents",
         module: "input",
         trait_name: "WidgetWithKeyEvents",
         accessor: "key_events",
         cast_method: "as_widget_with_key_events",
     },
-    ExtensionTrait {
+    ExtensionTraitWithState {
         state_type: "Style",
         module: "style",
         trait_name: "WidgetWithStyle",
@@ -58,6 +58,23 @@ const EXTENSION_TRAITS: &[ExtensionTrait] = &[
         cast_method: "as_widget_with_style",
     },
 ];
+
+/// A widget extension trait that has no required state. The widget implements it by hand
+/// and lists it in the `#[extensions(..)]` attribute of the struct.
+struct ExtensionTrait {
+    /// Module of `::widgem::declarative` that contains the trait.
+    module: &'static str,
+    /// Name of the trait.
+    trait_name: &'static str,
+    /// Method of `Widget` that returns the widget as an implementation of the trait.
+    cast_method: &'static str,
+}
+
+const EXTENSION_TRAITS: &[ExtensionTrait] = &[ExtensionTrait {
+    module: "layout",
+    trait_name: "WidgetWithSizeHint",
+    cast_method: "as_widget_with_size_hint",
+}];
 
 /// Type of the state required for the `Widget` trait. Every widget must have a field
 /// of this type.
@@ -87,7 +104,7 @@ enum FieldKind {
         data_type: Type,
     },
     /// State required for a widget extension trait.
-    Extension(&'static ExtensionTrait),
+    Extension(&'static ExtensionTraitWithState),
     /// State required for the `Widget` trait: the field of type `WidgetCommon`.
     Common,
 }
@@ -150,6 +167,7 @@ pub fn expand(input: TokenStream) -> Result<TokenStream> {
 
     let flags = parse_flags(&input.attrs)?;
     let style_computer = parse_style_computer(&input.attrs)?;
+    let extensions = parse_extensions(&input.attrs)?;
     let root = quote! { ::widgem::declarative };
     let name = &input.ident;
     let (impl_generics, type_generics, where_clause) = input.generics.split_for_impl();
@@ -373,6 +391,18 @@ pub fn expand(input: TokenStream) -> Result<TokenStream> {
             }
         });
     }
+    for extension in extensions {
+        let module = format_ident!("{}", extension.module);
+        let trait_name = format_ident!("{}", extension.trait_name);
+        let cast_method = format_ident!("{}", extension.cast_method);
+        widget_methods.push(quote! {
+            fn #cast_method(&mut self)
+                -> ::core::option::Option<&mut dyn #root::#module::#trait_name>
+            {
+                ::core::option::Option::Some(self)
+            }
+        });
+    }
     if !pseudoclasses.is_empty() {
         widget_methods.push(quote! {
             fn pseudoclasses(&self) -> #root::style::PseudoClasses {
@@ -440,6 +470,46 @@ fn parse_style_computer(attrs: &[Attribute]) -> Result<Option<Path>> {
         style_computer = Some(attr.parse_args()?);
     }
     Ok(style_computer)
+}
+
+/// Returns the traits listed in the `#[extensions(..)]` attributes of the struct.
+fn parse_extensions(attrs: &[Attribute]) -> Result<Vec<&'static ExtensionTrait>> {
+    let mut extensions: Vec<&'static ExtensionTrait> = Vec::new();
+    for attr in attrs {
+        if !attr.path().is_ident("extensions") {
+            continue;
+        }
+        let names = attr.parse_args_with(Punctuated::<Ident, Token![,]>::parse_terminated)?;
+        for name in names {
+            let Some(extension) = EXTENSION_TRAITS
+                .iter()
+                .find(|extension| name == extension.trait_name)
+            else {
+                let supported: Vec<&str> = EXTENSION_TRAITS
+                    .iter()
+                    .map(|extension| extension.trait_name)
+                    .collect();
+                return Err(Error::new_spanned(
+                    &name,
+                    format!(
+                        "unknown extension `{name}` (supported: `{}`)",
+                        supported.join("`, `")
+                    ),
+                ));
+            };
+            if extensions
+                .iter()
+                .any(|other| other.trait_name == extension.trait_name)
+            {
+                return Err(Error::new_spanned(
+                    &name,
+                    format!("duplicate extension `{name}`"),
+                ));
+            }
+            extensions.push(extension);
+        }
+    }
+    Ok(extensions)
 }
 
 /// Returns the return type and the body of a property getter.
@@ -558,7 +628,7 @@ fn parse_field(field: &Field) -> Result<WidgetField> {
 
     let value_type = generic_argument(&field.ty, "Property");
     let data_type = generic_argument(&field.ty, "EventEmitter");
-    let extension = EXTENSION_TRAITS
+    let extension = EXTENSION_TRAITS_WITH_STATE
         .iter()
         .find(|extension| is_named(&field.ty, extension.state_type));
     let is_common = is_named(&field.ty, COMMON_TYPE);

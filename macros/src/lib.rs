@@ -56,6 +56,14 @@ pub fn test(_attr: TokenStream, item: TokenStream) -> TokenStream {
 /// e.g. `#[style_computer(TextStyle::compute)]`. Without the attribute the widget
 /// only has the inherited style.
 ///
+/// # Extensions
+///
+/// `#[extensions(..)]` on the struct lists the widget extension traits without
+/// required state that are implemented for the widget by hand,
+/// e.g. `#[extensions(WidgetWithSizeHint)]`. The corresponding method of `Widget`
+/// (`as_widget_with_size_hint`) returns the widget. `WidgetWithSizeHint` is the only
+/// such trait. The extension traits with required state are described below.
+///
 /// # Fields
 ///
 /// Each field is one of the following:
@@ -145,7 +153,15 @@ pub fn test(_attr: TokenStream, item: TokenStream) -> TokenStream {
 /// ```
 #[proc_macro_derive(
     Widget,
-    attributes(flags, style_computer, required, hidden, property, pseudoclass)
+    attributes(
+        flags,
+        style_computer,
+        extensions,
+        required,
+        hidden,
+        property,
+        pseudoclass
+    )
 )]
 pub fn derive_widget(input: TokenStream) -> TokenStream {
     widget::expand(input.into())

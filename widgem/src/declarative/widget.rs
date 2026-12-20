@@ -5,6 +5,7 @@ use {
         children::Children,
         event::Event,
         input::{WidgetWithKeyEvents, WidgetWithMouseEvents},
+        layout::WidgetWithSizeHint,
         render_context::RenderContext,
         style::{PseudoClasses, StyleChange, StyleComputer, WidgetWithStyle},
     },
@@ -135,9 +136,10 @@ pub trait Render {
 ///
 /// Every widget has a field of type `WidgetCommon`: the state required for this trait.
 /// *Widget extension traits* (`WidgetWithStyle`, `WidgetWithMouseEvents`,
-/// `WidgetWithKeyEvents`) add optional functionality to a widget. Each of them has
-/// its own required state that the widget stores in a field, and a method of `Widget`
-/// (`as_widget_with_style` etc.) that gives the system access to the implementation.
+/// `WidgetWithKeyEvents`, `WidgetWithSizeHint`) add optional functionality to a widget.
+/// Each of them has a method of `Widget` (`as_widget_with_style` etc.) that gives
+/// the system access to the implementation. Most of them have their own required state
+/// that the widget stores in a field.
 ///
 /// A widget type implements `Render` by hand. `Widget` itself is normally implemented
 /// with `#[derive(Widget)]`, which also generates `new`, getters, `with_<property>`,
@@ -279,6 +281,16 @@ pub trait Widget: Render + Any + Debug + Send + Sync {
     /// `#[derive(Widget)]` returns the function specified
     /// in the `#[style_computer(..)]` attribute of the struct.
     fn style_computer(&self) -> Option<StyleComputer> {
+        None
+    }
+
+    /// Returns this widget as an implementation of the `WidgetWithSizeHint` extension trait.
+    ///
+    /// Must return `Some(self)` if the widget implements the trait and `None` otherwise.
+    /// Only atomic widgets that have content of their own implement it (e.g. `Text`).
+    /// `#[derive(Widget)]` returns the widget if the struct has
+    /// the `#[extensions(WidgetWithSizeHint)]` attribute.
+    fn as_widget_with_size_hint(&mut self) -> Option<&mut dyn WidgetWithSizeHint> {
         None
     }
 

@@ -955,6 +955,93 @@ fn style_computer_attribute_errors() {
 }
 
 #[test]
+fn extensions_attribute() {
+    let code = text(
+        expand(quote! {
+            #[extensions(WidgetWithSizeHint)]
+            struct Sample {
+                common: WidgetCommon,
+            }
+        })
+        .unwrap(),
+    );
+    assert!(
+        code.contains(
+            "fn as_widget_with_size_hint ( & mut self ) -> :: core :: option :: Option < \
+             & mut dyn :: widgem :: declarative :: layout :: WidgetWithSizeHint > { \
+             :: core :: option :: Option :: Some ( self ) }"
+        ),
+        "{code}"
+    );
+    // The trait itself is implemented by hand.
+    assert!(!code.contains("fn size_hint"), "{code}");
+    assert!(!code.contains("WidgetWithSizeHint for"), "{code}");
+}
+
+#[test]
+fn extensions_are_not_generated_by_default() {
+    let code = text(
+        expand(quote! {
+            #[extensions()]
+            struct Sample {
+                common: WidgetCommon,
+            }
+        })
+        .unwrap(),
+    );
+    assert!(!code.contains("as_widget_with_size_hint"), "{code}");
+}
+
+#[test]
+fn extensions_attribute_errors() {
+    assert_eq!(
+        error(quote! {
+            #[extensions(WidgetWithSizeHint, WidgetWithSizeHint)]
+            struct Sample {
+                common: WidgetCommon,
+            }
+        }),
+        "duplicate extension `WidgetWithSizeHint`"
+    );
+    assert_eq!(
+        error(quote! {
+            #[extensions(WidgetWithSizeHint)]
+            #[extensions(WidgetWithSizeHint)]
+            struct Sample {
+                common: WidgetCommon,
+            }
+        }),
+        "duplicate extension `WidgetWithSizeHint`"
+    );
+    // Traits with required state are enabled by a field.
+    assert_eq!(
+        error(quote! {
+            #[extensions(WidgetWithStyle)]
+            struct Sample {
+                common: WidgetCommon,
+            }
+        }),
+        "unknown extension `WidgetWithStyle` (supported: `WidgetWithSizeHint`)"
+    );
+    for input in [
+        quote! {
+            #[extensions]
+            struct Sample {
+                common: WidgetCommon,
+            }
+        },
+        quote! {
+            #[extensions(layout::WidgetWithSizeHint)]
+            struct Sample {
+                common: WidgetCommon,
+            }
+        },
+    ] {
+        assert!(expand(input).is_err());
+    }
+}
+
+#[test]
 fn update_returns_flags() {
     let code = text(
         expand(quote! {
