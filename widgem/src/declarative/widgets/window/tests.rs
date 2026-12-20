@@ -8,6 +8,7 @@ use {
         tree::WidgetId,
         widgets::{Layout, Text},
     },
+    crate::types::PpxSuffix,
 };
 
 fn keys(children: &Children) -> Vec<&str> {
@@ -289,4 +290,39 @@ fn enabled_state_change_is_style_modification() {
         widget.update(&Window::new("title")),
         Ok(UpdateFlags::empty())
     );
+}
+
+#[test]
+fn update_keeps_scale() {
+    let mut window = Window::new("title");
+    assert_eq!(window.scale(), 1.0);
+    window.set_scale(2.0);
+    assert_eq!(
+        window.update(&Window::new("title")),
+        Ok(UpdateFlags::empty())
+    );
+    assert_eq!(window.scale(), 2.0);
+}
+
+#[test]
+fn clone_has_no_native_window() {
+    let window = Window::new("title");
+    assert!(window.needs_native());
+    assert_eq!(window.winit_id(), None);
+    let clone = window.clone();
+    assert!(clone.needs_native());
+    assert_eq!(clone.winit_id(), None);
+}
+
+#[test]
+fn native_window_is_not_created_without_event_loop() {
+    let mut system = System::new();
+    let mut window = Window::new("title");
+    let size = Size::new(100.ppx(), 50.ppx());
+    assert!(!window.init_native(&mut system, size).unwrap());
+    assert_eq!(window.winit_id(), None);
+    // It can be created later.
+    assert!(window.needs_native());
+    // Nothing happens.
+    window.request_native_size(size);
 }

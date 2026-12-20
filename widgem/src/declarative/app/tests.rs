@@ -1,7 +1,7 @@
 use {
     super::*,
     crate::declarative::{
-        event::Event,
+        event::{Event, event_queue},
         input::{Action, KeyCode, MouseButton},
         render_context::RenderContext,
         render_output::RenderOutput,
@@ -560,4 +560,171 @@ fn widgets_are_added_with_the_fonts_of_the_app() {
         .with_font(test_font_path())
         .build()
         .unwrap();
+}
+
+// Windows and quitting.
+
+/// Renders a `Layout` with a `main` window and, if `with_extra` is set,
+/// an `extra` window that ignores close requests.
+///
+/// When the `main` window is requested to close, the widget stops rendering it,
+/// or exits the application with `exit_status` if it's specified.
+#[derive(Debug, Clone, Widget)]
+struct Closable {
+    #[required]
+    with_extra: bool,
+    #[required]
+    exit_status: Option<i32>,
+    #[hidden]
+    closed: bool,
+    common: WidgetCommon,
+}
+
+impl Closable {
+    fn close_requested(&mut self, mut event: Event<'_, ()>) -> anyhow::Result<()> {
+        if let Some(status) = self.exit_status {
+            event.system().exit(status);
+        } else {
+            self.closed = true;
+        }
+        Ok(())
+    }
+}
+
+impl Render for Closable {
+    fn render(&self, ctx: &mut RenderContext<'_>) -> anyhow::Result<RenderOutput> {
+        let mut layout = Layout::new();
+        if !self.closed {
+            let window = Window::new("main").on_close_requested(ctx, Self::close_requested);
+            layout = layout.with_child("main", window.arc())?;
+        }
+        if self.with_extra {
+            layout = layout.with_child("extra", Window::new("extra").arc())?;
+        }
+        Ok(layout.arc().into())
+    }
+}
+
+fn window_count(app: &App) -> usize {
+    app.tree().windows().count()
+}
+
+/// Requests the window at the specified path to close.
+fn request_close(app: &mut App, at: &str) {
+    let [window] = ids(app, [at]);
+    app.close_requested(window).unwrap();
+}
+
+#[test]
+fn exit_requested_by_handler() {
+    let mut app = test_app(Closable::new(false, Some(7))).unwrap();
+    assert_eq!(app.exit_status(), None);
+    request_close(&mut app, ".0.main");
+    assert_eq!(app.exit_status(), Some(7));
+    assert_eq!(app.system().exit_status(), Some(7));
+    // The window is still there.
+    assert_eq!(window_count(&app), 1);
+}
+
+#[test]
+fn exit_after_last_window_closes() {
+    let mut app = test_app(Closable::new(false, None)).unwrap();
+    assert_eq!(window_count(&app), 1);
+    assert_eq!(app.exit_status(), None);
+    request_close(&mut app, ".0.main");
+    assert_eq!(window_count(&app), 0);
+    assert_eq!(app.exit_status(), Some(0));
+    assert_eq!(app.system().exit_status(), None);
+}
+
+#[test]
+fn exit_after_last_window_closes_can_be_turned_off() {
+    let mut app = test_app_builder(Closable::new(false, None))
+        .with_exit_after_last_window_closes(false)
+        .build()
+        .unwrap();
+    request_close(&mut app, ".0.main");
+    assert_eq!(window_count(&app), 0);
+    assert_eq!(app.exit_status(), None);
+
+    app.system_mut().exit(2);
+    assert_eq!(app.exit_status(), Some(2));
+}
+
+#[test]
+fn no_exit_while_another_window_exists() {
+    let mut app = test_app(Closable::new(true, None)).unwrap();
+    assert_eq!(window_count(&app), 2);
+    request_close(&mut app, ".0.main");
+    assert_eq!(window_count(&app), 1);
+    assert_eq!(app.exit_status(), None);
+}
+
+#[test]
+fn unhandled_close_request_does_nothing() {
+    let mut app = test_app(Closable::new(true, None)).unwrap();
+    request_close(&mut app, ".0.extra");
+    assert_eq!(window_count(&app), 2);
+    assert_eq!(app.exit_status(), None);
+}
+
+#[test]
+fn no_exit_without_windows() {
+    let mut app = test_app(Text::new("only")).unwrap();
+    app.process_events().unwrap();
+    assert_eq!(window_count(&app), 0);
+    assert_eq!(app.exit_status(), None);
+}
+
+#[test]
+fn close_can_only_be_requested_for_window() {
+    let mut app = test_app(Closable::new(false, None)).unwrap();
+    let [layout] = ids(&app, [".0"]);
+    let error = app.close_requested(layout).unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        format!("widget {layout} is not a Window")
+    );
+    assert_eq!(window_count(&app), 1);
+}
+
+#[test]
+fn calls_can_be_delivered_from_outside() {
+    // This is how an application works in an event loop.
+    let (sender, receiver) = event_queue(16);
+    let mut app = test_app_builder(Closable::new(false, None))
+        .build_with_sender(sender, None)
+        .unwrap();
+    let renders = log_renders(app.tree_mut());
+    let [root, layout] = ids(&app, ["root", ".0"]);
+
+    // The application doesn't take the calls from the queue.
+    request_close(&mut app, ".0.main");
+    assert_eq!(receiver.len(), 1);
+    assert_eq!(window_count(&app), 1);
+    assert_eq!(renders.take(), []);
+
+    let call = receiver.pop().unwrap();
+    assert_eq!(call.target(), root);
+    app.handle_call(call).unwrap();
+    // The layout no longer contains the window.
+    assert_eq!(renders.take(), [root, layout]);
+    assert_eq!(window_count(&app), 0);
+    assert!(app.tree().find(&path(".0.main")).is_none());
+
+    app.process_events().unwrap();
+    assert_eq!(app.exit_status(), Some(0));
+}
+
+#[test]
+fn builder_sets_scale_of_windows() {
+    let app = test_app_builder(Closable::new(true, None))
+        .with_scale(1.5)
+        .build()
+        .unwrap();
+    for at in [".0.main", ".0.extra"] {
+        let window = app.tree().widget_at::<Window>(&path(at)).unwrap();
+        assert_eq!(window.scale(), 1.5);
+    }
+    assert_eq!(app.system().fixed_scale(), Some(1.5));
 }

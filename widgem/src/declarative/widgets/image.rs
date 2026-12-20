@@ -38,7 +38,7 @@ impl Render for Image {
 
 impl WidgetWithSizeHint for Image {
     /// Returns the size of the image: the size of the pixmap scaled by the zoom
-    /// of `style`, rounded up. The image is not scaled to fit into `width`.
+    /// and the window scale of `style`, rounded up. The image is not scaled to fit into `width`.
     fn size_hint(
         &mut self,
         _system: &mut System,
@@ -47,8 +47,8 @@ impl WidgetWithSizeHint for Image {
     ) -> anyhow::Result<Size> {
         let size = self.pixmap.size();
         Ok(Size::new(
-            size.x().mul_f32_ceil(style.zoom),
-            size.y().mul_f32_ceil(style.zoom),
+            size.x().mul_f32_ceil(style.total_scale()),
+            size.y().mul_f32_ceil(style.total_scale()),
         ))
     }
 }

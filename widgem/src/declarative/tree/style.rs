@@ -11,6 +11,7 @@ use {
             sheet::StyleSheets,
         },
         system::System,
+        widgets::Window,
     },
     anyhow::Context,
     std::{
@@ -53,6 +54,8 @@ pub(super) struct NodeStyle {
     own_pseudoclasses: PseudoClasses,
     /// Whether the widget was not explicitly disabled at the time of the calculation.
     own_enabled: bool,
+    /// Scale of the widget at the time of the calculation, if it's a `Window`.
+    window_scale: Option<f32>,
     /// Inherited style of the parent that was used. `None` for the root.
     parent_inherited: Option<Arc<InheritedStyle>>,
     /// Enabled state of the parent that was used. `true` for the root.
@@ -246,6 +249,8 @@ struct SharedStyleKey {
     /// Address of the `StyleComputer`: widgets of different types can have the same tag.
     computer: Option<usize>,
     is_container: bool,
+    /// Bits of the scale of the widget, if it's a `Window`.
+    window_scale: Option<u32>,
 }
 
 /// Styles calculated during one pass of the style calculation, for reusing them
@@ -282,6 +287,7 @@ fn restyle(
     let widget_style = widget_style(node);
     let own_pseudoclasses = own_pseudoclasses(node);
     let own_enabled = node.widget.common().is_enabled();
+    let window_scale = node.widget.downcast_ref::<Window>().map(Window::scale);
     let parent_inherited = parent.map(|parent| &parent.styles.inherited);
     let parent_enabled = parent.is_none_or(|parent| parent.is_enabled);
     let old_widget_style = old.and_then(|old| old.widget_style.as_ref());
@@ -301,6 +307,7 @@ fn restyle(
             && same_inline
             && old.own_pseudoclasses == own_pseudoclasses
             && old.own_enabled == own_enabled
+            && old.window_scale == window_scale
             && old.parent_enabled == parent_enabled
             && same_arc(old.parent_inherited.as_ref(), parent_inherited)
         {
@@ -328,7 +335,7 @@ fn restyle(
             is_enabled,
         };
         let cascade = Cascade::new(style_sheets, &element, &inline);
-        let inherited = InheritedStyle::compute(parent_inherited, &cascade);
+        let inherited = InheritedStyle::compute(parent_inherited, &cascade, window_scale);
         let input = StyleInput::new(&cascade, &inherited);
         let computed = node.style_computer.map(|computer| computer(&input));
         let item = Arc::new(ItemStyle::new(&input));
@@ -351,6 +358,7 @@ fn restyle(
             pseudoclasses: effective_pseudoclasses(own_pseudoclasses, is_enabled),
             computer: node.style_computer.map(|computer| computer as usize),
             is_container: node.is_container,
+            window_scale: window_scale.map(f32::to_bits),
         };
         shared.entry(key).or_insert_with(calculate).clone()
     } else {
@@ -400,6 +408,7 @@ fn restyle(
             inline,
             own_pseudoclasses,
             own_enabled,
+            window_scale,
             parent_inherited: parent_inherited.cloned(),
             parent_enabled,
             is_enabled,

@@ -1,14 +1,20 @@
-//! Entry point: owns the persistent widget tree and runs the event loop.
+//! Entry point: owns the persistent widget tree, keeps it up to date
+//! and runs it in an event loop.
 
 use {
     crate::declarative::{
-        event::{DEFAULT_EVENT_QUEUE_CAPACITY, EventQueueReceiver, event_queue},
+        event::{
+            DEFAULT_EVENT_QUEUE_CAPACITY, EventQueueReceiver, EventQueueSender, QueuedCall,
+            event_queue,
+        },
+        event_loop,
         input::{KeyboardInput, MouseInput},
         key::KeyPath,
         style::{StyleSheet, Theme},
         system::{DEFAULT_LOCALE, System},
         tree::{Tree, WidgetId},
         widget::{Widget, WidgetBox},
+        widgets::Window,
     },
     crate::{text::use_first_font_as_default_family, types::Size},
     anyhow::Context,
@@ -26,8 +32,12 @@ pub struct App {
     tree: Tree,
     /// Global state of the application, including the stylesheets and the fonts.
     system: System,
-    /// Pending event handler calls for the widgets of the tree.
-    event_receiver: EventQueueReceiver,
+    /// Pending event handler calls for the widgets of the tree. `None` if the calls
+    /// are delivered by the event loop (see `handle_call`).
+    event_receiver: Option<EventQueueReceiver>,
+    /// Whether the tree has ever contained a `Window`.
+    had_windows: bool,
+    exit_after_last_window_closes: bool,
 }
 
 /// Options of a new application. Created by `App::builder`.
@@ -38,6 +48,8 @@ pub struct AppBuilder {
     style_sheets: Vec<Arc<StyleSheet>>,
     system_fonts: bool,
     custom_font_paths: Vec<PathBuf>,
+    fixed_scale: Option<f32>,
+    exit_after_last_window_closes: bool,
 }
 
 impl AppBuilder {
@@ -100,11 +112,53 @@ impl AppBuilder {
         self
     }
 
+    /// Sets the scale of all windows: the number of physical pixels in a logical pixel
+    /// (see `Window::scale`). By default, each window get the scale factor from the OS.
+    pub fn with_scale(mut self, scale: f32) -> Self {
+        self.fixed_scale = Some(scale);
+        self
+    }
+
+    /// Sets whether the application quits when it no longer has any `Window` widgets,
+    /// after having had at least one (see `run`). Default is `true`.
+    pub fn with_exit_after_last_window_closes(mut self, enable: bool) -> Self {
+        self.exit_after_last_window_closes = enable;
+        self
+    }
+
     /// Creates the application, loads the fonts, expands the widget tree,
     /// calculates the styles and the layout.
+    ///
+    /// The application is not running in an event loop yet, so it has no OS windows.
+    /// Use `run` to show it to the user.
     pub fn build(self) -> anyhow::Result<App> {
-        let (sender, event_receiver) = event_queue(DEFAULT_EVENT_QUEUE_CAPACITY);
+        let (sender, receiver) = event_queue(DEFAULT_EVENT_QUEUE_CAPACITY);
+        self.build_with_sender(sender, Some(receiver))
+    }
+
+    /// Creates the application and runs it in an event loop: the `Window` widgets
+    /// are shown as OS windows, and events are delivered to the widgets.
+    ///
+    /// It returns when the application quits: with the status passed to `System::exit`,
+    /// or with 0 when the last window is closed
+    /// (see `with_exit_after_last_window_closes`).
+    ///
+    /// Returns an error if the event loop or the application cannot be created.
+    /// On some platforms, this function must be called from the main thread.
+    pub fn run(self) -> anyhow::Result<i32> {
+        event_loop::run(self)
+    }
+
+    /// Creates the application. `sender` adds event handler calls to a queue.
+    /// `receiver` is the other side of the queue, or `None` if the calls are
+    /// passed to `App::handle_call`.
+    pub(crate) fn build_with_sender(
+        self,
+        sender: EventQueueSender,
+        event_receiver: Option<EventQueueReceiver>,
+    ) -> anyhow::Result<App> {
         let mut system = System::new_with_font_system(self.create_font_system());
+        system.set_fixed_scale(self.fixed_scale);
         for sheet in self.theme.style_sheets() {
             system.add_style_sheet(Arc::clone(sheet));
         }
@@ -117,11 +171,12 @@ impl AppBuilder {
             tree,
             system,
             event_receiver,
+            had_windows: false,
+            exit_after_last_window_closes: self.exit_after_last_window_closes,
         };
         let root = app.tree.root();
         app.tree.expand(&mut app.system, root)?;
-        app.update_styles();
-        app.update_layout();
+        app.update_all();
         Ok(app)
     }
 }
@@ -135,6 +190,13 @@ impl App {
         Self::builder(root).build()
     }
 
+    /// Creates an application with the specified root widget and the built-in theme
+    /// and runs it in an event loop until it quits. Returns the exit status.
+    /// See `AppBuilder::run`.
+    pub fn run(root: impl Widget) -> anyhow::Result<i32> {
+        Self::builder(root).run()
+    }
+
     /// Starts creating an application with the specified root widget.
     pub fn builder(root: impl Widget) -> AppBuilder {
         AppBuilder {
@@ -143,6 +205,8 @@ impl App {
             style_sheets: Vec::new(),
             system_fonts: true,
             custom_font_paths: Vec::new(),
+            fixed_scale: None,
+            exit_after_last_window_closes: true,
         }
     }
 
@@ -187,6 +251,63 @@ impl App {
         Ok(())
     }
 
+    /// Sets the scale of a `Window` (see `Window::scale`) and updates the styles
+    /// and the layout. Nothing is changed if the scale of all windows is set
+    /// with `AppBuilder::with_scale`.
+    ///
+    /// Returns an error if there is no such widget or if it's not a `Window`.
+    pub fn set_window_scale(&mut self, id: WidgetId, scale: f32) -> anyhow::Result<()> {
+        self.window(id)?;
+        if self.system.fixed_scale().is_some() {
+            return Ok(());
+        }
+        if let Some(window) = self.tree.widget_mut(id)?.downcast_mut::<Window>() {
+            window.set_scale(scale);
+        }
+        self.update_styles();
+        self.update_layout();
+        Ok(())
+    }
+
+    /// Emits the `close_requested` event of a `Window` and processes all events:
+    /// this is what the close button of the window does.
+    ///
+    /// Returns an error if there is no such widget or if it's not a `Window`.
+    pub fn close_requested(&mut self, id: WidgetId) -> anyhow::Result<()> {
+        self.window(id)?.close_requested().emit(());
+        self.process_events()
+    }
+
+    fn window(&self, id: WidgetId) -> anyhow::Result<&Window> {
+        self.tree
+            .widget(id)?
+            .downcast_ref::<Window>()
+            .with_context(|| format!("widget {id} is not a Window"))
+    }
+
+    /// Returns the `Window` that has the OS window with this id.
+    pub(crate) fn window_by_winit_id(&self, id: winit::window::WindowId) -> Option<WidgetId> {
+        self.tree.windows().find(|window| {
+            self.window(*window)
+                .is_ok_and(|window| window.winit_id() == Some(id))
+        })
+    }
+
+    /// Returns the status that the application should quit with, or `None`
+    /// if it should keep running: the status passed to `System::exit`, or else 0
+    /// if the tree has had `Window` widgets and has none of them now
+    /// (unless it's turned off with `AppBuilder::with_exit_after_last_window_closes`).
+    pub fn exit_status(&self) -> Option<i32> {
+        if let Some(status) = self.system.exit_status() {
+            return Some(status);
+        }
+        let all_closed = self.had_windows && self.tree.windows().next().is_none();
+        if self.exit_after_last_window_closes && all_closed {
+            return Some(0);
+        }
+        None
+    }
+
     /// Emits the `mouse_input` event of the widget at `path` and processes all events.
     ///
     /// Returns an error if there is no such widget or it does not have mouse events.
@@ -218,18 +339,23 @@ impl App {
     /// Calls the handlers of all pending events, including the events emitted by the handlers,
     /// then brings the tree up to date with the widgets that have handled an event
     /// and calculates the styles and the layout.
+    ///
+    /// In an event loop, the events are delivered by the event loop (see `handle_call`),
+    /// so this only brings the styles, the layout and the OS windows up to date.
     pub fn process_events(&mut self) -> anyhow::Result<()> {
         let result = self.handle_events_and_expand_changed();
         // Whatever was expanded successfully must be styled and arranged.
-        self.update_styles();
-        self.update_layout();
+        self.update_all();
         result
     }
 
     fn handle_events_and_expand_changed(&mut self) -> anyhow::Result<()> {
+        let Some(event_receiver) = &self.event_receiver else {
+            return Ok(());
+        };
         loop {
             let mut changed = Vec::new();
-            while let Some(call) = self.event_receiver.pop() {
+            while let Some(call) = event_receiver.pop() {
                 changed.extend(self.tree.handle_event(&mut self.system, call));
             }
             if changed.is_empty() {
@@ -237,6 +363,73 @@ impl App {
             }
             self.tree.expand_many(&mut self.system, changed)?;
         }
+    }
+
+    /// Calls the handler of an event and brings the tree up to date with the widget
+    /// that has handled it. The styles and the layout are not updated:
+    /// `process_events` does it.
+    pub(crate) fn handle_call(&mut self, call: QueuedCall) -> anyhow::Result<()> {
+        let changed = self.tree.handle_event(&mut self.system, call);
+        self.tree.expand_many(&mut self.system, changed)
+    }
+
+    /// Calculates the styles and the layout, then creates the OS windows.
+    fn update_all(&mut self) {
+        self.update_styles();
+        self.update_layout();
+        self.update_windows();
+        if self.tree.windows().next().is_some() {
+            self.had_windows = true;
+        }
+    }
+
+    /// Creates the OS windows of the `Window` widgets that don't have them,
+    /// with the sizes calculated by the layout. Nothing is done if the application
+    /// is not running in an event loop.
+    fn update_windows(&mut self) {
+        if !self.system.has_event_loop() {
+            return;
+        }
+        let new_windows: Vec<WidgetId> = self
+            .tree
+            .windows()
+            .filter(|id| self.window(*id).is_ok_and(Window::needs_native))
+            .collect();
+        for id in new_windows {
+            // A hidden window is created when it's shown.
+            let Some(size) = self.window_size(id) else {
+                continue;
+            };
+            let is_rescaled = match self.init_native_window(id, size) {
+                Ok(is_rescaled) => is_rescaled,
+                Err(error) => {
+                    warn!(%id, "failed to create a window: {error:#}");
+                    false
+                }
+            };
+            if is_rescaled {
+                // The preferred size was calculated for another scale.
+                self.update_styles();
+                self.update_layout();
+                if let (Some(size), Ok(window)) = (self.window_size(id), self.window(id)) {
+                    window.request_native_size(size);
+                }
+            }
+        }
+    }
+
+    /// Size of a window calculated by the layout.
+    fn window_size(&self, id: WidgetId) -> Option<Size> {
+        Some(self.tree.geometry(id).ok()??.size)
+    }
+
+    fn init_native_window(&mut self, id: WidgetId, size: Size) -> anyhow::Result<bool> {
+        let window = self
+            .tree
+            .widget_mut(id)?
+            .downcast_mut::<Window>()
+            .with_context(|| format!("widget {id} is not a Window"))?;
+        window.init_native(&mut self.system, size)
     }
 
     fn find(&self, path: &KeyPath) -> anyhow::Result<WidgetId> {

@@ -26,10 +26,6 @@ use {
 #[cfg(test)]
 mod tests;
 
-/// Number of physical pixels in a logical pixel at `zoom: 1`.
-// TODO: use the scale factor of the window.
-const SCALE: f32 = 1.0;
-
 /// A widget that displays a text.
 #[derive(Clone)]
 pub struct Text {
@@ -88,7 +84,7 @@ impl Text {
 /// Font size and line height of a text with the specified style, in physical pixels.
 fn metrics(style: &InheritedStyle) -> Metrics {
     let to_physical = |value: LogicalPixels| {
-        let value = value.to_physical(style.zoom * SCALE).to_i32();
+        let value = value.to_physical(style.total_scale()).to_i32();
         // `cosmic_text` doesn't support zero values.
         value.max(1) as f32
     };

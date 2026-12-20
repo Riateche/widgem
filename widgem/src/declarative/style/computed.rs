@@ -7,8 +7,9 @@
 //! created by the [`StyleComputer`] of the widget.
 //!
 //! Lengths of [`ItemStyle`] and [`ContainerStyle`] are in physical pixels: `em` is resolved,
-//! and the result is scaled by [zoom](InheritedStyle::zoom). The font size and
-//! the line height of [`InheritedStyle`] are in logical pixels and are not scaled.
+//! and the result is scaled by the [total scale](InheritedStyle::total_scale) of the widget.
+//! The font size and the line height of [`InheritedStyle`] are in logical pixels
+//! and are not scaled.
 
 use {
     super::{
@@ -43,8 +44,12 @@ pub struct InheritedStyle {
     /// Whether the widget is not displayed: the widget or any of its ancestors
     /// has `display: none`.
     pub is_hidden: bool,
-    /// Scale of the widget: the product of `zoom` of the widget and all its ancestors.
+    /// The product of `zoom` of the widget and all its ancestors.
     pub zoom: f32,
+    /// Scale of the window that contains the widget (see `Window::scale`): the number
+    /// of physical pixels in a logical pixel at `zoom: 1`. It is 1.0 for a widget
+    /// that is not in a window. It cannot be changed through CSS.
+    pub scale: f32,
     /// Text color of the selected text. `None` if not specified.
     pub selection_color: Option<Color>,
     /// Background color of the selected text. `None` if not specified.
@@ -60,6 +65,7 @@ impl Default for InheritedStyle {
             color: Color::BLACK,
             is_hidden: false,
             zoom: 1.0,
+            scale: 1.0,
             selection_color: None,
             selection_background: None,
         }
@@ -69,7 +75,7 @@ impl Default for InheritedStyle {
 impl InheritedStyle {
     /// Returns `true` if the content of a widget with this style (e.g. a text)
     /// can have a different size than with the style `old`: the font size,
-    /// the line height or the zoom is different.
+    /// the line height, the zoom or the scale is different.
     pub fn affects_content_size(&self, old: &Self) -> bool {
         let Self {
             font_size,
@@ -77,24 +83,43 @@ impl InheritedStyle {
             color: _,
             is_hidden: _,
             zoom,
+            scale,
             selection_color: _,
             selection_background: _,
         } = self;
         *font_size != old.font_size
             || *line_height_value != old.line_height_value
             || *zoom != old.zoom
+            || *scale != old.scale
+    }
+
+    /// Number of physical pixels in a logical pixel for this widget:
+    /// the product of the zoom and the scale of the window.
+    pub fn total_scale(&self) -> f32 {
+        self.zoom * self.scale
     }
 
     /// Calculates the style of a widget from the style of its parent (`None` for the root)
     /// and the properties of the widget.
     ///
+    /// `window_scale` is the scale of the widget if it is a `Window` and `None` otherwise.
+    /// It replaces the scale of the parent, so the content of a nested window
+    /// only depends on the scale of that window.
+    ///
     /// If the result is the same as the style of the parent, the parent's `Arc` is returned,
     /// so `Arc::ptr_eq` can be used to detect that the widget doesn't change anything.
-    pub fn compute(parent: Option<&Arc<Self>>, cascade: &Cascade<'_>) -> Arc<Self> {
+    pub fn compute(
+        parent: Option<&Arc<Self>>,
+        cascade: &Cascade<'_>,
+        window_scale: Option<f32>,
+    ) -> Arc<Self> {
         let mut style = match parent {
             Some(parent) => Self::clone(parent),
             None => Self::default(),
         };
+        if let Some(window_scale) = window_scale {
+            style.scale = window_scale;
+        }
         if let Some(Value::Length(value)) = cascade.value(Property::FontSize) {
             style.font_size = value.resolve(style.font_size);
         }
@@ -193,9 +218,10 @@ impl<'a> StyleInput<'a> {
         self.resolve_length(self.min_value(property))
     }
 
-    /// Converts a length to physical pixels using the zoom of the widget.
+    /// Converts a length to physical pixels using the zoom of the widget
+    /// and the scale of its window.
     pub fn to_physical(&self, length: LogicalPixels) -> PhysicalPixels {
-        length.to_physical(self.inherited.zoom)
+        length.to_physical(self.inherited.total_scale())
     }
 
     /// Returns the value of a length property in physical pixels.

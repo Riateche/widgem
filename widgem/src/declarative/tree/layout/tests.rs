@@ -1382,3 +1382,138 @@ fn incremental_layout_is_the_same_as_full_layout() {
     dumps.dedup();
     assert!(dumps.len() >= 20, "{}", dumps.len());
 }
+
+// Scale of windows.
+
+/// Like `app`, but all windows have the specified scale.
+fn scaled_app(root: impl Widget, scale: f32, css: &str) -> App {
+    test_app_builder(root)
+        .with_font(test_font_path())
+        .with_theme(Theme::empty())
+        .with_scale(scale)
+        .with_css(SIZES)
+        .unwrap()
+        .with_css(css)
+        .unwrap()
+        .build()
+        .unwrap()
+}
+
+fn geometry_size(app: &App, path: &str) -> Size {
+    let id = id(app, path);
+    app.tree().geometry(id).unwrap().unwrap().size
+}
+
+fn window_scale(app: &App, path: &str) -> f32 {
+    let path = path.parse().unwrap();
+    app.tree().widget_at::<Window>(&path).unwrap().scale()
+}
+
+#[test]
+fn sizes_are_multiplied_by_scale_of_window() {
+    let app = scaled_app(window(vec![("a", sized("a")), ("b", sized("b"))]), 2.0, "");
+    assert_eq!(window_scale(&app, "root"), 2.0);
+    assert_eq!(
+        app.tree().layout_dump(),
+        "\
+        root 0,0 100x60\n\
+        .a 0,0 60x20\n\
+        .b 0,20 100x40\n"
+    );
+    let style = app.tree().inherited_style(id(&app, ".a")).unwrap();
+    assert_eq!(style.scale, 2.0);
+    assert_eq!(style.zoom, 1.0);
+}
+
+#[test]
+fn window_has_scale_one_without_event_loop() {
+    let app = app(window(vec![("a", sized("a"))]), "");
+    assert_eq!(window_scale(&app, "root"), 1.0);
+    assert_eq!(geometry_size(&app, "root"), size(30, 10));
+}
+
+#[test]
+fn changing_scale_of_window_updates_layout() {
+    let mut app = app(window(vec![("a", sized("a")), ("b", sized("b"))]), "");
+    assert_eq!(geometry_size(&app, "root"), size(50, 30));
+
+    let root = app.tree().root();
+    app.set_window_scale(root, 2.0).unwrap();
+    assert_eq!(window_scale(&app, "root"), 2.0);
+    assert_eq!(
+        app.tree().layout_dump(),
+        "\
+        root 0,0 100x60\n\
+        .a 0,0 60x20\n\
+        .b 0,20 100x40\n"
+    );
+
+    app.set_window_scale(root, 1.0).unwrap();
+    assert_eq!(geometry_size(&app, "root"), size(50, 30));
+}
+
+#[test]
+fn text_is_measured_again_when_scale_changes() {
+    let mut app = app(
+        window(vec![("text", Text::new("some text").arc())]),
+        "Text { font-size: 10px; line-height: 12px }",
+    );
+    let old_size = geometry_size(&app, ".text");
+    assert_eq!(old_size.y(), 12.ppx());
+
+    let root = app.tree().root();
+    app.set_window_scale(root, 2.0).unwrap();
+    let new_size = geometry_size(&app, ".text");
+    assert_eq!(new_size.y(), 24.ppx());
+    assert!(new_size.x() > old_size.x());
+}
+
+#[test]
+fn nested_window_has_its_own_scale() {
+    let nested = window(vec![("b", sized("b"))]);
+    let mut app = app(
+        window(vec![("a", sized("a")), ("nested", nested.arc())]),
+        "",
+    );
+    let root = app.tree().root();
+    app.set_window_scale(root, 2.0).unwrap();
+    // The scale of a window doesn't propagate into another window.
+    assert_eq!(geometry_size(&app, ".a"), size(60, 20));
+    assert_eq!(geometry_size(&app, ".nested"), size(50, 20));
+
+    let nested = id(&app, ".nested");
+    app.set_window_scale(nested, 3.0).unwrap();
+    assert_eq!(geometry_size(&app, "root"), size(60, 20));
+    assert_eq!(geometry_size(&app, ".nested"), size(150, 60));
+    assert_eq!(geometry_size(&app, ".nested.b"), size(150, 60));
+}
+
+#[test]
+fn zoom_and_scale_are_multiplied() {
+    let app = scaled_app(
+        window(vec![("a", sized("a")), ("b", sized("b"))]),
+        2.0,
+        ".a { zoom: 3 }",
+    );
+    let style = app.tree().inherited_style(id(&app, ".a")).unwrap();
+    assert_eq!(style.total_scale(), 6.0);
+    assert_eq!(geometry_size(&app, ".a"), size(180, 60));
+    assert_eq!(geometry_size(&app, ".b"), size(100, 40));
+}
+
+#[test]
+fn fixed_scale_cannot_be_changed() {
+    let mut app = scaled_app(window(vec![("a", sized("a"))]), 2.0, "");
+    let root = app.tree().root();
+    app.set_window_scale(root, 3.0).unwrap();
+    assert_eq!(window_scale(&app, "root"), 2.0);
+    assert_eq!(geometry_size(&app, "root"), size(60, 20));
+}
+
+#[test]
+fn scale_can_only_be_set_for_window() {
+    let mut app = app(window(vec![("a", sized("a"))]), "");
+    let a = id(&app, ".a");
+    let error = app.set_window_scale(a, 2.0).unwrap_err();
+    assert_eq!(error.to_string(), format!("widget {a} is not a Window"));
+}

@@ -1,29 +1,73 @@
-use crate::declarative::{
-    children::Children,
-    input::{KeyEvents, MouseEvents, WidgetWithKeyEvents, WidgetWithMouseEvents},
-    key::Key,
-    render_context::RenderContext,
-    render_output::RenderOutput,
-    style::{Style, WidgetWithBackground, WidgetWithLayoutStyle, WidgetWithStyle},
-    widget::{
-        Render, TypeMismatch, UpdateFlags, Widget, WidgetArc, WidgetBox, WidgetCommon, update_field,
+use {
+    crate::{
+        declarative::{
+            children::Children,
+            event::{Event, EventEmitter, Handler},
+            input::{KeyEvents, MouseEvents, WidgetWithKeyEvents, WidgetWithMouseEvents},
+            key::Key,
+            render_context::RenderContext,
+            render_output::RenderOutput,
+            style::{Style, WidgetWithBackground, WidgetWithLayoutStyle, WidgetWithStyle},
+            system::System,
+            widget::{
+                Render, TypeMismatch, UpdateFlags, Widget, WidgetArc, WidgetBox, WidgetCommon,
+                update_field,
+            },
+        },
+        types::Size,
+    },
+    tracing::info,
+    winit::{
+        dpi::PhysicalSize,
+        window::{WindowAttributes, WindowId},
     },
 };
 
 #[cfg(test)]
 mod tests;
 
+/// Difference between the scale of a `Window` and the scale factor of its OS window
+/// that makes the widget take the scale of the OS window.
+const SCALE_TOLERANCE: f32 = 0.1;
+
+/// OS window of a `Window` that is in a tree. A clone doesn't have it.
+#[derive(Debug, Default)]
+struct NativeWindow {
+    window: Option<winit::window::Window>,
+    /// Whether creating the window has failed. It's not attempted again.
+    creation_failed: bool,
+}
+
+impl Clone for NativeWindow {
+    fn clone(&self) -> Self {
+        Self::default()
+    }
+}
+
 /// A widget that displays an OS window.
 ///
 /// The children are arranged like the children of a `Layout`.
+///
+/// The OS window exists while the widget is in the tree of an application
+/// that is running in an event loop (see `AppBuilder::run`). It's created
+/// with the preferred size of the widget. The window is closed when the widget
+/// is removed from the tree. The close button of the window only emits
+/// the `close_requested` event: to close the window, the widget that renders
+/// it must handle the event and stop rendering it.
 #[derive(Debug, Clone)]
 pub struct Window {
     title: String,
     children: Children,
+    close_requested: EventEmitter<()>,
     mouse_events: MouseEvents,
     key_events: KeyEvents,
     style: Style,
     common: WidgetCommon,
+    /// Number of physical pixels in a logical pixel in this window.
+    /// It's a state of a persistent widget: it's set by `added`.
+    scale: f32,
+    /// It's a state of a persistent widget.
+    native: NativeWindow,
 }
 
 impl Window {
@@ -31,10 +75,94 @@ impl Window {
         Self {
             title: title.into(),
             children: Children::new(),
+            close_requested: EventEmitter::default(),
             mouse_events: MouseEvents::default(),
             key_events: KeyEvents::default(),
             style: Style::default(),
             common: WidgetCommon::default(),
+            scale: 1.0,
+            native: NativeWindow::default(),
+        }
+    }
+
+    /// Registers a handler of the `close_requested` event: the user has asked
+    /// to close the window (e.g. with its close button).
+    ///
+    /// The window is not closed by this: it's closed when it's no longer rendered.
+    pub fn on_close_requested<W: Widget>(
+        mut self,
+        ctx: &RenderContext<'_>,
+        handler: impl Handler<W, ()>,
+    ) -> Self {
+        self.close_requested.add_handler(ctx, handler);
+        self
+    }
+
+    pub(crate) fn close_requested(&self) -> &EventEmitter<()> {
+        &self.close_requested
+    }
+
+    /// Number of physical pixels in a logical pixel in this window. The sizes
+    /// of the content of the window are multiplied by it.
+    ///
+    /// It's the scale factor that the OS uses for the window, or the scale
+    /// set with `AppBuilder::with_scale`. It's 1.0 for a widget that is not in a tree.
+    pub fn scale(&self) -> f32 {
+        self.scale
+    }
+
+    pub(crate) fn set_scale(&mut self, scale: f32) {
+        self.scale = scale;
+    }
+
+    /// Returns the id of the OS window, if it exists.
+    pub(crate) fn winit_id(&self) -> Option<WindowId> {
+        Some(self.native.window.as_ref()?.id())
+    }
+
+    /// Returns `true` if the OS window doesn't exist and can be created.
+    pub(crate) fn needs_native(&self) -> bool {
+        self.native.window.is_none() && !self.native.creation_failed
+    }
+
+    /// Creates the OS window with the inner size `size`, if it doesn't exist.
+    /// Nothing is created if the application is not running in an event loop.
+    ///
+    /// Returns `true` if the scale of the widget has been replaced by the scale
+    /// factor of the new window: it was not what `added` had expected.
+    pub(crate) fn init_native(&mut self, system: &mut System, size: Size) -> anyhow::Result<bool> {
+        if !self.needs_native() {
+            return Ok(false);
+        }
+        let attributes = WindowAttributes::default()
+            .with_title(self.title.clone())
+            .with_inner_size(PhysicalSize::<u32>::from(size));
+        let window = match system.create_window(attributes) {
+            Ok(Some(window)) => window,
+            Ok(None) => return Ok(false),
+            Err(error) => {
+                self.native.creation_failed = true;
+                return Err(error);
+            }
+        };
+        let real_scale = window.scale_factor() as f32;
+        self.native.window = Some(window);
+        if system.fixed_scale().is_none() && (self.scale - real_scale).abs() >= SCALE_TOLERANCE {
+            info!(
+                "rescaling window after creating it: {} -> {real_scale}",
+                self.scale
+            );
+            self.scale = real_scale;
+            return Ok(true);
+        }
+        Ok(false)
+    }
+
+    /// Requests the OS window to have the inner size `size`, if it exists.
+    pub(crate) fn request_native_size(&self, size: Size) {
+        if let Some(window) = &self.native.window {
+            // The new size is reported with an event if it's applied later.
+            let _ = window.request_inner_size(PhysicalSize::<u32>::from(size));
         }
     }
 
@@ -61,19 +189,42 @@ impl Widget for Window {
         let Self {
             title,
             children,
+            close_requested,
             mouse_events,
             key_events,
             style,
             common,
+            scale: _,
+            native: _,
         } = new.downcast_ref::<Self>().ok_or(TypeMismatch)?;
         let mut flags = UpdateFlags::default();
-        flags |= update_field(&mut self.title, title);
+        let title_flags = update_field(&mut self.title, title);
+        if title_flags.contains(UpdateFlags::data_modified) {
+            if let Some(window) = &self.native.window {
+                window.set_title(&self.title);
+            }
+        }
+        flags |= title_flags;
         flags |= self.children.update(children);
+        flags |= self.close_requested.update(close_requested);
         flags |= self.mouse_events.update(mouse_events);
         flags |= self.key_events.update(key_events);
         flags |= self.style.update(style);
         flags |= self.common.update(common);
         Ok(flags)
+    }
+
+    /// Sets the scale to the one that the OS window is expected to have,
+    /// so that the preferred size of the window is calculated for it.
+    fn added(&mut self, mut event: Event<'_, ()>) -> anyhow::Result<()> {
+        self.scale = event.system().guess_window_scale();
+        Ok(())
+    }
+
+    /// Closes the OS window.
+    fn removed(&mut self, _event: Event<'_, ()>) -> anyhow::Result<()> {
+        self.native = NativeWindow::default();
+        Ok(())
     }
 
     fn clone_box(&self) -> WidgetBox {

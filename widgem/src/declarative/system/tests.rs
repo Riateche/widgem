@@ -57,3 +57,32 @@ fn set_font_system_replaces_fonts() {
     let (font_system, _swash_cache) = system.font_system_and_swash_cache_mut();
     assert_eq!(font_system.db().len(), 1);
 }
+
+#[test]
+fn first_exit_status_is_kept() {
+    let mut system = System::new();
+    assert_eq!(system.exit_status(), None);
+    system.exit(3);
+    assert_eq!(system.exit_status(), Some(3));
+    system.exit(5);
+    assert_eq!(system.exit_status(), Some(3));
+}
+
+#[test]
+fn window_scale_without_event_loop() {
+    let mut system = System::new();
+    assert!(!system.has_event_loop());
+    assert_eq!(system.fixed_scale(), None);
+    assert_eq!(system.guess_window_scale(), 1.0);
+
+    system.set_fixed_scale(Some(1.5));
+    assert_eq!(system.fixed_scale(), Some(1.5));
+    assert_eq!(system.guess_window_scale(), 1.5);
+}
+
+#[test]
+fn window_is_not_created_without_event_loop() {
+    let system = System::new();
+    let window = system.create_window(WindowAttributes::default()).unwrap();
+    assert!(window.is_none());
+}

@@ -3,6 +3,7 @@
 
 use {
     crate::declarative::{
+        event_loop::UserEvent,
         render_context::RenderContext,
         system::System,
         tree::WidgetId,
@@ -15,6 +16,7 @@ use {
         sync::Arc,
     },
     tracing::{error, warn},
+    winit::event_loop::EventLoopProxy,
 };
 
 #[cfg(test)]
@@ -95,18 +97,37 @@ pub const DEFAULT_EVENT_QUEUE_CAPACITY: usize = 1024;
 /// and invokes them.
 pub fn event_queue(capacity: usize) -> (EventQueueSender, EventQueueReceiver) {
     let (sender, receiver) = crossbeam_channel::bounded(capacity);
-    (EventQueueSender(sender), EventQueueReceiver(receiver))
+    (
+        EventQueueSender(SenderInner::Channel(sender)),
+        EventQueueReceiver(receiver),
+    )
 }
 
 /// Sending side of the event queue. Clones add to the same queue.
+///
+/// The queue is either the one created by `event_queue` or the event loop
+/// of an application started with `AppBuilder::run`: there, each call is delivered
+/// as a user event of the event loop.
 #[derive(Clone)]
-pub struct EventQueueSender(Sender<QueuedCall>);
+pub struct EventQueueSender(SenderInner);
+
+#[derive(Clone)]
+enum SenderInner {
+    Channel(Sender<QueuedCall>),
+    EventLoop(EventLoopProxy<UserEvent>),
+}
 
 impl EventQueueSender {
+    /// Creates a sender that delivers the calls through the event loop.
+    pub(crate) fn from_event_loop_proxy(proxy: EventLoopProxy<UserEvent>) -> Self {
+        Self(SenderInner::EventLoop(proxy))
+    }
+
     /// Adds a call of `call` on the widget `target` to the end of the queue.
     ///
     /// If the queue is full or its receiving side no longer exists,
-    /// a warning is logged and the call is discarded.
+    /// a warning is logged and the call is discarded. The queue of an event loop
+    /// is never full.
     pub fn push(
         &self,
         target: WidgetId,
@@ -116,13 +137,20 @@ impl EventQueueSender {
             target,
             call: Box::new(call),
         };
-        match self.0.try_send(call) {
-            Ok(()) => {}
-            Err(TrySendError::Full(_)) => {
-                warn!(id = %target, "event queue is full, event discarded");
-            }
-            Err(TrySendError::Disconnected(_)) => {
-                warn!(id = %target, "event queue is closed, event discarded");
+        match &self.0 {
+            SenderInner::Channel(sender) => match sender.try_send(call) {
+                Ok(()) => {}
+                Err(TrySendError::Full(_)) => {
+                    warn!(id = %target, "event queue is full, event discarded");
+                }
+                Err(TrySendError::Disconnected(_)) => {
+                    warn!(id = %target, "event queue is closed, event discarded");
+                }
+            },
+            SenderInner::EventLoop(proxy) => {
+                if proxy.send_event(UserEvent::Call(call)).is_err() {
+                    warn!(id = %target, "event loop is closed, event discarded");
+                }
             }
         }
     }
@@ -264,7 +292,8 @@ impl<E> EventEmitter<E> {
 impl<E: Clone + Send + 'static> EventEmitter<E> {
     /// Schedules a call of every registered receiver.
     ///
-    /// Calls that do not fit into the event queue are discarded with a warning.
+    /// Calls that do not fit into the event queue are discarded with a warning
+    /// (see `EventQueueSender::push`).
     pub fn emit(&self, data: E) {
         for receiver in &self.receivers {
             receiver.send(data.clone());

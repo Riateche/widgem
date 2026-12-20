@@ -1,9 +1,15 @@
 //! Global state of an application that event handlers have access to.
 
 use {
-    crate::declarative::style::sheet::{StyleSheet, StyleSheets},
+    crate::declarative::{
+        event_loop::with_active_event_loop,
+        style::sheet::{StyleSheet, StyleSheets},
+    },
+    anyhow::Context,
     cosmic_text::{FontSystem, SwashCache, fontdb},
     std::{mem, sync::Arc},
+    tracing::debug,
+    winit::window::WindowAttributes,
 };
 
 #[cfg(test)]
@@ -20,6 +26,10 @@ pub struct System {
     style_sheets_changed: bool,
     font_system: FontSystem,
     swash_cache: SwashCache,
+    /// Status passed to the first call of `exit`.
+    exit_status: Option<i32>,
+    /// Scale of all windows, if it's set with `AppBuilder::with_scale`.
+    fixed_scale: Option<f32>,
 }
 
 impl Default for System {
@@ -32,6 +42,8 @@ impl Default for System {
                 fontdb::Database::new(),
             ),
             swash_cache: SwashCache::new(),
+            exit_status: None,
+            fixed_scale: None,
         }
     }
 }
@@ -99,5 +111,65 @@ impl System {
     /// Returns `true` if the stylesheets have changed since the previous call.
     pub(crate) fn take_style_sheets_changed(&mut self) -> bool {
         mem::take(&mut self.style_sheets_changed)
+    }
+
+    /// Requests the application to quit. The event loop stops after the pending
+    /// events are handled, and `AppBuilder::run` returns `status`.
+    ///
+    /// If it's called more than once, the status of the first call is used.
+    pub fn exit(&mut self, status: i32) {
+        if let Some(old_status) = self.exit_status {
+            debug!("exit({status}) ignored: exit({old_status}) was already requested");
+        } else {
+            self.exit_status = Some(status);
+        }
+    }
+
+    /// Returns the status passed to `exit`, or `None` if it has not been called.
+    pub fn exit_status(&self) -> Option<i32> {
+        self.exit_status
+    }
+
+    pub(crate) fn set_fixed_scale(&mut self, scale: Option<f32>) {
+        self.fixed_scale = scale;
+    }
+
+    /// Scale of all windows, if it's set with `AppBuilder::with_scale`.
+    pub(crate) fn fixed_scale(&self) -> Option<f32> {
+        self.fixed_scale
+    }
+
+    /// Returns `true` if the application is running in an event loop,
+    /// so OS windows can be created.
+    pub(crate) fn has_event_loop(&self) -> bool {
+        with_active_event_loop(|_| ()).is_some()
+    }
+
+    /// Returns the scale that a new window is expected to have: the fixed scale,
+    /// or else the scale factor of the primary monitor (of the first monitor
+    /// if the primary one is not known). It's 1.0 if there is no event loop.
+    pub(crate) fn guess_window_scale(&self) -> f32 {
+        if let Some(scale) = self.fixed_scale {
+            return scale;
+        }
+        let monitor_scale = with_active_event_loop(|event_loop| {
+            let monitor = event_loop
+                .primary_monitor()
+                .or_else(|| event_loop.available_monitors().next())?;
+            Some(monitor.scale_factor() as f32)
+        });
+        monitor_scale.flatten().unwrap_or(1.0)
+    }
+
+    /// Creates an OS window.
+    ///
+    /// Returns `None` if the application is not running in an event loop (e.g. in tests).
+    pub(crate) fn create_window(
+        &self,
+        attributes: WindowAttributes,
+    ) -> anyhow::Result<Option<winit::window::Window>> {
+        with_active_event_loop(|event_loop| event_loop.create_window(attributes))
+            .transpose()
+            .context("failed to create a window")
     }
 }
