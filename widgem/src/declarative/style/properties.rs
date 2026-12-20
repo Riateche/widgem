@@ -348,8 +348,7 @@ pub trait WidgetWithItemStyle: WidgetWithStyle + Sized {
     ///
     /// Ranges without a start or an end (like `2..`) are not accepted.
     /// Returns an error if any bound is zero or negative or if the range is empty
-    /// or inverted (like `2..2` or `3..=1`). Use `with_grid_row_start` and
-    /// `with_grid_row_end` to count lines from the end with negative numbers.
+    /// or inverted (like `2..2` or `3..=1`).
     fn with_grid_rows(mut self, rows: impl GridRange) -> anyhow::Result<Self> {
         let (start, end) = rows.grid_lines()?;
         let style = self.style_mut();
@@ -390,8 +389,7 @@ pub trait WidgetWithItemStyle: WidgetWithStyle + Sized {
     ///
     /// Ranges without a start or an end (like `2..`) are not accepted.
     /// Returns an error if any bound is zero or negative or if the range is empty
-    /// or inverted (like `2..2` or `3..=1`). Use `with_grid_column_start` and
-    /// `with_grid_column_end` to count lines from the end with negative numbers.
+    /// or inverted (like `2..2` or `3..=1`).
     fn with_grid_columns(mut self, columns: impl GridRange) -> anyhow::Result<Self> {
         let (start, end) = columns.grid_lines()?;
         let style = self.style_mut();

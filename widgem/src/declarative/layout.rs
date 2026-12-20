@@ -4,4 +4,5 @@
 //! size hints, so they can be used and tested separately from the widget tree.
 //! All sizes are in physical pixels.
 
+pub mod grid;
 pub mod solve;
