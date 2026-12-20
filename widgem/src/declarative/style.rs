@@ -21,7 +21,7 @@
 //! to [computed styles](computed): the [inherited style](computed::InheritedStyle)
 //! that every widget has, the [item style](computed::ItemStyle) and
 //! the [container style](computed::ContainerStyle) used by the layout,
-//! and a typed style for some atomic widgets.
+//! and a typed style for some widgets.
 //!
 //! An application starts with the stylesheets of a [`Theme`]. A stylesheet can have
 //! a [resource origin](ResourceOrigin): the place where the files it references are located.

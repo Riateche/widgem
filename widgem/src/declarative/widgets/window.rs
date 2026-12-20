@@ -13,7 +13,7 @@ use crate::declarative::{
 #[cfg(test)]
 mod tests;
 
-/// Atomic widget backed by an OS window. It delimits layout areas.
+/// A widget that displays an OS window.
 ///
 /// The children are arranged like the children of a `Layout`.
 #[derive(Debug, Clone)]

@@ -42,7 +42,7 @@ fn new_expands_root() {
 }
 
 #[test]
-fn new_with_atomic_root() {
+fn new_with_text_root() {
     let app = test_app(Text::new("only")).unwrap();
     assert_eq!(
         app.tree().dump(),
@@ -329,7 +329,7 @@ fn input_on_widget_without_events_is_an_error() {
     let mut app = test_app(Proxy::new(layout.arc())).unwrap();
     let key = KeyboardInput::new(KeyCode::Space, Action::Down);
 
-    // A widget that is not atomic has no events.
+    // Root widget has no events.
     let error = app.mouse_input(&path("root"), mouse_down()).unwrap_err();
     assert_eq!(
         error.to_string(),

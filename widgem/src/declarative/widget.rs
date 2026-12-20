@@ -113,10 +113,6 @@ pub trait Render {
     ///
     /// If an error is returned, it is logged as a warning, and the widgets
     /// previously derived from this widget are left unchanged.
-    ///
-    /// An atomic widget (a widget that is implemented by the system instead of being
-    /// composed of other widgets) returns the children that were given to it
-    /// (e.g. `Layout`) or nothing (e.g. `Text`).
     fn render(&self, ctx: &mut RenderContext<'_>) -> anyhow::Result<RenderOutput>;
 }
 
@@ -199,7 +195,6 @@ pub trait Widget: Render + Any + Debug + Send + Sync {
     /// extension trait.
     ///
     /// Must return `Some(self)` if the widget implements the trait and `None` otherwise.
-    /// Only atomic widgets that are visible implement it.
     fn as_widget_with_mouse_events(&self) -> Option<&dyn WidgetWithMouseEvents> {
         None
     }
@@ -208,7 +203,6 @@ pub trait Widget: Render + Any + Debug + Send + Sync {
     /// extension trait.
     ///
     /// Must return `Some(self)` if the widget implements the trait and `None` otherwise.
-    /// Only atomic widgets that handle the keyboard implement it.
     fn as_widget_with_key_events(&self) -> Option<&dyn WidgetWithKeyEvents> {
         None
     }
@@ -257,7 +251,7 @@ pub trait Widget: Render + Any + Debug + Send + Sync {
     /// Returns this widget as an implementation of the `WidgetWithSizeHint` extension trait.
     ///
     /// Must return `Some(self)` if the widget implements the trait and `None` otherwise.
-    /// Only atomic widgets that have content of their own implement it (e.g. `Text`).
+    /// Only widgets that have content of their own implement it (e.g. `Text`).
     /// Such a widget cannot contain other widgets: the widgets it renders
     /// are not arranged.
     /// `#[derive(Widget)]` returns the widget if the struct has

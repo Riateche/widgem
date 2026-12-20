@@ -315,7 +315,7 @@ fn variables_from_later_stylesheet_apply_to_earlier_one() {
 // Selectors.
 
 #[test]
-fn selectors_see_non_atomic_widgets() {
+fn selectors_see_all_widgets() {
     let app = my_app(
         "MyApp > Window { background: #ff0000 } \
         Window > Layout { width: 1px } \
@@ -386,7 +386,7 @@ fn classes_are_used_in_selectors() {
 }
 
 #[test]
-fn class_of_non_atomic_widget() {
+fn class_of_container() {
     let content = layout(vec![
         ("a", Button::new("a").with_class("primary").arc()),
         ("b", Button::new("b").arc()),
@@ -434,7 +434,7 @@ fn inline_style() {
     assert_eq!(width(&app, ".0.c"), Some(1));
     assert_eq!(width(&app, ".0.d"), Some(9));
     assert!(logs_contain("ignored CSS property `float`"));
-    // The inline style of a non-atomic widget sets inherited properties.
+    // The inline style of a widget sets inherited properties.
     assert_eq!(color(&app, ".0.e.0.text"), green());
     assert_eq!(color(&app, ".0.a"), red());
 }
@@ -772,7 +772,7 @@ fn set_properties_are_applied() {
                 .arc(),
         ),
         ("b", Text::new("b").with_visible(false).arc()),
-        // A non-atomic widget passes inherited properties on.
+        // A widget passes inherited properties on.
         ("c", Button::new("c").with_font_size(20.lpx()).arc()),
     ])
     .with_padding(2.lpx())
@@ -1215,7 +1215,7 @@ fn removed_widgets_are_skipped() {
 }
 
 #[test]
-fn forced_restyle_passes_through_non_atomic_widget() {
+fn forced_restyle_passes_through_widget() {
     let content = |class: &'static str| {
         layout(vec![(
             "group",

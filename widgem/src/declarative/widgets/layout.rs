@@ -13,7 +13,7 @@ use crate::declarative::{
 #[cfg(test)]
 mod tests;
 
-/// Atomic widget that arranges its children and clips them to its area.
+/// A widget that arranges its children and clips them to its area.
 ///
 /// The children are arranged vertically by default. Use `with_grid_auto_flow`
 /// (or `grid-auto-flow` in CSS) to arrange them horizontally.

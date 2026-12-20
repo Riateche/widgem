@@ -187,7 +187,7 @@ impl App {
         Ok(())
     }
 
-    /// Emits the `mouse_input` event of the atomic widget at `path` and processes all events.
+    /// Emits the `mouse_input` event of the widget at `path` and processes all events.
     ///
     /// Returns an error if there is no such widget or it does not have mouse events.
     pub fn mouse_input(&mut self, path: &KeyPath, input: MouseInput) -> anyhow::Result<()> {
@@ -201,7 +201,7 @@ impl App {
         self.process_events()
     }
 
-    /// Emits the `keyboard_input` event of the atomic widget at `path` and processes all events.
+    /// Emits the `keyboard_input` event of the widget at `path` and processes all events.
     ///
     /// Returns an error if there is no such widget or it does not have keyboard events.
     pub fn keyboard_input(&mut self, path: &KeyPath, input: KeyboardInput) -> anyhow::Result<()> {

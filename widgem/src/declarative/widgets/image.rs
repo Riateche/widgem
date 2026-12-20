@@ -15,7 +15,7 @@ use crate::{
 #[cfg(test)]
 mod tests;
 
-/// Atomic widget that displays an image.
+/// A widget that displays an image.
 #[derive(Debug, Clone, Widget)]
 #[style_computer(ImageStyle::compute)]
 #[extensions(WidgetWithSizeHint)]

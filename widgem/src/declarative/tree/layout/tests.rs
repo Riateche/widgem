@@ -499,7 +499,7 @@ fn fixed_policy_of_container_overrides_expanding_content() {
 }
 
 #[test]
-fn non_atomic_widget_arranges_all_widgets_it_renders() {
+fn container_arranges_all_widgets_it_renders() {
     let nested = Group::new([("c", sized("a"))]).arc();
     let group = Group::new([("a", sized("a")), ("b", sized("b")), ("n", nested)]).arc();
     let mut app = app(

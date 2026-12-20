@@ -1,4 +1,4 @@
-//! Input events of atomic widgets.
+//! Input events.
 
 use {
     crate::declarative::{
@@ -61,10 +61,10 @@ impl KeyboardInput {
     }
 }
 
-/// Mouse events of an atomic widget: the state required for
+/// Mouse events of a widget: the state required for
 /// the `WidgetWithMouseEvents` extension trait.
 ///
-/// Atomic widgets that are visible store this in a field and implement
+/// Widgets that are visible store this in a field and implement
 /// `WidgetWithMouseEvents`. `#[derive(Widget)]` does the latter for a field of this type.
 #[derive(Clone, Default)]
 pub struct MouseEvents {
@@ -91,7 +91,7 @@ impl Debug for MouseEvents {
     }
 }
 
-/// Widget extension trait for atomic widgets that receive mouse events.
+/// Widget extension trait for widgets that receive mouse events.
 /// It adds the builder methods that register handlers of these events.
 ///
 /// The widget stores the state required for this trait (`MouseEvents`) in a field.
@@ -122,10 +122,10 @@ pub trait WidgetWithMouseEvents: Widget {
     }
 }
 
-/// Keyboard events of an atomic widget: the state required for
+/// Keyboard events of a widget: the state required for
 /// the `WidgetWithKeyEvents` extension trait.
 ///
-/// Atomic widgets that handle the keyboard store this in a field and implement
+/// Widgets that handle the keyboard store this in a field and implement
 /// `WidgetWithKeyEvents`. `#[derive(Widget)]` does the latter for a field of this type.
 #[derive(Clone, Default)]
 pub struct KeyEvents {
@@ -152,7 +152,7 @@ impl Debug for KeyEvents {
     }
 }
 
-/// Widget extension trait for atomic widgets that handle the keyboard.
+/// Widget extension trait for widgets that handle the keyboard.
 /// It adds the builder methods that register handlers of keyboard events.
 ///
 /// The widget stores the state required for this trait (`KeyEvents`) in a field.

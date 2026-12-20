@@ -269,7 +269,7 @@ fn item_property_methods() {
 }
 
 #[test]
-fn widgets_that_are_not_atomic_and_windows_have_layout_methods() {
+fn containers_and_windows_have_layout_methods() {
     assert_eq!(
         declarations(
             &Button::new("a")

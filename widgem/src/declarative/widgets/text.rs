@@ -30,7 +30,7 @@ mod tests;
 // TODO: use the scale factor of the window.
 const SCALE: f32 = 1.0;
 
-/// Atomic widget that displays a text.
+/// A widget that displays a text.
 #[derive(Clone)]
 pub struct Text {
     text: String,

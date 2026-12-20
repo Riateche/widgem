@@ -74,13 +74,13 @@ fn label_mut<'a>(tree: &'a mut Tree, text: &str) -> &'a mut Label {
 }
 
 #[test]
-fn atomic_root_without_children() {
+fn text_root() {
     let tree = build(Text::new("root"));
     assert_eq!(shape(&tree), ["root Text"]);
 }
 
 #[test]
-fn atomic_root_with_children() {
+fn layout_root_with_children() {
     let tree = build(layout(vec![("a", text("A")), ("b", text("B"))]));
     assert_eq!(shape(&tree), ["root Layout", ".a Text", ".b Text"]);
 }
