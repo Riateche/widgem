@@ -7,6 +7,7 @@ use {
         input::{WidgetWithKeyEvents, WidgetWithMouseEvents},
         layout::WidgetWithSizeHint,
         render_context::RenderContext,
+        render_output::RenderOutput,
         style::{PseudoClasses, StyleChange, StyleComputer, WidgetWithStyle},
     },
     bitflags::bitflags,
@@ -115,7 +116,9 @@ impl Default for UpdateFlags {
 ///
 /// This is a supertrait of `Widget`, so `render` can be called on any widget.
 pub trait Render {
-    /// Returns the content of this widget.
+    /// Returns the content of this widget: the widgets that become its children.
+    ///
+    /// A single widget converts into the output: `Ok(widget.arc().into())`.
     ///
     /// The implementation should be deterministic
     /// and should only use the widget's fields and the context.
@@ -124,7 +127,7 @@ pub trait Render {
     /// previously derived from this widget are left unchanged.
     ///
     /// Atomic widgets are never rendered; their implementation returns an error.
-    fn render(&self, ctx: &mut RenderContext<'_>) -> anyhow::Result<WidgetArc>;
+    fn render(&self, ctx: &mut RenderContext<'_>) -> anyhow::Result<RenderOutput>;
 }
 
 /// A piece of UI: a struct containing properties and internal state.
@@ -417,7 +420,8 @@ impl Debug for WidgetBox {
 
 /// A rendered widget of any type: shared and immutable.
 ///
-/// This is what `Render::render` returns and what container widgets store as their children.
+/// This is what `Render::render` returns (see `RenderOutput`) and what container widgets
+/// store as their children.
 /// Cloning is cheap: the copies refer to the same widget.
 #[derive(Clone)]
 pub struct WidgetArc(Arc<dyn Widget>);

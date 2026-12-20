@@ -7,11 +7,12 @@ use crate::{
         },
         property::Property,
         render_context::RenderContext,
+        render_output::RenderOutput,
         style::{
             Style, WidgetWithBackground, WidgetWithItemStyle, WidgetWithLayoutStyle,
             values::GridAutoFlow,
         },
-        widget::{Render, Widget, WidgetArc, WidgetCommon},
+        widget::{Render, Widget, WidgetCommon},
         widgets::{Image, Layout, Text},
     },
     pixmap::Pixmap,
@@ -76,7 +77,7 @@ impl Button {
 }
 
 impl Render for Button {
-    fn render(&self, ctx: &mut RenderContext<'_>) -> anyhow::Result<WidgetArc> {
+    fn render(&self, ctx: &mut RenderContext<'_>) -> anyhow::Result<RenderOutput> {
         let mut layout = Layout::new().with_grid_auto_flow(GridAutoFlow::Column);
         if let Some(icon) = self.icon() {
             layout = layout.with_child("icon", Image::new(icon.clone()).arc())?;
@@ -85,7 +86,8 @@ impl Render for Button {
             .with_child("text", Text::new(&self.text).arc())?
             .on_mouse_input(ctx, Self::layout_mouse_input)
             .on_keyboard_input(ctx, Self::layout_keyboard_input)
-            .arc())
+            .arc()
+            .into())
     }
 }
 

@@ -20,7 +20,7 @@ use {
 };
 
 /// Creates an application with a font and a stylesheet whose root widget (a `Proxy`)
-/// renders a `Text`. The `Text` is at `/@`.
+/// renders a `Text`. The `Text` is at `.0`.
 fn app(text: &str, css: &str) -> App {
     test_app_builder(Proxy::new(Text::new(text).arc()))
         .with_font(test_font_path())
@@ -32,7 +32,7 @@ fn app(text: &str, css: &str) -> App {
 }
 
 fn text_id(app: &App) -> WidgetId {
-    app.tree().find(&"/@".parse().unwrap()).unwrap()
+    app.tree().find(&".0".parse().unwrap()).unwrap()
 }
 
 /// Size of the text of the application when it's wrapped at `width`.

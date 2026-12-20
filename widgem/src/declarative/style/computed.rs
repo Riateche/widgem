@@ -292,7 +292,7 @@ impl dyn ComputedStyle {
 pub struct StyleChange<'a> {
     inherited: &'a InheritedStyle,
     computed: Option<&'a dyn ComputedStyle>,
-    item: Option<&'a ItemStyle>,
+    item: &'a ItemStyle,
     container: Option<&'a ContainerStyle>,
 }
 
@@ -300,7 +300,7 @@ impl<'a> StyleChange<'a> {
     pub(crate) fn new(
         inherited: &'a InheritedStyle,
         computed: Option<&'a dyn ComputedStyle>,
-        item: Option<&'a ItemStyle>,
+        item: &'a ItemStyle,
         container: Option<&'a ContainerStyle>,
     ) -> Self {
         Self {
@@ -326,8 +326,8 @@ impl<'a> StyleChange<'a> {
         self.computed?.downcast_ref()
     }
 
-    /// Style of the widget as an item of the layout. `None` for a `WidgetVec`.
-    pub fn item(&self) -> Option<&'a ItemStyle> {
+    /// Style of the widget as an item of the layout.
+    pub fn item(&self) -> &'a ItemStyle {
         self.item
     }
 
@@ -352,7 +352,7 @@ pub struct GridPlacement {
 
 /// Style properties of a widget as an item of the layout of its parent.
 ///
-/// Every widget has it, except `WidgetVec`. Lengths are in physical pixels.
+/// Every widget has it. Lengths are in physical pixels.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct ItemStyle {
     /// Fixed width. `None` if the width is chosen by the layout.
@@ -439,8 +439,8 @@ pub struct Border {
 /// Style properties of a widget as a box that contains other widgets.
 ///
 /// Every widget that can contain other widgets has it: a widget that is not atomic
-/// (it contains the widget it renders) and an atomic widget with children
-/// (e.g. `Layout` and `Window`), except `WidgetVec`. Lengths are in physical pixels.
+/// (it contains the widgets it renders) and an atomic widget with children
+/// (e.g. `Layout` and `Window`). Lengths are in physical pixels.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ContainerStyle {
     pub background: Option<Background>,

@@ -146,7 +146,7 @@ pub fn test(_attr: TokenStream, item: TokenStream) -> TokenStream {
 /// }
 ///
 /// impl Render for Button {
-///     fn render(&self, ctx: &mut RenderContext<'_>) -> anyhow::Result<WidgetArc> {
+///     fn render(&self, ctx: &mut RenderContext<'_>) -> anyhow::Result<RenderOutput> {
 ///         // ...
 ///     }
 /// }

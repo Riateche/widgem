@@ -11,9 +11,9 @@ pub use layout::{Geometry, SizeHints};
 
 use {
     crate::declarative::{
-        children::Children,
         event::{Event, EventQueueSender, QueuedCall},
-        key::{Key, KeyPath, KeyPathSegment},
+        key::{Key, KeyPath},
+        render_output::RenderOutput,
         style::StyleComputer,
         system::System,
         tree::{
@@ -21,7 +21,7 @@ use {
             style::RestyleQueue,
         },
         widget::{TypeMismatch, UpdateFlags, Widget, WidgetArc, WidgetBox, WidgetFlags},
-        widgets::{Text, WidgetVec, Window},
+        widgets::{Text, Window},
     },
     crate::types::{PhysicalPixels, Size},
     anyhow::{Context, bail},
@@ -59,48 +59,30 @@ pub struct Node {
     id: WidgetId,
     /// Current persistent state of this widget.
     widget: WidgetBox,
-    /// The parent and the step from the parent to this node. `None` for the root widget.
-    parent: Option<(WidgetId, KeyPathSegment)>,
+    /// The parent and the key of this widget among its children. `None` for the root widget.
+    parent: Option<(WidgetId, Key)>,
     /// Number of steps from the root widget.
     depth: usize,
-    successors: Successors,
+    /// `Widget::flags` of the widget contain `WidgetFlags::atomic`.
+    is_atomic: bool,
+    /// Whether the output of `render` of the widget has been stored in `children`
+    /// at least once. Always `false` for an atomic widget.
+    is_rendered: bool,
+    /// Children of the widget, ordered by key: the widgets returned by its `render`
+    /// if it's not atomic, the children stored in it if it is.
+    children: BTreeMap<Key, WidgetId>,
     /// `Widget::tag` of the widget.
     tag: &'static str,
     /// `Widget::style_computer` of the widget.
     style_computer: Option<StyleComputer>,
     /// Whether the widget can contain other widgets, so it has a `ContainerStyle`:
-    /// it is not atomic (it contains the widget it renders) or it is an atomic widget
-    /// with children. Always `false` for a `WidgetVec`.
+    /// it is not atomic (it contains the widgets it renders) or it is an atomic widget
+    /// with children.
     is_container: bool,
     /// Result of the last style calculation. `None` if the widget is new.
     style: Option<style::NodeStyle>,
     layout: NodeLayout,
 }
-
-/// Successors of a widget in the tree.
-///
-/// The variant is chosen according to `Widget::flags` when the widget is added
-/// and never changes afterwards.
-#[derive(Debug)]
-enum Successors {
-    /// The widget is not atomic. Contains the widget returned by its `render`
-    /// (`None` if it has not been rendered successfully yet).
-    Rendered(Option<WidgetId>),
-    /// The widget is atomic. Contains its children, ordered by key.
-    Children(BTreeMap<Key, WidgetId>),
-}
-
-impl Successors {
-    /// Returns the successors in reverse order.
-    fn into_reversed_ids(self) -> Vec<WidgetId> {
-        match self {
-            Successors::Rendered(rendered) => rendered.into_iter().collect(),
-            Successors::Children(children) => children.into_values().rev().collect(),
-        }
-    }
-}
-
-static NO_CHILDREN: BTreeMap<Key, WidgetId> = BTreeMap::new();
 
 impl Node {
     pub fn id(&self) -> WidgetId {
@@ -125,66 +107,33 @@ impl Node {
     ///
     /// This is determined by `Widget::flags` at the time the widget was added.
     pub fn is_atomic(&self) -> bool {
-        match &self.successors {
-            Successors::Rendered(_) => false,
-            Successors::Children(_) => true,
-        }
+        self.is_atomic
     }
 
-    /// The widget returned by `render` of this widget. Always `None` for an atomic widget.
-    pub fn rendered(&self) -> Option<WidgetId> {
-        match &self.successors {
-            Successors::Rendered(rendered) => *rendered,
-            Successors::Children(_) => None,
-        }
-    }
-
-    /// Children of this widget, ordered by key. Always empty for a non-atomic widget.
+    /// Children of this widget, ordered by key: the widgets returned by its `render`
+    /// if it's not atomic, the children stored in it if it is.
     pub fn children(&self) -> &BTreeMap<Key, WidgetId> {
-        match &self.successors {
-            Successors::Rendered(_) => &NO_CHILDREN,
-            Successors::Children(children) => children,
-        }
+        &self.children
     }
 
     /// The child of this widget with the specified key.
     pub fn child(&self, key: &Key) -> Option<WidgetId> {
-        self.children().get(key).copied()
+        self.children.get(key).copied()
     }
 
     /// The key of this widget among the children of its parent.
-    /// `None` for the root widget and for a rendered successor.
+    /// `None` for the root widget.
     pub fn key(&self) -> Option<&Key> {
-        match &self.parent {
-            Some((_, KeyPathSegment::Key(key))) => Some(key),
-            Some((_, KeyPathSegment::Render)) | None => None,
-        }
-    }
-
-    fn rendered_mut(&mut self) -> anyhow::Result<&mut Option<WidgetId>> {
-        match &mut self.successors {
-            Successors::Rendered(rendered) => Ok(rendered),
-            Successors::Children(_) => bail!(
-                "widget {} is atomic and cannot have a rendered successor",
-                self.id
-            ),
-        }
-    }
-
-    fn children_mut(&mut self) -> anyhow::Result<&mut BTreeMap<Key, WidgetId>> {
-        match &mut self.successors {
-            Successors::Rendered(_) => {
-                bail!("widget {} is not atomic and cannot have children", self.id)
-            }
-            Successors::Children(children) => Ok(children),
-        }
+        self.parent.as_ref().map(|(_, key)| key)
     }
 }
 
 /// Persistent tree of widgets.
 ///
-/// A non-atomic widget has at most one *rendered* successor (the output of its `render`
-/// function). An atomic widget has keyed *children*, ordered by key.
+/// Every widget has keyed children, ordered by key. The children of a non-atomic widget
+/// are the widgets returned by its `render` function; a single returned widget
+/// has the key `0` (see `RenderOutput`). The children of an atomic widget are
+/// the children stored in it (see `Widget::children`).
 /// Whether a widget is atomic is determined by `Widget::flags` when it is added.
 ///
 /// The widgets are stored in a flat map, and no operation is recursive,
@@ -411,12 +360,8 @@ impl Tree {
         Ok(self.node(id)?.is_atomic())
     }
 
-    /// The widget returned by `render` of this widget. Always `None` for an atomic widget.
-    pub fn rendered(&self, id: WidgetId) -> anyhow::Result<Option<WidgetId>> {
-        Ok(self.node(id)?.rendered())
-    }
-
-    /// Children of this widget, ordered by key. Always empty for a non-atomic widget.
+    /// Children of this widget, ordered by key: the widgets returned by its `render`
+    /// if it's not atomic, the children stored in it if it is.
     pub fn children(&self, id: WidgetId) -> anyhow::Result<&BTreeMap<Key, WidgetId>> {
         Ok(self.node(id)?.children())
     }
@@ -427,71 +372,46 @@ impl Tree {
     }
 
     /// The key of this widget among the children of its parent.
-    /// `None` for the root widget and for a rendered successor.
+    /// `None` for the root widget.
     pub fn key(&self, id: WidgetId) -> anyhow::Result<Option<&Key>> {
         Ok(self.node(id)?.key())
     }
 
-    /// Reconciles the rendered successor of `parent` with `new`, the output of its `render`.
+    /// Reconciles the child widgets of the non-atomic widget `parent` with `output`,
+    /// the output of its `render`.
     ///
-    /// An existing successor of the same type is updated and keeps its id.
-    /// Otherwise it is removed together with its subtree, and `new` is stored instead.
-    /// Returns the id of the rendered successor.
+    /// For each key, an existing child of the same type is updated and keeps its id.
+    /// An existing child of another type is replaced, losing its subtree.
+    /// Children with keys that are no longer present are removed with their subtrees.
+    /// Returns the children of `parent`.
     ///
     /// Returns an error if `parent` is atomic.
     pub fn reconcile_rendered(
         &mut self,
         system: &mut System,
         parent: WidgetId,
-        new_widget: &WidgetArc,
-    ) -> anyhow::Result<WidgetId> {
+        output: &RenderOutput,
+    ) -> anyhow::Result<&BTreeMap<Key, WidgetId>> {
         let parent_node = self.node_mut(parent)?;
-        let child_depth = parent_node.depth + 1;
-        let old_id = *parent_node.rendered_mut()?;
-        let (id, _) =
-            self.reconcile_rendered_with(system, parent, child_depth, old_id, new_widget)?;
-        Ok(id)
-    }
-
-    /// Implementation of `reconcile_rendered` that doesn't fetch `parent`
-    /// if its rendered successor is updated in place.
-    ///
-    /// `child_depth` is the depth of the successors of `parent`;
-    /// `old_id` is its current rendered successor. `parent` must not be atomic.
-    ///
-    /// Also returns whether the rendered successor needs to be expanded (see `reconcile_node`).
-    fn reconcile_rendered_with(
-        &mut self,
-        system: &mut System,
-        parent: WidgetId,
-        child_depth: usize,
-        old_id: Option<WidgetId>,
-        new_widget: &WidgetArc,
-    ) -> anyhow::Result<(WidgetId, bool)> {
-        let (id, needs_expand) = if let Some(old_id) = old_id {
-            self.reconcile_node(system, old_id, new_widget)?
-        } else {
-            let id = self.allocate_id();
-            self.insert_node(
-                system,
-                id,
-                new_widget.clone_box(),
-                Some((parent, KeyPathSegment::Render)),
-                child_depth,
-            );
-            (id, true)
-        };
-        if old_id != Some(id) {
-            *self.node_mut(parent)?.rendered_mut()? = Some(id);
+        if parent_node.is_atomic {
+            bail!("widget {parent} is atomic and cannot be rendered");
         }
-        Ok((id, needs_expand))
+        parent_node.is_rendered = true;
+        let child_depth = parent_node.depth + 1;
+        let old_children = mem::take(&mut parent_node.children);
+        let mut needs_expand = Vec::new();
+        self.reconcile_children_with(
+            system,
+            parent,
+            child_depth,
+            old_children,
+            output.children(),
+            &mut needs_expand,
+        )
     }
 
-    /// Reconciles the child widgets of `parent` with the children stored in its widget.
-    ///
-    /// For each key, an existing child of the same type is updated and keeps its id.
-    /// An existing child of another type is replaced, losing its subtree.
-    /// Children with keys that are no longer present are removed with their subtrees.
+    /// Reconciles the child widgets of the atomic widget `parent` with the children
+    /// stored in its widget, in the same way as `reconcile_rendered`.
     /// Returns the children of `parent`.
     ///
     /// Returns an error if `parent` is not atomic.
@@ -501,8 +421,11 @@ impl Tree {
         parent: WidgetId,
     ) -> anyhow::Result<&BTreeMap<Key, WidgetId>> {
         let parent_node = self.node_mut(parent)?;
+        if !parent_node.is_atomic {
+            bail!("widget {parent} is not atomic: its children are the output of its `render`");
+        }
         let child_depth = parent_node.depth + 1;
-        let old_children = mem::take(parent_node.children_mut()?);
+        let old_children = mem::take(&mut parent_node.children);
         let new_children = parent_node.widget.children().unwrap_or_default();
         let mut needs_expand = Vec::new();
         self.reconcile_children_with(
@@ -515,21 +438,22 @@ impl Tree {
         )
     }
 
-    /// Implementation of `reconcile_children` that doesn't fetch `parent` at the start.
+    /// Implementation of `reconcile_rendered` and `reconcile_children`
+    /// that doesn't fetch `parent` at the start.
     ///
-    /// `child_depth` is the depth of the successors of `parent`; `old_children`
-    /// are the child widgets taken from its node; `new_children` are the children
-    /// of its widget. `parent` must be atomic.
+    /// `child_depth` is the depth of the children of `parent`; `old_children`
+    /// are the child widgets taken from its node; `new_children` are the widgets
+    /// they are reconciled with, ordered by key.
     ///
     /// The children that need to be expanded (see `reconcile_node`)
     /// are added to `needs_expand` in the order of their keys.
-    fn reconcile_children_with(
+    fn reconcile_children_with<'a>(
         &mut self,
         system: &mut System,
         parent: WidgetId,
         child_depth: usize,
         old_children: BTreeMap<Key, WidgetId>,
-        new_children: &Children,
+        new_children: impl IntoIterator<Item = (&'a Key, &'a WidgetArc)>,
         needs_expand: &mut Vec<WidgetId>,
     ) -> anyhow::Result<&BTreeMap<Key, WidgetId>> {
         // Both collections are ordered by key, so they are processed in a single merge pass.
@@ -557,9 +481,9 @@ impl Tree {
                 }
                 None => {
                     let id = self.allocate_id();
-                    let segment = KeyPathSegment::Key(key.clone());
                     let new_widget = new_widget.clone_box();
-                    self.insert_node(system, id, new_widget, Some((parent, segment)), child_depth);
+                    let parent = Some((parent, key.clone()));
+                    self.insert_node(system, id, new_widget, parent, child_depth);
                     needs_expand.push(id);
                     (key.clone(), id)
                 }
@@ -569,13 +493,12 @@ impl Tree {
         for (_, old_id) in old_children {
             self.delete_subtree(system, old_id);
         }
-        let parent_node_children = self.node_mut(parent)?.children_mut()?;
-        *parent_node_children = children;
-        Ok(parent_node_children)
+        let parent_node = self.node_mut(parent)?;
+        parent_node.children = children;
+        Ok(&parent_node.children)
     }
 
-    /// Adds a child to `parent`. Returns an error if `parent` is not atomic
-    /// or if a child with this key already exists.
+    /// Adds a child to `parent`. Returns an error if a child with this key already exists.
     pub fn add_child(
         &mut self,
         system: &mut System,
@@ -587,19 +510,13 @@ impl Tree {
         let id = self.allocate_id();
         let parent_node = self.node_mut(parent)?;
         let depth = parent_node.depth + 1;
-        match parent_node.children_mut()?.entry(key.clone()) {
+        match parent_node.children.entry(key.clone()) {
             btree_map::Entry::Occupied(_) => bail!("duplicate child key {:?}", key.as_str()),
             btree_map::Entry::Vacant(entry) => {
                 entry.insert(id);
             }
         }
-        self.insert_node(
-            system,
-            id,
-            widget,
-            Some((parent, KeyPathSegment::Key(key))),
-            depth,
-        );
+        self.insert_node(system, id, widget, Some((parent, key)), depth);
         Ok(id)
     }
 
@@ -612,15 +529,9 @@ impl Tree {
             .nodes
             .remove(&id)
             .with_context(|| format!("widget {id} not found"))?;
-        if let Some((parent, segment)) = node.parent.take() {
-            self.mark_successor_removed(parent);
-            let parent_node = self.node_mut(parent)?;
-            match segment {
-                KeyPathSegment::Render => *parent_node.rendered_mut()? = None,
-                KeyPathSegment::Key(key) => {
-                    parent_node.children_mut()?.remove(&key);
-                }
-            }
+        if let Some((parent, key)) = node.parent.take() {
+            self.mark_child_removed(parent);
+            self.node_mut(parent)?.children.remove(&key);
         }
         self.drop_subtree(system, node);
         Ok(())
@@ -644,14 +555,14 @@ impl Tree {
 
     /// Returns the path of the specified widget.
     pub fn path_of(&self, id: WidgetId) -> anyhow::Result<KeyPath> {
-        let mut segments = Vec::new();
+        let mut keys = Vec::new();
         let mut node = self.node(id)?;
-        while let Some((parent, segment)) = &node.parent {
-            segments.push(segment.clone());
+        while let Some((parent, key)) = &node.parent {
+            keys.push(key.clone());
             node = self.node(*parent)?;
         }
-        segments.reverse();
-        Ok(KeyPath::from(segments))
+        keys.reverse();
+        Ok(KeyPath::from(keys))
     }
 
     /// Returns the widget at the specified path if it has type `W`.
@@ -665,24 +576,20 @@ impl Tree {
             .with_context(|| format!("widget at {path} is not {}: {widget:?}", type_name::<W>()))
     }
 
-    /// Returns the atomic widgets that act as direct children of the specified widget.
+    /// Returns the atomic widgets that are the closest to the specified widget
+    /// among its descendants.
     ///
-    /// Each child is replaced by the last widget of its rendering sequence.
-    /// If that widget is a `WidgetVec`, it is replaced by its own children,
+    /// Each child that is not atomic is replaced by its own children,
     /// which are processed in the same way.
     pub fn atomic_children(&self, id: WidgetId) -> anyhow::Result<Vec<WidgetId>> {
         let mut output = Vec::new();
-        let mut stack: Vec<WidgetId> = self.node(id)?.children().values().rev().copied().collect();
-        while let Some(mut last) = stack.pop() {
-            let mut node = self.node(last)?;
-            while let Some(rendered) = node.rendered() {
-                last = rendered;
-                node = self.node(rendered)?;
-            }
-            if node.widget.is::<WidgetVec>() {
-                stack.extend(node.children().values().rev());
+        let mut stack: Vec<WidgetId> = self.node(id)?.children.values().rev().copied().collect();
+        while let Some(id) = stack.pop() {
+            let node = self.node(id)?;
+            if node.is_atomic {
+                output.push(id);
             } else {
-                output.push(last);
+                stack.extend(node.children.values().rev());
             }
         }
         Ok(output)
@@ -691,8 +598,7 @@ impl Tree {
     /// Returns a text representation of the tree for debugging and tests.
     ///
     /// Contains one line with the key path and the widget for each widget
-    /// in depth-first order: a widget is followed by its rendered successor
-    /// and then by its children.
+    /// in depth-first order: a widget is followed by its children.
     pub fn dump(&self) -> String {
         let mut output = String::new();
         // Contains widgets with the paths of their parents.
@@ -701,22 +607,13 @@ impl Tree {
             let Some(node) = self.nodes.get(&id) else {
                 continue;
             };
-            if let Some((_, segment)) = &node.parent {
-                path.push(segment.clone());
+            if let Some((_, key)) = &node.parent {
+                path.push(key.clone());
             }
             // Writing to a `String` cannot fail.
             let _ = writeln!(output, "{path} {:?}", node.widget);
-            match &node.successors {
-                Successors::Rendered(rendered) => {
-                    if let Some(rendered) = rendered {
-                        stack.push((*rendered, path));
-                    }
-                }
-                Successors::Children(children) => {
-                    for child in children.values().rev() {
-                        stack.push((*child, path.clone()));
-                    }
-                }
+            for child in node.children.values().rev() {
+                stack.push((*child, path.clone()));
             }
         }
         output
@@ -731,11 +628,8 @@ impl Tree {
     fn node_by_path(&self, path: &KeyPath) -> Option<(WidgetId, &Node)> {
         let mut id = self.root;
         let mut node = self.nodes.get(&id)?;
-        for segment in path.segments() {
-            id = match segment {
-                KeyPathSegment::Render => node.rendered()?,
-                KeyPathSegment::Key(key) => node.child(key)?,
-            };
+        for key in path.keys() {
+            id = node.child(key)?;
             node = self.nodes.get(&id)?;
         }
         Some((id, node))
@@ -754,18 +648,13 @@ impl Tree {
         system: &mut System,
         id: WidgetId,
         mut widget: WidgetBox,
-        parent: Option<(WidgetId, KeyPathSegment)>,
+        parent: Option<(WidgetId, Key)>,
         depth: usize,
     ) {
-        let successors = if widget.flags().contains(WidgetFlags::atomic) {
-            Successors::Children(BTreeMap::new())
-        } else {
-            Successors::Rendered(None)
-        };
+        let is_atomic = widget.flags().contains(WidgetFlags::atomic);
         let tag = widget.tag();
         let style_computer = widget.style_computer();
-        let is_container = !widget.is::<WidgetVec>()
-            && (!widget.flags().contains(WidgetFlags::atomic) || widget.children().is_some());
+        let is_container = !is_atomic || widget.children().is_some();
         let window = if widget.is::<Window>() {
             self.windows.insert(id);
             Some(id)
@@ -789,7 +678,9 @@ impl Tree {
                 widget,
                 parent,
                 depth,
-                successors,
+                is_atomic,
+                is_rendered: false,
+                children: BTreeMap::new(),
                 tag,
                 style_computer,
                 is_container,
@@ -828,7 +719,7 @@ impl Tree {
                     // The size of the content could have changed.
                     self.layout_queue.add_hints(existing, &mut node.layout);
                 }
-                let never_rendered = matches!(node.successors, Successors::Rendered(None));
+                let never_rendered = !node.is_atomic && !node.is_rendered;
                 Ok((existing, data_modified || never_rendered))
             }
             Err(TypeMismatch) => {
@@ -836,7 +727,7 @@ impl Tree {
                 let parent = old_node.parent.take();
                 let depth = old_node.depth;
                 if let Some((parent, _)) = &parent {
-                    self.mark_successor_removed(*parent);
+                    self.mark_child_removed(*parent);
                 }
                 self.drop_subtree(system, old_node);
                 let id = self.allocate_id();
@@ -850,7 +741,7 @@ impl Tree {
     fn delete_subtree(&mut self, system: &mut System, id: WidgetId) {
         if let Some(node) = self.nodes.remove(&id) {
             if let Some((parent, _)) = &node.parent {
-                self.mark_successor_removed(*parent);
+                self.mark_child_removed(*parent);
             }
             self.drop_subtree(system, node);
         }
@@ -864,12 +755,15 @@ impl Tree {
     fn drop_subtree(&mut self, system: &mut System, node: Node) {
         // Contains nodes taken out of the tree
         // with their successors that are still in the tree, in reverse order.
-        let mut stack = vec![(node.id, node.widget, node.successors.into_reversed_ids())];
-        while let Some((id, mut widget, mut successors)) = stack.pop() {
-            if let Some(successor) = successors.pop() {
-                stack.push((id, widget, successors));
-                if let Some(node) = self.nodes.remove(&successor) {
-                    stack.push((node.id, node.widget, node.successors.into_reversed_ids()));
+        let reversed_ids = |children: BTreeMap<Key, WidgetId>| -> Vec<WidgetId> {
+            children.into_values().rev().collect()
+        };
+        let mut stack = vec![(node.id, node.widget, reversed_ids(node.children))];
+        while let Some((id, mut widget, mut children)) = stack.pop() {
+            if let Some(child) = children.pop() {
+                stack.push((id, widget, children));
+                if let Some(node) = self.nodes.remove(&child) {
+                    stack.push((node.id, node.widget, reversed_ids(node.children)));
                 }
             } else {
                 self.windows.remove(&id);

@@ -2,11 +2,10 @@ use {
     super::*,
     crate::declarative::{
         key::KeyPath,
+        render_output::RenderOutput,
         system::System,
         test_widgets::{TestTree, log_renders},
-        widget::{
-            Render, TypeMismatch, UpdateFlags, WidgetArc, WidgetBox, WidgetCommon, update_field,
-        },
+        widget::{Render, TypeMismatch, UpdateFlags, WidgetBox, WidgetCommon, update_field},
         widgets::Text,
     },
     anyhow::bail,
@@ -29,10 +28,11 @@ struct Relay {
 }
 
 impl Render for Relay {
-    fn render(&self, ctx: &mut RenderContext<'_>) -> anyhow::Result<WidgetArc> {
+    fn render(&self, ctx: &mut RenderContext<'_>) -> anyhow::Result<RenderOutput> {
         Ok(Source::new()
             .on_triggered(ctx, Self::forward_triggered())
-            .arc())
+            .arc()
+            .into())
     }
 }
 
@@ -78,19 +78,19 @@ impl Counter {
 }
 
 impl Render for Counter {
-    fn render(&self, ctx: &mut RenderContext<'_>) -> anyhow::Result<WidgetArc> {
+    fn render(&self, ctx: &mut RenderContext<'_>) -> anyhow::Result<RenderOutput> {
         if self.use_relay {
             let mut relay = Relay::new();
             for _ in 0..self.handlers {
                 relay = relay.on_triggered(ctx, Self::add);
             }
-            Ok(relay.arc())
+            Ok(relay.arc().into())
         } else {
             let mut source = Source::new();
             for _ in 0..self.handlers {
                 source = source.on_triggered(ctx, Self::add);
             }
-            Ok(source.arc())
+            Ok(source.arc().into())
         }
     }
 }
@@ -606,7 +606,7 @@ fn process(tree: &mut TestTree, queue: &EventQueueReceiver) -> Vec<WidgetId> {
 fn render_registers_handler_for_rendered_widget() {
     let (mut tree, queue) = build(Counter::new(1));
     let root = tree.root();
-    let source = tree.widget_at::<Source>(&path("/@")).unwrap();
+    let source = tree.widget_at::<Source>(&path(".0")).unwrap();
     assert_eq!(source.triggered.receiver_count(), 1);
     source.triggered.emit(4);
     assert_eq!(queue.len(), 1);
@@ -619,7 +619,7 @@ fn render_registers_handler_for_rendered_widget() {
 fn render_registers_multiple_handlers() {
     let (mut tree, queue) = build(Counter::new(3));
     let root = tree.root();
-    let source = tree.widget_at::<Source>(&path("/@")).unwrap();
+    let source = tree.widget_at::<Source>(&path(".0")).unwrap();
     source.triggered.emit(4);
     assert_eq!(process(&mut tree, &queue), [root, root, root]);
     assert_eq!(counter(&mut tree).total, 12);
@@ -629,13 +629,13 @@ fn render_registers_multiple_handlers() {
 fn reconciliation_replaces_receivers() {
     let (mut tree, queue) = build(Counter::new(2));
     let root = tree.root();
-    let source_id = tree.find(&path("/@")).unwrap();
+    let source_id = tree.find(&path(".0")).unwrap();
 
     counter(&mut tree).handlers = 1;
     tree.expand(root).unwrap();
     // The source is the same persistent widget.
-    assert_eq!(tree.find(&path("/@")).unwrap(), source_id);
-    let source = tree.widget_at::<Source>(&path("/@")).unwrap();
+    assert_eq!(tree.find(&path(".0")).unwrap(), source_id);
+    let source = tree.widget_at::<Source>(&path(".0")).unwrap();
     assert_eq!(source.triggered.receiver_count(), 1);
     source.triggered.emit(4);
     assert_eq!(process(&mut tree, &queue), [root]);
@@ -643,7 +643,7 @@ fn reconciliation_replaces_receivers() {
 
     counter(&mut tree).handlers = 0;
     tree.expand(root).unwrap();
-    let source = tree.widget_at::<Source>(&path("/@")).unwrap();
+    let source = tree.widget_at::<Source>(&path(".0")).unwrap();
     assert_eq!(source.triggered.receiver_count(), 0);
     source.triggered.emit(4);
     assert!(queue.is_empty());
@@ -656,7 +656,7 @@ fn rerender_keeps_receivers_working() {
     let root = tree.root();
     tree.expand(root).unwrap();
     tree.expand(root).unwrap();
-    let source = tree.widget_at::<Source>(&path("/@")).unwrap();
+    let source = tree.widget_at::<Source>(&path(".0")).unwrap();
     assert_eq!(source.triggered.receiver_count(), 1);
     source.triggered.emit(4);
     assert_eq!(process(&mut tree, &queue), [root]);
@@ -667,13 +667,13 @@ fn rerender_keeps_receivers_working() {
 fn forward_through_rendered_widget() {
     let (mut tree, queue) = build(Counter::with_relay(1));
     let root = tree.root();
-    let relay = tree.widget_at::<Relay>(&path("/@")).unwrap();
+    let relay = tree.widget_at::<Relay>(&path(".0")).unwrap();
     assert_eq!(relay.triggered.receiver_count(), 1);
-    let source = tree.widget_at::<Source>(&path("/@@")).unwrap();
+    let source = tree.widget_at::<Source>(&path(".0.0")).unwrap();
     assert_eq!(source.triggered.receiver_count(), 1);
 
     // The event of the source goes to the relay, which emits its own event.
-    let relay = tree.find(&path("/@")).unwrap();
+    let relay = tree.find(&path(".0")).unwrap();
     source.triggered.emit(4);
     assert_eq!(process(&mut tree, &queue), [relay, root]);
     assert_eq!(counter(&mut tree).total, 4);
@@ -683,14 +683,14 @@ fn forward_through_rendered_widget() {
 fn forward_follows_reconciliation() {
     let (mut tree, queue) = build(Counter::with_relay(1));
     let root = tree.root();
-    let relay = tree.find(&path("/@")).unwrap();
+    let relay = tree.find(&path(".0")).unwrap();
     let renders = log_renders(&mut tree);
 
     // The relay is not rendered again, but the source reaches its new receivers.
     counter(&mut tree).handlers = 2;
     tree.expand(root).unwrap();
     assert_eq!(renders.take(), [root]);
-    let source = tree.widget_at::<Source>(&path("/@@")).unwrap();
+    let source = tree.widget_at::<Source>(&path(".0.0")).unwrap();
     assert_eq!(source.triggered.receiver_count(), 1);
     source.triggered.emit(4);
     assert_eq!(process(&mut tree, &queue), [relay, root, root]);
@@ -700,7 +700,7 @@ fn forward_follows_reconciliation() {
     counter(&mut tree).handlers = 0;
     tree.expand(root).unwrap();
     assert_eq!(renders.take(), [root]);
-    let source = tree.widget_at::<Source>(&path("/@@")).unwrap();
+    let source = tree.widget_at::<Source>(&path(".0.0")).unwrap();
     assert_eq!(source.triggered.receiver_count(), 1);
     source.triggered.emit(4);
     assert_eq!(process(&mut tree, &queue), [relay]);

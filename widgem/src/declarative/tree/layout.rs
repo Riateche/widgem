@@ -3,15 +3,14 @@
 //! Each `Window` is the root of a separate layout. A widget that can contain other
 //! widgets arranges them in a grid (see `crate::declarative::layout`):
 //!
-//! - A widget that is not atomic contains the widget it renders.
+//! - A widget that is not atomic contains the widgets it renders.
 //! - An atomic widget contains its children.
-//! - A `WidgetVec` is replaced by its children.
 //! - A hidden widget and a nested `Window` are not included.
 //! - A widget with `position: absolute` is not in the grid: it's placed
 //!   at its `left` and `top` with its preferred size.
 
 use {
-    super::{Successors, Tree, WidgetId},
+    super::{Tree, WidgetId},
     crate::{
         declarative::{
             key::KeyPath,
@@ -27,7 +26,6 @@ use {
                 values::{GridAutoFlow, Position},
             },
             system::System,
-            widgets::WidgetVec,
         },
         types::{Axis, PhysicalPixels, Point, Rect, Size},
     },
@@ -44,8 +42,7 @@ mod tests;
 pub struct Geometry {
     pub size: Size,
     /// Position of the top left corner of the widget relative to the top left corner
-    /// of its parent: the closest ancestor that is not a `WidgetVec`.
-    /// Zero for a `Window`.
+    /// of its parent. Zero for a `Window`.
     pub origin: Point,
     /// The part of the widget that is shown in the window, in the same coordinates
     /// as `origin`: what remains of the rect of the widget after it's cut off
@@ -203,14 +200,14 @@ fn format_rect(rect: Rect) -> String {
 
 impl Tree {
     /// Returns the styles of a widget that takes part in the layout:
-    /// it exists, its style is calculated, it's not hidden and it's not a `WidgetVec`.
+    /// it exists, its style is calculated and it's not hidden.
     fn layout_styles(&self, id: WidgetId) -> Option<LayoutStyles> {
         let style = self.nodes.get(&id)?.style.as_ref()?;
         if style.inherited().is_hidden {
             return None;
         }
         Some(LayoutStyles {
-            item: Arc::clone(style.item()?),
+            item: Arc::clone(style.item()),
             container: style.container().cloned(),
         })
     }
@@ -221,20 +218,11 @@ impl Tree {
         let mut absolute = Vec::new();
         let mut placements: Vec<GridPlacement> = Vec::new();
         let mut max_item_border = PhysicalPixels::ZERO;
-        // Contains widgets in reverse order.
-        let mut stack: Vec<WidgetId> = match self.nodes.get(&id).map(|node| &node.successors) {
-            Some(Successors::Rendered(rendered)) => rendered.iter().copied().collect(),
-            Some(Successors::Children(children)) => children.values().rev().copied().collect(),
-            None => Vec::new(),
-        };
-        while let Some(child) = stack.pop() {
+        let children = self.nodes.get(&id).map(|node| node.children.values());
+        for child in children.into_iter().flatten().copied() {
             let Some(node) = self.nodes.get(&child) else {
                 continue;
             };
-            if node.widget.is::<WidgetVec>() {
-                stack.extend(node.children().values().rev());
-                continue;
-            }
             if node.layout.window == Some(child) {
                 // A window is the root of its own layout.
                 continue;
@@ -534,45 +522,22 @@ impl Tree {
             .get(&id)
             .is_some_and(|node| node.layout.window == Some(id));
         if !is_window {
-            if let Some(parent) = self.layout_parent(id) {
+            let parent = self.nodes.get(&id).and_then(|node| node.parent());
+            if let Some(parent) = parent {
                 self.mark_items_dirty(parent);
             }
         }
     }
 
-    /// Reports that a successor of `parent` is removed from the tree.
-    pub(super) fn mark_successor_removed(&mut self, parent: WidgetId) {
-        let is_widget_vec = self
-            .nodes
-            .get(&parent)
-            .is_some_and(|node| node.widget.is::<WidgetVec>());
-        let container = if is_widget_vec {
-            self.layout_parent(parent)
-        } else {
-            Some(parent)
-        };
-        if let Some(container) = container {
-            self.mark_items_dirty(container);
-        }
+    /// Reports that a child of `parent` is removed from the tree.
+    pub(super) fn mark_child_removed(&mut self, parent: WidgetId) {
+        self.mark_items_dirty(parent);
     }
 
     /// Removes the geometry of a widget that is no longer in the layout.
     pub(super) fn clear_geometry(&mut self, id: WidgetId) {
         if let Some(node) = self.nodes.get_mut(&id) {
             node.layout.geometry = None;
-        }
-    }
-
-    /// Returns the widget that contains the specified widget in the layout:
-    /// its closest ancestor that is not a `WidgetVec`.
-    fn layout_parent(&self, id: WidgetId) -> Option<WidgetId> {
-        let mut node = self.nodes.get(&id)?;
-        loop {
-            let parent = node.parent()?;
-            node = self.nodes.get(&parent)?;
-            if !node.widget.is::<WidgetVec>() {
-                return Some(parent);
-            }
         }
     }
 
@@ -741,7 +706,7 @@ impl Tree {
         if is_window {
             // The preferred size of the window could have changed.
             self.mark_arrange_dirty(id);
-        } else if let Some(parent) = self.layout_parent(id) {
+        } else if let Some(parent) = self.nodes.get(&id).and_then(|node| node.parent()) {
             self.mark_hints_dirty(parent);
             self.mark_arrange_dirty(parent);
         }
@@ -842,8 +807,8 @@ impl Tree {
 
     /// Returns the size and the position of the widget calculated by `update_layout`.
     ///
-    /// Returns `None` if the widget is not in the layout: it's not in a window,
-    /// it's hidden, or it's a `WidgetVec`.
+    /// Returns `None` if the widget is not in the layout: it's not in a window
+    /// or it's hidden.
     pub fn geometry(&self, id: WidgetId) -> anyhow::Result<Option<&Geometry>> {
         Ok(self.node(id)?.layout.geometry.as_ref())
     }
@@ -862,7 +827,6 @@ impl Tree {
                 break;
             };
             node = self.node(parent)?;
-            // A `WidgetVec` has no geometry.
             if let Some(geometry) = &node.layout.geometry {
                 origin = origin + geometry.origin;
             }
@@ -879,8 +843,7 @@ impl Tree {
     /// (see `update_styles`).
     ///
     /// Returns an error if there is no such widget or if it doesn't take part
-    /// in the layout: its style is not calculated yet, it's hidden,
-    /// or it's a `WidgetVec`.
+    /// in the layout: its style is not calculated yet or it's hidden.
     pub fn size_hint(
         &mut self,
         system: &mut System,
@@ -915,8 +878,8 @@ impl Tree {
             let Some(node) = self.nodes.get(&id) else {
                 continue;
             };
-            if let Some((_, segment)) = &node.parent {
-                path.push(segment.clone());
+            if let Some((_, key)) = &node.parent {
+                path.push(key.clone());
             }
             if let Some(geometry) = &node.layout.geometry {
                 let rect = geometry.rect();
@@ -929,17 +892,8 @@ impl Tree {
                 }
                 let _ = writeln!(output);
             }
-            match &node.successors {
-                Successors::Rendered(rendered) => {
-                    if let Some(rendered) = rendered {
-                        stack.push((*rendered, path));
-                    }
-                }
-                Successors::Children(children) => {
-                    for child in children.values().rev() {
-                        stack.push((*child, path.clone()));
-                    }
-                }
+            for child in node.children.values().rev() {
+                stack.push((*child, path.clone()));
             }
         }
         output

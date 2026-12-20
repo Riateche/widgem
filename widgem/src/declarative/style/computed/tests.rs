@@ -7,7 +7,7 @@ use {
         },
         test_widgets::test_pixmap,
         widget::Widget,
-        widgets::{Button, Image, Layout, Text, TextInput, WidgetVec, Window},
+        widgets::{Button, Image, Layout, Text, TextInput, Window},
     },
 };
 
@@ -874,7 +874,7 @@ fn style_change_gives_access_to_all_styles() {
     let change = StyleChange::new(
         styles.inherited(),
         styles.computed.as_deref(),
-        Some(&styles.item),
+        &styles.item,
         Some(&styles.container),
     );
     assert_eq!(change.inherited(), styles.inherited());
@@ -884,13 +884,12 @@ fn style_change_gives_access_to_all_styles() {
         Some(red())
     );
     assert!(change.style::<ImageStyle>().is_none());
-    assert_eq!(change.item().unwrap().width, Some(5.ppx()));
+    assert_eq!(change.item().width, Some(5.ppx()));
     assert_eq!(change.container().unwrap().padding, padding(2, 2, 2, 2));
 
-    let change = StyleChange::new(styles.inherited(), None, None, None);
+    let change = StyleChange::new(styles.inherited(), None, &styles.item, None);
     assert!(change.computed().is_none());
     assert!(change.style::<TextStyle>().is_none());
-    assert!(change.item().is_none());
     assert!(change.container().is_none());
 }
 
@@ -936,5 +935,4 @@ fn other_widgets_do_not_have_style_computers() {
     assert_eq!(style_type(Window::new("a").style_computer()), None);
     assert_eq!(style_type(Button::new("a").style_computer()), None);
     assert_eq!(style_type(TextInput::new().style_computer()), None);
-    assert_eq!(style_type(WidgetVec::new().style_computer()), None);
 }

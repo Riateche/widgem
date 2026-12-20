@@ -7,6 +7,7 @@ use {
         input::{Action, KeyCode, KeyboardInput, MouseButton, MouseInput, WidgetWithMouseEvents},
         my_app::MyApp,
         render_context::RenderContext,
+        render_output::RenderOutput,
         style::{
             ImageStyle, StyleComputer, TextStyle, Theme, WidgetWithBackground, WidgetWithItemStyle,
             WidgetWithLayoutStyle, WidgetWithStyle,
@@ -14,14 +15,14 @@ use {
             values::{Background, BorderStyle, EmSuffix},
         },
         test_widgets::{
-            IdLog, LifecycleLog, Proxy, StyleTracked, log_styles, new_tree, test_app,
+            Group, IdLog, LifecycleLog, Proxy, StyleTracked, log_styles, new_tree, test_app,
             test_app_builder, test_pixmap,
         },
         widget::{
             Render, TypeMismatch, UpdateFlags, Widget, WidgetArc, WidgetBox, WidgetCommon,
             WidgetFlags,
         },
-        widgets::{Button, Image, Layout, Text, WidgetVec, Window},
+        widgets::{Button, Image, Layout, Text, Window},
     },
     crate::types::{LpxSuffix, PpxSuffix},
     std::ptr,
@@ -29,15 +30,15 @@ use {
     tracing_test::traced_test,
 };
 
-const WINDOW: &str = "/@";
-const FORM: &str = "/@.form";
-const FORM_LAYOUT: &str = "/@.form@";
-const NAME_LAYOUT: &str = "/@.form@.name@";
-const SUBMIT: &str = "/@.form@.submit";
-const SUBMIT_LAYOUT: &str = "/@.form@.submit@";
-const SUBMIT_TEXT: &str = "/@.form@.submit@.text";
-const STATUS: &str = "/@.form@.status";
-const GREETING: &str = "/@.form@.greeting";
+const WINDOW: &str = ".0";
+const FORM: &str = ".0.form";
+const FORM_LAYOUT: &str = ".0.form.0";
+const NAME_LAYOUT: &str = ".0.form.0.name.0";
+const SUBMIT: &str = ".0.form.0.submit";
+const SUBMIT_LAYOUT: &str = ".0.form.0.submit.0";
+const SUBMIT_TEXT: &str = ".0.form.0.submit.0.text";
+const STATUS: &str = ".0.form.0.status";
+const GREETING: &str = ".0.form.0.greeting";
 
 fn red() -> Color {
     Color::from_rgba8(255, 0, 0, 255)
@@ -78,7 +79,7 @@ fn my_app(css: &str) -> App {
 }
 
 /// Creates an application whose root widget (a `Proxy`) renders `content`.
-/// `content` is at `/@`.
+/// `content` is at `.0`.
 fn app(content: impl Widget, css: &str) -> App {
     let mut app = test_app_builder(Proxy::new(content.arc()))
         .with_theme(Theme::empty())
@@ -94,14 +95,6 @@ fn layout(children: Vec<(&str, WidgetArc)>) -> Layout {
         layout = layout.with_child(key, child).unwrap();
     }
     layout
-}
-
-fn widget_vec(children: Vec<(&str, WidgetArc)>) -> WidgetVec {
-    let mut vec = WidgetVec::new();
-    for (key, child) in children {
-        vec = vec.with_child(key, child).unwrap();
-    }
-    vec
 }
 
 fn inherited<'a>(app: &'a App, at: &str) -> &'a Arc<InheritedStyle> {
@@ -170,7 +163,7 @@ fn style_is_not_available_before_calculation() {
     let mut tree = new_tree(Proxy::new(Text::new("a").arc()).boxed());
     let root = tree.root();
     tree.expand(root).unwrap();
-    let text = tree.find(&path("/@")).unwrap();
+    let text = tree.find(&path(".0")).unwrap();
     for id in [root, text] {
         assert_eq!(
             tree.inherited_style(id).unwrap_err().to_string(),
@@ -206,7 +199,7 @@ fn typed_style_errors() {
     let app = app(Text::new("a"), "");
     let tree = app.tree();
     let root = tree.root();
-    let text = id(&app, "/@");
+    let text = id(&app, ".0");
     assert_eq!(
         tree.style::<TextStyle>(root).unwrap_err().to_string(),
         format!("widget {root} only has the inherited style")
@@ -220,10 +213,10 @@ fn typed_style_errors() {
         format!("widget {text} cannot contain other widgets")
     );
     assert_eq!(
-        tree.style_at::<TextStyle>(&path("/@.none"))
+        tree.style_at::<TextStyle>(&path(".0.none"))
             .unwrap_err()
             .to_string(),
-        "no widget at /@.none"
+        "no widget at .0.none"
     );
     assert!(
         tree.inherited_style(WidgetId::for_tests(1000))
@@ -239,42 +232,45 @@ fn widgets_have_styles_according_to_their_roles() {
         ("image", Image::new(test_pixmap()).arc()),
         ("text", Text::new("a").arc()),
         ("window", Window::new("b").arc()),
-        ("vec", widget_vec(vec![("c", Text::new("c").arc())]).arc()),
+        ("group", Group::new([("c", Text::new("c").arc())]).arc()),
         ("button", Button::new("d").arc()),
     ]);
     let app = app(content, "* { width: 5px; background: #ff0000 }");
     let tree = app.tree();
 
-    // Every widget is an item of the layout, except `WidgetVec`.
+    // Every widget is an item of the layout.
     let items = [
-        "/",
-        "/@",
-        "/@.image",
-        "/@.text",
-        "/@.window",
-        "/@.vec.c",
-        "/@.button",
-        "/@.button@",
-        "/@.button@.text",
+        "root",
+        ".0",
+        ".0.image",
+        ".0.text",
+        ".0.window",
+        ".0.group",
+        ".0.group.c",
+        ".0.button",
+        ".0.button.0",
+        ".0.button.0.text",
     ];
     for at in items {
         assert_eq!(width(&app, at), Some(5), "{at}");
     }
-    let vec = id(&app, "/@.vec");
-    assert_eq!(
-        tree.item_style(vec).unwrap_err().to_string(),
-        format!("widget {vec} is not an item of the layout")
-    );
 
     // Non-atomic widgets and atomic widgets with children are containers.
-    for at in ["/", "/@", "/@.window", "/@.button", "/@.button@"] {
+    for at in [
+        "root",
+        ".0",
+        ".0.window",
+        ".0.group",
+        ".0.button",
+        ".0.button.0",
+    ] {
         assert_eq!(
             container_style(&app, at).background,
             Some(Background::Color(red())),
             "{at}"
         );
     }
-    for at in ["/@.image", "/@.text", "/@.vec", "/@.button@.text"] {
+    for at in [".0.image", ".0.text", ".0.group.c", ".0.button.0.text"] {
         let id = id(&app, at);
         assert_eq!(
             tree.container_style(id).unwrap_err().to_string(),
@@ -284,9 +280,9 @@ fn widgets_have_styles_according_to_their_roles() {
     }
 
     // Some widgets have a style of their own type.
-    assert!(tree.style_at::<ImageStyle>(&path("/@.image")).is_ok());
-    assert!(tree.style_at::<TextStyle>(&path("/@.text")).is_ok());
-    for at in ["/", "/@", "/@.window", "/@.vec", "/@.button"] {
+    assert!(tree.style_at::<ImageStyle>(&path(".0.image")).is_ok());
+    assert!(tree.style_at::<TextStyle>(&path(".0.text")).is_ok());
+    for at in ["root", ".0", ".0.window", ".0.group", ".0.button"] {
         assert!(tree.style_at::<TextStyle>(&path(at)).is_err(), "{at}");
         assert!(tree.inherited_style(id(&app, at)).is_ok(), "{at}");
     }
@@ -297,27 +293,27 @@ fn stylesheet_applies_after_update() {
     let mut app = test_app(Proxy::new(Text::new("a").arc())).unwrap();
     let sheet = Arc::new(StyleSheet::parse("Text { width: 5px }").unwrap());
     app.system_mut().add_style_sheet(sheet);
-    assert_eq!(width(&app, "/@"), None);
+    assert_eq!(width(&app, ".0"), None);
     app.update_styles();
-    assert_eq!(width(&app, "/@"), Some(5));
+    assert_eq!(width(&app, ".0"), Some(5));
 }
 
 #[test]
 fn later_stylesheet_takes_priority() {
     let mut app = app(Text::new("a"), "Text { width: 5px; height: 1px }");
     add_css(&mut app, "Text { width: 6px }");
-    assert_eq!(width(&app, "/@"), Some(6));
-    assert_eq!(item_style(&app, "/@").height, Some(1.ppx()));
+    assert_eq!(width(&app, ".0"), Some(6));
+    assert_eq!(item_style(&app, ".0").height, Some(1.ppx()));
     add_css(&mut app, "* { width: 7px }");
-    assert_eq!(width(&app, "/@"), Some(6));
+    assert_eq!(width(&app, ".0"), Some(6));
 }
 
 #[test]
 fn variables_from_later_stylesheet_apply_to_earlier_one() {
     let mut app = app(Text::new("a"), "Text { width: var(--size, 1px) }");
-    assert_eq!(width(&app, "/@"), Some(1));
+    assert_eq!(width(&app, ".0"), Some(1));
     add_css(&mut app, ":root { --size: 8px }");
-    assert_eq!(width(&app, "/@"), Some(8));
+    assert_eq!(width(&app, ".0"), Some(8));
 }
 
 // Selectors.
@@ -358,7 +354,7 @@ fn root_selector_matches_the_root_widget() {
         assert_eq!(color(&app, &at), red(), "{at}");
     }
     let app = my_app("MyApp:root { color: #00ff00 }");
-    assert_eq!(color(&app, "/"), green());
+    assert_eq!(color(&app, "root"), green());
 }
 
 #[test]
@@ -385,12 +381,12 @@ fn classes_are_used_in_selectors() {
         Layout.panel { width: 4px } \
         Text.panel { width: 5px }",
     );
-    assert_eq!(width(&app, "/@"), None);
-    assert_eq!(width(&app, "/@.a"), Some(1));
-    assert_eq!(width(&app, "/@.b"), Some(2));
-    assert_eq!(width(&app, "/@.c"), None);
-    assert_eq!(width(&app, "/@.d"), Some(4));
-    assert_eq!(width(&app, "/@.d.e"), Some(3));
+    assert_eq!(width(&app, ".0"), None);
+    assert_eq!(width(&app, ".0.a"), Some(1));
+    assert_eq!(width(&app, ".0.b"), Some(2));
+    assert_eq!(width(&app, ".0.c"), None);
+    assert_eq!(width(&app, ".0.d"), Some(4));
+    assert_eq!(width(&app, ".0.d.e"), Some(3));
 }
 
 #[test]
@@ -403,10 +399,10 @@ fn class_of_non_atomic_widget() {
         content,
         "Button.primary > Layout { width: 1px } .primary { color: #ff0000 }",
     );
-    assert_eq!(width(&app, "/@.a@"), Some(1));
-    assert_eq!(width(&app, "/@.b@"), None);
-    assert_eq!(color(&app, "/@.a@.text"), red());
-    assert_eq!(color(&app, "/@.b@.text"), Color::BLACK);
+    assert_eq!(width(&app, ".0.a.0"), Some(1));
+    assert_eq!(width(&app, ".0.b.0"), None);
+    assert_eq!(color(&app, ".0.a.0.text"), red());
+    assert_eq!(color(&app, ".0.b.0.text"), Color::BLACK);
 }
 
 #[test]
@@ -435,16 +431,16 @@ fn inline_style() {
         ":root { --size: 7px } Text { width: 5px; height: 6px } \
          Layout > Text { width: 9px !important }",
     );
-    assert_eq!(width(&app, "/@.a"), Some(9));
-    assert_eq!(item_style(&app, "/@.a").height, Some(6.ppx()));
-    assert_eq!(color(&app, "/@.a"), red());
-    assert_eq!(width(&app, "/@.b"), Some(9));
-    assert_eq!(width(&app, "/@.c"), Some(1));
-    assert_eq!(width(&app, "/@.d"), Some(9));
+    assert_eq!(width(&app, ".0.a"), Some(9));
+    assert_eq!(item_style(&app, ".0.a").height, Some(6.ppx()));
+    assert_eq!(color(&app, ".0.a"), red());
+    assert_eq!(width(&app, ".0.b"), Some(9));
+    assert_eq!(width(&app, ".0.c"), Some(1));
+    assert_eq!(width(&app, ".0.d"), Some(9));
     assert!(logs_contain("ignored CSS property `float`"));
     // The inline style of a non-atomic widget sets inherited properties.
-    assert_eq!(color(&app, "/@.e@.text"), green());
-    assert_eq!(color(&app, "/@.a"), red());
+    assert_eq!(color(&app, ".0.e.0.text"), green());
+    assert_eq!(color(&app, ".0.a"), red());
 }
 
 #[test]
@@ -460,9 +456,9 @@ fn inline_style_wins_over_stylesheet() {
         Layout > Text { width: 9px } \
         Layout { padding: 8px; gap: 4px }",
     );
-    assert_eq!(width(&app, "/@.a"), Some(1));
-    assert_eq!(width(&app, "/@.b"), Some(7));
-    let style = container_style(&app, "/@");
+    assert_eq!(width(&app, ".0.a"), Some(1));
+    assert_eq!(width(&app, ".0.b"), Some(7));
+    let style = container_style(&app, ".0");
     assert_eq!(style.padding.top, 2.ppx());
     assert_eq!(style.padding.left, 3.ppx());
     assert_eq!(style.gap.row, 4.ppx());
@@ -477,7 +473,7 @@ fn inherited_properties_reach_nested_widgets() {
         Button { color: #00ff00 } \
         Button Text { font-size: 10px }",
     );
-    assert_eq!(color(&app, "/"), Color::BLACK);
+    assert_eq!(color(&app, "root"), Color::BLACK);
     assert_eq!(color(&app, WINDOW), red());
     assert_eq!(color(&app, STATUS), red());
     assert_eq!(inherited(&app, STATUS).font_size, 20.0.lpx());
@@ -494,7 +490,10 @@ fn unchanged_inherited_style_is_shared() {
         "Window { color: #ff0000 } \
         Button { color: #00ff00 }",
     );
-    assert!(!Arc::ptr_eq(inherited(&app, "/"), inherited(&app, WINDOW)));
+    assert!(!Arc::ptr_eq(
+        inherited(&app, "root"),
+        inherited(&app, WINDOW)
+    ));
     assert!(Arc::ptr_eq(inherited(&app, WINDOW), inherited(&app, FORM)));
     assert!(Arc::ptr_eq(
         inherited(&app, WINDOW),
@@ -599,30 +598,30 @@ fn explicitly_disabled_widget_disables_descendants() {
         Button:disabled > Layout { width: 3px } \
         Button:enabled > Layout { width: 4px }",
     );
-    for at in ["/", "/@", "/@.b", "/@.b@", "/@.b@.text"] {
+    for at in ["root", ".0", ".0.b", ".0.b.0", ".0.b.0.text"] {
         assert!(is_enabled(&app, at), "{at}");
         assert_eq!(color(&app, at), Color::BLACK, "{at}");
     }
     for at in [
-        "/@.a",
-        "/@.a@",
-        "/@.a@.text",
-        "/@.c",
-        "/@.c.d",
-        "/@.c.e",
-        "/@.f",
+        ".0.a",
+        ".0.a.0",
+        ".0.a.0.text",
+        ".0.c",
+        ".0.c.d",
+        ".0.c.e",
+        ".0.f",
     ] {
         assert!(!is_enabled(&app, at), "{at}");
         assert_eq!(color(&app, at), red(), "{at}");
     }
-    assert_eq!(width(&app, "/@.a@"), Some(3));
-    assert_eq!(width(&app, "/@.a@.text"), Some(2));
-    assert_eq!(width(&app, "/@.b@"), Some(4));
-    assert_eq!(width(&app, "/@.b@.text"), Some(1));
+    assert_eq!(width(&app, ".0.a.0"), Some(3));
+    assert_eq!(width(&app, ".0.a.0.text"), Some(2));
+    assert_eq!(width(&app, ".0.b.0"), Some(4));
+    assert_eq!(width(&app, ".0.b.0.text"), Some(1));
     // A widget inside a disabled widget cannot be enabled.
-    assert_eq!(width(&app, "/@.c.d"), Some(2));
-    assert_eq!(width(&app, "/@.c.e"), Some(2));
-    assert_eq!(width(&app, "/@.f"), Some(2));
+    assert_eq!(width(&app, ".0.c.d"), Some(2));
+    assert_eq!(width(&app, ".0.c.e"), Some(2));
+    assert_eq!(width(&app, ".0.f"), Some(2));
 }
 
 #[test]
@@ -631,9 +630,9 @@ fn enabled_state_follows_the_rendered_widget() {
         layout(vec![("a", Text::new("a").arc())]).with_enabled(false),
         "Text:disabled { width: 2px }",
     );
-    let text = id(&app, "/@.a");
-    assert!(!is_enabled(&app, "/@.a"));
-    assert_eq!(width(&app, "/@.a"), Some(2));
+    let text = id(&app, ".0.a");
+    assert!(!is_enabled(&app, ".0.a"));
+    assert_eq!(width(&app, ".0.a"), Some(2));
 
     let (tree, system) = app.tree_and_system_mut();
     let root = tree.root();
@@ -642,10 +641,10 @@ fn enabled_state_follows_the_rendered_widget() {
         layout(vec![("a", Text::new("a").arc())]).arc();
     tree.expand(system, root).unwrap();
     tree.update_styles(system);
-    assert_eq!(id(&app, "/@.a"), text);
-    assert!(is_enabled(&app, "/@"));
-    assert!(is_enabled(&app, "/@.a"));
-    assert_eq!(width(&app, "/@.a"), None);
+    assert_eq!(id(&app, ".0.a"), text);
+    assert!(is_enabled(&app, ".0"));
+    assert!(is_enabled(&app, ".0.a"));
+    assert_eq!(width(&app, ".0.a"), None);
 }
 
 /// An atomic widget that reports pseudo-classes it is not allowed to report.
@@ -700,22 +699,22 @@ fn widget_can_only_report_active() {
         Liar:disabled { width: 4px } \
         Liar:enabled { height: 5px }",
     );
-    let style = item_style(&app, "/@");
+    let style = item_style(&app, ".0");
     assert_eq!(style.width, Some(1.ppx()));
     assert_eq!(style.height, Some(5.ppx()));
-    assert!(is_enabled(&app, "/@"));
+    assert!(is_enabled(&app, ".0"));
 }
 
-// WidgetVec.
+// Widgets that render several widgets.
 
 #[test]
-fn widget_vec_is_transparent_for_selectors() {
+fn widget_is_the_parent_of_all_widgets_it_renders_for_selectors() {
     let content = layout(vec![
         (
-            "vec",
-            widget_vec(vec![
+            "group",
+            Group::new([
                 ("a", Text::new("a").arc()),
-                ("inner", widget_vec(vec![("b", Text::new("b").arc())]).arc()),
+                ("inner", Group::new([("b", Text::new("b").arc())]).arc()),
             ])
             .arc(),
         ),
@@ -724,50 +723,44 @@ fn widget_vec_is_transparent_for_selectors() {
     let app = app(
         content,
         "Layout > Text { width: 1px } \
-        WidgetVec Text { width: 2px } \
-        WidgetVec { color: #ff0000 } \
+        Group > Text { width: 2px } \
+        Group { color: #ff0000 } \
         Layout { color: #00ff00 }",
     );
-    assert_eq!(width(&app, "/@.vec.a"), Some(1));
-    assert_eq!(width(&app, "/@.vec.inner.b"), Some(1));
-    assert_eq!(width(&app, "/@.c"), Some(1));
-    // Rules don't apply to the `WidgetVec` itself.
-    for at in ["/@.vec", "/@.vec.a", "/@.vec.inner", "/@.vec.inner.b"] {
-        assert_eq!(color(&app, at), green(), "{at}");
-        assert!(
-            Arc::ptr_eq(inherited(&app, at), inherited(&app, "/@")),
-            "{at}"
-        );
+    assert_eq!(width(&app, ".0.group.a"), Some(2));
+    assert_eq!(width(&app, ".0.group.inner.b"), Some(2));
+    assert_eq!(width(&app, ".0.c"), Some(1));
+    // The rendered widgets inherit the style of the widget that rendered them.
+    for at in [
+        ".0.group",
+        ".0.group.a",
+        ".0.group.inner",
+        ".0.group.inner.b",
+    ] {
+        assert_eq!(color(&app, at), red(), "{at}");
     }
+    assert_eq!(color(&app, ".0.c"), green());
 }
 
 #[test]
-fn disabled_widget_vec_disables_children() {
+fn disabled_widget_disables_all_widgets_it_renders() {
     let content = layout(vec![
         (
-            "vec",
-            widget_vec(vec![("a", Text::new("a").arc())])
+            "group",
+            Group::new([("a", Text::new("a").arc()), ("b", Text::new("b").arc())])
                 .with_enabled(false)
                 .arc(),
         ),
-        ("b", Text::new("b").arc()),
+        ("c", Text::new("c").arc()),
     ]);
     let app = app(content, "Text:disabled { width: 2px }");
-    assert!(!is_enabled(&app, "/@.vec"));
-    assert!(!is_enabled(&app, "/@.vec.a"));
-    assert!(is_enabled(&app, "/@.b"));
-    assert_eq!(width(&app, "/@.vec.a"), Some(2));
-    assert_eq!(width(&app, "/@.b"), None);
-}
-
-#[test]
-fn root_widget_vec_has_default_style() {
-    let app = test_app_builder(widget_vec(vec![("a", Text::new("a").arc())]))
-        .with_theme(Theme::empty())
-        .build()
-        .unwrap();
-    assert_eq!(**inherited(&app, "/"), InheritedStyle::default());
-    assert_eq!(**inherited(&app, "/.a"), InheritedStyle::default());
+    assert!(!is_enabled(&app, ".0.group"));
+    assert!(!is_enabled(&app, ".0.group.a"));
+    assert!(!is_enabled(&app, ".0.group.b"));
+    assert!(is_enabled(&app, ".0.c"));
+    assert_eq!(width(&app, ".0.group.a"), Some(2));
+    assert_eq!(width(&app, ".0.group.b"), Some(2));
+    assert_eq!(width(&app, ".0.c"), None);
 }
 
 // Properties set by builder methods.
@@ -797,7 +790,7 @@ fn set_properties_are_applied() {
     .with_font_size(10.lpx());
     let app = app(content, "");
 
-    let style = container_style(&app, "/@");
+    let style = container_style(&app, ".0");
     assert_eq!(style.padding.top, 2.ppx());
     assert_eq!(style.padding.left, 20.ppx());
     assert_eq!(style.border.width, 1.ppx());
@@ -806,18 +799,18 @@ fn set_properties_are_applied() {
     assert_eq!(style.gap.column, 4.ppx());
     assert_eq!(style.background, Some(Background::Color(blue())));
 
-    let item = item_style(&app, "/@.a");
+    let item = item_style(&app, ".0.a");
     assert_eq!(item.width, Some(7.ppx()));
     assert_eq!(item.grid.row_start, Some(1));
     assert_eq!(item.grid.row_end, Some(3));
     assert_eq!(item.grid.column_start, Some(2));
     assert_eq!(item.grid.column_end, None);
-    assert_eq!(color(&app, "/@.a"), red());
-    assert_eq!(inherited(&app, "/@.a").font_size, 10.0.lpx());
+    assert_eq!(color(&app, ".0.a"), red());
+    assert_eq!(inherited(&app, ".0.a").font_size, 10.0.lpx());
 
-    assert!(!inherited(&app, "/@.a").is_hidden);
-    assert!(inherited(&app, "/@.b").is_hidden);
-    assert_eq!(inherited(&app, "/@.c@.text").font_size, 20.0.lpx());
+    assert!(!inherited(&app, ".0.a").is_hidden);
+    assert!(inherited(&app, ".0.b").is_hidden);
+    assert_eq!(inherited(&app, ".0.c.0.text").font_size, 20.0.lpx());
 }
 
 #[test]
@@ -837,25 +830,25 @@ fn set_properties_win_over_stylesheet_and_lose_to_inline_style() {
         "Layout { padding: 8px; gap: 4px } \
          Text { width: 9px; height: 7px !important; display: none }",
     );
-    let style = container_style(&app, "/@");
+    let style = container_style(&app, ".0");
     assert_eq!(style.padding.top, 5.ppx());
     assert_eq!(style.padding.right, 6.ppx());
     assert_eq!(style.padding.bottom, 2.ppx());
     assert_eq!(style.padding.left, 3.ppx());
     assert_eq!(style.gap.row, 4.ppx());
 
-    assert_eq!(width(&app, "/@.a"), Some(1));
-    assert_eq!(width(&app, "/@.b"), Some(9));
-    assert!(inherited(&app, "/@.a").is_hidden);
-    assert!(!inherited(&app, "/@.b").is_hidden);
-    assert!(inherited(&app, "/@.c").is_hidden);
+    assert_eq!(width(&app, ".0.a"), Some(1));
+    assert_eq!(width(&app, ".0.b"), Some(9));
+    assert!(inherited(&app, ".0.a").is_hidden);
+    assert!(!inherited(&app, ".0.b").is_hidden);
+    assert!(inherited(&app, ".0.c").is_hidden);
 }
 
 #[test]
 fn important_declaration_wins_over_set_property() {
     let content = layout(vec![("a", Text::new("a").with_height(1.lpx()).arc())]);
     let app = app(content, "Text { height: 7px !important }");
-    assert_eq!(item_style(&app, "/@.a").height, Some(7.ppx()));
+    assert_eq!(item_style(&app, ".0.a").height, Some(7.ppx()));
 }
 
 #[test]
@@ -866,9 +859,9 @@ fn set_properties_are_not_shared_between_similar_widgets() {
         ("c", Text::new("c").arc()),
     ]);
     let app = app(content, "Text { width: 9px }");
-    assert_eq!(width(&app, "/@.a"), Some(1));
-    assert_eq!(width(&app, "/@.b"), Some(2));
-    assert_eq!(width(&app, "/@.c"), Some(9));
+    assert_eq!(width(&app, ".0.a"), Some(1));
+    assert_eq!(width(&app, ".0.b"), Some(2));
+    assert_eq!(width(&app, ".0.c"), Some(9));
 }
 
 #[test]
@@ -878,15 +871,15 @@ fn set_property_change_restyles_one_widget() {
     let mut app = app(content(1), "");
     let log = log_styles(app.tree_mut());
     set_content(&mut app, content(2));
-    assert_eq!(restyled(&app, &log), ["/@"]);
-    assert_eq!(container_style(&app, "/@").padding.top, 2.ppx());
+    assert_eq!(restyled(&app, &log), [".0"]);
+    assert_eq!(container_style(&app, ".0").padding.top, 2.ppx());
 
     set_content(&mut app, content(2));
     assert_eq!(restyled(&app, &log), NO_PATHS);
 
     set_content(&mut app, content(2).with_color(red()));
-    assert_eq!(restyled(&app, &log), ["/@", "/@.a"]);
-    assert_eq!(color(&app, "/@.a"), red());
+    assert_eq!(restyled(&app, &log), [".0", ".0.a"]);
+    assert_eq!(color(&app, ".0.a"), red());
 }
 
 // Changes of the tree.
@@ -928,23 +921,23 @@ fn changed_class_and_inline_style_are_applied() {
     };
 
     set_content(&mut app, content("x", "height: 5px"));
-    let text = id(&app, "/@.a");
-    assert_eq!(width(&app, "/@.a"), Some(1));
-    assert_eq!(item_style(&app, "/@.a").height, Some(5.ppx()));
+    let text = id(&app, ".0.a");
+    assert_eq!(width(&app, ".0.a"), Some(1));
+    assert_eq!(item_style(&app, ".0.a").height, Some(5.ppx()));
 
     set_content(&mut app, content("y", "height: 6px"));
-    assert_eq!(id(&app, "/@.a"), text);
-    assert_eq!(width(&app, "/@.a"), Some(2));
-    assert_eq!(item_style(&app, "/@.a").height, Some(6.ppx()));
+    assert_eq!(id(&app, ".0.a"), text);
+    assert_eq!(width(&app, ".0.a"), Some(2));
+    assert_eq!(item_style(&app, ".0.a").height, Some(6.ppx()));
 
     set_content(&mut app, content("z", ""));
-    assert_eq!(width(&app, "/@.a"), None);
-    assert_eq!(item_style(&app, "/@.a").height, None);
+    assert_eq!(width(&app, ".0.a"), None);
+    assert_eq!(item_style(&app, ".0.a").height, None);
 }
 
 // Incremental calculation.
 
-const COMMENT_LAYOUT: &str = "/@.form@.comment@";
+const COMMENT_LAYOUT: &str = ".0.form.0.comment.0";
 
 /// Replaces the content rendered by the root `Proxy` and brings the tree up to date.
 fn set_content(app: &mut App, content: impl Widget) {
@@ -958,13 +951,13 @@ fn set_content(app: &mut App, content: impl Widget) {
 
 /// Returns the paths of the widgets whose styles were calculated since the previous call.
 fn restyled(app: &App, log: &IdLog) -> Vec<String> {
-    let mut paths: Vec<String> = log
+    let mut paths: Vec<KeyPath> = log
         .take()
         .into_iter()
-        .map(|id| app.tree().path_of(id).unwrap().to_string())
+        .map(|id| app.tree().path_of(id).unwrap())
         .collect();
     paths.sort();
-    paths
+    paths.iter().map(KeyPath::to_string).collect()
 }
 
 /// A layout with a class that contains a text and a nested layout with a text.
@@ -976,7 +969,7 @@ fn nested(class: &'static str) -> Layout {
     .with_class(class)
 }
 
-const NESTED_ALL: [&str; 4] = ["/@", "/@.a", "/@.b", "/@.b.c"];
+const NESTED_ALL: [&str; 4] = [".0", ".0.a", ".0.b", ".0.b.c"];
 const NO_PATHS: [&str; 0] = [];
 
 #[test]
@@ -1054,9 +1047,9 @@ fn new_stylesheet_restyles_everything() {
 }
 
 fn paths_sorted(app: &App) -> Vec<String> {
-    let mut paths = paths(app);
+    let mut paths: Vec<KeyPath> = paths(app).iter().map(|text| path(text)).collect();
     paths.sort();
-    paths
+    paths.iter().map(KeyPath::to_string).collect()
 }
 
 #[test]
@@ -1069,8 +1062,8 @@ fn class_change_without_dependent_rules_restyles_one_widget() {
     );
     let log = log_styles(app.tree_mut());
     set_content(&mut app, nested("y"));
-    assert_eq!(restyled(&app, &log), ["/@"]);
-    assert_eq!(width(&app, "/@"), Some(2));
+    assert_eq!(restyled(&app, &log), [".0"]);
+    assert_eq!(width(&app, ".0"), Some(2));
 
     // Nothing changes when the same content is rendered again.
     set_content(&mut app, nested("y"));
@@ -1081,21 +1074,21 @@ fn class_change_without_dependent_rules_restyles_one_widget() {
 fn class_used_for_ancestors_restyles_descendants() {
     let mut app = app(nested("x"), ".y Text { width: 1px }");
     let log = log_styles(app.tree_mut());
-    assert_eq!(width(&app, "/@.b.c"), None);
+    assert_eq!(width(&app, ".0.b.c"), None);
 
     set_content(&mut app, nested("y"));
     assert_eq!(restyled(&app, &log), NESTED_ALL);
-    assert_eq!(width(&app, "/@.a"), Some(1));
-    assert_eq!(width(&app, "/@.b.c"), Some(1));
+    assert_eq!(width(&app, ".0.a"), Some(1));
+    assert_eq!(width(&app, ".0.b.c"), Some(1));
 
     set_content(&mut app, nested("z"));
     assert_eq!(restyled(&app, &log), NESTED_ALL);
-    assert_eq!(width(&app, "/@.a"), None);
-    assert_eq!(width(&app, "/@.b.c"), None);
+    assert_eq!(width(&app, ".0.a"), None);
+    assert_eq!(width(&app, ".0.b.c"), None);
 
     // Neither the old nor the new class is used for ancestors.
     set_content(&mut app, nested("x"));
-    assert_eq!(restyled(&app, &log), ["/@"]);
+    assert_eq!(restyled(&app, &log), [".0"]);
 }
 
 #[test]
@@ -1109,7 +1102,7 @@ fn inherited_change_restyles_descendants() {
     }
     set_content(&mut app, nested("x"));
     assert_eq!(restyled(&app, &log), NESTED_ALL);
-    assert_eq!(color(&app, "/@.b.c"), Color::BLACK);
+    assert_eq!(color(&app, ".0.b.c"), Color::BLACK);
 }
 
 #[test]
@@ -1122,9 +1115,9 @@ fn restyling_stops_at_unchanged_inherited_style() {
     let log = log_styles(app.tree_mut());
     set_content(&mut app, nested("y"));
     // The nested layout is checked, but its inherited style stays the same.
-    assert_eq!(restyled(&app, &log), ["/@", "/@.a", "/@.b"]);
-    assert_eq!(color(&app, "/@.a"), red());
-    assert_eq!(color(&app, "/@.b.c"), green());
+    assert_eq!(restyled(&app, &log), [".0", ".0.a", ".0.b"]);
+    assert_eq!(color(&app, ".0.a"), red());
+    assert_eq!(color(&app, ".0.b.c"), green());
 }
 
 #[test]
@@ -1133,14 +1126,14 @@ fn inline_style_change_restyles_one_widget() {
     let mut app = app(content("padding: 1px"), "");
     let log = log_styles(app.tree_mut());
     set_content(&mut app, content("padding: 2px"));
-    assert_eq!(restyled(&app, &log), ["/@"]);
-    assert_eq!(container_style(&app, "/@").padding.top, 2.ppx());
+    assert_eq!(restyled(&app, &log), [".0"]);
+    assert_eq!(container_style(&app, ".0").padding.top, 2.ppx());
 
     set_content(&mut app, content("padding: 2px"));
     assert_eq!(restyled(&app, &log), NO_PATHS);
 
     set_content(&mut app, content("padding: 2px; color: #ff0000"));
-    assert_eq!(restyled(&app, &log), ["/@", "/@.a"]);
+    assert_eq!(restyled(&app, &log), [".0", ".0.a"]);
 }
 
 #[test]
@@ -1190,14 +1183,14 @@ fn enabled_change_restyles_descendants() {
     assert_eq!(restyled(&app, &log), NO_PATHS);
     set_content(&mut app, nested("x"));
     assert_eq!(restyled(&app, &log), NESTED_ALL);
-    assert!(is_enabled(&app, "/@.b.c"));
+    assert!(is_enabled(&app, ".0.b.c"));
 }
 
 #[test]
 fn change_through_widget_mut_is_noticed() {
     let mut app = app(nested("x"), "Text:disabled { width: 2px }");
     let log = log_styles(app.tree_mut());
-    let text = id(&app, "/@.a");
+    let text = id(&app, ".0.a");
 
     // Access without a change.
     app.tree_mut().widget_mut(text).unwrap();
@@ -1207,17 +1200,17 @@ fn change_through_widget_mut_is_noticed() {
     let widget = app.tree_mut().widget_mut(text).unwrap();
     widget.common_mut().set_enabled(false);
     app.update_styles();
-    assert_eq!(restyled(&app, &log), ["/@.a"]);
-    assert!(!is_enabled(&app, "/@.a"));
-    assert_eq!(width(&app, "/@.a"), Some(2));
+    assert_eq!(restyled(&app, &log), [".0.a"]);
+    assert!(!is_enabled(&app, ".0.a"));
+    assert_eq!(width(&app, ".0.a"), Some(2));
 }
 
 #[test]
 fn removed_widgets_are_skipped() {
     let mut app = app(nested("x"), "");
     let log = log_styles(app.tree_mut());
-    let inner = id(&app, "/@.b");
-    let text = id(&app, "/@.b.c");
+    let inner = id(&app, ".0.b");
+    let text = id(&app, ".0.b.c");
     let (tree, system) = app.tree_and_system_mut();
     tree.widget_mut(text)
         .unwrap()
@@ -1229,48 +1222,48 @@ fn removed_widgets_are_skipped() {
 }
 
 #[test]
-fn forced_restyle_passes_through_widget_vec() {
+fn forced_restyle_passes_through_non_atomic_widget() {
     let content = |class: &'static str| {
         layout(vec![(
-            "vec",
-            widget_vec(vec![("a", Text::new("a").arc())]).arc(),
+            "group",
+            Group::new([("a", Text::new("a").arc())]).arc(),
         )])
         .with_class(class)
     };
-    let mut app = app(content("x"), ".y > Text { width: 1px }");
+    let mut app = app(content("x"), ".y Text { width: 1px }");
     let log = log_styles(app.tree_mut());
     set_content(&mut app, content("y"));
-    assert_eq!(restyled(&app, &log), ["/@", "/@.vec", "/@.vec.a"]);
-    assert_eq!(width(&app, "/@.vec.a"), Some(1));
+    assert_eq!(restyled(&app, &log), [".0", ".0.group", ".0.group.a"]);
+    assert_eq!(width(&app, ".0.group.a"), Some(1));
 }
 
 #[test]
 fn new_variables_apply_to_inline_style() {
     let mut app = app(Text::new("a").with_style("width: var(--size, 1px)"), "");
-    assert_eq!(width(&app, "/@"), Some(1));
+    assert_eq!(width(&app, ".0"), Some(1));
     add_css(&mut app, ":root { --size: 5px }");
-    assert_eq!(width(&app, "/@"), Some(5));
+    assert_eq!(width(&app, ".0"), Some(5));
 }
 
 #[test]
 fn equal_styles_keep_their_allocations() {
     let mut app = app(nested("x"), ".x { color: #ff0000; padding: 1px }");
-    let inherited_before = Arc::clone(inherited(&app, "/@"));
-    let container_before: *const ContainerStyle = container_style(&app, "/@");
-    let item_before: *const ItemStyle = item_style(&app, "/@");
+    let inherited_before = Arc::clone(inherited(&app, ".0"));
+    let container_before: *const ContainerStyle = container_style(&app, ".0");
+    let item_before: *const ItemStyle = item_style(&app, ".0");
 
     // Everything is calculated again, with the same results.
     add_css(&mut app, "Image { width: 1px }");
-    assert!(Arc::ptr_eq(&inherited_before, inherited(&app, "/@")));
-    assert!(Arc::ptr_eq(&inherited_before, inherited(&app, "/@.b.c")));
-    assert!(ptr::eq(container_before, container_style(&app, "/@")));
-    assert!(ptr::eq(item_before, item_style(&app, "/@")));
+    assert!(Arc::ptr_eq(&inherited_before, inherited(&app, ".0")));
+    assert!(Arc::ptr_eq(&inherited_before, inherited(&app, ".0.b.c")));
+    assert!(ptr::eq(container_before, container_style(&app, ".0")));
+    assert!(ptr::eq(item_before, item_style(&app, ".0")));
 
     add_css(&mut app, ".x { padding: 2px }");
-    assert!(Arc::ptr_eq(&inherited_before, inherited(&app, "/@")));
-    assert_eq!(container_style(&app, "/@").padding.top, 2.ppx());
+    assert!(Arc::ptr_eq(&inherited_before, inherited(&app, ".0")));
+    assert_eq!(container_style(&app, ".0").padding.top, 2.ppx());
     // The style that is still the same is kept.
-    assert!(ptr::eq(item_before, item_style(&app, "/@")));
+    assert!(ptr::eq(item_before, item_style(&app, ".0")));
 }
 
 /// Renders a `Layout` with a `text`. A mouse press on the layout adds `css`
@@ -1297,19 +1290,20 @@ impl Themer {
 }
 
 impl Render for Themer {
-    fn render(&self, ctx: &mut RenderContext<'_>) -> anyhow::Result<WidgetArc> {
+    fn render(&self, ctx: &mut RenderContext<'_>) -> anyhow::Result<RenderOutput> {
         Ok(Layout::new()
             .on_mouse_input(ctx, Self::mouse_input)
             .with_child(
                 "text",
                 Text::new(format!("failures={}", self.failures)).arc(),
             )?
-            .arc())
+            .arc()
+            .into())
     }
 }
 
 fn themer_failures(app: &App) -> u32 {
-    let themer = app.tree().widget(id(app, "/@")).unwrap();
+    let themer = app.tree().widget(id(app, ".0")).unwrap();
     themer.downcast_ref::<Themer>().unwrap().failures
 }
 
@@ -1317,7 +1311,7 @@ fn themer_failures(app: &App) -> u32 {
 fn handler_adds_css_to_the_system_of_the_tree() {
     let mut app = app(Themer::new("Text { color: #ff0000 }"), "");
     assert!(app.system().style_sheets().rules().is_empty());
-    mouse(&mut app, "/@@", Action::Down);
+    mouse(&mut app, ".0.0", Action::Down);
     assert_eq!(app.system().style_sheets().rules().len(), 1);
     assert_eq!(themer_failures(&app), 0);
 }
@@ -1326,14 +1320,14 @@ fn handler_adds_css_to_the_system_of_the_tree() {
 fn css_added_by_handler_applies_after_events_are_processed() {
     let mut app = app(Themer::new("Text { color: #ff0000 }"), "");
     let log = log_styles(app.tree_mut());
-    assert_ne!(color(&app, "/@@.text"), red());
+    assert_ne!(color(&app, ".0.0.text"), red());
 
-    mouse(&mut app, "/@@", Action::Up);
+    mouse(&mut app, ".0.0", Action::Up);
     assert_eq!(restyled(&app, &log), NO_PATHS);
 
     // A new stylesheet restyles everything.
-    mouse(&mut app, "/@@", Action::Down);
-    assert_eq!(color(&app, "/@@.text"), red());
+    mouse(&mut app, ".0.0", Action::Down);
+    assert_eq!(color(&app, ".0.0.text"), red());
     assert_eq!(restyled(&app, &log), paths_sorted(&app));
 }
 
@@ -1343,9 +1337,9 @@ fn css_added_by_handler_takes_priority_over_older_sheets() {
         Themer::new("Text { color: #ff0000 }"),
         "Text { color: #0000ff }",
     );
-    assert_eq!(color(&app, "/@@.text"), blue());
-    mouse(&mut app, "/@@", Action::Down);
-    assert_eq!(color(&app, "/@@.text"), red());
+    assert_eq!(color(&app, ".0.0.text"), blue());
+    mouse(&mut app, ".0.0", Action::Down);
+    assert_eq!(color(&app, ".0.0.text"), red());
 }
 
 #[test]
@@ -1355,10 +1349,10 @@ fn invalid_css_error_is_returned_to_the_handler() {
         "Text { color: #0000ff }",
     );
     let log = log_styles(app.tree_mut());
-    mouse(&mut app, "/@@", Action::Down);
+    mouse(&mut app, ".0.0", Action::Down);
     assert_eq!(themer_failures(&app), 1);
     assert_eq!(app.system().style_sheets().rules().len(), 1);
-    assert_eq!(color(&app, "/@@.text"), blue());
+    assert_eq!(color(&app, ".0.0.text"), blue());
     // Only the widgets affected by the handler and the re-render are restyled.
     assert!(restyled(&app, &log).len() < paths_sorted(&app).len());
 }
@@ -1385,25 +1379,25 @@ fn similar_siblings_share_styles() {
     let css = ".x { width: 1px; color: #ff0000 }
                .y { height: 2px }";
     let mut app = app(content, css);
-    assert!(same_text_style(&app, "/@.a", "/@.b"));
+    assert!(same_text_style(&app, ".0.a", ".0.b"));
     assert!(Arc::ptr_eq(
-        inherited(&app, "/@.a"),
-        inherited(&app, "/@.b")
+        inherited(&app, ".0.a"),
+        inherited(&app, ".0.b")
     ));
-    assert!(same_text_style(&app, "/@.d", "/@.e"));
-    assert!(!same_text_style(&app, "/@.a", "/@.c"));
-    assert!(!same_text_style(&app, "/@.a", "/@.d"));
-    assert_eq!(width(&app, "/@.b"), Some(1));
-    assert_eq!(width(&app, "/@.c"), Some(1));
-    assert_eq!(width(&app, "/@.d"), None);
-    assert_eq!(color(&app, "/@.b"), red());
+    assert!(same_text_style(&app, ".0.d", ".0.e"));
+    assert!(!same_text_style(&app, ".0.a", ".0.c"));
+    assert!(!same_text_style(&app, ".0.a", ".0.d"));
+    assert_eq!(width(&app, ".0.b"), Some(1));
+    assert_eq!(width(&app, ".0.c"), Some(1));
+    assert_eq!(width(&app, ".0.d"), None);
+    assert_eq!(color(&app, ".0.b"), red());
 
     // Shared styles are replaced together.
     add_css(&mut app, ".x { width: 3px }");
-    assert!(same_text_style(&app, "/@.a", "/@.b"));
-    assert_eq!(width(&app, "/@.a"), Some(3));
-    assert_eq!(width(&app, "/@.b"), Some(3));
-    assert_eq!(width(&app, "/@.c"), Some(3));
+    assert!(same_text_style(&app, ".0.a", ".0.b"));
+    assert_eq!(width(&app, ".0.a"), Some(3));
+    assert_eq!(width(&app, ".0.b"), Some(3));
+    assert_eq!(width(&app, ".0.c"), Some(3));
 }
 
 #[test]
@@ -1412,7 +1406,7 @@ fn sharing_does_not_skip_restyle_hook() {
     let mut app = app(content, "");
     let log = log_styles(app.tree_mut());
     add_css(&mut app, ".x { width: 1px }");
-    assert_eq!(restyled(&app, &log), ["/", "/@", "/@.a", "/@.b"]);
+    assert_eq!(restyled(&app, &log), ["root", ".0", ".0.a", ".0.b"]);
 }
 
 #[test]
@@ -1423,9 +1417,9 @@ fn widgets_with_inline_style_do_not_share_styles() {
         ("c", Text::new("a").arc()),
     ]);
     let app = app(content, "Text { height: 5px }");
-    assert_eq!(width(&app, "/@.a"), Some(1));
-    assert_eq!(width(&app, "/@.b"), Some(2));
-    assert_eq!(width(&app, "/@.c"), None);
+    assert_eq!(width(&app, ".0.a"), Some(1));
+    assert_eq!(width(&app, ".0.b"), Some(2));
+    assert_eq!(width(&app, ".0.c"), None);
 }
 
 #[test]
@@ -1441,9 +1435,9 @@ fn widgets_with_different_parents_do_not_share_styles() {
         ("c", group("x")),
     ]);
     let app = app(content, ".x > Text { width: 1px }");
-    assert_eq!(width(&app, "/@.a.t"), Some(1));
-    assert_eq!(width(&app, "/@.b.t"), None);
-    assert_eq!(width(&app, "/@.c.t"), Some(1));
+    assert_eq!(width(&app, ".0.a.t"), Some(1));
+    assert_eq!(width(&app, ".0.b.t"), None);
+    assert_eq!(width(&app, ".0.c.t"), Some(1));
 }
 
 #[test]
@@ -1454,10 +1448,10 @@ fn widgets_with_different_pseudoclasses_do_not_share_styles() {
         ("c", Text::new("a").arc()),
     ]);
     let app = app(content, "Text:disabled { width: 1px }");
-    assert_eq!(width(&app, "/@.a"), None);
-    assert_eq!(width(&app, "/@.b"), Some(1));
-    assert_eq!(width(&app, "/@.c"), None);
-    assert!(same_text_style(&app, "/@.a", "/@.c"));
+    assert_eq!(width(&app, ".0.a"), None);
+    assert_eq!(width(&app, ".0.b"), Some(1));
+    assert_eq!(width(&app, ".0.c"), None);
+    assert!(same_text_style(&app, ".0.a", ".0.c"));
 }
 
 #[test]
@@ -1469,38 +1463,38 @@ fn widgets_with_different_types_do_not_share_styles() {
     ]);
     let app = app(content, "* { width: 1px }");
     let tree = app.tree();
-    assert!(tree.style_at::<TextStyle>(&path("/@.a")).is_ok());
-    assert!(tree.style_at::<ImageStyle>(&path("/@.b")).is_ok());
-    assert!(tree.container_style(id(&app, "/@.c")).is_ok());
-    assert!(tree.container_style(id(&app, "/@.a")).is_err());
-    assert!(tree.container_style(id(&app, "/@.b")).is_err());
-    for at in ["/@.a", "/@.b", "/@.c"] {
+    assert!(tree.style_at::<TextStyle>(&path(".0.a")).is_ok());
+    assert!(tree.style_at::<ImageStyle>(&path(".0.b")).is_ok());
+    assert!(tree.container_style(id(&app, ".0.c")).is_ok());
+    assert!(tree.container_style(id(&app, ".0.a")).is_err());
+    assert!(tree.container_style(id(&app, ".0.b")).is_err());
+    for at in [".0.a", ".0.b", ".0.c"] {
         assert_eq!(width(&app, at), Some(1), "{at}");
     }
 }
 
 #[test]
-fn children_of_widget_vec_share_styles() {
+fn widgets_rendered_by_one_widget_share_styles() {
     let content = layout(vec![(
-        "vec",
-        widget_vec(vec![("a", text("x")), ("b", text("x"))]).arc(),
+        "group",
+        Group::new([("a", text("x")), ("b", text("x"))]).arc(),
     )])
     .with_class("y");
-    let app = app(content, ".y > .x { width: 1px }");
-    assert!(same_text_style(&app, "/@.vec.a", "/@.vec.b"));
-    assert_eq!(width(&app, "/@.vec.b"), Some(1));
+    let app = app(content, ".y .x { width: 1px }");
+    assert!(same_text_style(&app, ".0.group.a", ".0.group.b"));
+    assert_eq!(width(&app, ".0.group.b"), Some(1));
 }
 
 #[test]
 fn unchanged_sibling_keeps_its_style_when_another_one_changes() {
     let content = |class: &'static str| layout(vec![("a", text(class)), ("b", text("x"))]);
     let mut app = app(content("x"), ".y { width: 1px }");
-    let before: *const TextStyle = text_style(&app, "/@.b");
+    let before: *const TextStyle = text_style(&app, ".0.b");
     let log = log_styles(app.tree_mut());
     set_content(&mut app, content("y"));
-    assert_eq!(restyled(&app, &log), ["/@.a"]);
-    assert_eq!(width(&app, "/@.a"), Some(1));
-    assert!(ptr::eq(before, text_style(&app, "/@.b")));
+    assert_eq!(restyled(&app, &log), [".0.a"]);
+    assert_eq!(width(&app, ".0.a"), Some(1));
+    assert!(ptr::eq(before, text_style(&app, ".0.b")));
 }
 
 #[test]

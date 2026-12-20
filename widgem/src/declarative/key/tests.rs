@@ -21,89 +21,74 @@ fn key_conversions() {
 fn root_path() {
     let path = KeyPath::root();
     assert!(path.is_root());
-    assert!(path.segments().is_empty());
-    assert_eq!(path.to_string(), "/");
-    assert_eq!(parse("/"), path);
+    assert!(path.keys().is_empty());
+    assert_eq!(path.to_string(), "root");
+    assert_eq!(parse("root"), path);
 }
 
 #[test]
 fn builders() {
-    let path = KeyPath::root().render().render().child("key1").render();
+    let path = KeyPath::root().child("0").child("key1").child("0");
     assert!(!path.is_root());
     assert_eq!(
-        path.segments(),
-        [
-            KeyPathSegment::Render,
-            KeyPathSegment::Render,
-            KeyPathSegment::Key(Key::new("key1")),
-            KeyPathSegment::Render,
-        ]
+        path.keys(),
+        [Key::new("0"), Key::new("key1"), Key::new("0")]
     );
 
     let mut pushed = KeyPath::root();
-    pushed.push(KeyPathSegment::Render);
-    pushed.push(KeyPathSegment::Key(Key::new("a")));
-    assert_eq!(pushed, KeyPath::root().render().child("a"));
+    pushed.push("0");
+    pushed.push(Key::new("a"));
+    assert_eq!(pushed, KeyPath::root().child("0").child("a"));
 }
 
 #[test]
-fn from_segments() {
-    let segments = vec![KeyPathSegment::Render, KeyPathSegment::Key(Key::new("a"))];
-    let expected = KeyPath::root().render().child("a");
-    assert_eq!(KeyPath::from(segments.clone()), expected);
-    assert_eq!(segments.into_iter().collect::<KeyPath>(), expected);
+fn from_keys() {
+    let keys = vec![Key::new("0"), Key::new("a")];
+    let expected = KeyPath::root().child("0").child("a");
+    assert_eq!(KeyPath::from(keys.clone()), expected);
+    assert_eq!(keys.into_iter().collect::<KeyPath>(), expected);
 }
 
 #[test]
 fn display() {
-    assert_eq!(KeyPath::root().render().to_string(), "/@");
-    assert_eq!(KeyPath::root().render().render().to_string(), "/@@");
+    assert_eq!(KeyPath::root().child("0").to_string(), ".0");
     assert_eq!(
-        KeyPath::root().render().render().child("key1").to_string(),
-        "/@@.key1"
+        KeyPath::root().child("0").child("key1").to_string(),
+        ".0.key1"
     );
-    assert_eq!(
-        KeyPath::root()
-            .render()
-            .render()
-            .child("key1")
-            .render()
-            .to_string(),
-        "/@@.key1@"
-    );
-    assert_eq!(KeyPath::root().child("a").child("b").to_string(), "/.a.b");
+    assert_eq!(KeyPath::root().child("a").child("b").to_string(), ".a.b");
 }
 
 #[test]
 fn parse_valid() {
-    assert_eq!(parse("/@"), KeyPath::root().render());
-    assert_eq!(parse("/.a"), KeyPath::root().child("a"));
+    assert_eq!(parse(".0"), KeyPath::root().child("0"));
+    assert_eq!(parse(".a"), KeyPath::root().child("a"));
     assert_eq!(
-        parse("/@@.key1@"),
-        KeyPath::root().render().render().child("key1").render()
+        parse(".0.key1.0"),
+        KeyPath::root().child("0").child("key1").child("0")
     );
     assert_eq!(
-        parse("/.a.b@.c"),
-        KeyPath::root().child("a").child("b").render().child("c")
+        parse(".0.my key/1@"),
+        KeyPath::root().child("0").child("my key/1@")
     );
+    assert_eq!(parse(".ключ.0"), KeyPath::root().child("ключ").child("0"));
+    // Only the whole text `root` is the root path.
+    assert_eq!(parse(".root"), KeyPath::root().child("root"));
+}
+
+#[test]
+fn ordering() {
+    let mut paths = [".b", ".a.c", "root", ".a", ".a.b.c"].map(parse);
+    paths.sort();
     assert_eq!(
-        parse("/@.my key/1"),
-        KeyPath::root().render().child("my key/1")
+        paths.map(|path| path.to_string()),
+        ["root", ".a", ".a.b.c", ".a.c", ".b"]
     );
-    assert_eq!(parse("/.ключ@"), KeyPath::root().child("ключ").render());
 }
 
 #[test]
 fn round_trip() {
-    for text in [
-        "/",
-        "/@",
-        "/@@",
-        "/.a",
-        "/@@.key1",
-        "/@@.key1@",
-        "/.a.b@.c@@",
-    ] {
+    for text in ["root", ".0", ".0.0", ".a", ".0.key1", ".a.b.0.c.0.0"] {
         assert_eq!(parse(text).to_string(), text);
     }
 }
@@ -112,24 +97,24 @@ fn round_trip() {
 fn parse_errors() {
     assert_eq!(
         parse_error(""),
-        r#"invalid key path "": must start with '/'"#
+        r#"invalid key path "": must be "root" or start with '.'"#
     );
     assert_eq!(
-        parse_error("@"),
-        r#"invalid key path "@": must start with '/'"#
+        parse_error("/"),
+        r#"invalid key path "/": must be "root" or start with '.'"#
     );
     assert_eq!(
-        parse_error("/a"),
-        r#"invalid key path "/a": expected '@' or '.' at "a""#
+        parse_error("a.b"),
+        r#"invalid key path "a.b": must be "root" or start with '.'"#
     );
     assert_eq!(
-        parse_error("/@/"),
-        r#"invalid key path "/@/": expected '@' or '.' at "/""#
+        parse_error("root.a"),
+        r#"invalid key path "root.a": must be "root" or start with '.'"#
     );
-    assert_eq!(parse_error("/."), r#"invalid key path "/.": empty key"#);
-    assert_eq!(parse_error("/.@"), r#"invalid key path "/.@": empty key"#);
+    assert_eq!(parse_error("."), r#"invalid key path ".": empty key"#);
+    assert_eq!(parse_error(".a."), r#"invalid key path ".a.": empty key"#);
     assert_eq!(
-        parse_error("/.a..b"),
-        r#"invalid key path "/.a..b": empty key"#
+        parse_error(".a..b"),
+        r#"invalid key path ".a..b": empty key"#
     );
 }

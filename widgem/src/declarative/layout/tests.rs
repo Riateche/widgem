@@ -73,14 +73,14 @@ fn resize(app: &mut App, width: i32, height: i32) {
 #[test]
 fn text_uses_font_of_theme() {
     let app = app(window(vec![("t", Text::new("Submit").arc())]), "");
-    let text = width(&app, "/.t");
+    let text = width(&app, ".t");
     assert!(text > 20, "{text}");
     assert_eq!(
         app.tree().layout_dump(),
         format!(
             "\
-            / 0,0 {text}x{LINE}\n\
-            /.t 0,0 {text}x{LINE}\n"
+            root 0,0 {text}x{LINE}\n\
+            .t 0,0 {text}x{LINE}\n"
         )
     );
 }
@@ -88,22 +88,22 @@ fn text_uses_font_of_theme() {
 #[test]
 fn button_with_text() {
     let mut app = app(window(vec![("b", Button::new("Submit").arc())]), "");
-    let text = width(&app, "/.b@.text");
+    let text = width(&app, ".b.0.text");
     // The text is surrounded by a padding of 4 and a border of 1.
     let button = format!("{}x{}", text + 10, LINE + 10);
     assert_eq!(
         app.tree().layout_dump(),
         format!(
             "\
-            / 0,0 {button}\n\
-            /.b 0,0 {button}\n\
-            /.b@ 0,0 {button}\n\
-            /.b@.text 5,5 {text}x{LINE}\n"
+            root 0,0 {button}\n\
+            .b 0,0 {button}\n\
+            .b.0 0,0 {button}\n\
+            .b.0.text 5,5 {text}x{LINE}\n"
         )
     );
     // The minimal padding is 0 vertically and 1 horizontally.
     assert_eq!(
-        hints(&mut app, "/.b"),
+        hints(&mut app, ".b"),
         ((text + 4, LINE + 2), (text + 10, LINE + 10))
     );
 }
@@ -113,18 +113,18 @@ fn button_with_icon_and_text() {
     let icon = tiny_skia::Pixmap::new(16, 12).unwrap();
     let button = Button::new("Submit").with_icon(icon.into());
     let app = app(window(vec![("b", button.arc())]), "");
-    let text = width(&app, "/.b@.text");
+    let text = width(&app, ".b.0.text");
     // The icon and the text are separated by a gap of 4.
     let button = format!("{}x{}", text + 30, LINE + 10);
     assert_eq!(
         app.tree().layout_dump(),
         format!(
             "\
-            / 0,0 {button}\n\
-            /.b 0,0 {button}\n\
-            /.b@ 0,0 {button}\n\
-            /.b@.icon 5,5 16x12\n\
-            /.b@.text 25,5 {text}x{LINE}\n"
+            root 0,0 {button}\n\
+            .b 0,0 {button}\n\
+            .b.0 0,0 {button}\n\
+            .b.0.icon 5,5 16x12\n\
+            .b.0.text 25,5 {text}x{LINE}\n"
         )
     );
 }
@@ -132,17 +132,17 @@ fn button_with_icon_and_text() {
 #[test]
 fn button_keeps_its_size_in_larger_window() {
     let mut app = app(window(vec![("b", Button::new("Submit").arc())]), "");
-    let text = width(&app, "/.b@.text");
+    let text = width(&app, ".b.0.text");
     resize(&mut app, 200, 100);
     let button = format!("{}x{}", text + 10, LINE + 10);
     assert_eq!(
         app.tree().layout_dump(),
         format!(
             "\
-            / 0,0 200x100\n\
-            /.b 0,0 {button}\n\
-            /.b@ 0,0 {button}\n\
-            /.b@.text 5,5 {text}x{LINE}\n"
+            root 0,0 200x100\n\
+            .b 0,0 {button}\n\
+            .b.0 0,0 {button}\n\
+            .b.0.text 5,5 {text}x{LINE}\n"
         )
     );
 }
@@ -155,7 +155,7 @@ fn content_of_stretched_button_is_centered() {
         Button > Layout { size-policy-x: expanding; size-policy-y: expanding }
         ",
     );
-    let text = width(&app, "/.b@.text");
+    let text = width(&app, ".b.0.text");
     resize(&mut app, 200, 100);
     let x = 5 + (190 - text) / 2;
     let y = 5 + (90 - LINE) / 2;
@@ -163,10 +163,10 @@ fn content_of_stretched_button_is_centered() {
         app.tree().layout_dump(),
         format!(
             "\
-            / 0,0 200x100\n\
-            /.b 0,0 200x100\n\
-            /.b@ 0,0 200x100\n\
-            /.b@.text {x},{y} {text}x{LINE}\n"
+            root 0,0 200x100\n\
+            .b 0,0 200x100\n\
+            .b.0 0,0 200x100\n\
+            .b.0.text {x},{y} {text}x{LINE}\n"
         )
     );
 }
@@ -174,17 +174,17 @@ fn content_of_stretched_button_is_centered() {
 #[test]
 fn button_shrinks_to_its_minimal_size() {
     let mut app = app(window(vec![("b", Button::new("Submit").arc())]), "");
-    let text = width(&app, "/.b@.text");
+    let text = width(&app, ".b.0.text");
     resize(&mut app, text + 4, LINE + 2);
     let button = format!("{}x{}", text + 4, LINE + 2);
     assert_eq!(
         app.tree().layout_dump(),
         format!(
             "\
-            / 0,0 {button}\n\
-            /.b 0,0 {button}\n\
-            /.b@ 0,0 {button}\n\
-            /.b@.text 2,1 {text}x{LINE}\n"
+            root 0,0 {button}\n\
+            .b 0,0 {button}\n\
+            .b.0 0,0 {button}\n\
+            .b.0.text 2,1 {text}x{LINE}\n"
         )
     );
 }
@@ -198,15 +198,15 @@ fn text_input() {
         app.tree().layout_dump(),
         format!(
             "\
-            / 0,0 130x{height}\n\
-            /.i 0,0 130x{height}\n\
-            /.i@ 0,0 130x{height}\n\
-            /.i@.text 4,4 0x{LINE} (not shown)\n",
+            root 0,0 130x{height}\n\
+            .i 0,0 130x{height}\n\
+            .i.0 0,0 130x{height}\n\
+            .i.0.text 4,4 0x{LINE} (not shown)\n",
             height = LINE + 8
         )
     );
     // The minimal width is 2em, and the minimal vertical padding is 0.
-    assert_eq!(hints(&mut app, "/.i"), ((26, LINE + 2), (130, LINE + 8)));
+    assert_eq!(hints(&mut app, ".i"), ((26, LINE + 2), (130, LINE + 8)));
 }
 
 #[test]
@@ -216,7 +216,7 @@ fn text_input_with_long_value_keeps_its_width() {
         window(vec![("i", TextInput::new().with_value(value).arc())]),
         "",
     );
-    let text = width(&app, "/.i@.text");
+    let text = width(&app, ".i.0.text");
     assert!(text > 130, "{text}");
     // The text is not wrapped. It doesn't fit, so there is no space for the padding
     // and the border, and the part of the text outside the input is cut off.
@@ -224,10 +224,10 @@ fn text_input_with_long_value_keeps_its_width() {
         app.tree().layout_dump(),
         format!(
             "\
-            / 0,0 130x{height}\n\
-            /.i 0,0 130x{height}\n\
-            /.i@ 0,0 130x{height}\n\
-            /.i@.text 0,4 {text}x{LINE} (shown: 0,4 130x{LINE})\n",
+            root 0,0 130x{height}\n\
+            .i 0,0 130x{height}\n\
+            .i.0 0,0 130x{height}\n\
+            .i.0.text 0,4 {text}x{LINE} (shown: 0,4 130x{LINE})\n",
             height = LINE + 8
         )
     );
@@ -242,10 +242,10 @@ fn text_input_follows_font_size() {
     assert_eq!(
         app.tree().layout_dump(),
         "\
-        / 0,0 200x38\n\
-        /.i 0,0 200x38\n\
-        /.i@ 0,0 200x38\n\
-        /.i@.text 4,4 0x30 (not shown)\n"
+        root 0,0 200x38\n\
+        .i 0,0 200x38\n\
+        .i.0 0,0 200x38\n\
+        .i.0.text 4,4 0x30 (not shown)\n"
     );
 }
 
@@ -271,10 +271,10 @@ fn form() {
         .field { grid-column-start: 2 }
         ",
     );
-    let label = width(&app, "/.f.1");
-    let short_label = width(&app, "/.f.4");
-    let multiline = width(&app, "/.f.3");
-    let button_text = width(&app, "/.f.6@.text");
+    let label = width(&app, ".f.1");
+    let short_label = width(&app, ".f.4");
+    let multiline = width(&app, ".f.3");
+    let button_text = width(&app, ".f.6.0.text");
     assert!(short_label < label, "{short_label} {label}");
     assert!(multiline < 130, "{multiline}");
 
@@ -286,20 +286,20 @@ fn form() {
         app.tree().layout_dump(),
         format!(
             "\
-            / 0,0 {window_width}x157\n\
-            /.f 10,10 {form_size}\n\
-            /.f.1 0,0 {label}x{LINE}\n\
-            /.f.2 {field_x},0 130x26\n\
-            /.f.2@ 0,0 130x26\n\
-            /.f.2@.text 4,4 0x{LINE} (not shown)\n\
-            /.f.3 {field_x},33 {multiline}x36\n\
-            /.f.4 0,76 {short_label}x{LINE}\n\
-            /.f.5 {field_x},76 130x26\n\
-            /.f.5@ 0,0 130x26\n\
-            /.f.5@.text 4,4 0x{LINE} (not shown)\n\
-            /.f.6 {field_x},109 {button_width}x28\n\
-            /.f.6@ 0,0 {button_width}x28\n\
-            /.f.6@.text 5,5 {button_text}x{LINE}\n",
+            root 0,0 {window_width}x157\n\
+            .f 10,10 {form_size}\n\
+            .f.1 0,0 {label}x{LINE}\n\
+            .f.2 {field_x},0 130x26\n\
+            .f.2.0 0,0 130x26\n\
+            .f.2.0.text 4,4 0x{LINE} (not shown)\n\
+            .f.3 {field_x},33 {multiline}x36\n\
+            .f.4 0,76 {short_label}x{LINE}\n\
+            .f.5 {field_x},76 130x26\n\
+            .f.5.0 0,0 130x26\n\
+            .f.5.0.text 4,4 0x{LINE} (not shown)\n\
+            .f.6 {field_x},109 {button_width}x28\n\
+            .f.6.0 0,0 {button_width}x28\n\
+            .f.6.0.text 5,5 {button_text}x{LINE}\n",
             window_width = field_x + 150,
             button_width = button_text + 10,
         )
@@ -316,10 +316,10 @@ fn form_shrinks_gaps_and_inputs() {
         window(vec![("f", form.arc())]),
         ".field { grid-column-start: 2 }",
     );
-    let label = width(&app, "/.f.1");
+    let label = width(&app, ".f.1");
     // The minimal gap is 1, and the minimal width of an input is 2em.
     assert_eq!(
-        hints(&mut app, "/.f"),
+        hints(&mut app, ".f"),
         ((label + 1 + 26, LINE + 2), (label + 7 + 130, LINE + 8))
     );
     resize(&mut app, label + 1 + 26, LINE + 2);
@@ -329,12 +329,12 @@ fn form_shrinks_gaps_and_inputs() {
         app.tree().layout_dump(),
         format!(
             "\
-            / 0,0 {form_size}\n\
-            /.f 0,0 {form_size}\n\
-            /.f.1 0,0 {label}x{LINE}\n\
-            /.f.2 {field_x},0 26x{height}\n\
-            /.f.2@ 0,0 26x{height}\n\
-            /.f.2@.text 4,1 0x{LINE} (not shown)\n",
+            root 0,0 {form_size}\n\
+            .f 0,0 {form_size}\n\
+            .f.1 0,0 {label}x{LINE}\n\
+            .f.2 {field_x},0 26x{height}\n\
+            .f.2.0 0,0 26x{height}\n\
+            .f.2.0.text 4,1 0x{LINE} (not shown)\n",
             form_size = format!("{}x{}", label + 27, LINE + 2),
             field_x = label + 1,
             height = LINE + 2,
@@ -358,11 +358,11 @@ fn row_with_collapsed_borders() {
     assert_eq!(
         app.tree().layout_dump(),
         "\
-        / 0,0 86x20\n\
-        /.r 0,0 86x20\n\
-        /.r.1 0,0 30x20\n\
-        /.r.2 28,0 30x20\n\
-        /.r.3 56,0 30x20\n"
+        root 0,0 86x20\n\
+        .r 0,0 86x20\n\
+        .r.1 0,0 30x20\n\
+        .r.2 28,0 30x20\n\
+        .r.3 56,0 30x20\n"
     );
 
     let separate = css.replace("collapse }", "separate }");
@@ -378,10 +378,10 @@ fn row_with_collapsed_borders() {
     assert_eq!(
         app.tree().layout_dump(),
         "\
-        / 0,0 60x20\n\
-        /.r 0,0 60x20\n\
-        /.r.1 0,0 30x20\n\
-        /.r.2 30,0 30x20\n"
+        root 0,0 60x20\n\
+        .r 0,0 60x20\n\
+        .r.1 0,0 30x20\n\
+        .r.2 30,0 30x20\n"
     );
 }
 
@@ -403,16 +403,16 @@ fn container_that_ignores_its_border() {
     assert_eq!(
         app.tree().layout_dump(),
         "\
-        / 0,0 40x30\n\
-        /.f 0,0 40x30\n\
-        /.f.c 5,5 30x20\n"
+        root 0,0 40x30\n\
+        .f 0,0 40x30\n\
+        .f.c 5,5 30x20\n"
     );
     let app = self::app(frame("ignoring"), css);
     assert_eq!(
         app.tree().layout_dump(),
         "\
-        / 0,0 36x26\n\
-        /.f 0,0 36x26\n\
-        /.f.c 3,3 30x20\n"
+        root 0,0 36x26\n\
+        .f 0,0 36x26\n\
+        .f.c 3,3 30x20\n"
     );
 }

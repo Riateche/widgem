@@ -43,12 +43,12 @@ impl Host {
 }
 
 impl Render for Host {
-    fn render(&self, ctx: &mut RenderContext<'_>) -> anyhow::Result<WidgetArc> {
+    fn render(&self, ctx: &mut RenderContext<'_>) -> anyhow::Result<RenderOutput> {
         let mut input = TextInput::new().on_value_edited(ctx, Self::name_edited);
         if self.controlled {
             input = input.with_value(&self.name);
         }
-        Ok(input.arc())
+        Ok(input.arc().into())
     }
 }
 
@@ -90,7 +90,7 @@ fn id(app: &App, at: &str) -> WidgetId {
 }
 
 fn host(app: &App) -> &Host {
-    app.tree().widget_at::<Host>(&path("/")).unwrap()
+    app.tree().widget_at::<Host>(&path("root")).unwrap()
 }
 
 fn host_mut(app: &mut App) -> &mut Host {
@@ -102,7 +102,7 @@ fn host_mut(app: &mut App) -> &mut Host {
 /// Value of the text input.
 fn value(app: &App) -> &str {
     app.tree()
-        .widget_at::<TextInput>(&path("/@"))
+        .widget_at::<TextInput>(&path(".0"))
         .unwrap()
         .value()
 }
@@ -110,13 +110,13 @@ fn value(app: &App) -> &str {
 /// Text displayed by the text input.
 fn displayed(app: &App) -> &str {
     app.tree()
-        .widget_at::<Text>(&path("/@@.text"))
+        .widget_at::<Text>(&path(".0.0.text"))
         .unwrap()
         .text()
 }
 
 fn press(app: &mut App, key: KeyCode) {
-    app.keyboard_input(&path("/@@"), KeyboardInput::new(key, Action::Down))
+    app.keyboard_input(&path(".0.0"), KeyboardInput::new(key, Action::Down))
         .unwrap();
 }
 
@@ -265,7 +265,7 @@ fn tree_shape() {
         .collect();
     assert_eq!(
         paths,
-        ["/ Host", "/@ TextInput", "/@@ Layout", "/@@.text Text",]
+        ["root Host", ".0 TextInput", ".0.0 Layout", ".0.0.text Text",]
     );
     assert_eq!(displayed(&app), "abc");
 }
@@ -298,12 +298,12 @@ fn backspace_removes_last_character() {
 #[test]
 fn input_that_does_not_change_value_emits_nothing() {
     let mut app = test_app(Host::default()).unwrap();
-    let input = id(&app, "/@");
+    let input = id(&app, ".0");
     let events = log_events(app.tree_mut());
     press(&mut app, KeyCode::Backspace);
     press(&mut app, KeyCode::Enter);
     let release = KeyboardInput::new(KeyCode::Char('a'), Action::Up);
-    app.keyboard_input(&path("/@@"), release).unwrap();
+    app.keyboard_input(&path(".0.0"), release).unwrap();
     // Only the text input itself is called.
     assert_eq!(events.take(), [input, input, input]);
     assert_eq!(value(&app), "");
@@ -315,7 +315,7 @@ fn mouse_input_is_ignored() {
     let mut app = test_app(Host::default()).unwrap();
     let events = log_events(app.tree_mut());
     let click = MouseInput::new(MouseButton::Left, Action::Down);
-    app.mouse_input(&path("/@@"), click).unwrap();
+    app.mouse_input(&path(".0.0"), click).unwrap();
     assert_eq!(events.take(), []);
 }
 
@@ -334,10 +334,10 @@ fn unspecified_value_survives_render_of_parent() {
 fn typing_without_handler_updates_unspecified_value() {
     let mut app = test_app(TextInput::new()).unwrap();
     let key = KeyboardInput::new(KeyCode::Char('a'), Action::Down);
-    app.keyboard_input(&path("/@"), key).unwrap();
-    let input = app.tree().widget_at::<TextInput>(&path("/")).unwrap();
+    app.keyboard_input(&path(".0"), key).unwrap();
+    let input = app.tree().widget_at::<TextInput>(&path("root")).unwrap();
     assert_eq!(input.value(), "a");
-    let text = app.tree().widget_at::<Text>(&path("/@.text")).unwrap();
+    let text = app.tree().widget_at::<Text>(&path(".0.text")).unwrap();
     assert_eq!(text.text(), "a");
 }
 
@@ -346,7 +346,7 @@ fn typing_without_handler_updates_unspecified_value() {
 #[test]
 fn specified_value_follows_handler() {
     let mut app = test_app(Host::controlled("ab")).unwrap();
-    let (host_id, input) = (id(&app, "/"), id(&app, "/@"));
+    let (host_id, input) = (id(&app, "root"), id(&app, ".0"));
     let events = log_events(app.tree_mut());
     let renders = log_renders(app.tree_mut());
 

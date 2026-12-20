@@ -2,7 +2,7 @@
 //! and reconciles the persistent tree with the output.
 
 use {
-    super::{Successors, Tree, WidgetId},
+    super::{Tree, WidgetId},
     crate::declarative::{render_context::RenderContext, system::System},
     anyhow::bail,
     std::{collections::HashSet, mem},
@@ -15,11 +15,11 @@ mod tests;
 impl Tree {
     /// Brings the part of the tree below `start` up to date with the current state of `start`.
     ///
-    /// A non-atomic widget is rendered, and the output is reconciled
-    /// with its rendered successor. For an atomic widget, its child widgets are reconciled
-    /// with the children stored in it. Then the same is done for each successor
+    /// A non-atomic widget is rendered, and its child widgets are reconciled
+    /// with the output. For an atomic widget, its child widgets are reconciled
+    /// with the children stored in it. Then the same is done for each child
     /// that was created or modified by the reconciliation (see `Widget::update`);
-    /// what is below an unmodified successor is already up to date.
+    /// what is below an unmodified child is already up to date.
     ///
     /// If `render` of a widget fails, the error is logged as a warning,
     /// and the widgets derived from that widget are left unchanged.
@@ -77,47 +77,41 @@ impl Tree {
             };
             on_expand(id);
             let child_depth = node.depth + 1;
-            match &mut node.successors {
-                Successors::Rendered(rendered) => {
-                    let old_id = *rendered;
-                    if let Some(hook) = &mut self.hooks.on_render {
-                        hook(id);
+            // The widgets that the children are reconciled with, ordered by key.
+            let stored;
+            let rendered;
+            let new_children = if node.is_atomic {
+                stored = node.widget.children().unwrap_or_default();
+                stored.iter()
+            } else {
+                if let Some(hook) = &mut self.hooks.on_render {
+                    hook(id);
+                }
+                match node.widget.render(&mut RenderContext::new(id, &queue)) {
+                    Ok(output) => {
+                        node.is_rendered = true;
+                        rendered = output;
+                        rendered.children().iter()
                     }
-                    match node.widget.render(&mut RenderContext::new(id, &queue)) {
-                        Ok(output) => {
-                            let (rendered, needs_expand) = self.reconcile_rendered_with(
-                                system,
-                                id,
-                                child_depth,
-                                old_id,
-                                &output,
-                            )?;
-                            if needs_expand {
-                                pending.push(rendered);
-                            }
-                        }
-                        Err(error) => {
-                            let path = self.path_of(id)?;
-                            warn!(%path, %id, "failed to render widget: {error:#}");
-                        }
+                    Err(error) => {
+                        let path = self.path_of(id)?;
+                        warn!(%path, %id, "failed to render widget: {error:#}");
+                        continue;
                     }
                 }
-                Successors::Children(children) => {
-                    let old_children = mem::take(children);
-                    let new_children = node.widget.children().unwrap_or_default();
-                    let first = pending.len();
-                    self.reconcile_children_with(
-                        system,
-                        id,
-                        child_depth,
-                        old_children,
-                        &new_children,
-                        &mut pending,
-                    )?;
-                    // Reversed, so that the children are expanded in the order of their keys.
-                    pending[first..].reverse();
-                }
-            }
+            };
+            let old_children = mem::take(&mut node.children);
+            let first = pending.len();
+            self.reconcile_children_with(
+                system,
+                id,
+                child_depth,
+                old_children,
+                new_children,
+                &mut pending,
+            )?;
+            // Reversed, so that the children are expanded in the order of their keys.
+            pending[first..].reverse();
         }
         Ok(())
     }

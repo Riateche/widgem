@@ -4,7 +4,8 @@ use crate::declarative::{
     event::{Event, EventEmitter},
     input::{Action, KeyCode, KeyboardInput, WidgetWithKeyEvents},
     render_context::RenderContext,
-    widget::{Render, Widget, WidgetArc, WidgetCommon},
+    render_output::RenderOutput,
+    widget::{Render, Widget, WidgetCommon},
     widgets::{Button, Layout, Text, TextInput, Window},
 };
 
@@ -49,7 +50,7 @@ impl MyApp {
 }
 
 impl Render for MyApp {
-    fn render(&self, ctx: &mut RenderContext<'_>) -> anyhow::Result<WidgetArc> {
+    fn render(&self, ctx: &mut RenderContext<'_>) -> anyhow::Result<RenderOutput> {
         let title = match &self.submitted_name {
             Some(name) => format!("My app: {name}"),
             None => "My app".into(),
@@ -60,7 +61,8 @@ impl Render for MyApp {
                 "form",
                 MyForm::new().on_submitted(ctx, Self::form_submitted).arc(),
             )?
-            .arc())
+            .arc()
+            .into())
     }
 }
 
@@ -111,7 +113,7 @@ impl MyForm {
 }
 
 impl Render for MyForm {
-    fn render(&self, ctx: &mut RenderContext<'_>) -> anyhow::Result<WidgetArc> {
+    fn render(&self, ctx: &mut RenderContext<'_>) -> anyhow::Result<RenderOutput> {
         let mut layout = Layout::new()
             .with_child(
                 "name",
@@ -139,6 +141,6 @@ impl Render for MyForm {
             let reset = Button::new("Reset").on_triggered(ctx, Self::reset_triggered);
             layout = layout.with_child("reset", reset.arc())?;
         }
-        Ok(layout.arc())
+        Ok(layout.arc().into())
     }
 }

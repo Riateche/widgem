@@ -32,7 +32,7 @@ pub fn expand(input: TokenStream) -> Result<TokenStream> {
             fn render(
                 &self,
                 _ctx: &mut ::widgem::declarative::render_context::RenderContext<'_>,
-            ) -> ::widgem::__anyhow::Result<::widgem::declarative::widget::WidgetArc> {
+            ) -> ::widgem::__anyhow::Result<::widgem::declarative::render_output::RenderOutput> {
                 ::core::result::Result::Err(::widgem::__anyhow::Error::msg(#message))
             }
         }

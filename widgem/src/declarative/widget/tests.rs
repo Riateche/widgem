@@ -5,9 +5,9 @@ use {
         property::Property,
         style::{PseudoClasses, Style},
         system::System,
-        test_widgets::test_pixmap,
+        test_widgets::{single_rendered, test_pixmap},
         tree::WidgetId,
-        widgets::{Image, Layout, Text, WidgetVec},
+        widgets::{Image, Layout, Text},
     },
 };
 
@@ -54,8 +54,10 @@ impl Sample {
 }
 
 impl Render for Sample {
-    fn render(&self, _ctx: &mut RenderContext<'_>) -> anyhow::Result<WidgetArc> {
-        Ok(Text::new(format!("{} {}", self.title, self.clicks)).arc())
+    fn render(&self, _ctx: &mut RenderContext<'_>) -> anyhow::Result<RenderOutput> {
+        Ok(Text::new(format!("{} {}", self.title, self.clicks))
+            .arc()
+            .into())
     }
 }
 
@@ -68,8 +70,8 @@ struct Optional {
 }
 
 impl Render for Optional {
-    fn render(&self, _ctx: &mut RenderContext<'_>) -> anyhow::Result<WidgetArc> {
-        Ok(Text::new("optional").arc())
+    fn render(&self, _ctx: &mut RenderContext<'_>) -> anyhow::Result<RenderOutput> {
+        Ok(Text::new("optional").arc().into())
     }
 }
 
@@ -111,8 +113,8 @@ fn flags_are_empty_by_default() {
     }
 
     impl Render for Manual {
-        fn render(&self, _ctx: &mut RenderContext<'_>) -> anyhow::Result<WidgetArc> {
-            Ok(Text::new("manual").arc())
+        fn render(&self, _ctx: &mut RenderContext<'_>) -> anyhow::Result<RenderOutput> {
+            Ok(Text::new("manual").arc().into())
         }
     }
 
@@ -311,12 +313,21 @@ fn derived_widget_renders_and_clones_as_dyn() {
     let mut ctx = RenderContext::new(WidgetId::for_tests(1), &sender);
     let mut widget: WidgetBox = Sample::example().boxed();
     assert!(!widget.flags().contains(WidgetFlags::atomic));
-    assert_eq!(text_of(&*widget.render(&mut ctx).unwrap()), "title 0");
+    assert_eq!(
+        text_of(&*single_rendered(&widget.render(&mut ctx).unwrap()).unwrap()),
+        "title 0"
+    );
 
     let copy = widget.clone_box();
     widget.downcast_mut::<Sample>().unwrap().clicks = 2;
-    assert_eq!(text_of(&*widget.render(&mut ctx).unwrap()), "title 2");
-    assert_eq!(text_of(&*copy.render(&mut ctx).unwrap()), "title 0");
+    assert_eq!(
+        text_of(&*single_rendered(&widget.render(&mut ctx).unwrap()).unwrap()),
+        "title 2"
+    );
+    assert_eq!(
+        text_of(&*single_rendered(&copy.render(&mut ctx).unwrap()).unwrap()),
+        "title 0"
+    );
 }
 
 fn text_of(widget: &dyn Widget) -> &str {
@@ -469,8 +480,8 @@ struct Styled {
 }
 
 impl Render for Styled {
-    fn render(&self, _ctx: &mut RenderContext<'_>) -> anyhow::Result<WidgetArc> {
-        Ok(Text::new(&self.title).arc())
+    fn render(&self, _ctx: &mut RenderContext<'_>) -> anyhow::Result<RenderOutput> {
+        Ok(Text::new(&self.title).arc().into())
     }
 }
 
@@ -483,8 +494,8 @@ struct Generic<T: Debug + Clone + Default + Send + Sync + 'static> {
 }
 
 impl<T: Debug + Clone + Default + Send + Sync + 'static> Render for Generic<T> {
-    fn render(&self, _ctx: &mut RenderContext<'_>) -> anyhow::Result<WidgetArc> {
-        Ok(Text::new(format!("{:?}", self.value)).arc())
+    fn render(&self, _ctx: &mut RenderContext<'_>) -> anyhow::Result<RenderOutput> {
+        Ok(Text::new(format!("{:?}", self.value)).arc().into())
     }
 }
 
@@ -524,7 +535,6 @@ fn type_tag_takes_last_path_segment() {
 #[test]
 fn style_is_absent_by_default() {
     assert!(Sample::example().as_widget_with_style().is_none());
-    assert!(WidgetVec::new().as_widget_with_style().is_none());
 }
 
 #[test]
@@ -564,8 +574,8 @@ struct Pressable {
 }
 
 impl Render for Pressable {
-    fn render(&self, _ctx: &mut RenderContext<'_>) -> anyhow::Result<WidgetArc> {
-        Ok(Text::new("pressable").arc())
+    fn render(&self, _ctx: &mut RenderContext<'_>) -> anyhow::Result<RenderOutput> {
+        Ok(Text::new("pressable").arc().into())
     }
 }
 

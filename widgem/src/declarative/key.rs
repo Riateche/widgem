@@ -8,8 +8,8 @@ use {
 #[cfg(test)]
 mod tests;
 
-const ROOT_PREFIX: char = '/';
-const RENDER_MARKER: char = '@';
+/// Text form of the path of the root widget.
+const ROOT_PATH: &str = "root";
 const KEY_MARKER: char = '.';
 
 /// Identifies a child among the children of its parent widget.
@@ -44,32 +44,18 @@ impl fmt::Display for Key {
     }
 }
 
-/// A single step from a widget to one of its successors in the persistent tree.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub enum KeyPathSegment {
-    /// The widget returned by the `render` function of the current widget.
-    Render,
-    /// The child of the current widget with the specified key.
-    Key(Key),
-}
-
-impl fmt::Display for KeyPathSegment {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Render => write!(f, "{RENDER_MARKER}"),
-            Self::Key(key) => write!(f, "{KEY_MARKER}{key}"),
-        }
-    }
-}
-
-/// Rendering path of a widget in the persistent tree, starting from the root widget.
+/// Path of a widget in the persistent tree, starting from the root widget:
+/// the keys of the widgets on the way from the root widget to that widget.
 ///
-/// Intended for debugging and tests. The text form is `/` for the root widget,
-/// followed by `@` for each render step and `.<key>` for each child step, e.g. `/@@.key1@`.
-/// The text form is ambiguous for keys that are empty or contain `@` or `.`:
+/// Intended for debugging and tests. The text form is `.<key>` for each key,
+/// e.g. `.0.key1.key2`, and `root` for the root widget.
+/// The text form is ambiguous for keys that are empty or contain `.`:
 /// such paths can be displayed but will not parse back to the same value.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
-pub struct KeyPath(Vec<KeyPathSegment>);
+///
+/// Paths are ordered key by key, so a widget goes before its descendants
+/// and the root widget goes first.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct KeyPath(Vec<Key>);
 
 impl KeyPath {
     /// Path of the root widget.
@@ -77,7 +63,7 @@ impl KeyPath {
         Self::default()
     }
 
-    pub fn segments(&self) -> &[KeyPathSegment] {
+    pub fn keys(&self) -> &[Key] {
         &self.0
     }
 
@@ -85,40 +71,36 @@ impl KeyPath {
         self.0.is_empty()
     }
 
-    pub fn push(&mut self, segment: KeyPathSegment) {
-        self.0.push(segment);
-    }
-
-    /// Path of the widget rendered by the widget at this path.
-    pub fn render(mut self) -> Self {
-        self.push(KeyPathSegment::Render);
-        self
+    pub fn push(&mut self, key: impl Into<Key>) {
+        self.0.push(key.into());
     }
 
     /// Path of the child with the specified key of the widget at this path.
     pub fn child(mut self, key: impl Into<Key>) -> Self {
-        self.push(KeyPathSegment::Key(key.into()));
+        self.push(key);
         self
     }
 }
 
-impl From<Vec<KeyPathSegment>> for KeyPath {
-    fn from(segments: Vec<KeyPathSegment>) -> Self {
-        Self(segments)
+impl From<Vec<Key>> for KeyPath {
+    fn from(keys: Vec<Key>) -> Self {
+        Self(keys)
     }
 }
 
-impl FromIterator<KeyPathSegment> for KeyPath {
-    fn from_iter<I: IntoIterator<Item = KeyPathSegment>>(iter: I) -> Self {
+impl FromIterator<Key> for KeyPath {
+    fn from_iter<I: IntoIterator<Item = Key>>(iter: I) -> Self {
         Self(iter.into_iter().collect())
     }
 }
 
 impl fmt::Display for KeyPath {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{ROOT_PREFIX}")?;
-        for segment in &self.0 {
-            write!(f, "{segment}")?;
+        if self.0.is_empty() {
+            return f.write_str(ROOT_PATH);
+        }
+        for key in &self.0 {
+            write!(f, "{KEY_MARKER}{key}")?;
         }
         Ok(())
     }
@@ -128,31 +110,19 @@ impl FromStr for KeyPath {
     type Err = anyhow::Error;
 
     fn from_str(text: &str) -> Result<Self, Self::Err> {
-        let Some(mut rest) = text.strip_prefix(ROOT_PREFIX) else {
-            bail!("invalid key path {text:?}: must start with {ROOT_PREFIX:?}");
-        };
-        let mut segments = Vec::new();
-        while !rest.is_empty() {
-            if let Some(tail) = rest.strip_prefix(RENDER_MARKER) {
-                segments.push(KeyPathSegment::Render);
-                rest = tail;
-            } else if let Some(tail) = rest.strip_prefix(KEY_MARKER) {
-                let (key, tail) = match tail.find([RENDER_MARKER, KEY_MARKER]) {
-                    Some(end) => tail.split_at(end),
-                    None => (tail, ""),
-                };
-                if key.is_empty() {
-                    bail!("invalid key path {text:?}: empty key");
-                }
-                segments.push(KeyPathSegment::Key(Key::new(key)));
-                rest = tail;
-            } else {
-                bail!(
-                    "invalid key path {text:?}: expected {RENDER_MARKER:?} or {KEY_MARKER:?} \
-                     at {rest:?}"
-                );
-            }
+        if text == ROOT_PATH {
+            return Ok(Self::root());
         }
-        Ok(Self(segments))
+        let Some(rest) = text.strip_prefix(KEY_MARKER) else {
+            bail!("invalid key path {text:?}: must be {ROOT_PATH:?} or start with {KEY_MARKER:?}");
+        };
+        let mut keys = Vec::new();
+        for key in rest.split(KEY_MARKER) {
+            if key.is_empty() {
+                bail!("invalid key path {text:?}: empty key");
+            }
+            keys.push(Key::new(key));
+        }
+        Ok(Self(keys))
     }
 }

@@ -12,13 +12,13 @@ use {
     tiny_skia::Color,
 };
 
-const FORM: &str = "/@.form";
-const NAME: &str = "/@.form@.name";
-const COMMENT: &str = "/@.form@.comment";
-const SUBMIT: &str = "/@.form@.submit";
-const RESET: &str = "/@.form@.reset";
-const GREETING: &str = "/@.form@.greeting";
-const STATUS: &str = "/@.form@.status";
+const FORM: &str = ".0.form";
+const NAME: &str = ".0.form.0.name";
+const COMMENT: &str = ".0.form.0.comment";
+const SUBMIT: &str = ".0.form.0.submit";
+const RESET: &str = ".0.form.0.reset";
+const GREETING: &str = ".0.form.0.greeting";
+const STATUS: &str = ".0.form.0.status";
 
 fn new_app() -> App {
     test_app(MyApp::new()).unwrap()
@@ -53,7 +53,7 @@ fn form(app: &App) -> &MyForm {
 }
 
 fn title(app: &App) -> &str {
-    app.tree().widget_at::<Window>(&path("/@")).unwrap().title()
+    app.tree().widget_at::<Window>(&path(".0")).unwrap().title()
 }
 
 /// Text of the `Text` widget at the path.
@@ -63,12 +63,12 @@ fn text<'a>(app: &'a App, at: &str) -> &'a str {
 
 /// Text displayed by the text input at the path.
 fn input_text<'a>(app: &'a App, input: &str) -> &'a str {
-    text(app, &format!("{input}@.text"))
+    text(app, &format!("{input}.0.text"))
 }
 
 /// Presses a key in the text input or button at the path.
 fn press(app: &mut App, widget: &str, key: KeyCode) {
-    let layout = path(&format!("{widget}@"));
+    let layout = path(&format!("{widget}.0"));
     app.keyboard_input(&layout, KeyboardInput::new(key, Action::Down))
         .unwrap();
 }
@@ -81,7 +81,7 @@ fn type_text(app: &mut App, input: &str, text: &str) {
 
 /// Presses the left mouse button over the button at the path.
 fn click(app: &mut App, button: &str) {
-    let layout = path(&format!("{button}@"));
+    let layout = path(&format!("{button}.0"));
     app.mouse_input(&layout, MouseInput::new(MouseButton::Left, Action::Down))
         .unwrap();
 }
@@ -92,27 +92,27 @@ fn initial_tree() {
     assert_eq!(
         outline(&app),
         [
-            "/ MyApp",
-            "/@ Window",
-            "/@.form MyForm",
-            "/@.form@ Layout",
-            "/@.form@.comment TextInput",
-            "/@.form@.comment@ Layout",
-            "/@.form@.comment@.text Text",
-            "/@.form@.name TextInput",
-            "/@.form@.name@ Layout",
-            "/@.form@.name@.text Text",
-            "/@.form@.status Text",
-            "/@.form@.submit Button",
-            "/@.form@.submit@ Layout",
-            "/@.form@.submit@.text Text",
+            "root MyApp",
+            ".0 Window",
+            ".0.form MyForm",
+            ".0.form.0 Layout",
+            ".0.form.0.comment TextInput",
+            ".0.form.0.comment.0 Layout",
+            ".0.form.0.comment.0.text Text",
+            ".0.form.0.name TextInput",
+            ".0.form.0.name.0 Layout",
+            ".0.form.0.name.0.text Text",
+            ".0.form.0.status Text",
+            ".0.form.0.submit Button",
+            ".0.form.0.submit.0 Layout",
+            ".0.form.0.submit.0.text Text",
         ]
     );
     assert_eq!(title(&app), "My app");
     assert_eq!(input_text(&app, NAME), "");
     assert_eq!(input_text(&app, COMMENT), "");
     assert_eq!(text(&app, STATUS), "Submitted 0 times");
-    assert_eq!(text(&app, "/@.form@.submit@.text"), "Submit");
+    assert_eq!(text(&app, ".0.form.0.submit.0.text"), "Submit");
 }
 
 #[test]
@@ -199,7 +199,7 @@ fn comment_survives_render_of_form() {
 #[test]
 fn click_on_submit_calls_handlers_once() {
     let mut app = new_app();
-    let (root, form_id, submit) = (id(&app, "/"), id(&app, FORM), id(&app, SUBMIT));
+    let (root, form_id, submit) = (id(&app, "root"), id(&app, FORM), id(&app, SUBMIT));
     type_text(&mut app, NAME, "Ann");
     let events = log_events(app.tree_mut());
 
@@ -227,7 +227,8 @@ fn space_key_on_submit_submits() {
 
     press(&mut app, SUBMIT, KeyCode::Enter);
     let release = MouseInput::new(MouseButton::Left, Action::Up);
-    app.mouse_input(&path("/@.form@.submit@"), release).unwrap();
+    app.mouse_input(&path(".0.form.0.submit.0"), release)
+        .unwrap();
     assert_eq!(form(&app).submit_count(), 1);
 }
 
@@ -239,11 +240,11 @@ fn reset_button_appears_after_submit_and_disappears_after_reset() {
     assert_eq!(app.tree().len(), 15);
 
     click(&mut app, SUBMIT);
-    assert_eq!(text(&app, "/@.form@.reset@.text"), "Reset");
+    assert_eq!(text(&app, ".0.form.0.reset.0.text"), "Reset");
     // The button, its layout and its text.
     assert_eq!(app.tree().len(), 18);
     let reset = id(&app, RESET);
-    let reset_layout = id(&app, "/@.form@.reset@");
+    let reset_layout = id(&app, ".0.form.0.reset.0");
     click(&mut app, SUBMIT);
     assert_eq!(id(&app, RESET), reset);
 
@@ -287,12 +288,12 @@ fn input_sent_to_other_widgets_is_rejected_or_ignored() {
     assert!(app.keyboard_input(&path(NAME), key).is_err());
     assert!(app.keyboard_input(&path(STATUS), key).is_err());
     // The layout of the form has no handlers.
-    app.keyboard_input(&path("/@.form@"), key).unwrap();
+    app.keyboard_input(&path(".0.form.0"), key).unwrap();
     assert_eq!(events.take(), []);
     // The window only reacts to its shortcut.
     let rules = app.system().style_sheets().rules().len();
-    app.keyboard_input(&path("/@"), key).unwrap();
-    assert_eq!(events.take(), [id(&app, "/")]);
+    app.keyboard_input(&path(".0"), key).unwrap();
+    assert_eq!(events.take(), [id(&app, "root")]);
     assert_eq!(app.system().style_sheets().rules().len(), rules);
     assert_eq!(form(&app).name(), "");
 }
@@ -310,7 +311,7 @@ fn container_style<'a>(app: &'a App, at: &str) -> &'a ContainerStyle {
 }
 
 fn window_background(app: &App) -> Option<Background> {
-    container_style(app, "/@").background.clone()
+    container_style(app, ".0").background.clone()
 }
 
 #[test]
@@ -325,8 +326,8 @@ fn styles_come_from_theme_added_css_and_handlers() {
         .unwrap()
         .build()
         .unwrap();
-    let submit_layout = "/@.form@.submit@";
-    let submit_text = "/@.form@.submit@.text";
+    let submit_layout = ".0.form.0.submit.0";
+    let submit_text = ".0.form.0.submit.0.text";
     let white = rgb(255, 255, 255);
     let black = rgb(0, 0, 0);
 
@@ -344,15 +345,15 @@ fn styles_come_from_theme_added_css_and_handlers() {
         button.background,
         Some(Background::LinearGradient(_))
     ));
-    let input = app.tree().item_style(id(&app, "/@.form@.name@")).unwrap();
+    let input = app.tree().item_style(id(&app, ".0.form.0.name.0")).unwrap();
     assert_eq!(input.width, Some(130.ppx()));
     assert_eq!(input.min_width, Some(26.ppx()));
     let selection = app.tree().style_at::<TextStyle>(&path(STATUS)).unwrap();
     assert_eq!(selection.selection_color, Some(white));
 
     // Stylesheet added to the application.
-    assert_eq!(container_style(&app, "/@.form@").padding.left, 5.ppx());
-    assert_eq!(container_style(&app, "/@.form@").gap.row, 7.ppx());
+    assert_eq!(container_style(&app, ".0.form.0").padding.left, 5.ppx());
+    assert_eq!(container_style(&app, ".0.form.0").gap.row, 7.ppx());
     assert_eq!(inherited(&app, STATUS).color, rgb(0, 0, 255));
     assert_eq!(inherited(&app, submit_text).color, rgb(0, 128, 0));
 
@@ -377,7 +378,7 @@ fn styles_come_from_theme_added_css_and_handlers() {
     // A handler adds a stylesheet that redefines variables of the theme.
     let sheets_before = app.system().style_sheets().rules().len();
     let key = KeyboardInput::new(KeyCode::Char('d'), Action::Down);
-    app.keyboard_input(&path("/@"), key).unwrap();
+    app.keyboard_input(&path(".0"), key).unwrap();
     assert_eq!(
         window_background(&app),
         Some(Background::Color(rgb(0x20, 0x20, 0x20)))
@@ -385,12 +386,12 @@ fn styles_come_from_theme_added_css_and_handlers() {
     assert_eq!(inherited(&app, FORM).color, white);
     // Rules that don't use the variables are not affected.
     assert_eq!(inherited(&app, STATUS).color, rgb(0, 0, 255));
-    assert_eq!(container_style(&app, "/@.form@").padding.left, 5.ppx());
+    assert_eq!(container_style(&app, ".0.form.0").padding.left, 5.ppx());
     // Widgets created later get the new styles too.
     assert!(exists(&app, RESET));
     assert_eq!(inherited(&app, RESET).color, white);
 
     // The stylesheet is added only once.
-    app.keyboard_input(&path("/@"), key).unwrap();
+    app.keyboard_input(&path(".0"), key).unwrap();
     assert_eq!(app.system().style_sheets().rules().len(), sheets_before + 1);
 }

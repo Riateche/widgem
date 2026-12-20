@@ -3,6 +3,7 @@
 use {
     crate::declarative::{
         app::{App, AppBuilder},
+        children::Children,
         event::{Event, EventEmitter, EventQueueSender, QueuedCall, event_queue},
         input::{
             Action, KeyCode, KeyboardInput, MouseInput, WidgetWithKeyEvents, WidgetWithMouseEvents,
@@ -10,6 +11,7 @@ use {
         key::Key,
         property::Property,
         render_context::RenderContext,
+        render_output::{RenderOutput, SINGLE_CHILD_KEY},
         style::StyleChange,
         system::System,
         tree::{LifecycleAction, SizeHints, Tree, WidgetId},
@@ -21,7 +23,7 @@ use {
     },
     crate::pixmap::Pixmap,
     crate::types::{PhysicalPixels, Size},
-    anyhow::bail,
+    anyhow::{Context, bail},
     std::{
         collections::BTreeMap,
         mem,
@@ -140,10 +142,23 @@ pub fn log_lifecycle(tree: &mut Tree) -> ActionLog {
     log
 }
 
-/// Calls `render` of a widget that is not in a tree.
+/// Calls `render` of a widget that is not in a tree. Returns the widget it renders.
+///
+/// Returns an error if `render` fails or returns anything but a single widget.
 pub fn render_standalone(widget: &dyn Widget) -> anyhow::Result<WidgetArc> {
     let (sender, _receiver) = event_queue(1);
-    widget.render(&mut RenderContext::new(WidgetId::for_tests(0), &sender))
+    let output = widget.render(&mut RenderContext::new(WidgetId::for_tests(0), &sender))?;
+    single_rendered(&output)
+}
+
+/// Returns the widget of an output of `render` that was created from a single widget.
+pub fn single_rendered(output: &RenderOutput) -> anyhow::Result<WidgetArc> {
+    let children = output.children();
+    let widget = children.get(&Key::new(SINGLE_CHILD_KEY));
+    match widget {
+        Some(widget) if children.len() == 1 => Ok(widget.clone()),
+        _ => bail!("expected a single rendered widget, got {output:?}"),
+    }
 }
 
 /// Starts creating an application that doesn't load the fonts installed in the OS:
@@ -204,13 +219,30 @@ impl TestTree {
             .unrestricted_text_size(&mut self.system, id, width)
     }
 
+    /// Reconciles the child widgets of `parent` with an output of `render`
+    /// that contains only `new_widget`. Returns the id of the resulting child.
     pub fn reconcile_rendered(
         &mut self,
         parent: WidgetId,
         new_widget: &WidgetArc,
     ) -> anyhow::Result<WidgetId> {
+        let output = RenderOutput::from(new_widget.clone());
+        let children = self
+            .tree
+            .reconcile_rendered(&mut self.system, parent, &output)?;
+        children
+            .get(&Key::new(SINGLE_CHILD_KEY))
+            .copied()
+            .context("no child for the rendered widget")
+    }
+
+    pub fn reconcile_rendered_output(
+        &mut self,
+        parent: WidgetId,
+        output: &RenderOutput,
+    ) -> anyhow::Result<&BTreeMap<Key, WidgetId>> {
         self.tree
-            .reconcile_rendered(&mut self.system, parent, new_widget)
+            .reconcile_rendered(&mut self.system, parent, output)
     }
 
     pub fn reconcile_children(
@@ -307,8 +339,8 @@ impl Proxy {
 }
 
 impl Render for Proxy {
-    fn render(&self, _ctx: &mut RenderContext<'_>) -> anyhow::Result<WidgetArc> {
-        Ok(self.content.clone())
+    fn render(&self, _ctx: &mut RenderContext<'_>) -> anyhow::Result<RenderOutput> {
+        Ok(self.content.clone().into())
     }
 }
 
@@ -320,6 +352,70 @@ impl Widget for Proxy {
             self.content = content.clone();
             flags |= UpdateFlags::data_modified;
         }
+        flags |= self.common.update(common);
+        Ok(flags)
+    }
+
+    fn clone_box(&self) -> WidgetBox {
+        self.clone().boxed()
+    }
+
+    fn common(&self) -> &WidgetCommon {
+        &self.common
+    }
+
+    fn common_mut(&mut self) -> &mut WidgetCommon {
+        &mut self.common
+    }
+}
+
+/// Renders the widgets stored in `content` with their keys.
+///
+/// Tests change `content` of a persistent `Group` to simulate
+/// a widget whose render output changes over time.
+#[derive(Debug, Clone)]
+pub struct Group {
+    pub content: Children,
+    pub common: WidgetCommon,
+}
+
+impl Group {
+    /// Creates a widget that renders nothing.
+    pub fn empty() -> Self {
+        Self {
+            content: Children::new(),
+            common: WidgetCommon::default(),
+        }
+    }
+
+    /// Creates a widget that renders the specified widgets. The keys must be unique.
+    pub fn new<K: Into<Key>>(content: impl IntoIterator<Item = (K, WidgetArc)>) -> Self {
+        let mut children = Children::new();
+        for (key, widget) in content {
+            children.add(key, widget).unwrap();
+        }
+        Self {
+            content: children,
+            common: WidgetCommon::default(),
+        }
+    }
+}
+
+impl Render for Group {
+    fn render(&self, _ctx: &mut RenderContext<'_>) -> anyhow::Result<RenderOutput> {
+        let mut output = RenderOutput::new();
+        for (key, widget) in &self.content {
+            output = output.with_child(key.clone(), widget.clone())?;
+        }
+        Ok(output)
+    }
+}
+
+impl Widget for Group {
+    fn update(&mut self, new: &dyn Widget) -> Result<UpdateFlags, TypeMismatch> {
+        let Self { content, common } = new.downcast_ref::<Self>().ok_or(TypeMismatch)?;
+        let mut flags = UpdateFlags::default();
+        flags |= self.content.update(content);
         flags |= self.common.update(common);
         Ok(flags)
     }
@@ -351,14 +447,14 @@ pub struct Label {
 }
 
 impl Render for Label {
-    fn render(&self, _ctx: &mut RenderContext<'_>) -> anyhow::Result<WidgetArc> {
+    fn render(&self, _ctx: &mut RenderContext<'_>) -> anyhow::Result<RenderOutput> {
         let text = format!(
             "{} clicks={} highlighted={}",
             self.text,
             self.clicks,
             self.highlighted.get()
         );
-        Ok(Text::new(text).arc())
+        Ok(Text::new(text).arc().into())
     }
 }
 
@@ -372,13 +468,14 @@ pub struct Nest {
 }
 
 impl Render for Nest {
-    fn render(&self, _ctx: &mut RenderContext<'_>) -> anyhow::Result<WidgetArc> {
+    fn render(&self, _ctx: &mut RenderContext<'_>) -> anyhow::Result<RenderOutput> {
         let Some(next_depth) = self.depth.checked_sub(1) else {
-            return Ok(Text::new("leaf").arc());
+            return Ok(Text::new("leaf").arc().into());
         };
         Ok(Layout::new()
             .with_child("next", Nest::new(next_depth).arc())?
-            .arc())
+            .arc()
+            .into())
     }
 }
 
@@ -389,11 +486,12 @@ pub struct Broken {
 }
 
 impl Render for Broken {
-    fn render(&self, _ctx: &mut RenderContext<'_>) -> anyhow::Result<WidgetArc> {
+    fn render(&self, _ctx: &mut RenderContext<'_>) -> anyhow::Result<RenderOutput> {
         Ok(Layout::new()
             .with_child("a", Text::new("first").arc())?
             .with_child("a", Text::new("second").arc())?
-            .arc())
+            .arc()
+            .into())
     }
 }
 
@@ -425,11 +523,11 @@ impl Flaky {
 }
 
 impl Render for Flaky {
-    fn render(&self, _ctx: &mut RenderContext<'_>) -> anyhow::Result<WidgetArc> {
+    fn render(&self, _ctx: &mut RenderContext<'_>) -> anyhow::Result<RenderOutput> {
         if self.fail {
             bail!("cannot render {:?}", self.text);
         }
-        Ok(Text::new(&self.text).arc())
+        Ok(Text::new(&self.text).arc().into())
     }
 }
 
@@ -500,7 +598,7 @@ impl Clicker {
 }
 
 impl Render for Clicker {
-    fn render(&self, ctx: &mut RenderContext<'_>) -> anyhow::Result<WidgetArc> {
+    fn render(&self, ctx: &mut RenderContext<'_>) -> anyhow::Result<RenderOutput> {
         let text = Text::new(format!("clicks={} typed={:?}", self.clicks, self.typed));
         let mut layout = Layout::new()
             .on_keyboard_input(ctx, Self::keyboard_input)
@@ -508,7 +606,7 @@ impl Render for Clicker {
         if self.clicks < self.max_clicks {
             layout = layout.on_mouse_input(ctx, Self::mouse_input);
         }
-        Ok(layout.arc())
+        Ok(layout.arc().into())
     }
 }
 
@@ -543,7 +641,7 @@ impl Panel {
 }
 
 impl Render for Panel {
-    fn render(&self, ctx: &mut RenderContext<'_>) -> anyhow::Result<WidgetArc> {
+    fn render(&self, ctx: &mut RenderContext<'_>) -> anyhow::Result<RenderOutput> {
         if self.fail {
             bail!("panel failed");
         }
@@ -555,7 +653,7 @@ impl Render for Panel {
             let clicker = Clicker::new(10).on_clicked(ctx, Self::clicker_clicked);
             layout = layout.with_child("clicker", clicker.arc())?;
         }
-        Ok(layout.arc())
+        Ok(layout.arc().into())
     }
 }
 
@@ -596,10 +694,10 @@ impl Tracked {
 }
 
 impl Render for Tracked {
-    fn render(&self, _ctx: &mut RenderContext<'_>) -> anyhow::Result<WidgetArc> {
+    fn render(&self, _ctx: &mut RenderContext<'_>) -> anyhow::Result<RenderOutput> {
         match &self.content {
-            Some(content) => Ok(content.clone()),
-            None => Ok(Text::new(&self.name).arc()),
+            Some(content) => Ok(content.clone().into()),
+            None => Ok(Text::new(&self.name).arc().into()),
         }
     }
 }
@@ -689,8 +787,8 @@ impl StyleTracked {
 }
 
 impl Render for StyleTracked {
-    fn render(&self, _ctx: &mut RenderContext<'_>) -> anyhow::Result<WidgetArc> {
-        Ok(Text::new(&self.name).arc())
+    fn render(&self, _ctx: &mut RenderContext<'_>) -> anyhow::Result<RenderOutput> {
+        Ok(Text::new(&self.name).arc().into())
     }
 }
 

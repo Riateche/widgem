@@ -3,8 +3,9 @@ use crate::declarative::{
     input::{Action, KeyCode, KeyboardInput, WidgetWithKeyEvents},
     property::Property,
     render_context::RenderContext,
+    render_output::RenderOutput,
     style::{Style, WidgetWithBackground, WidgetWithItemStyle, WidgetWithLayoutStyle},
-    widget::{Render, Widget, WidgetArc, WidgetCommon},
+    widget::{Render, Widget, WidgetCommon},
     widgets::{Layout, Text},
 };
 
@@ -53,11 +54,12 @@ impl TextInput {
 }
 
 impl Render for TextInput {
-    fn render(&self, ctx: &mut RenderContext<'_>) -> anyhow::Result<WidgetArc> {
+    fn render(&self, ctx: &mut RenderContext<'_>) -> anyhow::Result<RenderOutput> {
         Ok(Layout::new()
             .with_child("text", Text::new(self.value()).arc())?
             .on_keyboard_input(ctx, Self::layout_keyboard_input)
-            .arc())
+            .arc()
+            .into())
     }
 }
 
