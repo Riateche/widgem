@@ -170,6 +170,9 @@ impl ApplicationHandler<UserEvent> for Handler {
                     return;
                 }
                 WindowEvent::CloseRequested => app.close_requested(window),
+                // The widgets are arranged in the new size, and the update
+                // that follows requests the window to be drawn again.
+                WindowEvent::Resized(size) => app.set_window_size(window, Some(size.into())),
                 WindowEvent::ScaleFactorChanged { scale_factor, .. } => {
                     app.set_window_scale(window, scale_factor as f32)
                 }

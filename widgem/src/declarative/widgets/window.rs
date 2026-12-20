@@ -53,7 +53,9 @@ impl Clone for NativeWindow {
 /// The OS window exists while the widget is in the tree of an application
 /// that is running in an event loop (see `AppBuilder::run`). It's created
 /// with the preferred size of the widget and displays the widgets in it
-/// (see `Tree::draw_window`). The window is closed when the widget
+/// (see `Tree::draw_window`). When the size of the OS window changes
+/// (e.g. the user resizes it), the widget takes that size and keeps it
+/// (see `Tree::set_window_size`). The window is closed when the widget
 /// is removed from the tree. The close button of the window only emits
 /// the `close_requested` event: to close the window, the widget that renders
 /// it must handle the event and stop rendering it.
