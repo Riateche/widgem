@@ -273,8 +273,10 @@ pub trait Widget: Render + Any + Debug + Send + Sync {
     /// on the content of the widget. The result may only depend on the type of the widget.
     /// It is read once, when the widget is added to the persistent tree.
     ///
-    /// Only atomic widgets that can be styled return `Some`. Other widgets only have
-    /// the inherited style. `#[derive(Widget)]` returns the function specified
+    /// Only widgets that need a style of their own type return `Some` (e.g. `Text`).
+    /// Every widget has the inherited style, the item style and, if it can contain
+    /// other widgets, the container style: they don't need this function.
+    /// `#[derive(Widget)]` returns the function specified
     /// in the `#[style_computer(..)]` attribute of the struct.
     fn style_computer(&self) -> Option<StyleComputer> {
         None

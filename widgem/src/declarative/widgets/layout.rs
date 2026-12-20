@@ -4,8 +4,7 @@ use crate::declarative::{
     key::Key,
     property::Property,
     style::{
-        LayoutStyle, Style, StyleComputer, WidgetWithBackground, WidgetWithItemStyle,
-        WidgetWithLayoutStyle, WidgetWithStyle,
+        Style, WidgetWithBackground, WidgetWithItemStyle, WidgetWithLayoutStyle, WidgetWithStyle,
     },
     widget::{
         Render, TypeMismatch, UpdateFlags, Widget, WidgetArc, WidgetBox, WidgetCommon, WidgetFlags,
@@ -98,10 +97,6 @@ impl Widget for Layout {
 
     fn as_widget_with_style(&self) -> Option<&dyn WidgetWithStyle> {
         Some(self)
-    }
-
-    fn style_computer(&self) -> Option<StyleComputer> {
-        Some(LayoutStyle::compute)
     }
 
     fn common(&self) -> &WidgetCommon {

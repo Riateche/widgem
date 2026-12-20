@@ -19,7 +19,9 @@
 //! The [cascade](cascade::Cascade) chooses the value of each property of a widget among
 //! the declarations of the matching rules and the inline style. The result is converted
 //! to [computed styles](computed): the [inherited style](computed::InheritedStyle)
-//! that every widget has, and a typed style for each atomic widget.
+//! that every widget has, the [item style](computed::ItemStyle) and
+//! the [container style](computed::ContainerStyle) used by the layout,
+//! and a typed style for some atomic widgets.
 //!
 //! An application starts with the stylesheets of a [`Theme`]. A stylesheet can have
 //! a [resource origin](ResourceOrigin): the place where the files it references are located.
@@ -39,8 +41,8 @@ pub mod values;
 
 pub use {
     computed::{
-        ComputedStyle, ImageStyle, InheritedStyle, LayoutStyle, StyleChange, StyleComputer,
-        StyleInput, TextStyle, WindowStyle,
+        ComputedStyle, ContainerStyle, ImageStyle, InheritedStyle, ItemStyle, StyleChange,
+        StyleComputer, StyleInput, TextStyle,
     },
     properties::{
         GridRange, Style, WidgetWithBackground, WidgetWithItemStyle, WidgetWithLayoutStyle,

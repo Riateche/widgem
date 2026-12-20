@@ -6,8 +6,9 @@ use {
         event::Event,
         key::KeyPath,
         style::{
-            ComputedStyle, InheritedStyle, PseudoClasses, Style, StyleChange, StyleInput,
-            cascade::Cascade, declaration::Declaration, selector::Element, sheet::StyleSheets,
+            ComputedStyle, ContainerStyle, InheritedStyle, ItemStyle, PseudoClasses, Style,
+            StyleChange, StyleInput, cascade::Cascade, declaration::Declaration, selector::Element,
+            sheet::StyleSheets,
         },
         system::System,
         widgets::WidgetVec,
@@ -60,9 +61,39 @@ pub(super) struct NodeStyle {
 
     /// `false` if the widget or any of its ancestors is explicitly disabled.
     is_enabled: bool,
+    styles: Styles,
+}
+
+/// Styles of a widget.
+#[derive(Debug, Clone)]
+struct Styles {
     inherited: Arc<InheritedStyle>,
     /// Style created by the `StyleComputer` of the widget, if it has one.
     computed: Option<Arc<dyn ComputedStyle>>,
+    /// Style of the widget as an item of the layout. `None` for a `WidgetVec`.
+    item: Option<Arc<ItemStyle>>,
+    /// Style of the widget as a container. `None` if the widget cannot contain
+    /// other widgets.
+    container: Option<Arc<ContainerStyle>>,
+}
+
+impl Styles {
+    /// Returns `true` if all styles are the same allocations as in `other`.
+    fn ptr_eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.inherited, &other.inherited)
+            && same_arc(self.computed.as_ref(), other.computed.as_ref())
+            && same_arc(self.item.as_ref(), other.item.as_ref())
+            && same_arc(self.container.as_ref(), other.container.as_ref())
+    }
+}
+
+/// Replaces `new` with `old` if they are equal, so that the previous allocation is kept.
+fn keep_equal<T: PartialEq>(old: &Option<Arc<T>>, new: &mut Option<Arc<T>>) {
+    if let (Some(old), Some(new_value)) = (old, &*new) {
+        if **old == **new_value {
+            *new = Some(Arc::clone(old));
+        }
+    }
 }
 
 impl NodeStyle {
@@ -163,9 +194,8 @@ struct SharedStyleKey {
     pseudoclasses: PseudoClasses,
     /// Address of the `StyleComputer`: widgets of different types can have the same tag.
     computer: Option<usize>,
+    is_container: bool,
 }
-
-type Styles = (Arc<InheritedStyle>, Option<Arc<dyn ComputedStyle>>);
 
 /// Styles calculated during one pass of the style calculation, for reusing them
 /// for similar widgets (e.g. items of a list).
@@ -201,7 +231,7 @@ fn restyle(
     let widget_style = widget_style(node);
     let own_pseudoclasses = own_pseudoclasses(node);
     let own_enabled = node.widget.common().is_enabled();
-    let parent_inherited = parent.map(|parent| &parent.inherited);
+    let parent_inherited = parent.map(|parent| &parent.styles.inherited);
     let parent_enabled = parent.is_none_or(|parent| parent.is_enabled);
     let old_widget_style = old.and_then(|old| old.widget_style.as_ref());
     let changed_classes: Vec<&str> = match (old_widget_style, widget_style) {
@@ -240,11 +270,14 @@ fn restyle(
         (None, None) => Arc::default(),
     };
 
-    let (mut inherited, mut computed) = match parent_inherited {
+    let mut styles = match parent_inherited {
         // `WidgetVec` is not styled itself.
-        Some(parent_inherited) if node.widget.is::<WidgetVec>() => {
-            (Arc::clone(parent_inherited), None)
-        }
+        Some(parent_inherited) if node.widget.is::<WidgetVec>() => Styles {
+            inherited: Arc::clone(parent_inherited),
+            computed: None,
+            item: None,
+            container: None,
+        },
         _ => {
             let calculate = || {
                 let element = NodeElement {
@@ -254,10 +287,19 @@ fn restyle(
                 };
                 let cascade = Cascade::new(style_sheets, &element, &inline);
                 let inherited = InheritedStyle::compute(parent_inherited, &cascade);
-                let computed = node
-                    .style_computer
-                    .map(|computer| computer(&StyleInput::new(&cascade, &inherited)));
-                (inherited, computed)
+                let input = StyleInput::new(&cascade, &inherited);
+                let computed = node.style_computer.map(|computer| computer(&input));
+                let item =
+                    (!node.widget.is::<WidgetVec>()).then(|| Arc::new(ItemStyle::new(&input)));
+                let container = node
+                    .is_container
+                    .then(|| Arc::new(ContainerStyle::new(&input)));
+                Styles {
+                    inherited,
+                    computed,
+                    item,
+                    container,
+                }
             };
             let parent_id = node.parent().filter(|_| inline.is_empty());
             if let Some(parent_id) = parent_id {
@@ -268,6 +310,7 @@ fn restyle(
                         .map_or_else(Vec::new, |properties| properties.classes().to_vec()),
                     pseudoclasses: effective_pseudoclasses(own_pseudoclasses, is_enabled),
                     computer: node.style_computer.map(|computer| computer as usize),
+                    is_container: node.is_container,
                 };
                 shared.entry(key).or_insert_with(calculate).clone()
             } else {
@@ -281,14 +324,16 @@ fn restyle(
     if let Some(old) = old {
         // Keeping the previous value allows to see that nothing has changed
         // by comparing pointers.
-        if *old.inherited == *inherited {
-            inherited = Arc::clone(&old.inherited);
+        if *old.styles.inherited == *styles.inherited {
+            styles.inherited = Arc::clone(&old.styles.inherited);
         }
-        if let (Some(old), Some(new)) = (&old.computed, &computed) {
+        if let (Some(old), Some(new)) = (&old.styles.computed, &styles.computed) {
             if old.dyn_eq(&**new) {
-                computed = Some(Arc::clone(old));
+                styles.computed = Some(Arc::clone(old));
             }
         }
+        keep_equal(&old.styles.item, &mut styles.item);
+        keep_equal(&old.styles.container, &mut styles.container);
 
         // Rules can apply to descendants depending on the classes
         // and pseudo-classes of this widget.
@@ -306,7 +351,7 @@ fn restyle(
         // Otherwise the children only depend on what they get from this widget directly.
         descend = force_descendants
             || old.is_enabled != is_enabled
-            || !Arc::ptr_eq(&old.inherited, &inherited);
+            || !Arc::ptr_eq(&old.styles.inherited, &styles.inherited);
     }
 
     Some(RestyleOutput {
@@ -318,8 +363,7 @@ fn restyle(
             parent_inherited: parent_inherited.cloned(),
             parent_enabled,
             is_enabled,
-            inherited,
-            computed,
+            styles,
         },
         descend,
         force_descendants,
@@ -393,13 +437,19 @@ impl Tree {
                 let Some(node) = self.nodes.get_mut(&id) else {
                     continue;
                 };
-                let is_changed = node.style.as_ref().is_none_or(|old| {
-                    !Arc::ptr_eq(&old.inherited, &restyled.style.inherited)
-                        || !same_arc(old.computed.as_ref(), restyled.style.computed.as_ref())
-                });
+                let is_changed = node
+                    .style
+                    .as_ref()
+                    .is_none_or(|old| !old.styles.ptr_eq(&restyled.style.styles));
                 let style = node.style.insert(restyled.style);
                 if is_changed {
-                    let change = StyleChange::new(&style.inherited, style.computed.as_deref());
+                    let styles = &style.styles;
+                    let change = StyleChange::new(
+                        &styles.inherited,
+                        styles.computed.as_deref(),
+                        styles.item.as_deref(),
+                        styles.container.as_deref(),
+                    );
                     let event = Event::new(change, system);
                     if let Err(error) = node.widget.style_changed(event) {
                         warn!(%id, "`style_changed` handler failed: {error:#}");
@@ -420,7 +470,33 @@ impl Tree {
     ///
     /// Returns an error if the style of the widget has not been calculated yet.
     pub fn inherited_style(&self, id: WidgetId) -> anyhow::Result<&Arc<InheritedStyle>> {
-        Ok(&self.node_style(id)?.inherited)
+        Ok(&self.node_style(id)?.styles.inherited)
+    }
+
+    /// Returns the style of the widget as an item of the layout.
+    ///
+    /// Returns an error if the style of the widget has not been calculated yet
+    /// or if the widget is a `WidgetVec`, which is not an item itself.
+    pub fn item_style(&self, id: WidgetId) -> anyhow::Result<&ItemStyle> {
+        let style = self.node_style(id)?;
+        style
+            .styles
+            .item
+            .as_deref()
+            .with_context(|| format!("widget {id} is not an item of the layout"))
+    }
+
+    /// Returns the style of the widget as a container of other widgets.
+    ///
+    /// Returns an error if the style of the widget has not been calculated yet
+    /// or if the widget cannot contain other widgets.
+    pub fn container_style(&self, id: WidgetId) -> anyhow::Result<&ContainerStyle> {
+        let style = self.node_style(id)?;
+        style
+            .styles
+            .container
+            .as_deref()
+            .with_context(|| format!("widget {id} cannot contain other widgets"))
     }
 
     /// Returns `false` if the widget or any of its ancestors is explicitly disabled.
@@ -432,13 +508,14 @@ impl Tree {
     }
 
     /// Returns the style of the widget that is specific to its type,
-    /// e.g. `LayoutStyle` for a `Layout`.
+    /// e.g. `TextStyle` for a `Text`.
     ///
     /// Returns an error if the style of the widget has not been calculated yet
     /// or if the widget doesn't have a style of type `S`.
     pub fn style<S: ComputedStyle>(&self, id: WidgetId) -> anyhow::Result<&S> {
         let style = self.node_style(id)?;
         let computed = style
+            .styles
             .computed
             .as_ref()
             .with_context(|| format!("widget {id} only has the inherited style"))?;

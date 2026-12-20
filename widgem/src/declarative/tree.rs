@@ -62,6 +62,10 @@ pub struct Node {
     tag: &'static str,
     /// `Widget::style_computer` of the widget.
     style_computer: Option<StyleComputer>,
+    /// Whether the widget can contain other widgets, so it has a `ContainerStyle`:
+    /// it is not atomic (it contains the widget it renders) or it is an atomic widget
+    /// with children. Always `false` for a `WidgetVec`.
+    is_container: bool,
     /// Result of the last style calculation. `None` if the widget is new.
     style: Option<style::NodeStyle>,
 }
@@ -717,6 +721,8 @@ impl Tree {
         };
         let tag = widget.tag();
         let style_computer = widget.style_computer();
+        let is_container = !widget.is::<WidgetVec>()
+            && (!widget.flags().contains(WidgetFlags::atomic) || widget.children().is_some());
         if let Some(hook) = &mut self.hooks.on_lifecycle {
             hook(id, LifecycleAction::Added);
         }
@@ -734,6 +740,7 @@ impl Tree {
                 successors,
                 tag,
                 style_computer,
+                is_container,
                 style: None,
             },
         );

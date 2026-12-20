@@ -4,11 +4,11 @@ use {
         app::App,
         input::{Action, KeyCode, KeyboardInput, MouseButton, MouseInput},
         key::KeyPath,
-        style::{InheritedStyle, LayoutStyle, TextStyle, WindowStyle, values::Background},
+        style::{ContainerStyle, InheritedStyle, TextStyle, values::Background},
         test_widgets::{log_events, log_renders, test_app, test_app_builder},
         tree::WidgetId,
     },
-    crate::types::LpxSuffix,
+    crate::types::{LpxSuffix, PpxSuffix},
     tiny_skia::Color,
 };
 
@@ -307,13 +307,12 @@ fn inherited<'a>(app: &'a App, at: &str) -> &'a InheritedStyle {
     app.tree().inherited_style(id(app, at)).unwrap()
 }
 
-fn layout_style<'a>(app: &'a App, at: &str) -> &'a LayoutStyle {
-    app.tree().style_at(&path(at)).unwrap()
+fn container_style<'a>(app: &'a App, at: &str) -> &'a ContainerStyle {
+    app.tree().container_style(id(app, at)).unwrap()
 }
 
 fn window_background(app: &App) -> Option<Background> {
-    let style = app.tree().style_at::<WindowStyle>(&path("/@")).unwrap();
-    style.background.clone()
+    container_style(app, "/@").background.clone()
 }
 
 #[test]
@@ -338,24 +337,24 @@ fn styles_come_from_theme_added_css_and_handlers() {
     assert_eq!(inherited(&app, FORM).color, black);
     assert_eq!(inherited(&app, FORM).font_size, 13.0.lpx());
     assert_eq!(inherited(&app, STATUS).line_height(), 18.0.lpx());
-    let button = layout_style(&app, submit_layout);
-    assert_eq!(button.padding.top, 4.0.lpx());
-    assert_eq!(button.min_padding.top, 0.0.lpx());
-    assert_eq!(button.border.width, 1.0.lpx());
+    let button = container_style(&app, submit_layout);
+    assert_eq!(button.padding.top, 4.ppx());
+    assert_eq!(button.min_padding.top, 0.ppx());
+    assert_eq!(button.border.width, 1.ppx());
     assert_eq!(button.border.color, rgb(0xc4, 0xc4, 0xc4));
     assert!(matches!(
         button.background,
         Some(Background::LinearGradient(_))
     ));
-    let input = layout_style(&app, "/@.form@.name@");
-    assert_eq!(input.item.width, Some(130.0.lpx()));
-    assert_eq!(input.item.min_width, Some(26.0.lpx()));
+    let input = app.tree().item_style(id(&app, "/@.form@.name@")).unwrap();
+    assert_eq!(input.width, Some(130.ppx()));
+    assert_eq!(input.min_width, Some(26.ppx()));
     let selection = app.tree().style_at::<TextStyle>(&path(STATUS)).unwrap();
     assert_eq!(selection.selection_color, Some(white));
 
     // Stylesheet added to the application.
-    assert_eq!(layout_style(&app, "/@.form@").padding.left, 5.0.lpx());
-    assert_eq!(layout_style(&app, "/@.form@").gap.row, 7.0.lpx());
+    assert_eq!(container_style(&app, "/@.form@").padding.left, 5.ppx());
+    assert_eq!(container_style(&app, "/@.form@").gap.row, 7.ppx());
     assert_eq!(inherited(&app, STATUS).color, rgb(0, 0, 255));
     assert_eq!(inherited(&app, submit_text).color, rgb(0, 128, 0));
 
@@ -364,14 +363,14 @@ fn styles_come_from_theme_added_css_and_handlers() {
     app.mouse_input(&path(submit_layout), MouseInput::new(button, Action::Down))
         .unwrap();
     assert_eq!(
-        layout_style(&app, submit_layout).background,
+        container_style(&app, submit_layout).background,
         Some(Background::Color(rgb(0xdb, 0xdb, 0xdb)))
     );
     assert_eq!(inherited(&app, submit_text).color, rgb(255, 0, 0));
     app.mouse_input(&path(submit_layout), MouseInput::new(button, Action::Up))
         .unwrap();
     assert!(matches!(
-        layout_style(&app, submit_layout).background,
+        container_style(&app, submit_layout).background,
         Some(Background::LinearGradient(_))
     ));
     assert_eq!(inherited(&app, submit_text).color, rgb(0, 128, 0));
@@ -388,7 +387,7 @@ fn styles_come_from_theme_added_css_and_handlers() {
     assert_eq!(inherited(&app, FORM).color, white);
     // Rules that don't use the variables are not affected.
     assert_eq!(inherited(&app, STATUS).color, rgb(0, 0, 255));
-    assert_eq!(layout_style(&app, "/@.form@").padding.left, 5.0.lpx());
+    assert_eq!(container_style(&app, "/@.form@").padding.left, 5.ppx());
     // Widgets created later get the new styles too.
     assert!(exists(&app, RESET));
     assert_eq!(inherited(&app, RESET).color, white);

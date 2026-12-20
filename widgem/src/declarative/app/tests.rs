@@ -4,7 +4,7 @@ use {
         event::Event,
         input::{Action, KeyCode, MouseButton},
         render_context::RenderContext,
-        style::{ImageStyle, InheritedStyle, LayoutStyle, ResourceOrigin, TextStyle},
+        style::{ImageStyle, InheritedStyle, ResourceOrigin},
         test_widgets::{
             Broken, Clicker, IdLog, Label, LifecycleLog, Panel, Proxy, Tracked, log_events,
             log_renders, test_app, test_app_builder, test_font_path, test_pixmap,
@@ -328,9 +328,16 @@ fn input_on_widget_without_events_is_an_error() {
     );
 }
 
-fn text_width(app: &App) -> Option<f32> {
-    let style = app.tree().style_at::<TextStyle>(&"/".parse().unwrap());
-    style.unwrap().item.width.map(|width| width.to_f32())
+fn text_width(app: &App) -> Option<i32> {
+    let tree = app.tree();
+    let style = tree.item_style(tree.root()).unwrap();
+    style.width.map(|width| width.to_i32())
+}
+
+fn border_width(app: &App, at: &str) -> i32 {
+    let tree = app.tree();
+    let id = tree.find(&at.parse().unwrap()).unwrap();
+    tree.container_style(id).unwrap().border.width.to_i32()
 }
 
 #[test]
@@ -338,8 +345,7 @@ fn new_uses_built_in_theme() {
     let app = test_app(Button::new("ok")).unwrap();
     let rules = app.system().style_sheets().rules().len();
     assert!(rules > 10);
-    let layout = app.tree().style_at::<LayoutStyle>(&"/@".parse().unwrap());
-    assert_eq!(layout.unwrap().border.width.to_f32(), 1.0);
+    assert_eq!(border_width(&app, "/@"), 1);
 
     let default = test_app_builder(Button::new("ok")).build().unwrap();
     assert_eq!(default.system().style_sheets().rules().len(), rules);
@@ -357,8 +363,7 @@ fn builder_without_theme() {
         **tree.inherited_style(tree.root()).unwrap(),
         InheritedStyle::default()
     );
-    let layout = tree.style_at::<LayoutStyle>(&"/@".parse().unwrap());
-    assert_eq!(layout.unwrap().border.width.to_f32(), 0.0);
+    assert_eq!(border_width(&app, "/@"), 0);
 }
 
 #[test]
@@ -372,14 +377,14 @@ fn builder_style_sheets_take_priority_in_order_of_addition() {
         }
         builder.build().unwrap()
     };
-    assert_eq!(text_width(&build(&[])), Some(1.0));
-    assert_eq!(text_width(&build(&["Text { width: 2px }"])), Some(2.0));
+    assert_eq!(text_width(&build(&[])), Some(1));
+    assert_eq!(text_width(&build(&["Text { width: 2px }"])), Some(2));
     assert_eq!(
         text_width(&build(&["Text { width: 2px }", "Text { width: 3px }"])),
-        Some(3.0)
+        Some(3)
     );
     // The theme applies where the added stylesheets say nothing.
-    assert_eq!(text_width(&build(&["Image { width: 2px }"])), Some(1.0));
+    assert_eq!(text_width(&build(&["Image { width: 2px }"])), Some(1));
 }
 
 #[test]
@@ -390,9 +395,9 @@ fn css_added_later_takes_priority_over_builder_style_sheets() {
         .build()
         .unwrap();
     app.system_mut().add_css("Text { width: 4px }").unwrap();
-    assert_eq!(text_width(&app), Some(2.0));
+    assert_eq!(text_width(&app), Some(2));
     app.process_events().unwrap();
-    assert_eq!(text_width(&app), Some(4.0));
+    assert_eq!(text_width(&app), Some(4));
 }
 
 #[test]

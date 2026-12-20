@@ -1,20 +1,26 @@
 //! Final, typed styles of widgets.
 //!
 //! Every widget has an [`InheritedStyle`]: the properties that propagate to descendants.
-//! Atomic widgets also have a style of a type that is specific to the type of the widget
-//! (e.g. [`LayoutStyle`]), created by the [`StyleComputer`] of the widget.
+//! Every widget that takes part in the layout has an [`ItemStyle`], and every widget
+//! that can contain other widgets has a [`ContainerStyle`]. Some widgets also have
+//! a style of a type that is specific to the type of the widget (e.g. [`TextStyle`]),
+//! created by the [`StyleComputer`] of the widget.
 //!
-//! All lengths are in logical pixels, with `em` already resolved. They are not scaled by
-//! [zoom](InheritedStyle::zoom).
+//! Lengths of [`ItemStyle`] and [`ContainerStyle`] are in physical pixels: `em` is resolved,
+//! and the result is scaled by [zoom](InheritedStyle::zoom). The font size and
+//! the line height of [`InheritedStyle`] are in logical pixels and are not scaled.
 
 use {
     super::{
         cascade::Cascade,
         declaration::{Property, Value},
         resource::StyleUrl,
-        values::{Alignment, Background, BorderStyle, Length, LineHeight, Position, SizePolicy},
+        values::{
+            Alignment, Background, BorderStyle, GridAutoFlow, Length, LineHeight, Position,
+            SizePolicy,
+        },
     },
-    crate::types::{LogicalPixels, LpxSuffix},
+    crate::types::{LogicalPixels, LpxSuffix, PhysicalPixels, PpxSuffix},
     std::{any::Any, fmt::Debug, sync::Arc},
     tiny_skia::Color,
 };
@@ -169,13 +175,30 @@ impl<'a> StyleInput<'a> {
         self.resolve_length(self.min_value(property))
     }
 
+    /// Converts a length to physical pixels using the zoom of the widget.
+    pub fn to_physical(&self, length: LogicalPixels) -> PhysicalPixels {
+        length.to_physical(self.inherited.zoom)
+    }
+
+    /// Returns the value of a length property in physical pixels.
+    pub fn physical_length(&self, property: Property) -> Option<PhysicalPixels> {
+        self.length(property).map(|length| self.to_physical(length))
+    }
+
+    /// Returns the value of a length property that is used for calculating
+    /// the minimal size of the widget, in physical pixels.
+    pub fn min_physical_length(&self, property: Property) -> Option<PhysicalPixels> {
+        self.min_length(property)
+            .map(|length| self.to_physical(length))
+    }
+
     /// Returns the normal value of a length property or the one for calculating
-    /// the minimal size. Zero if not set.
-    fn length_for(&self, property: Property, min: bool) -> LogicalPixels {
+    /// the minimal size, in physical pixels. Zero if not set.
+    fn physical_length_for(&self, property: Property, min: bool) -> PhysicalPixels {
         let value = if min {
-            self.min_length(property)
+            self.min_physical_length(property)
         } else {
-            self.length(property)
+            self.physical_length(property)
         };
         value.unwrap_or_default()
     }
@@ -201,6 +224,14 @@ impl<'a> StyleInput<'a> {
             *value
         } else {
             Alignment::Start
+        }
+    }
+
+    fn grid_auto_flow(&self) -> GridAutoFlow {
+        if let Some(Value::GridAutoFlow(value)) = self.value(Property::GridAutoFlow) {
+            *value
+        } else {
+            GridAutoFlow::default()
         }
     }
 
@@ -243,16 +274,22 @@ impl dyn ComputedStyle {
 pub struct StyleChange<'a> {
     inherited: &'a InheritedStyle,
     computed: Option<&'a dyn ComputedStyle>,
+    item: Option<&'a ItemStyle>,
+    container: Option<&'a ContainerStyle>,
 }
 
 impl<'a> StyleChange<'a> {
     pub(crate) fn new(
         inherited: &'a InheritedStyle,
         computed: Option<&'a dyn ComputedStyle>,
+        item: Option<&'a ItemStyle>,
+        container: Option<&'a ContainerStyle>,
     ) -> Self {
         Self {
             inherited,
             computed,
+            item,
+            container,
         }
     }
 
@@ -270,6 +307,17 @@ impl<'a> StyleChange<'a> {
     pub fn style<S: ComputedStyle>(&self) -> Option<&'a S> {
         self.computed?.downcast_ref()
     }
+
+    /// Style of the widget as an item of the layout. `None` for a `WidgetVec`.
+    pub fn item(&self) -> Option<&'a ItemStyle> {
+        self.item
+    }
+
+    /// Style of the widget as a container. `None` if the widget cannot contain
+    /// other widgets.
+    pub fn container(&self) -> Option<&'a ContainerStyle> {
+        self.container
+    }
 }
 
 /// A function that calculates the style of a widget. See `Widget::style_computer`.
@@ -285,45 +333,48 @@ pub struct GridPlacement {
 }
 
 /// Style properties of a widget as an item of the layout of its parent.
+///
+/// Every widget has it, except `WidgetVec`. Lengths are in physical pixels.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct ItemStyle {
     /// Fixed width. `None` if the width is chosen by the layout.
-    pub width: Option<LogicalPixels>,
+    pub width: Option<PhysicalPixels>,
     /// Fixed height. `None` if the height is chosen by the layout.
-    pub height: Option<LogicalPixels>,
+    pub height: Option<PhysicalPixels>,
     /// Value of `width` for calculating the minimal size.
-    pub min_width: Option<LogicalPixels>,
+    pub min_width: Option<PhysicalPixels>,
     /// Value of `height` for calculating the minimal size.
-    pub min_height: Option<LogicalPixels>,
+    pub min_height: Option<PhysicalPixels>,
     pub grid: GridPlacement,
     /// `None` if the policy is chosen by the widget.
     pub size_policy_x: Option<SizePolicy>,
     /// `None` if the policy is chosen by the widget.
     pub size_policy_y: Option<SizePolicy>,
-    /// Horizontal position in the parent (`left` with `position: absolute`).
-    pub offset_x: LogicalPixels,
-    /// Vertical position in the parent (`top` with `position: absolute`).
-    pub offset_y: LogicalPixels,
+    pub position: Position,
+    /// Horizontal position in the parent (`left`). Zero unless `position`
+    /// is `Position::Absolute`.
+    pub left: PhysicalPixels,
+    /// Vertical position in the parent (`top`). Zero unless `position`
+    /// is `Position::Absolute`.
+    pub top: PhysicalPixels,
 }
 
 impl ItemStyle {
     pub fn new(input: &StyleInput<'_>) -> Self {
-        let is_absolute = matches!(
-            input.value(Property::Position),
-            Some(Value::Position(Position::Absolute))
-        );
-        let offset = |property| {
-            if is_absolute {
-                input.length(property).unwrap_or_default()
-            } else {
-                LogicalPixels::default()
-            }
+        let position = if let Some(Value::Position(position)) = input.value(Property::Position) {
+            *position
+        } else {
+            Position::default()
+        };
+        let offset = |property| match position {
+            Position::Static => PhysicalPixels::ZERO,
+            Position::Absolute => input.physical_length(property).unwrap_or_default(),
         };
         Self {
-            width: input.length(Property::Width),
-            height: input.length(Property::Height),
-            min_width: input.min_length(Property::Width),
-            min_height: input.min_length(Property::Height),
+            width: input.physical_length(Property::Width),
+            height: input.physical_length(Property::Height),
+            min_width: input.min_physical_length(Property::Width),
+            min_height: input.min_physical_length(Property::Height),
             grid: GridPlacement {
                 row_start: input.integer(Property::GridRowStart),
                 row_end: input.integer(Property::GridRowEnd),
@@ -332,52 +383,58 @@ impl ItemStyle {
             },
             size_policy_x: input.size_policy(Property::SizePolicyX),
             size_policy_y: input.size_policy(Property::SizePolicyY),
-            offset_x: offset(Property::Left),
-            offset_y: offset(Property::Top),
+            position,
+            left: offset(Property::Left),
+            top: offset(Property::Top),
         }
     }
 }
 
-/// Space between the border of a widget and its content.
+/// Space between the border of a widget and its content, in physical pixels.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Padding {
-    pub top: LogicalPixels,
-    pub right: LogicalPixels,
-    pub bottom: LogicalPixels,
-    pub left: LogicalPixels,
+    pub top: PhysicalPixels,
+    pub right: PhysicalPixels,
+    pub bottom: PhysicalPixels,
+    pub left: PhysicalPixels,
 }
 
-/// Space between the children of a widget.
+/// Space between the children of a widget, in physical pixels.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Gap {
     /// Space between rows.
-    pub row: LogicalPixels,
+    pub row: PhysicalPixels,
     /// Space between columns.
-    pub column: LogicalPixels,
+    pub column: PhysicalPixels,
 }
 
 /// Border of a widget. All sides are the same.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Border {
-    /// Zero if there is no border.
-    pub width: LogicalPixels,
+    /// Width in physical pixels. Zero if there is no border.
+    pub width: PhysicalPixels,
     pub color: Color,
-    /// Radius of the corners.
-    pub radius: LogicalPixels,
+    /// Radius of the corners in physical pixels.
+    pub radius: PhysicalPixels,
 }
 
-/// Style of a `Layout`.
+/// Style properties of a widget as a box that contains other widgets.
+///
+/// Every widget that can contain other widgets has it: a widget that is not atomic
+/// (it contains the widget it renders) and an atomic widget with children
+/// (e.g. `Layout` and `Window`), except `WidgetVec`. Lengths are in physical pixels.
 #[derive(Debug, Clone, PartialEq)]
-pub struct LayoutStyle {
-    pub item: ItemStyle,
+pub struct ContainerStyle {
     pub background: Option<Background>,
+    pub border: Border,
     pub padding: Padding,
     /// Padding for calculating the minimal size.
     pub min_padding: Padding,
-    pub border: Border,
     pub gap: Gap,
     /// Gap for calculating the minimal size.
     pub min_gap: Gap,
+    /// How children without an explicit position are placed in the grid.
+    pub flow: GridAutoFlow,
     /// Horizontal alignment of the content.
     pub text_align: Alignment,
     /// Vertical alignment of the content.
@@ -388,28 +445,35 @@ pub struct LayoutStyle {
     pub layout_ignores_border: bool,
 }
 
-impl LayoutStyle {
+impl ContainerStyle {
     pub fn new(input: &StyleInput<'_>) -> Self {
         let padding = |min: bool| Padding {
-            top: input.length_for(Property::PaddingTop, min),
-            right: input.length_for(Property::PaddingRight, min),
-            bottom: input.length_for(Property::PaddingBottom, min),
-            left: input.length_for(Property::PaddingLeft, min),
+            top: input.physical_length_for(Property::PaddingTop, min),
+            right: input.physical_length_for(Property::PaddingRight, min),
+            bottom: input.physical_length_for(Property::PaddingBottom, min),
+            left: input.physical_length_for(Property::PaddingLeft, min),
         };
         let gap = |min: bool| Gap {
-            row: input.length_for(Property::RowGap, min),
-            column: input.length_for(Property::ColumnGap, min),
+            row: input.physical_length_for(Property::RowGap, min),
+            column: input.physical_length_for(Property::ColumnGap, min),
         };
         let has_border = matches!(
             input.value(Property::BorderStyle),
             Some(Value::BorderStyle(BorderStyle::Solid))
         );
         let border_width = if has_border {
-            input
+            let width = input
                 .length(Property::BorderWidth)
-                .unwrap_or(DEFAULT_BORDER_WIDTH.lpx())
+                .unwrap_or(DEFAULT_BORDER_WIDTH.lpx());
+            let physical_width = input.to_physical(width);
+            if width > LogicalPixels::default() {
+                // A border must not disappear when it is zoomed out.
+                physical_width.max(1.ppx())
+            } else {
+                physical_width
+            }
         } else {
-            LogicalPixels::default()
+            PhysicalPixels::ZERO
         };
         let border_color = if let Some(Value::Color(color)) = input.value(Property::BorderColor) {
             *color
@@ -417,27 +481,24 @@ impl LayoutStyle {
             input.inherited().color
         };
         Self {
-            item: ItemStyle::new(input),
             background: input.background(),
-            padding: padding(false),
-            min_padding: padding(true),
             border: Border {
                 width: border_width,
                 color: border_color,
-                radius: input.length(Property::BorderRadius).unwrap_or_default(),
+                radius: input
+                    .physical_length(Property::BorderRadius)
+                    .unwrap_or_default(),
             },
+            padding: padding(false),
+            min_padding: padding(true),
             gap: gap(false),
             min_gap: gap(true),
+            flow: input.grid_auto_flow(),
             text_align: input.alignment(Property::TextAlign),
             vertical_align: input.alignment(Property::VerticalAlign),
             border_collapse: input.bool(Property::BorderCollapse),
             layout_ignores_border: input.bool(Property::LayoutIgnoresBorder),
         }
-    }
-
-    /// The `StyleComputer` of `Layout`.
-    pub fn compute(input: &StyleInput<'_>) -> Arc<dyn ComputedStyle> {
-        Arc::new(Self::new(input))
     }
 }
 
@@ -446,7 +507,6 @@ impl LayoutStyle {
 /// The font and the color of the text are in the `InheritedStyle` of the widget.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TextStyle {
-    pub item: ItemStyle,
     /// Text color of the selected text. `None` if not specified.
     pub selection_color: Option<Color>,
     /// Background color of the selected text. `None` if not specified.
@@ -456,7 +516,6 @@ pub struct TextStyle {
 impl TextStyle {
     pub fn new(input: &StyleInput<'_>) -> Self {
         Self {
-            item: ItemStyle::new(input),
             selection_color: input.inherited().selection_color,
             selection_background: input.inherited().selection_background,
         }
@@ -471,7 +530,6 @@ impl TextStyle {
 /// Style of an `Image`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ImageStyle {
-    pub item: ItemStyle,
     /// The image that is displayed instead of the image specified by the widget
     /// (`content: url(..)`).
     pub content: Option<StyleUrl>,
@@ -484,32 +542,10 @@ impl ImageStyle {
         } else {
             None
         };
-        Self {
-            item: ItemStyle::new(input),
-            content,
-        }
+        Self { content }
     }
 
     /// The `StyleComputer` of `Image`.
-    pub fn compute(input: &StyleInput<'_>) -> Arc<dyn ComputedStyle> {
-        Arc::new(Self::new(input))
-    }
-}
-
-/// Style of a `Window`.
-#[derive(Debug, Clone, PartialEq)]
-pub struct WindowStyle {
-    pub background: Option<Background>,
-}
-
-impl WindowStyle {
-    pub fn new(input: &StyleInput<'_>) -> Self {
-        Self {
-            background: input.background(),
-        }
-    }
-
-    /// The `StyleComputer` of `Window`.
     pub fn compute(input: &StyleInput<'_>) -> Arc<dyn ComputedStyle> {
         Arc::new(Self::new(input))
     }

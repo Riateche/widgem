@@ -8,8 +8,8 @@ use {
         my_app::MyApp,
         render_context::RenderContext,
         style::{
-            ImageStyle, LayoutStyle, StyleComputer, TextStyle, Theme, WidgetWithBackground,
-            WidgetWithItemStyle, WidgetWithLayoutStyle, WidgetWithStyle, WindowStyle,
+            ImageStyle, StyleComputer, TextStyle, Theme, WidgetWithBackground, WidgetWithItemStyle,
+            WidgetWithLayoutStyle, WidgetWithStyle,
             sheet::StyleSheet,
             values::{Background, BorderStyle, EmSuffix},
         },
@@ -23,7 +23,7 @@ use {
         },
         widgets::{Button, Image, Layout, Text, WidgetVec, Window},
     },
-    crate::types::LpxSuffix,
+    crate::types::{LpxSuffix, PpxSuffix},
     std::ptr,
     tiny_skia::Color,
     tracing_test::traced_test,
@@ -112,8 +112,12 @@ fn color(app: &App, at: &str) -> Color {
     inherited(app, at).color
 }
 
-fn layout_style<'a>(app: &'a App, at: &str) -> &'a LayoutStyle {
-    app.tree().style_at(&path(at)).unwrap()
+fn item_style<'a>(app: &'a App, at: &str) -> &'a ItemStyle {
+    app.tree().item_style(id(app, at)).unwrap()
+}
+
+fn container_style<'a>(app: &'a App, at: &str) -> &'a ContainerStyle {
+    app.tree().container_style(id(app, at)).unwrap()
 }
 
 fn text_style<'a>(app: &'a App, at: &str) -> &'a TextStyle {
@@ -121,17 +125,8 @@ fn text_style<'a>(app: &'a App, at: &str) -> &'a TextStyle {
 }
 
 /// Width in pixels specified for the widget at the path.
-fn width(app: &App, at: &str) -> Option<f32> {
-    let tree = app.tree();
-    let at = path(at);
-    let item = if let Ok(style) = tree.style_at::<LayoutStyle>(&at) {
-        &style.item
-    } else if let Ok(style) = tree.style_at::<TextStyle>(&at) {
-        &style.item
-    } else {
-        &tree.style_at::<ImageStyle>(&at).unwrap().item
-    };
-    item.width.map(|width| width.to_f32())
+fn width(app: &App, at: &str) -> Option<i32> {
+    item_style(app, at).width.map(|width| width.to_i32())
 }
 
 fn is_enabled(app: &App, at: &str) -> bool {
@@ -162,11 +157,11 @@ fn app_calculates_styles_of_all_widgets() {
         assert_eq!(**inherited(&app, path), InheritedStyle::default(), "{path}");
         assert!(is_enabled(&app, path), "{path}");
     }
-    assert_eq!(
-        app.tree().style_at::<WindowStyle>(&path(WINDOW)).unwrap(),
-        &WindowStyle { background: None }
-    );
-    assert_eq!(layout_style(&app, FORM_LAYOUT).padding.left, 0.0.lpx());
+    for path in &paths {
+        assert_eq!(item_style(&app, path), &ItemStyle::default(), "{path}");
+    }
+    assert_eq!(container_style(&app, WINDOW).background, None);
+    assert_eq!(container_style(&app, FORM_LAYOUT).padding.left, 0.ppx());
     assert_eq!(text_style(&app, STATUS).selection_color, None);
 }
 
@@ -189,11 +184,21 @@ fn style_is_not_available_before_calculation() {
             tree.style::<TextStyle>(id).unwrap_err().to_string(),
             format!("style of widget {id} is not calculated yet")
         );
+        assert_eq!(
+            tree.item_style(id).unwrap_err().to_string(),
+            format!("style of widget {id} is not calculated yet")
+        );
+        assert_eq!(
+            tree.container_style(id).unwrap_err().to_string(),
+            format!("style of widget {id} is not calculated yet")
+        );
     }
 
     tree.update_styles();
     assert!(tree.inherited_style(root).is_ok());
     assert!(tree.style::<TextStyle>(text).is_ok());
+    assert!(tree.item_style(text).is_ok());
+    assert!(tree.container_style(root).is_ok());
 }
 
 #[test]
@@ -207,8 +212,12 @@ fn typed_style_errors() {
         format!("widget {root} only has the inherited style")
     );
     assert_eq!(
-        tree.style::<LayoutStyle>(text).unwrap_err().to_string(),
-        format!("style of widget {text} is not widgem::declarative::style::computed::LayoutStyle")
+        tree.style::<ImageStyle>(text).unwrap_err().to_string(),
+        format!("style of widget {text} is not widgem::declarative::style::computed::ImageStyle")
+    );
+    assert_eq!(
+        tree.container_style(text).unwrap_err().to_string(),
+        format!("widget {text} cannot contain other widgets")
     );
     assert_eq!(
         tree.style_at::<TextStyle>(&path("/@.none"))
@@ -225,34 +234,60 @@ fn typed_style_errors() {
 }
 
 #[test]
-fn each_atomic_widget_has_style_of_its_type() {
+fn widgets_have_styles_according_to_their_roles() {
     let content = layout(vec![
         ("image", Image::new(test_pixmap()).arc()),
         ("text", Text::new("a").arc()),
         ("window", Window::new("b").arc()),
-        ("vec", widget_vec(vec![]).arc()),
-        ("button", Button::new("c").arc()),
+        ("vec", widget_vec(vec![("c", Text::new("c").arc())]).arc()),
+        ("button", Button::new("d").arc()),
     ]);
     let app = app(content, "* { width: 5px; background: #ff0000 }");
     let tree = app.tree();
-    assert_eq!(layout_style(&app, "/@").item.width, Some(5.0.lpx()));
+
+    // Every widget is an item of the layout, except `WidgetVec`.
+    let items = [
+        "/",
+        "/@",
+        "/@.image",
+        "/@.text",
+        "/@.window",
+        "/@.vec.c",
+        "/@.button",
+        "/@.button@",
+        "/@.button@.text",
+    ];
+    for at in items {
+        assert_eq!(width(&app, at), Some(5), "{at}");
+    }
+    let vec = id(&app, "/@.vec");
     assert_eq!(
-        tree.style_at::<ImageStyle>(&path("/@.image"))
-            .unwrap()
-            .item
-            .width,
-        Some(5.0.lpx())
+        tree.item_style(vec).unwrap_err().to_string(),
+        format!("widget {vec} is not an item of the layout")
     );
-    assert_eq!(text_style(&app, "/@.text").item.width, Some(5.0.lpx()));
-    assert_eq!(
-        tree.style_at::<WindowStyle>(&path("/@.window"))
-            .unwrap()
-            .background,
-        Some(Background::Color(red()))
-    );
-    // These widgets only have the inherited style.
-    for at in ["/", "/@.vec", "/@.button"] {
-        assert!(tree.style_at::<LayoutStyle>(&path(at)).is_err(), "{at}");
+
+    // Non-atomic widgets and atomic widgets with children are containers.
+    for at in ["/", "/@", "/@.window", "/@.button", "/@.button@"] {
+        assert_eq!(
+            container_style(&app, at).background,
+            Some(Background::Color(red())),
+            "{at}"
+        );
+    }
+    for at in ["/@.image", "/@.text", "/@.vec", "/@.button@.text"] {
+        let id = id(&app, at);
+        assert_eq!(
+            tree.container_style(id).unwrap_err().to_string(),
+            format!("widget {id} cannot contain other widgets"),
+            "{at}"
+        );
+    }
+
+    // Some widgets have a style of their own type.
+    assert!(tree.style_at::<ImageStyle>(&path("/@.image")).is_ok());
+    assert!(tree.style_at::<TextStyle>(&path("/@.text")).is_ok());
+    for at in ["/", "/@", "/@.window", "/@.vec", "/@.button"] {
+        assert!(tree.style_at::<TextStyle>(&path(at)).is_err(), "{at}");
         assert!(tree.inherited_style(id(&app, at)).is_ok(), "{at}");
     }
 }
@@ -264,25 +299,25 @@ fn stylesheet_applies_after_update() {
     app.system_mut().add_style_sheet(sheet);
     assert_eq!(width(&app, "/@"), None);
     app.update_styles();
-    assert_eq!(width(&app, "/@"), Some(5.0));
+    assert_eq!(width(&app, "/@"), Some(5));
 }
 
 #[test]
 fn later_stylesheet_takes_priority() {
     let mut app = app(Text::new("a"), "Text { width: 5px; height: 1px }");
     add_css(&mut app, "Text { width: 6px }");
-    assert_eq!(width(&app, "/@"), Some(6.0));
-    assert_eq!(text_style(&app, "/@").item.height, Some(1.0.lpx()));
+    assert_eq!(width(&app, "/@"), Some(6));
+    assert_eq!(item_style(&app, "/@").height, Some(1.ppx()));
     add_css(&mut app, "* { width: 7px }");
-    assert_eq!(width(&app, "/@"), Some(6.0));
+    assert_eq!(width(&app, "/@"), Some(6));
 }
 
 #[test]
 fn variables_from_later_stylesheet_apply_to_earlier_one() {
     let mut app = app(Text::new("a"), "Text { width: var(--size, 1px) }");
-    assert_eq!(width(&app, "/@"), Some(1.0));
+    assert_eq!(width(&app, "/@"), Some(1));
     add_css(&mut app, ":root { --size: 8px }");
-    assert_eq!(width(&app, "/@"), Some(8.0));
+    assert_eq!(width(&app, "/@"), Some(8));
 }
 
 // Selectors.
@@ -299,21 +334,18 @@ fn selectors_see_non_atomic_widgets() {
         MyForm > Text { height: 6px }",
     );
     assert_eq!(
-        app.tree()
-            .style_at::<WindowStyle>(&path(WINDOW))
-            .unwrap()
-            .background,
+        container_style(&app, WINDOW).background,
         Some(Background::Color(red()))
     );
     // `MyForm` is between the window and the layout.
     assert_eq!(width(&app, FORM_LAYOUT), None);
-    assert_eq!(layout_style(&app, FORM_LAYOUT).item.height, Some(2.0.lpx()));
-    assert_eq!(width(&app, STATUS), Some(3.0));
-    assert_eq!(width(&app, SUBMIT_TEXT), Some(3.0));
-    assert_eq!(width(&app, SUBMIT_LAYOUT), Some(4.0));
-    assert_eq!(width(&app, NAME_LAYOUT), Some(5.0));
+    assert_eq!(item_style(&app, FORM_LAYOUT).height, Some(2.ppx()));
+    assert_eq!(width(&app, STATUS), Some(3));
+    assert_eq!(width(&app, SUBMIT_TEXT), Some(3));
+    assert_eq!(width(&app, SUBMIT_LAYOUT), Some(4));
+    assert_eq!(width(&app, NAME_LAYOUT), Some(5));
     // The layout rendered by the form is between the form and the text.
-    assert_eq!(text_style(&app, STATUS).item.height, None);
+    assert_eq!(item_style(&app, STATUS).height, None);
 }
 
 #[test]
@@ -354,11 +386,11 @@ fn classes_are_used_in_selectors() {
         Text.panel { width: 5px }",
     );
     assert_eq!(width(&app, "/@"), None);
-    assert_eq!(width(&app, "/@.a"), Some(1.0));
-    assert_eq!(width(&app, "/@.b"), Some(2.0));
+    assert_eq!(width(&app, "/@.a"), Some(1));
+    assert_eq!(width(&app, "/@.b"), Some(2));
     assert_eq!(width(&app, "/@.c"), None);
-    assert_eq!(width(&app, "/@.d"), Some(4.0));
-    assert_eq!(width(&app, "/@.d.e"), Some(3.0));
+    assert_eq!(width(&app, "/@.d"), Some(4));
+    assert_eq!(width(&app, "/@.d.e"), Some(3));
 }
 
 #[test]
@@ -371,7 +403,7 @@ fn class_of_non_atomic_widget() {
         content,
         "Button.primary > Layout { width: 1px } .primary { color: #ff0000 }",
     );
-    assert_eq!(width(&app, "/@.a@"), Some(1.0));
+    assert_eq!(width(&app, "/@.a@"), Some(1));
     assert_eq!(width(&app, "/@.b@"), None);
     assert_eq!(color(&app, "/@.a@.text"), red());
     assert_eq!(color(&app, "/@.b@.text"), Color::BLACK);
@@ -403,12 +435,12 @@ fn inline_style() {
         ":root { --size: 7px } Text { width: 5px; height: 6px } \
          Layout > Text { width: 9px !important }",
     );
-    assert_eq!(width(&app, "/@.a"), Some(9.0));
-    assert_eq!(text_style(&app, "/@.a").item.height, Some(6.0.lpx()));
+    assert_eq!(width(&app, "/@.a"), Some(9));
+    assert_eq!(item_style(&app, "/@.a").height, Some(6.ppx()));
     assert_eq!(color(&app, "/@.a"), red());
-    assert_eq!(width(&app, "/@.b"), Some(9.0));
-    assert_eq!(width(&app, "/@.c"), Some(1.0));
-    assert_eq!(width(&app, "/@.d"), Some(9.0));
+    assert_eq!(width(&app, "/@.b"), Some(9));
+    assert_eq!(width(&app, "/@.c"), Some(1));
+    assert_eq!(width(&app, "/@.d"), Some(9));
     assert!(logs_contain("ignored CSS property `float`"));
     // The inline style of a non-atomic widget sets inherited properties.
     assert_eq!(color(&app, "/@.e@.text"), green());
@@ -428,12 +460,12 @@ fn inline_style_wins_over_stylesheet() {
         Layout > Text { width: 9px } \
         Layout { padding: 8px; gap: 4px }",
     );
-    assert_eq!(width(&app, "/@.a"), Some(1.0));
-    assert_eq!(width(&app, "/@.b"), Some(7.0));
-    let style = layout_style(&app, "/@");
-    assert_eq!(style.padding.top, 2.0.lpx());
-    assert_eq!(style.padding.left, 3.0.lpx());
-    assert_eq!(style.gap.row, 4.0.lpx());
+    assert_eq!(width(&app, "/@.a"), Some(1));
+    assert_eq!(width(&app, "/@.b"), Some(7));
+    let style = container_style(&app, "/@");
+    assert_eq!(style.padding.top, 2.ppx());
+    assert_eq!(style.padding.left, 3.ppx());
+    assert_eq!(style.gap.row, 4.ppx());
 }
 
 // Inheritance.
@@ -484,7 +516,7 @@ fn em_uses_inherited_font_size() {
         "Window { font-size: 10px } \
         Button > Layout { padding: 2em }",
     );
-    assert_eq!(layout_style(&app, SUBMIT_LAYOUT).padding.top, 20.0.lpx());
+    assert_eq!(container_style(&app, SUBMIT_LAYOUT).padding.top, 20.ppx());
 }
 
 #[test]
@@ -523,13 +555,13 @@ fn active_button() {
         Button:active > Layout { width: 2px; background: #ff0000 } \
         Button:active { color: #00ff00 }",
     );
-    assert_eq!(width(&app, SUBMIT_LAYOUT), Some(1.0));
-    assert_eq!(layout_style(&app, SUBMIT_LAYOUT).background, None);
+    assert_eq!(width(&app, SUBMIT_LAYOUT), Some(1));
+    assert_eq!(container_style(&app, SUBMIT_LAYOUT).background, None);
 
     mouse(&mut app, SUBMIT_LAYOUT, Action::Down);
-    assert_eq!(width(&app, SUBMIT_LAYOUT), Some(2.0));
+    assert_eq!(width(&app, SUBMIT_LAYOUT), Some(2));
     assert_eq!(
-        layout_style(&app, SUBMIT_LAYOUT).background,
+        container_style(&app, SUBMIT_LAYOUT).background,
         Some(Background::Color(red()))
     );
     assert_eq!(color(&app, SUBMIT_TEXT), green());
@@ -538,8 +570,8 @@ fn active_button() {
     assert_eq!(width(&app, NAME_LAYOUT), None);
 
     mouse(&mut app, SUBMIT_LAYOUT, Action::Up);
-    assert_eq!(width(&app, SUBMIT_LAYOUT), Some(1.0));
-    assert_eq!(layout_style(&app, SUBMIT_LAYOUT).background, None);
+    assert_eq!(width(&app, SUBMIT_LAYOUT), Some(1));
+    assert_eq!(container_style(&app, SUBMIT_LAYOUT).background, None);
     assert_eq!(color(&app, SUBMIT_TEXT), Color::BLACK);
 }
 
@@ -583,14 +615,14 @@ fn explicitly_disabled_widget_disables_descendants() {
         assert!(!is_enabled(&app, at), "{at}");
         assert_eq!(color(&app, at), red(), "{at}");
     }
-    assert_eq!(width(&app, "/@.a@"), Some(3.0));
-    assert_eq!(width(&app, "/@.a@.text"), Some(2.0));
-    assert_eq!(width(&app, "/@.b@"), Some(4.0));
-    assert_eq!(width(&app, "/@.b@.text"), Some(1.0));
+    assert_eq!(width(&app, "/@.a@"), Some(3));
+    assert_eq!(width(&app, "/@.a@.text"), Some(2));
+    assert_eq!(width(&app, "/@.b@"), Some(4));
+    assert_eq!(width(&app, "/@.b@.text"), Some(1));
     // A widget inside a disabled widget cannot be enabled.
-    assert_eq!(width(&app, "/@.c.d"), Some(2.0));
-    assert_eq!(width(&app, "/@.c.e"), Some(2.0));
-    assert_eq!(width(&app, "/@.f"), Some(2.0));
+    assert_eq!(width(&app, "/@.c.d"), Some(2));
+    assert_eq!(width(&app, "/@.c.e"), Some(2));
+    assert_eq!(width(&app, "/@.f"), Some(2));
 }
 
 #[test]
@@ -601,7 +633,7 @@ fn enabled_state_follows_the_rendered_widget() {
     );
     let text = id(&app, "/@.a");
     assert!(!is_enabled(&app, "/@.a"));
-    assert_eq!(width(&app, "/@.a"), Some(2.0));
+    assert_eq!(width(&app, "/@.a"), Some(2));
 
     let (tree, system) = app.tree_and_system_mut();
     let root = tree.root();
@@ -668,9 +700,9 @@ fn widget_can_only_report_active() {
         Liar:disabled { width: 4px } \
         Liar:enabled { height: 5px }",
     );
-    let style = text_style(&app, "/@");
-    assert_eq!(style.item.width, Some(1.0.lpx()));
-    assert_eq!(style.item.height, Some(5.0.lpx()));
+    let style = item_style(&app, "/@");
+    assert_eq!(style.width, Some(1.ppx()));
+    assert_eq!(style.height, Some(5.ppx()));
     assert!(is_enabled(&app, "/@"));
 }
 
@@ -696,9 +728,9 @@ fn widget_vec_is_transparent_for_selectors() {
         WidgetVec { color: #ff0000 } \
         Layout { color: #00ff00 }",
     );
-    assert_eq!(width(&app, "/@.vec.a"), Some(1.0));
-    assert_eq!(width(&app, "/@.vec.inner.b"), Some(1.0));
-    assert_eq!(width(&app, "/@.c"), Some(1.0));
+    assert_eq!(width(&app, "/@.vec.a"), Some(1));
+    assert_eq!(width(&app, "/@.vec.inner.b"), Some(1));
+    assert_eq!(width(&app, "/@.c"), Some(1));
     // Rules don't apply to the `WidgetVec` itself.
     for at in ["/@.vec", "/@.vec.a", "/@.vec.inner", "/@.vec.inner.b"] {
         assert_eq!(color(&app, at), green(), "{at}");
@@ -724,7 +756,7 @@ fn disabled_widget_vec_disables_children() {
     assert!(!is_enabled(&app, "/@.vec"));
     assert!(!is_enabled(&app, "/@.vec.a"));
     assert!(is_enabled(&app, "/@.b"));
-    assert_eq!(width(&app, "/@.vec.a"), Some(2.0));
+    assert_eq!(width(&app, "/@.vec.a"), Some(2));
     assert_eq!(width(&app, "/@.b"), None);
 }
 
@@ -765,17 +797,17 @@ fn set_properties_are_applied() {
     .with_font_size(10.lpx());
     let app = app(content, "");
 
-    let style = layout_style(&app, "/@");
-    assert_eq!(style.padding.top, 2.0.lpx());
-    assert_eq!(style.padding.left, 20.0.lpx());
-    assert_eq!(style.border.width, 1.0.lpx());
+    let style = container_style(&app, "/@");
+    assert_eq!(style.padding.top, 2.ppx());
+    assert_eq!(style.padding.left, 20.ppx());
+    assert_eq!(style.border.width, 1.ppx());
     assert_eq!(style.border.color, green());
-    assert_eq!(style.gap.row, 4.0.lpx());
-    assert_eq!(style.gap.column, 4.0.lpx());
+    assert_eq!(style.gap.row, 4.ppx());
+    assert_eq!(style.gap.column, 4.ppx());
     assert_eq!(style.background, Some(Background::Color(blue())));
 
-    let item = &text_style(&app, "/@.a").item;
-    assert_eq!(item.width, Some(7.0.lpx()));
+    let item = item_style(&app, "/@.a");
+    assert_eq!(item.width, Some(7.ppx()));
     assert_eq!(item.grid.row_start, Some(1));
     assert_eq!(item.grid.row_end, Some(3));
     assert_eq!(item.grid.column_start, Some(2));
@@ -805,15 +837,15 @@ fn set_properties_win_over_stylesheet_and_lose_to_inline_style() {
         "Layout { padding: 8px; gap: 4px } \
          Text { width: 9px; height: 7px !important; display: none }",
     );
-    let style = layout_style(&app, "/@");
-    assert_eq!(style.padding.top, 5.0.lpx());
-    assert_eq!(style.padding.right, 6.0.lpx());
-    assert_eq!(style.padding.bottom, 2.0.lpx());
-    assert_eq!(style.padding.left, 3.0.lpx());
-    assert_eq!(style.gap.row, 4.0.lpx());
+    let style = container_style(&app, "/@");
+    assert_eq!(style.padding.top, 5.ppx());
+    assert_eq!(style.padding.right, 6.ppx());
+    assert_eq!(style.padding.bottom, 2.ppx());
+    assert_eq!(style.padding.left, 3.ppx());
+    assert_eq!(style.gap.row, 4.ppx());
 
-    assert_eq!(width(&app, "/@.a"), Some(1.0));
-    assert_eq!(width(&app, "/@.b"), Some(9.0));
+    assert_eq!(width(&app, "/@.a"), Some(1));
+    assert_eq!(width(&app, "/@.b"), Some(9));
     assert!(inherited(&app, "/@.a").is_hidden);
     assert!(!inherited(&app, "/@.b").is_hidden);
     assert!(inherited(&app, "/@.c").is_hidden);
@@ -823,7 +855,7 @@ fn set_properties_win_over_stylesheet_and_lose_to_inline_style() {
 fn important_declaration_wins_over_set_property() {
     let content = layout(vec![("a", Text::new("a").with_height(1.lpx()).arc())]);
     let app = app(content, "Text { height: 7px !important }");
-    assert_eq!(text_style(&app, "/@.a").item.height, Some(7.0.lpx()));
+    assert_eq!(item_style(&app, "/@.a").height, Some(7.ppx()));
 }
 
 #[test]
@@ -834,9 +866,9 @@ fn set_properties_are_not_shared_between_similar_widgets() {
         ("c", Text::new("c").arc()),
     ]);
     let app = app(content, "Text { width: 9px }");
-    assert_eq!(width(&app, "/@.a"), Some(1.0));
-    assert_eq!(width(&app, "/@.b"), Some(2.0));
-    assert_eq!(width(&app, "/@.c"), Some(9.0));
+    assert_eq!(width(&app, "/@.a"), Some(1));
+    assert_eq!(width(&app, "/@.b"), Some(2));
+    assert_eq!(width(&app, "/@.c"), Some(9));
 }
 
 #[test]
@@ -847,7 +879,7 @@ fn set_property_change_restyles_one_widget() {
     let log = log_styles(app.tree_mut());
     set_content(&mut app, content(2));
     assert_eq!(restyled(&app, &log), ["/@"]);
-    assert_eq!(layout_style(&app, "/@").padding.top, 2.0.lpx());
+    assert_eq!(container_style(&app, "/@").padding.top, 2.ppx());
 
     set_content(&mut app, content(2));
     assert_eq!(restyled(&app, &log), NO_PATHS);
@@ -868,7 +900,7 @@ fn new_widgets_are_styled_after_events() {
         KeyboardInput::new(KeyCode::Char('a'), Action::Down),
     )
     .unwrap();
-    assert_eq!(width(&app, GREETING), Some(3.0));
+    assert_eq!(width(&app, GREETING), Some(3));
     assert_eq!(color(&app, GREETING), red());
 }
 
@@ -897,17 +929,17 @@ fn changed_class_and_inline_style_are_applied() {
 
     set_content(&mut app, content("x", "height: 5px"));
     let text = id(&app, "/@.a");
-    assert_eq!(width(&app, "/@.a"), Some(1.0));
-    assert_eq!(text_style(&app, "/@.a").item.height, Some(5.0.lpx()));
+    assert_eq!(width(&app, "/@.a"), Some(1));
+    assert_eq!(item_style(&app, "/@.a").height, Some(5.ppx()));
 
     set_content(&mut app, content("y", "height: 6px"));
     assert_eq!(id(&app, "/@.a"), text);
-    assert_eq!(width(&app, "/@.a"), Some(2.0));
-    assert_eq!(text_style(&app, "/@.a").item.height, Some(6.0.lpx()));
+    assert_eq!(width(&app, "/@.a"), Some(2));
+    assert_eq!(item_style(&app, "/@.a").height, Some(6.ppx()));
 
     set_content(&mut app, content("z", ""));
     assert_eq!(width(&app, "/@.a"), None);
-    assert_eq!(text_style(&app, "/@.a").item.height, None);
+    assert_eq!(item_style(&app, "/@.a").height, None);
 }
 
 // Incremental calculation.
@@ -1010,7 +1042,7 @@ fn only_new_widgets_are_styled() {
     )
     .unwrap();
     assert_eq!(restyled(&app, &log), [GREETING]);
-    assert_eq!(width(&app, GREETING), Some(1.0));
+    assert_eq!(width(&app, GREETING), Some(1));
 }
 
 #[test]
@@ -1038,7 +1070,7 @@ fn class_change_without_dependent_rules_restyles_one_widget() {
     let log = log_styles(app.tree_mut());
     set_content(&mut app, nested("y"));
     assert_eq!(restyled(&app, &log), ["/@"]);
-    assert_eq!(width(&app, "/@"), Some(2.0));
+    assert_eq!(width(&app, "/@"), Some(2));
 
     // Nothing changes when the same content is rendered again.
     set_content(&mut app, nested("y"));
@@ -1053,8 +1085,8 @@ fn class_used_for_ancestors_restyles_descendants() {
 
     set_content(&mut app, nested("y"));
     assert_eq!(restyled(&app, &log), NESTED_ALL);
-    assert_eq!(width(&app, "/@.a"), Some(1.0));
-    assert_eq!(width(&app, "/@.b.c"), Some(1.0));
+    assert_eq!(width(&app, "/@.a"), Some(1));
+    assert_eq!(width(&app, "/@.b.c"), Some(1));
 
     set_content(&mut app, nested("z"));
     assert_eq!(restyled(&app, &log), NESTED_ALL);
@@ -1102,7 +1134,7 @@ fn inline_style_change_restyles_one_widget() {
     let log = log_styles(app.tree_mut());
     set_content(&mut app, content("padding: 2px"));
     assert_eq!(restyled(&app, &log), ["/@"]);
-    assert_eq!(layout_style(&app, "/@").padding.top, 2.0.lpx());
+    assert_eq!(container_style(&app, "/@").padding.top, 2.ppx());
 
     set_content(&mut app, content("padding: 2px"));
     assert_eq!(restyled(&app, &log), NO_PATHS);
@@ -1127,7 +1159,7 @@ fn pseudoclass_change_without_dependent_rules_restyles_one_widget() {
 fn pseudoclass_used_for_ancestors_restyles_descendants() {
     let mut app = my_app("Button:active > Layout { width: 2px }");
     mouse(&mut app, SUBMIT_LAYOUT, Action::Down);
-    assert_eq!(width(&app, SUBMIT_LAYOUT), Some(2.0));
+    assert_eq!(width(&app, SUBMIT_LAYOUT), Some(2));
     let log = log_styles(app.tree_mut());
     mouse(&mut app, SUBMIT_LAYOUT, Action::Up);
     assert_eq!(restyled(&app, &log), [SUBMIT, SUBMIT_LAYOUT, SUBMIT_TEXT]);
@@ -1177,7 +1209,7 @@ fn change_through_widget_mut_is_noticed() {
     app.update_styles();
     assert_eq!(restyled(&app, &log), ["/@.a"]);
     assert!(!is_enabled(&app, "/@.a"));
-    assert_eq!(width(&app, "/@.a"), Some(2.0));
+    assert_eq!(width(&app, "/@.a"), Some(2));
 }
 
 #[test]
@@ -1209,32 +1241,36 @@ fn forced_restyle_passes_through_widget_vec() {
     let log = log_styles(app.tree_mut());
     set_content(&mut app, content("y"));
     assert_eq!(restyled(&app, &log), ["/@", "/@.vec", "/@.vec.a"]);
-    assert_eq!(width(&app, "/@.vec.a"), Some(1.0));
+    assert_eq!(width(&app, "/@.vec.a"), Some(1));
 }
 
 #[test]
 fn new_variables_apply_to_inline_style() {
     let mut app = app(Text::new("a").with_style("width: var(--size, 1px)"), "");
-    assert_eq!(width(&app, "/@"), Some(1.0));
+    assert_eq!(width(&app, "/@"), Some(1));
     add_css(&mut app, ":root { --size: 5px }");
-    assert_eq!(width(&app, "/@"), Some(5.0));
+    assert_eq!(width(&app, "/@"), Some(5));
 }
 
 #[test]
 fn equal_styles_keep_their_allocations() {
     let mut app = app(nested("x"), ".x { color: #ff0000; padding: 1px }");
     let inherited_before = Arc::clone(inherited(&app, "/@"));
-    let computed_before: *const LayoutStyle = layout_style(&app, "/@");
+    let container_before: *const ContainerStyle = container_style(&app, "/@");
+    let item_before: *const ItemStyle = item_style(&app, "/@");
 
     // Everything is calculated again, with the same results.
     add_css(&mut app, "Image { width: 1px }");
     assert!(Arc::ptr_eq(&inherited_before, inherited(&app, "/@")));
     assert!(Arc::ptr_eq(&inherited_before, inherited(&app, "/@.b.c")));
-    assert!(ptr::eq(computed_before, layout_style(&app, "/@")));
+    assert!(ptr::eq(container_before, container_style(&app, "/@")));
+    assert!(ptr::eq(item_before, item_style(&app, "/@")));
 
     add_css(&mut app, ".x { padding: 2px }");
     assert!(Arc::ptr_eq(&inherited_before, inherited(&app, "/@")));
-    assert_eq!(layout_style(&app, "/@").padding.top, 2.0.lpx());
+    assert_eq!(container_style(&app, "/@").padding.top, 2.ppx());
+    // The style that is still the same is kept.
+    assert!(ptr::eq(item_before, item_style(&app, "/@")));
 }
 
 /// Renders a `Layout` with a `text`. A mouse press on the layout adds `css`
@@ -1357,17 +1393,17 @@ fn similar_siblings_share_styles() {
     assert!(same_text_style(&app, "/@.d", "/@.e"));
     assert!(!same_text_style(&app, "/@.a", "/@.c"));
     assert!(!same_text_style(&app, "/@.a", "/@.d"));
-    assert_eq!(width(&app, "/@.b"), Some(1.0));
-    assert_eq!(width(&app, "/@.c"), Some(1.0));
+    assert_eq!(width(&app, "/@.b"), Some(1));
+    assert_eq!(width(&app, "/@.c"), Some(1));
     assert_eq!(width(&app, "/@.d"), None);
     assert_eq!(color(&app, "/@.b"), red());
 
     // Shared styles are replaced together.
     add_css(&mut app, ".x { width: 3px }");
     assert!(same_text_style(&app, "/@.a", "/@.b"));
-    assert_eq!(width(&app, "/@.a"), Some(3.0));
-    assert_eq!(width(&app, "/@.b"), Some(3.0));
-    assert_eq!(width(&app, "/@.c"), Some(3.0));
+    assert_eq!(width(&app, "/@.a"), Some(3));
+    assert_eq!(width(&app, "/@.b"), Some(3));
+    assert_eq!(width(&app, "/@.c"), Some(3));
 }
 
 #[test]
@@ -1387,8 +1423,8 @@ fn widgets_with_inline_style_do_not_share_styles() {
         ("c", Text::new("a").arc()),
     ]);
     let app = app(content, "Text { height: 5px }");
-    assert_eq!(width(&app, "/@.a"), Some(1.0));
-    assert_eq!(width(&app, "/@.b"), Some(2.0));
+    assert_eq!(width(&app, "/@.a"), Some(1));
+    assert_eq!(width(&app, "/@.b"), Some(2));
     assert_eq!(width(&app, "/@.c"), None);
 }
 
@@ -1405,9 +1441,9 @@ fn widgets_with_different_parents_do_not_share_styles() {
         ("c", group("x")),
     ]);
     let app = app(content, ".x > Text { width: 1px }");
-    assert_eq!(width(&app, "/@.a.t"), Some(1.0));
+    assert_eq!(width(&app, "/@.a.t"), Some(1));
     assert_eq!(width(&app, "/@.b.t"), None);
-    assert_eq!(width(&app, "/@.c.t"), Some(1.0));
+    assert_eq!(width(&app, "/@.c.t"), Some(1));
 }
 
 #[test]
@@ -1419,7 +1455,7 @@ fn widgets_with_different_pseudoclasses_do_not_share_styles() {
     ]);
     let app = app(content, "Text:disabled { width: 1px }");
     assert_eq!(width(&app, "/@.a"), None);
-    assert_eq!(width(&app, "/@.b"), Some(1.0));
+    assert_eq!(width(&app, "/@.b"), Some(1));
     assert_eq!(width(&app, "/@.c"), None);
     assert!(same_text_style(&app, "/@.a", "/@.c"));
 }
@@ -1435,7 +1471,12 @@ fn widgets_with_different_types_do_not_share_styles() {
     let tree = app.tree();
     assert!(tree.style_at::<TextStyle>(&path("/@.a")).is_ok());
     assert!(tree.style_at::<ImageStyle>(&path("/@.b")).is_ok());
-    assert!(tree.style_at::<LayoutStyle>(&path("/@.c")).is_ok());
+    assert!(tree.container_style(id(&app, "/@.c")).is_ok());
+    assert!(tree.container_style(id(&app, "/@.a")).is_err());
+    assert!(tree.container_style(id(&app, "/@.b")).is_err());
+    for at in ["/@.a", "/@.b", "/@.c"] {
+        assert_eq!(width(&app, at), Some(1), "{at}");
+    }
 }
 
 #[test]
@@ -1447,7 +1488,7 @@ fn children_of_widget_vec_share_styles() {
     .with_class("y");
     let app = app(content, ".y > .x { width: 1px }");
     assert!(same_text_style(&app, "/@.vec.a", "/@.vec.b"));
-    assert_eq!(width(&app, "/@.vec.b"), Some(1.0));
+    assert_eq!(width(&app, "/@.vec.b"), Some(1));
 }
 
 #[test]
@@ -1458,7 +1499,7 @@ fn unchanged_sibling_keeps_its_style_when_another_one_changes() {
     let log = log_styles(app.tree_mut());
     set_content(&mut app, content("y"));
     assert_eq!(restyled(&app, &log), ["/@.a"]);
-    assert_eq!(width(&app, "/@.a"), Some(1.0));
+    assert_eq!(width(&app, "/@.a"), Some(1));
     assert!(ptr::eq(before, text_style(&app, "/@.b")));
 }
 
@@ -1492,6 +1533,21 @@ fn widget_is_notified_when_its_style_changes() {
         .unwrap();
     tree.update_styles();
     assert_eq!(log.take(), ["style a 20"]);
+
+    // A change of the item style or of the container style is reported too.
+    tree.system_mut()
+        .add_css("StyleTracked { width: 5px }")
+        .unwrap();
+    tree.update_styles();
+    assert_eq!(log.take(), ["style a 20"]);
+    tree.system_mut()
+        .add_css("StyleTracked { padding: 1px }")
+        .unwrap();
+    tree.update_styles();
+    assert_eq!(log.take(), ["style a 20"]);
+    tree.system_mut().add_css("Text { padding: 1px }").unwrap();
+    tree.update_styles();
+    assert_eq!(log.take(), Vec::<String>::new());
 }
 
 #[test]

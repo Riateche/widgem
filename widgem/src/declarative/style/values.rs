@@ -159,9 +159,10 @@ pub enum SizePolicy {
 }
 
 /// Value of `position`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Position {
     /// The widget is placed in the grid of its parent.
+    #[default]
     Static,
     /// The widget is not placed in the grid of its parent. Its position
     /// in the parent is specified by `left` and `top`.

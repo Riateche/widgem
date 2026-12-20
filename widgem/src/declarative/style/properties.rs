@@ -318,14 +318,13 @@ impl GridRange for RangeInclusive<i32> {
     }
 }
 
-/// Widget extension trait for atomic widgets that are items of the layout of their parent
-/// (their style contains `ItemStyle`). It adds the builder methods that set
-/// the CSS properties of an item: size, position in the grid, size policy and offset.
+/// Widget extension trait for widgets that are items of the layout of their parent
+/// (see `ItemStyle`). It adds the builder methods that set the CSS properties
+/// of an item: size, position in the grid, size policy and position in the parent.
 ///
 /// See `WidgetWithStyle` for the priority of the values set by these methods.
 ///
 /// The trait has no required methods: it uses the state required for `WidgetWithStyle`.
-/// It should only be implemented for a widget whose `StyleComputer` uses these properties.
 pub trait WidgetWithItemStyle: WidgetWithStyle + Sized {
     /// Sets the fixed width of the widget (`width`). The value is a length in logical pixels (`10.lpx()`), a length relative
     /// to the font size (`1.5.em()`) or a `Length`.
@@ -467,13 +466,14 @@ pub trait WidgetWithItemStyle: WidgetWithStyle + Sized {
     }
 }
 
-/// Widget extension trait for atomic widgets that have a background.
+/// Widget extension trait for widgets that have a background.
 /// It adds the builder method that sets it.
 ///
 /// See `WidgetWithStyle` for the priority of the values set by these methods.
 ///
 /// The trait has no required methods: it uses the state required for `WidgetWithStyle`.
-/// It should only be implemented for a widget whose `StyleComputer` uses this property.
+/// It should only be implemented for a widget that can contain other widgets
+/// (see `ContainerStyle`).
 pub trait WidgetWithBackground: WidgetWithStyle + Sized {
     /// Sets the background (`background`): a color or a `Background`.
     fn with_background(mut self, background: impl Into<Background>) -> Self {
@@ -483,14 +483,14 @@ pub trait WidgetWithBackground: WidgetWithStyle + Sized {
     }
 }
 
-/// Widget extension trait for atomic widgets that arrange children inside a box
-/// (their style is `LayoutStyle`). It adds the builder methods that set
-/// the CSS properties of the box: padding, border, gaps and alignment.
+/// Widget extension trait for widgets that arrange other widgets inside a box
+/// (see `ContainerStyle`). It adds the builder methods that set
+/// the CSS properties of the box: padding, border, gaps, alignment and direction.
 ///
 /// See `WidgetWithStyle` for the priority of the values set by these methods.
 ///
 /// The trait has no required methods: it uses the state required for `WidgetWithStyle`.
-/// It should only be implemented for a widget whose `StyleComputer` uses these properties.
+/// It should only be implemented for a widget that can contain other widgets.
 pub trait WidgetWithLayoutStyle: WidgetWithStyle + Sized {
     /// Sets the space between the border and the content on all sides (`padding`).
     /// The value is a length in logical pixels (`10.lpx()`), a length relative

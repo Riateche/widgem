@@ -28,6 +28,8 @@ struct Styles {
     /// Inherited styles of all widgets of the chain, starting from the root.
     inherited: Vec<Arc<InheritedStyle>>,
     computed: Option<Arc<dyn ComputedStyle>>,
+    item: ItemStyle,
+    container: ContainerStyle,
 }
 
 impl Styles {
@@ -48,7 +50,7 @@ fn styles(
     let items = items(chain);
     let inline = inline(inline_css);
     let mut inherited = Vec::<Arc<InheritedStyle>>::new();
-    let mut computed = None;
+    let mut last = None;
     for index in 0..items.len() {
         let is_last = index + 1 == items.len();
         let element = Chain {
@@ -58,20 +60,34 @@ fn styles(
         let cascade = Cascade::new(&sheets, &element, inline);
         let style = InheritedStyle::compute(inherited.last(), &cascade);
         if is_last {
-            if let Some(computer) = computer {
-                computed = Some(computer(&StyleInput::new(&cascade, &style)));
-            }
+            let input = StyleInput::new(&cascade, &style);
+            last = Some((
+                computer.map(|computer| computer(&input)),
+                ItemStyle::new(&input),
+                ContainerStyle::new(&input),
+            ));
         }
         inherited.push(style);
     }
+    let (computed, item, container) = last.unwrap();
     Styles {
         inherited,
         computed,
+        item,
+        container,
     }
 }
 
 fn inherited(sources: &[&str], chain: &str) -> InheritedStyle {
     styles(sources, chain, "", None).inherited().clone()
+}
+
+fn item(sources: &[&str], chain: &str, inline_css: &str) -> ItemStyle {
+    styles(sources, chain, inline_css, None).item
+}
+
+fn container(sources: &[&str], chain: &str, inline_css: &str) -> ContainerStyle {
+    styles(sources, chain, inline_css, None).container
 }
 
 fn typed<S: ComputedStyle + Clone>(
@@ -88,10 +104,6 @@ fn typed<S: ComputedStyle + Clone>(
         .clone()
 }
 
-fn layout(sources: &[&str], chain: &str, inline_css: &str) -> LayoutStyle {
-    typed(sources, chain, inline_css, LayoutStyle::compute)
-}
-
 fn text(sources: &[&str], chain: &str, inline_css: &str) -> TextStyle {
     typed(sources, chain, inline_css, TextStyle::compute)
 }
@@ -100,23 +112,19 @@ fn image(sources: &[&str], chain: &str, inline_css: &str) -> ImageStyle {
     typed(sources, chain, inline_css, ImageStyle::compute)
 }
 
-fn window(sources: &[&str], chain: &str, inline_css: &str) -> WindowStyle {
-    typed(sources, chain, inline_css, WindowStyle::compute)
-}
-
-fn padding(top: f32, right: f32, bottom: f32, left: f32) -> Padding {
+fn padding(top: i32, right: i32, bottom: i32, left: i32) -> Padding {
     Padding {
-        top: top.lpx(),
-        right: right.lpx(),
-        bottom: bottom.lpx(),
-        left: left.lpx(),
+        top: top.ppx(),
+        right: right.ppx(),
+        bottom: bottom.ppx(),
+        left: left.ppx(),
     }
 }
 
-fn gap(row: f32, column: f32) -> Gap {
+fn gap(row: i32, column: i32) -> Gap {
     Gap {
-        row: row.lpx(),
-        column: column.lpx(),
+        row: row.ppx(),
+        column: column.ppx(),
     }
 }
 
@@ -286,20 +294,6 @@ fn zoom_accumulates() {
 }
 
 #[test]
-fn zoom_does_not_scale_lengths() {
-    let sources = ["\
-        Window { zoom: 2; font-size: 10px } \
-        Layout { padding: 1em; width: 5px }"];
-    let styles = styles(&sources, "Window Layout", "", Some(LayoutStyle::compute));
-    assert_eq!(styles.inherited().zoom, 2.0);
-    assert_eq!(styles.inherited().font_size, 10.0.lpx());
-    let style = styles.computed.unwrap();
-    let style = style.downcast_ref::<LayoutStyle>().unwrap();
-    assert_eq!(style.padding, padding(10.0, 10.0, 10.0, 10.0));
-    assert_eq!(style.item.width, Some(5.0.lpx()));
-}
-
-#[test]
 fn display_none_hides_descendants() {
     let sources = ["Button { display: none }"];
     assert!(!inherited(&sources, "Window").is_hidden);
@@ -362,33 +356,14 @@ fn selection_background_must_be_a_color() {
     );
 }
 
-// Layout.
+// Item and container.
 
 #[test]
-fn default_layout_style() {
-    let style = layout(&[], "Layout", "");
+fn default_item_style() {
+    let style = item(&[], "Layout", "");
+    assert_eq!(style, ItemStyle::default());
     assert_eq!(
         style,
-        LayoutStyle {
-            item: ItemStyle::default(),
-            background: None,
-            padding: Padding::default(),
-            min_padding: Padding::default(),
-            border: Border {
-                width: 0.0.lpx(),
-                color: Color::BLACK,
-                radius: 0.0.lpx(),
-            },
-            gap: Gap::default(),
-            min_gap: Gap::default(),
-            text_align: Alignment::Start,
-            vertical_align: Alignment::Start,
-            border_collapse: false,
-            layout_ignores_border: false,
-        }
-    );
-    assert_eq!(
-        style.item,
         ItemStyle {
             width: None,
             height: None,
@@ -402,65 +377,101 @@ fn default_layout_style() {
             },
             size_policy_x: None,
             size_policy_y: None,
-            offset_x: 0.0.lpx(),
-            offset_y: 0.0.lpx(),
+            position: Position::Static,
+            left: 0.ppx(),
+            top: 0.ppx(),
         }
     );
 }
 
 #[test]
-fn layout_properties() {
-    let sources = ["Layout {
-        background: #ff0000;
-        padding: 1px 2px 3px 4px;
-        border: 5px solid #00ff00;
-        border-radius: 6px;
-        gap: 7px 8px;
-        text-align: center;
-        vertical-align: bottom;
-        border-collapse: collapse;
-        layout-ignores-border: true;
-        width: 9px;
-        height: 10px;
-        grid-row-start: 1;
-        grid-row-end: 2;
-        grid-column-start: 3;
-        grid-column-end: 4;
-        size-policy-x: fixed;
-        size-policy-y: expanding;
-        position: absolute;
-        left: 11px;
-        top: 12px;
-    }"];
+fn default_container_style() {
     assert_eq!(
-        layout(&sources, "Window Layout", ""),
-        LayoutStyle {
-            item: ItemStyle {
-                width: Some(9.0.lpx()),
-                height: Some(10.0.lpx()),
-                min_width: Some(9.0.lpx()),
-                min_height: Some(10.0.lpx()),
-                grid: GridPlacement {
-                    row_start: Some(1),
-                    row_end: Some(2),
-                    column_start: Some(3),
-                    column_end: Some(4),
-                },
-                size_policy_x: Some(SizePolicy::Fixed),
-                size_policy_y: Some(SizePolicy::Expanding),
-                offset_x: 11.0.lpx(),
-                offset_y: 12.0.lpx(),
-            },
-            background: Some(Background::Color(red())),
-            padding: padding(1.0, 2.0, 3.0, 4.0),
-            min_padding: padding(1.0, 2.0, 3.0, 4.0),
+        container(&[], "Layout", ""),
+        ContainerStyle {
+            background: None,
             border: Border {
-                width: 5.0.lpx(),
-                color: green(),
-                radius: 6.0.lpx(),
+                width: 0.ppx(),
+                color: Color::BLACK,
+                radius: 0.ppx(),
             },
-            gap: gap(7.0, 8.0),
-            min_gap: gap(7.0, 8.0),
+            padding: Padding::default(),
+            min_padding: Padding::default(),
+            gap: Gap::default(),
+            min_gap: Gap::default(),
+            flow: GridAutoFlow::Row,
+            text_align: Alignment::Start,
+            vertical_align: Alignment::Start,
+            border_collapse: false,
+            layout_ignores_border: false,
+        }
+    );
+}
+
+const ALL_PROPERTIES: &str = "Layout {
+    background: #ff0000;
+    padding: 1px 2px 3px 4px;
+    border: 5px solid #00ff00;
+    border-radius: 6px;
+    gap: 7px 8px;
+    grid-auto-flow: column;
+    text-align: center;
+    vertical-align: bottom;
+    border-collapse: collapse;
+    layout-ignores-border: true;
+    width: 9px;
+    height: 10px;
+    grid-row-start: 1;
+    grid-row-end: 2;
+    grid-column-start: 3;
+    grid-column-end: 4;
+    size-policy-x: fixed;
+    size-policy-y: expanding;
+    position: absolute;
+    left: 11px;
+    top: 12px;
+}";
+
+#[test]
+fn item_properties() {
+    assert_eq!(
+        item(&[ALL_PROPERTIES], "Window Layout", ""),
+        ItemStyle {
+            width: Some(9.ppx()),
+            height: Some(10.ppx()),
+            min_width: Some(9.ppx()),
+            min_height: Some(10.ppx()),
+            grid: GridPlacement {
+                row_start: Some(1),
+                row_end: Some(2),
+                column_start: Some(3),
+                column_end: Some(4),
+            },
+            size_policy_x: Some(SizePolicy::Fixed),
+            size_policy_y: Some(SizePolicy::Expanding),
+            position: Position::Absolute,
+            left: 11.ppx(),
+            top: 12.ppx(),
+        }
+    );
+}
+
+#[test]
+fn container_properties() {
+    assert_eq!(
+        container(&[ALL_PROPERTIES], "Window Layout", ""),
+        ContainerStyle {
+            background: Some(Background::Color(red())),
+            border: Border {
+                width: 5.ppx(),
+                color: green(),
+                radius: 6.ppx(),
+            },
+            padding: padding(1, 2, 3, 4),
+            min_padding: padding(1, 2, 3, 4),
+            gap: gap(7, 8),
+            min_gap: gap(7, 8),
+            flow: GridAutoFlow::Column,
             text_align: Alignment::Middle,
             vertical_align: Alignment::End,
             border_collapse: true,
@@ -470,17 +481,59 @@ fn layout_properties() {
 }
 
 #[test]
-fn layout_properties_are_not_inherited() {
-    let sources = ["Layout.outer { padding: 5px; background: #ff0000; width: 9px; gap: 1px }"];
+fn item_and_container_properties_are_not_inherited() {
+    let sources = ["Layout.outer {
+        padding: 5px;
+        background: #ff0000;
+        width: 9px;
+        gap: 1px;
+        grid-auto-flow: column;
+        position: absolute;
+        left: 3px;
+    }"];
     assert_eq!(
-        layout(&sources, "Layout.outer Layout", ""),
-        layout(&[], "Layout", "")
+        item(&sources, "Layout.outer Layout", ""),
+        ItemStyle::default()
+    );
+    assert_eq!(
+        container(&sources, "Layout.outer Layout", ""),
+        container(&[], "Layout", "")
     );
 }
 
 #[test]
+fn styles_do_not_depend_on_the_type_of_the_widget() {
+    let sources = ["* { width: 5px; padding: 2px; background: #ff0000 }"];
+    for chain in ["Window", "Window Button", "Window Text", "Window Any"] {
+        assert_eq!(item(&sources, chain, "").width, Some(5.ppx()), "{chain}");
+        let container = container(&sources, chain, "");
+        assert_eq!(container.padding, padding(2, 2, 2, 2), "{chain}");
+        assert_eq!(
+            container.background,
+            Some(Background::Color(red())),
+            "{chain}"
+        );
+    }
+}
+
+#[test]
+fn grid_auto_flow() {
+    let sources = ["\
+        Layout { grid-auto-flow: column } \
+        Layout.rows { grid-auto-flow: row } \
+        Layout.default { grid-auto-flow: unset }"];
+    let flow = |chain| container(&sources, chain, "").flow;
+    assert_eq!(flow("Window"), GridAutoFlow::Row);
+    assert_eq!(flow("Window Layout"), GridAutoFlow::Column);
+    assert_eq!(flow("Window Layout.rows"), GridAutoFlow::Row);
+    assert_eq!(flow("Window Layout.default"), GridAutoFlow::Row);
+    // The direction is not inherited.
+    assert_eq!(flow("Window Layout Button"), GridAutoFlow::Row);
+}
+
+#[test]
 fn gradient_background() {
-    let style = layout(
+    let style = container(
         &[],
         "Layout",
         "background: linear-gradient(to bottom, #ff0000 0%, #0000ff 100%)",
@@ -500,38 +553,118 @@ fn em_uses_font_size_of_the_widget() {
         Window { font-size: 10px } \
         Layout { padding: 1em 2em; gap: 0.5em; width: 3em; border-radius: 1em } \
         Layout.big { font-size: 20px }"];
-    let style = layout(&sources, "Window Layout", "");
-    assert_eq!(style.padding, padding(10.0, 20.0, 10.0, 20.0));
-    assert_eq!(style.gap, gap(5.0, 5.0));
-    assert_eq!(style.item.width, Some(30.0.lpx()));
-    assert_eq!(style.border.radius, 10.0.lpx());
+    let style = container(&sources, "Window Layout", "");
+    assert_eq!(style.padding, padding(10, 20, 10, 20));
+    assert_eq!(style.gap, gap(5, 5));
+    assert_eq!(style.border.radius, 10.ppx());
+    assert_eq!(item(&sources, "Window Layout", "").width, Some(30.ppx()));
 
     // The font size that is set on the widget itself is used.
-    let style = layout(&sources, "Window Layout.big", "");
-    assert_eq!(style.padding, padding(20.0, 40.0, 20.0, 40.0));
-    assert_eq!(style.gap, gap(10.0, 10.0));
-    assert_eq!(style.item.width, Some(60.0.lpx()));
+    let style = container(&sources, "Window Layout.big", "");
+    assert_eq!(style.padding, padding(20, 40, 20, 40));
+    assert_eq!(style.gap, gap(10, 10));
+    assert_eq!(
+        item(&sources, "Window Layout.big", "").width,
+        Some(60.ppx())
+    );
 
-    let style = layout(&sources, "Window Layout", "font-size: 30px; height: 2em");
-    assert_eq!(style.item.width, Some(90.0.lpx()));
-    assert_eq!(style.item.height, Some(60.0.lpx()));
+    let style = item(&sources, "Window Layout", "font-size: 30px; height: 2em");
+    assert_eq!(style.width, Some(90.ppx()));
+    assert_eq!(style.height, Some(60.ppx()));
+}
+
+#[test]
+fn lengths_are_rounded_to_physical_pixels() {
+    let style = item(&[], "Layout", "width: 1.4px; height: 1.5px");
+    assert_eq!(style.width, Some(1.ppx()));
+    assert_eq!(style.height, Some(2.ppx()));
+    let style = container(&[], "Layout", "padding: 0.4px 0.6px; gap: 2.5px 7.49px");
+    assert_eq!(style.padding, padding(0, 1, 0, 1));
+    assert_eq!(style.gap, gap(3, 7));
+    let style = item(
+        &[],
+        "Layout",
+        "position: absolute; left: -1.6px; top: -0.4px",
+    );
+    assert_eq!((style.left, style.top), ((-2).ppx(), 0.ppx()));
+}
+
+#[test]
+fn zoom_scales_lengths() {
+    let sources = ["\
+        Window { zoom: 2; font-size: 10px } \
+        Layout { \
+            padding: 1em 3px; \
+            gap: 1.3px 4px; \
+            border: 1px solid; \
+            border-radius: 0.5em; \
+            width: 5px; \
+            height: 2em; \
+            position: absolute; \
+            left: 7px; \
+            top: -1px; \
+        } \
+        Layout:min { padding: 1px; gap: 2px; width: 3px; height: 1em } \
+        Layout.small { zoom: 25% }"];
+    let styles = styles(&sources, "Window Layout", "", None);
+    assert_eq!(styles.inherited().zoom, 2.0);
+    // The font size is not scaled.
+    assert_eq!(styles.inherited().font_size, 10.0.lpx());
+    assert_eq!(
+        styles.item,
+        ItemStyle {
+            width: Some(10.ppx()),
+            height: Some(40.ppx()),
+            min_width: Some(6.ppx()),
+            min_height: Some(20.ppx()),
+            position: Position::Absolute,
+            left: 14.ppx(),
+            top: (-2).ppx(),
+            ..ItemStyle::default()
+        }
+    );
+    let style = styles.container;
+    assert_eq!(style.padding, padding(20, 6, 20, 6));
+    assert_eq!(style.min_padding, padding(2, 2, 2, 2));
+    // 1.3 * 2 is rounded.
+    assert_eq!(style.gap, gap(3, 8));
+    assert_eq!(style.min_gap, gap(4, 4));
+    assert_eq!(style.border.width, 2.ppx());
+    assert_eq!(style.border.radius, 10.ppx());
+
+    // The zoom of the widget itself is applied to its lengths.
+    let styles = self::styles(&sources, "Window Layout.small", "", None);
+    assert_eq!(styles.inherited().zoom, 0.5);
+    assert_eq!(styles.item.width, Some(3.ppx()));
+    assert_eq!(styles.item.height, Some(10.ppx()));
+    assert_eq!(styles.container.padding, padding(5, 2, 5, 2));
+}
+
+#[test]
+fn border_does_not_disappear_when_zoomed_out() {
+    let width = |css| container(&[], "Layout", css).border.width;
+    assert_eq!(width("zoom: 0.25; border: 1px solid"), 1.ppx());
+    assert_eq!(width("zoom: 0.25; border: 6px solid"), 2.ppx());
+    assert_eq!(width("zoom: 0.25; border: 0 solid"), 0.ppx());
+    assert_eq!(width("zoom: 0.25; border: 1px none"), 0.ppx());
+    assert_eq!(width("border: 0.2px solid"), 1.ppx());
 }
 
 #[test]
 fn border_needs_a_style() {
-    let width = |css| layout(&[], "Layout", css).border.width;
-    assert_eq!(width("border-width: 5px"), 0.0.lpx());
-    assert_eq!(width("border-width: 5px; border-style: none"), 0.0.lpx());
-    assert_eq!(width("border: 5px none #ff0000"), 0.0.lpx());
-    assert_eq!(width("border-width: 5px; border-style: solid"), 5.0.lpx());
-    assert_eq!(width("border-style: solid"), 3.0.lpx());
-    assert_eq!(width("border: 2px solid; border-style: unset"), 0.0.lpx());
+    let width = |css| container(&[], "Layout", css).border.width;
+    assert_eq!(width("border-width: 5px"), 0.ppx());
+    assert_eq!(width("border-width: 5px; border-style: none"), 0.ppx());
+    assert_eq!(width("border: 5px none #ff0000"), 0.ppx());
+    assert_eq!(width("border-width: 5px; border-style: solid"), 5.ppx());
+    assert_eq!(width("border-style: solid"), 3.ppx());
+    assert_eq!(width("border: 2px solid; border-style: unset"), 0.ppx());
 }
 
 #[test]
 fn border_color_defaults_to_text_color() {
     let sources = ["Window { color: #ff0000 }"];
-    let color = |css| layout(&sources, "Window Layout", css).border.color;
+    let color = |css| container(&sources, "Window Layout", css).border.color;
     assert_eq!(color("border: 1px solid"), red());
     assert_eq!(color("border: 1px solid; color: #0000ff"), blue());
     assert_eq!(color("border: 1px solid #00ff00"), green());
@@ -543,17 +676,15 @@ fn border_color_defaults_to_text_color() {
 
 #[test]
 fn min_values_default_to_normal_values() {
-    let style = layout(
-        &[],
-        "Layout",
-        "padding: 1px 2px; gap: 3px 4px; width: 5px; height: 6px",
-    );
+    let css = "padding: 1px 2px; gap: 3px 4px; width: 5px; height: 6px";
+    let style = container(&[], "Layout", css);
     assert_eq!(style.min_padding, style.padding);
-    assert_eq!(style.min_padding, padding(1.0, 2.0, 1.0, 2.0));
+    assert_eq!(style.min_padding, padding(1, 2, 1, 2));
     assert_eq!(style.min_gap, style.gap);
-    assert_eq!(style.min_gap, gap(3.0, 4.0));
-    assert_eq!(style.item.min_width, Some(5.0.lpx()));
-    assert_eq!(style.item.min_height, Some(6.0.lpx()));
+    assert_eq!(style.min_gap, gap(3, 4));
+    let style = item(&[], "Layout", css);
+    assert_eq!(style.min_width, Some(5.ppx()));
+    assert_eq!(style.min_height, Some(6.ppx()));
 }
 
 #[test]
@@ -562,15 +693,16 @@ fn min_rules_change_min_values() {
         "Layout { padding: 10px; gap: 20px; width: 30px; height: 40px } \
         Layout:min { padding-left: 1px; padding-top: 0; row-gap: 2px; width: 3px; height: unset }",
     ];
-    let style = layout(&sources, "Window Layout", "");
-    assert_eq!(style.padding, padding(10.0, 10.0, 10.0, 10.0));
-    assert_eq!(style.min_padding, padding(0.0, 10.0, 10.0, 1.0));
-    assert_eq!(style.gap, gap(20.0, 20.0));
-    assert_eq!(style.min_gap, gap(2.0, 20.0));
-    assert_eq!(style.item.width, Some(30.0.lpx()));
-    assert_eq!(style.item.min_width, Some(3.0.lpx()));
-    assert_eq!(style.item.height, Some(40.0.lpx()));
-    assert_eq!(style.item.min_height, None);
+    let style = container(&sources, "Window Layout", "");
+    assert_eq!(style.padding, padding(10, 10, 10, 10));
+    assert_eq!(style.min_padding, padding(0, 10, 10, 1));
+    assert_eq!(style.gap, gap(20, 20));
+    assert_eq!(style.min_gap, gap(2, 20));
+    let style = item(&sources, "Window Layout", "");
+    assert_eq!(style.width, Some(30.ppx()));
+    assert_eq!(style.min_width, Some(3.ppx()));
+    assert_eq!(style.height, Some(40.ppx()));
+    assert_eq!(style.min_height, None);
 }
 
 #[test]
@@ -579,42 +711,54 @@ fn min_rules_do_not_change_other_values() {
         background: #ff0000; \
         border: 1px solid; \
         text-align: right; \
+        grid-auto-flow: column; \
         left: 5px; \
         position: absolute; \
         grid-row-start: 2; \
         color: #00ff00 \
     }"];
-    let styles = styles(&sources, "Layout", "", Some(LayoutStyle::compute));
+    let styles = styles(&sources, "Layout", "", None);
     assert_eq!(styles.inherited(), &InheritedStyle::default());
-    assert!(styles.computed.unwrap().dyn_eq(&layout(&[], "Layout", "")));
+    assert_eq!(styles.item, ItemStyle::default());
+    assert_eq!(styles.container, container(&[], "Layout", ""));
 }
 
 #[test]
 fn min_values_use_em() {
     let sources = ["Layout { font-size: 10px } Layout:min { padding: 1em; width: 2em }"];
-    let style = layout(&sources, "Layout", "");
-    assert_eq!(style.min_padding, padding(10.0, 10.0, 10.0, 10.0));
-    assert_eq!(style.item.min_width, Some(20.0.lpx()));
+    let style = container(&sources, "Layout", "");
+    assert_eq!(style.min_padding, padding(10, 10, 10, 10));
     assert_eq!(style.padding, Padding::default());
+    assert_eq!(item(&sources, "Layout", "").min_width, Some(20.ppx()));
 }
 
 #[test]
-fn offset_needs_absolute_position() {
-    let offset = |css| {
-        let item = layout(&[], "Layout", css).item;
-        (item.offset_x.to_f32(), item.offset_y.to_f32())
+fn left_and_top_need_absolute_position() {
+    let position = |css| {
+        let item = item(&[], "Layout", css);
+        (item.position, item.left.to_i32(), item.top.to_i32())
     };
-    assert_eq!(offset("left: 5px; top: 6px"), (0.0, 0.0));
-    assert_eq!(offset("left: 5px; top: 6px; position: static"), (0.0, 0.0));
+    assert_eq!(position("left: 5px; top: 6px"), (Position::Static, 0, 0));
     assert_eq!(
-        offset("left: 5px; top: 6px; position: absolute"),
-        (5.0, 6.0)
+        position("left: 5px; top: 6px; position: static"),
+        (Position::Static, 0, 0)
     );
-    assert_eq!(offset("position: absolute"), (0.0, 0.0));
-    assert_eq!(offset("position: absolute; top: -2px"), (0.0, -2.0));
     assert_eq!(
-        offset("position: absolute; left: 1em; font-size: 10px"),
-        (10.0, 0.0)
+        position("left: 5px; top: 6px; position: absolute"),
+        (Position::Absolute, 5, 6)
+    );
+    assert_eq!(position("position: absolute"), (Position::Absolute, 0, 0));
+    assert_eq!(
+        position("position: absolute; top: -2px"),
+        (Position::Absolute, 0, -2)
+    );
+    assert_eq!(
+        position("position: absolute; left: 1em; font-size: 10px"),
+        (Position::Absolute, 10, 0)
+    );
+    assert_eq!(
+        position("position: absolute; position: unset; left: 5px"),
+        (Position::Static, 0, 0)
     );
 }
 
@@ -624,23 +768,10 @@ fn offset_needs_absolute_position() {
 fn text_style() {
     let sources = ["\
         ::selection { color: #ff0000; background: #00ff00 } \
-        Text { width: 5px; size-policy-x: expanding; grid-column-start: 2; \
-        padding: 3px; background: #0000ff; content: url('a.png') }"];
+        Text { width: 5px; padding: 3px; background: #0000ff; content: url('a.png') }"];
     assert_eq!(
         text(&sources, "Window Text", "height: 6px"),
         TextStyle {
-            item: ItemStyle {
-                width: Some(5.0.lpx()),
-                height: Some(6.0.lpx()),
-                min_width: Some(5.0.lpx()),
-                min_height: Some(6.0.lpx()),
-                grid: GridPlacement {
-                    column_start: Some(2),
-                    ..GridPlacement::default()
-                },
-                size_policy_x: Some(SizePolicy::Expanding),
-                ..ItemStyle::default()
-            },
             selection_color: Some(red()),
             selection_background: Some(green()),
         }
@@ -648,7 +779,6 @@ fn text_style() {
     assert_eq!(
         text(&[], "Text", ""),
         TextStyle {
-            item: ItemStyle::default(),
             selection_color: None,
             selection_background: None,
         }
@@ -675,22 +805,11 @@ fn image_style() {
     let sources = ["Image { \
         content: url('icons/ok.png'); \
         width: 16px; \
-        height: 1em; \
-        position: absolute; \
-        top: 1px; \
         background: #0000ff; \
     }"];
     assert_eq!(
         image(&sources, "Window Image", "font-size: 20px"),
         ImageStyle {
-            item: ItemStyle {
-                width: Some(16.0.lpx()),
-                height: Some(20.0.lpx()),
-                min_width: Some(16.0.lpx()),
-                min_height: Some(20.0.lpx()),
-                offset_y: 1.0.lpx(),
-                ..ItemStyle::default()
-            },
             content: Some(StyleUrl::new("icons/ok.png")),
         }
     );
@@ -698,61 +817,38 @@ fn image_style() {
         image(&sources, "Window Image", "content: unset").content,
         None
     );
-    assert_eq!(
-        image(&[], "Image", ""),
-        ImageStyle {
-            item: ItemStyle::default(),
-            content: None,
-        }
-    );
-}
-
-#[test]
-fn window_style() {
-    let sources = ["Window { background: #ff0000; padding: 5px; width: 100px }"];
-    assert_eq!(
-        window(&sources, "Window", ""),
-        WindowStyle {
-            background: Some(Background::Color(red())),
-        }
-    );
-    assert_eq!(window(&[], "Window", ""), WindowStyle { background: None });
-    assert!(matches!(
-        window(
-            &[],
-            "Window",
-            "background: linear-gradient(#ff0000 0%, #00ff00 100%)"
-        )
-        .background,
-        Some(Background::LinearGradient(_))
-    ));
+    assert_eq!(image(&[], "Image", ""), ImageStyle { content: None });
 }
 
 // Type erasure.
 
 #[test]
 fn dyn_eq_compares_type_and_value() {
-    let plain = LayoutStyle::compute;
-    let first = styles(&[], "Layout", "width: 1px", Some(plain))
-        .computed
-        .unwrap();
-    let same = styles(&["Layout { width: 1px }"], "Layout", "", Some(plain))
-        .computed
-        .unwrap();
-    let other = styles(&[], "Layout", "width: 2px", Some(plain))
-        .computed
-        .unwrap();
+    let computed = |sources: &[&str], chain, computer| {
+        styles(sources, chain, "", Some(computer)).computed.unwrap()
+    };
+    let first = computed(
+        &["Text::selection { color: #ff0000 }"],
+        "Text",
+        TextStyle::compute,
+    );
+    let same = computed(
+        &["::selection { color: #ff0000 }"],
+        "Window Text",
+        TextStyle::compute,
+    );
+    let other = computed(
+        &["Text::selection { color: #00ff00 }"],
+        "Text",
+        TextStyle::compute,
+    );
     assert!(first.dyn_eq(&*same));
     assert!(same.dyn_eq(&*first));
     assert!(!first.dyn_eq(&*other));
 
     // Styles of different types are never equal.
-    let text = styles(&[], "Text", "", Some(TextStyle::compute))
-        .computed
-        .unwrap();
-    let image = styles(&[], "Image", "", Some(ImageStyle::compute))
-        .computed
-        .unwrap();
+    let text = computed(&[], "Text", TextStyle::compute);
+    let image = computed(&[], "Image", ImageStyle::compute);
     assert!(!text.dyn_eq(&*image));
     assert!(!image.dyn_eq(&*text));
     assert!(text.dyn_eq(&*text));
@@ -764,8 +860,38 @@ fn downcast_checks_type() {
         .computed
         .unwrap();
     assert!(style.downcast_ref::<TextStyle>().is_some());
-    assert!(style.downcast_ref::<LayoutStyle>().is_none());
     assert!(style.downcast_ref::<ImageStyle>().is_none());
+}
+
+#[test]
+fn style_change_gives_access_to_all_styles() {
+    let styles = styles(
+        &["Text::selection { color: #ff0000 }"],
+        "Text",
+        "width: 5px; padding: 2px",
+        Some(TextStyle::compute),
+    );
+    let change = StyleChange::new(
+        styles.inherited(),
+        styles.computed.as_deref(),
+        Some(&styles.item),
+        Some(&styles.container),
+    );
+    assert_eq!(change.inherited(), styles.inherited());
+    assert!(change.computed().is_some());
+    assert_eq!(
+        change.style::<TextStyle>().unwrap().selection_color,
+        Some(red())
+    );
+    assert!(change.style::<ImageStyle>().is_none());
+    assert_eq!(change.item().unwrap().width, Some(5.ppx()));
+    assert_eq!(change.container().unwrap().padding, padding(2, 2, 2, 2));
+
+    let change = StyleChange::new(styles.inherited(), None, None, None);
+    assert!(change.computed().is_none());
+    assert!(change.style::<TextStyle>().is_none());
+    assert!(change.item().is_none());
+    assert!(change.container().is_none());
 }
 
 // Widgets.
@@ -773,14 +899,10 @@ fn downcast_checks_type() {
 /// Returns the name of the type of the style that the computer produces.
 fn style_type(computer: Option<StyleComputer>) -> Option<&'static str> {
     let style = styles(&[], "Any", "", Some(computer?)).computed.unwrap();
-    let name = if style.downcast_ref::<LayoutStyle>().is_some() {
-        "LayoutStyle"
-    } else if style.downcast_ref::<TextStyle>().is_some() {
+    let name = if style.downcast_ref::<TextStyle>().is_some() {
         "TextStyle"
     } else if style.downcast_ref::<ImageStyle>().is_some() {
         "ImageStyle"
-    } else if style.downcast_ref::<WindowStyle>().is_some() {
-        "WindowStyle"
     } else {
         panic!("unexpected type of style: {style:?}");
     };
@@ -788,11 +910,7 @@ fn style_type(computer: Option<StyleComputer>) -> Option<&'static str> {
 }
 
 #[test]
-fn atomic_widgets_have_style_computers() {
-    assert_eq!(
-        style_type(Layout::new().style_computer()),
-        Some("LayoutStyle")
-    );
+fn widgets_with_specific_styles_have_style_computers() {
     assert_eq!(
         style_type(Text::new("a").style_computer()),
         Some("TextStyle")
@@ -801,23 +919,21 @@ fn atomic_widgets_have_style_computers() {
         style_type(Image::new(test_pixmap()).style_computer()),
         Some("ImageStyle")
     );
-    assert_eq!(
-        style_type(Window::new("a").style_computer()),
-        Some("WindowStyle")
-    );
     // Type-erased widgets.
     assert_eq!(
         style_type(Text::new("a").arc().style_computer()),
         Some("TextStyle")
     );
     assert_eq!(
-        style_type(Layout::new().boxed().style_computer()),
-        Some("LayoutStyle")
+        style_type(Image::new(test_pixmap()).boxed().style_computer()),
+        Some("ImageStyle")
     );
 }
 
 #[test]
 fn other_widgets_do_not_have_style_computers() {
+    assert_eq!(style_type(Layout::new().style_computer()), None);
+    assert_eq!(style_type(Window::new("a").style_computer()), None);
     assert_eq!(style_type(Button::new("a").style_computer()), None);
     assert_eq!(style_type(TextInput::new().style_computer()), None);
     assert_eq!(style_type(Line::new().style_computer()), None);
