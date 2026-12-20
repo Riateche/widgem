@@ -3,6 +3,7 @@ pub mod children;
 pub mod event;
 pub mod input;
 pub mod key;
+pub mod layout;
 pub mod property;
 pub mod render_context;
 pub mod style;
