@@ -7,7 +7,7 @@ use {
         },
         test_widgets::test_pixmap,
         widget::Widget,
-        widgets::{Button, Image, Layout, Line, Text, TextInput, WidgetVec, Window},
+        widgets::{Button, Image, Layout, Text, TextInput, WidgetVec, Window},
     },
 };
 
@@ -936,6 +936,5 @@ fn other_widgets_do_not_have_style_computers() {
     assert_eq!(style_type(Window::new("a").style_computer()), None);
     assert_eq!(style_type(Button::new("a").style_computer()), None);
     assert_eq!(style_type(TextInput::new().style_computer()), None);
-    assert_eq!(style_type(Line::new().style_computer()), None);
     assert_eq!(style_type(WidgetVec::new().style_computer()), None);
 }

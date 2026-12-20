@@ -8,7 +8,7 @@ use {
         },
         tree::Tree,
         widget::{Widget, WidgetArc},
-        widgets::{Direction, Image, Layout, Text, WidgetVec, Window},
+        widgets::{Image, Layout, Text, WidgetVec, Window},
     },
     tracing_test::traced_test,
 };
@@ -134,15 +134,13 @@ fn nested_tree_shape() {
 #[test]
 fn persistent_containers_keep_their_children() {
     let tree = build(Proxy::new(
-        layout(vec![("a", text("A")), ("b", Label::new("B").arc())])
-            .with_direction(Direction::Row)
-            .arc(),
+        layout(vec![("a", text("A")), ("b", Label::new("B").arc())]).arc(),
     ));
     // The persistent `Layout` still contains the children it was rendered with,
     // and each of them also has a separate persistent widget.
     let expected = [
-        r#"/ Proxy { content: Layout { direction: Specified(Row), children: {"a": Text { text: "A", mouse_events: [], style: Style, common: WidgetCommon }, "b": Label { text: "B", highlighted: Unspecified(false), clicks: 0, common: WidgetCommon }}, mouse_events: [], key_events: [], style: Style, common: WidgetCommon }, common: WidgetCommon }"#,
-        r#"/@ Layout { direction: Specified(Row), children: {"a": Text { text: "A", mouse_events: [], style: Style, common: WidgetCommon }, "b": Label { text: "B", highlighted: Unspecified(false), clicks: 0, common: WidgetCommon }}, mouse_events: [], key_events: [], style: Style, common: WidgetCommon }"#,
+        r#"/ Proxy { content: Layout { children: {"a": Text { text: "A", mouse_events: [], style: Style, common: WidgetCommon }, "b": Label { text: "B", highlighted: Unspecified(false), clicks: 0, common: WidgetCommon }}, mouse_events: [], key_events: [], style: Style, common: WidgetCommon }, common: WidgetCommon }"#,
+        r#"/@ Layout { children: {"a": Text { text: "A", mouse_events: [], style: Style, common: WidgetCommon }, "b": Label { text: "B", highlighted: Unspecified(false), clicks: 0, common: WidgetCommon }}, mouse_events: [], key_events: [], style: Style, common: WidgetCommon }"#,
         r#"/@.a Text { text: "A", mouse_events: [], style: Style, common: WidgetCommon }"#,
         r#"/@.b Label { text: "B", highlighted: Unspecified(false), clicks: 0, common: WidgetCommon }"#,
         r#"/@.b@ Text { text: "B clicks=0 highlighted=false", mouse_events: [], style: Style, common: WidgetCommon }"#,

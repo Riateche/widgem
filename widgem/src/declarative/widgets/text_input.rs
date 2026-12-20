@@ -3,9 +3,9 @@ use crate::declarative::{
     input::{Action, KeyCode, KeyboardInput, WidgetWithKeyEvents},
     property::Property,
     render_context::RenderContext,
-    style::Style,
+    style::{Style, WidgetWithBackground, WidgetWithItemStyle, WidgetWithLayoutStyle},
     widget::{Render, Widget, WidgetArc, WidgetCommon},
-    widgets::{Direction, Layout, Line, Orientation, Text},
+    widgets::{Layout, Text},
 };
 
 #[cfg(test)]
@@ -13,8 +13,7 @@ mod tests;
 
 /// A single-line text editor.
 ///
-/// Renders a `Layout` with the children `text` (a `Text` displaying the value)
-/// and `cursor` (a vertical `Line`).
+/// Renders a `Layout` with the child `text` (a `Text` displaying the value).
 ///
 /// When a key press changes the text, emits `value_edited` with the new value.
 /// If `value` is not specified, the input also keeps the new value itself.
@@ -56,13 +55,12 @@ impl TextInput {
 impl Render for TextInput {
     fn render(&self, ctx: &mut RenderContext<'_>) -> anyhow::Result<WidgetArc> {
         Ok(Layout::new()
-            .with_direction(Direction::Row)
             .with_child("text", Text::new(self.value()).arc())?
-            .with_child(
-                "cursor",
-                Line::new().with_orientation(Orientation::Vertical).arc(),
-            )?
             .on_keyboard_input(ctx, Self::layout_keyboard_input)
             .arc())
     }
 }
+
+impl WidgetWithItemStyle for TextInput {}
+impl WidgetWithBackground for TextInput {}
+impl WidgetWithLayoutStyle for TextInput {}

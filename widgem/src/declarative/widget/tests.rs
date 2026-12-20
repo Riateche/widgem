@@ -7,7 +7,7 @@ use {
         system::System,
         test_widgets::test_pixmap,
         tree::WidgetId,
-        widgets::{Image, Line, Text},
+        widgets::{Image, Layout, Text, WidgetVec},
     },
 };
 
@@ -316,7 +316,7 @@ fn is() {
     let widget: &dyn Widget = &Text::new("a");
     assert!(widget.is::<Text>());
     assert!(!widget.is::<Image>());
-    assert!(!widget.is::<Line>());
+    assert!(!widget.is::<Layout>());
 }
 
 #[test]
@@ -348,7 +348,6 @@ fn type_mismatch() {
 fn leaf_widgets_have_no_children() {
     assert!(Text::new("a").children().is_none());
     assert!(Image::new(test_pixmap()).children().is_none());
-    assert!(Line::new().children().is_none());
 }
 
 #[test]
@@ -513,7 +512,7 @@ fn type_tag_takes_last_path_segment() {
 #[test]
 fn style_is_absent_by_default() {
     assert!(Sample::example().as_widget_with_style().is_none());
-    assert!(Line::new().as_widget_with_style().is_none());
+    assert!(WidgetVec::new().as_widget_with_style().is_none());
 }
 
 #[test]
@@ -593,7 +592,7 @@ fn widget_is_enabled_by_default() {
     assert!(WidgetCommon::default().is_enabled());
     assert!(Sample::example().common().is_enabled());
     assert!(Text::new("text").common().is_enabled());
-    assert!(Line::new().arc().common().is_enabled());
+    assert!(Image::new(test_pixmap()).arc().common().is_enabled());
 }
 
 #[test]

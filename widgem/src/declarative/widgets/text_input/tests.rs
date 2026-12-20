@@ -227,22 +227,13 @@ fn clone_box() {
 // Rendered widgets.
 
 #[test]
-fn renders_layout_with_text_and_cursor() {
+fn renders_layout_with_text() {
     let rendered = render_standalone(&TextInput::new().with_value("abc")).unwrap();
     let layout = rendered.downcast_ref::<Layout>().unwrap();
-    assert_eq!(layout.direction(), Direction::Row);
     let children = layout.children().unwrap();
-    assert_eq!(
-        children.keys().collect::<Vec<_>>(),
-        [&Key::from("cursor"), &Key::from("text")]
-    );
+    assert_eq!(children.keys().collect::<Vec<_>>(), [&Key::from("text")]);
     let text = children.get(&Key::from("text")).unwrap();
     assert_eq!(text.downcast_ref::<Text>().unwrap().text(), "abc");
-    let cursor = children.get(&Key::from("cursor")).unwrap();
-    assert_eq!(
-        cursor.downcast_ref::<Line>().unwrap().orientation(),
-        Orientation::Vertical
-    );
     assert_eq!(
         layout
             .as_widget_with_key_events()
@@ -274,13 +265,7 @@ fn tree_shape() {
         .collect();
     assert_eq!(
         paths,
-        [
-            "/ Host",
-            "/@ TextInput",
-            "/@@ Layout",
-            "/@@.cursor Line",
-            "/@@.text Text",
-        ]
+        ["/ Host", "/@ TextInput", "/@@ Layout", "/@@.text Text",]
     );
     assert_eq!(displayed(&app), "abc");
 }

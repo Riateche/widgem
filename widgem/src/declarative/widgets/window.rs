@@ -2,7 +2,7 @@ use crate::declarative::{
     children::Children,
     input::{KeyEvents, MouseEvents, WidgetWithKeyEvents, WidgetWithMouseEvents},
     key::Key,
-    style::{Style, WidgetWithBackground, WidgetWithStyle},
+    style::{Style, WidgetWithBackground, WidgetWithLayoutStyle, WidgetWithStyle},
     widget::{
         Render, TypeMismatch, UpdateFlags, Widget, WidgetArc, WidgetBox, WidgetCommon, WidgetFlags,
         update_field,
@@ -13,6 +13,8 @@ use crate::declarative::{
 mod tests;
 
 /// Atomic widget backed by an OS window. It delimits layout areas.
+///
+/// The children are arranged like the children of a `Layout`.
 #[derive(Debug, Clone, Render)]
 #[flags(atomic)]
 pub struct Window {
@@ -131,3 +133,4 @@ impl WidgetWithStyle for Window {
 }
 
 impl WidgetWithBackground for Window {}
+impl WidgetWithLayoutStyle for Window {}

@@ -85,7 +85,7 @@ pub fn test(_attr: TokenStream, item: TokenStream) -> TokenStream {
 ///   A widget cannot have more than one field of each of these types.
 ///   The traits that set other CSS properties (`WidgetWithItemStyle`,
 ///   `WidgetWithBackground`, `WidgetWithLayoutStyle`) are implemented by hand
-///   for the atomic widgets that support these properties.
+///   for the widgets that support these properties.
 /// - **State required for the `Widget` trait**: a field of type `WidgetCommon`.
 ///   Every widget must have exactly one. `Widget::common` and `Widget::common_mut`
 ///   return the field. `update` replaces it; a change is reported

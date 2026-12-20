@@ -7,9 +7,12 @@ use crate::{
         },
         property::Property,
         render_context::RenderContext,
-        style::Style,
+        style::{
+            Style, WidgetWithBackground, WidgetWithItemStyle, WidgetWithLayoutStyle,
+            values::GridAutoFlow,
+        },
         widget::{Render, Widget, WidgetArc, WidgetCommon},
-        widgets::{Direction, Image, Layout, Text},
+        widgets::{Image, Layout, Text},
     },
     pixmap::Pixmap,
 };
@@ -20,7 +23,7 @@ mod tests;
 /// A push button with a text and an optional icon.
 ///
 /// Renders a `Layout` with the children `icon` (an `Image`, if the icon is set)
-/// and `text` (a `Text`). Emits `triggered` when the left mouse button is pressed
+/// and `text` (a `Text`), arranged horizontally. Emits `triggered` when the left mouse button is pressed
 /// over the button or the Space key is pressed. While the mouse button or the key
 /// is held down, the button has the `:active` pseudo-class.
 #[derive(Debug, Clone, Widget)]
@@ -74,7 +77,7 @@ impl Button {
 
 impl Render for Button {
     fn render(&self, ctx: &mut RenderContext<'_>) -> anyhow::Result<WidgetArc> {
-        let mut layout = Layout::new().with_direction(Direction::Row);
+        let mut layout = Layout::new().with_grid_auto_flow(GridAutoFlow::Column);
         if let Some(icon) = self.icon() {
             layout = layout.with_child("icon", Image::new(icon.clone()).arc())?;
         }
@@ -85,3 +88,7 @@ impl Render for Button {
             .arc())
     }
 }
+
+impl WidgetWithItemStyle for Button {}
+impl WidgetWithBackground for Button {}
+impl WidgetWithLayoutStyle for Button {}

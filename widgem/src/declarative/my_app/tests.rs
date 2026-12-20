@@ -98,11 +98,9 @@ fn initial_tree() {
             "/@.form@ Layout",
             "/@.form@.comment TextInput",
             "/@.form@.comment@ Layout",
-            "/@.form@.comment@.cursor Line",
             "/@.form@.comment@.text Text",
             "/@.form@.name TextInput",
             "/@.form@.name@ Layout",
-            "/@.form@.name@.cursor Line",
             "/@.form@.name@.text Text",
             "/@.form@.status Text",
             "/@.form@.submit Button",
@@ -146,11 +144,11 @@ fn typing_name_updates_form_and_displayed_text() {
 fn greeting_is_displayed_while_name_is_not_empty() {
     let mut app = new_app();
     assert!(!exists(&app, GREETING));
-    assert_eq!(app.tree().len(), 16);
+    assert_eq!(app.tree().len(), 14);
 
     type_text(&mut app, NAME, "A");
     assert_eq!(text(&app, GREETING), "Hello, A!");
-    assert_eq!(app.tree().len(), 17);
+    assert_eq!(app.tree().len(), 15);
     let greeting = id(&app, GREETING);
 
     type_text(&mut app, NAME, "n");
@@ -161,7 +159,7 @@ fn greeting_is_displayed_while_name_is_not_empty() {
     press(&mut app, NAME, KeyCode::Backspace);
     assert!(!exists(&app, GREETING));
     assert!(!app.tree().contains(greeting));
-    assert_eq!(app.tree().len(), 16);
+    assert_eq!(app.tree().len(), 14);
 }
 
 #[test]
@@ -238,12 +236,12 @@ fn reset_button_appears_after_submit_and_disappears_after_reset() {
     let mut app = new_app();
     assert!(!exists(&app, RESET));
     type_text(&mut app, NAME, "Ann");
-    assert_eq!(app.tree().len(), 17);
+    assert_eq!(app.tree().len(), 15);
 
     click(&mut app, SUBMIT);
     assert_eq!(text(&app, "/@.form@.reset@.text"), "Reset");
     // The button, its layout and its text.
-    assert_eq!(app.tree().len(), 20);
+    assert_eq!(app.tree().len(), 18);
     let reset = id(&app, RESET);
     let reset_layout = id(&app, "/@.form@.reset@");
     click(&mut app, SUBMIT);
@@ -258,7 +256,7 @@ fn reset_button_appears_after_submit_and_disappears_after_reset() {
     assert!(!exists(&app, GREETING));
     assert!(!app.tree().contains(reset));
     assert!(!app.tree().contains(reset_layout));
-    assert_eq!(app.tree().len(), 16);
+    assert_eq!(app.tree().len(), 14);
     // The application was not told about the reset.
     assert_eq!(title(&app), "My app: Ann");
 }

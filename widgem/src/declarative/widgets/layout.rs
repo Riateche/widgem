@@ -2,7 +2,6 @@ use crate::declarative::{
     children::Children,
     input::{KeyEvents, MouseEvents, WidgetWithKeyEvents, WidgetWithMouseEvents},
     key::Key,
-    property::Property,
     style::{
         Style, WidgetWithBackground, WidgetWithItemStyle, WidgetWithLayoutStyle, WidgetWithStyle,
     },
@@ -14,19 +13,13 @@ use crate::declarative::{
 #[cfg(test)]
 mod tests;
 
-/// Direction in which a `Layout` arranges its children.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub enum Direction {
-    Row,
-    #[default]
-    Column,
-}
-
 /// Atomic widget that arranges its children and clips them to its area.
+///
+/// The children are arranged vertically by default. Use `with_grid_auto_flow`
+/// (or `grid-auto-flow` in CSS) to arrange them horizontally.
 #[derive(Debug, Clone, Default, Render)]
 #[flags(atomic)]
 pub struct Layout {
-    direction: Property<Direction>,
     children: Children,
     mouse_events: MouseEvents,
     key_events: KeyEvents,
@@ -39,19 +32,10 @@ impl Layout {
         Self::default()
     }
 
-    pub fn with_direction(mut self, direction: Direction) -> Self {
-        self.direction = Property::specified(direction);
-        self
-    }
-
     /// Adds a child. Returns an error if a child with this key already exists.
     pub fn with_child(mut self, key: impl Into<Key>, widget: WidgetArc) -> anyhow::Result<Self> {
         self.children.add(key, widget)?;
         Ok(self)
-    }
-
-    pub fn direction(&self) -> Direction {
-        *self.direction.get()
     }
 }
 
@@ -62,7 +46,6 @@ impl Widget for Layout {
 
     fn update(&mut self, new: &dyn Widget) -> Result<UpdateFlags, TypeMismatch> {
         let Self {
-            direction,
             children,
             mouse_events,
             key_events,
@@ -70,7 +53,6 @@ impl Widget for Layout {
             common,
         } = new.downcast_ref::<Self>().ok_or(TypeMismatch)?;
         let mut flags = UpdateFlags::default();
-        flags |= self.direction.reconcile(*direction);
         flags |= self.children.update(children);
         flags |= self.mouse_events.update(mouse_events);
         flags |= self.key_events.update(key_events);

@@ -453,7 +453,7 @@ fn matching_rules_are_in_order_of_appearance() {
         matching_widths(&sheets, "Layout Image.a.b"),
         [1.0, 3.0, 4.0, 6.0, 9.0]
     );
-    assert_eq!(matching_widths(&sheets, "Layout Line.b"), [1.0]);
+    assert_eq!(matching_widths(&sheets, "Layout Button.b"), [1.0]);
     assert_eq!(matching_widths(&sheets, "Layout"), [1.0, 7.0]);
 }
 

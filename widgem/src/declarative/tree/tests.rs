@@ -2,11 +2,12 @@ use {
     super::*,
     crate::declarative::{
         event::event_queue,
+        style::WidgetWithStyle,
         test_widgets::{
             Label, LifecycleLog, Proxy, TestTree, Tracked, log_events, log_lifecycle, new_tree,
             test_pixmap,
         },
-        widgets::{Direction, Image, Layout, Text, Window},
+        widgets::{Image, Layout, Text, Window},
     },
     tracing_test::traced_test,
 };
@@ -392,12 +393,12 @@ fn reconcile_rendered_updates_widget_of_same_type() {
     let mut s = sample();
     let id = s
         .tree
-        .reconcile_rendered(s.form, &Layout::new().with_direction(Direction::Row).arc())
+        .reconcile_rendered(s.form, &Layout::new().with_class("row").arc())
         .unwrap();
     assert_eq!(id, s.form_layout);
     assert_eq!(s.tree.rendered(s.form).unwrap(), Some(s.form_layout));
     let layout = s.tree.widget_at::<Layout>(&path("/@.form@")).unwrap();
-    assert_eq!(layout.direction(), Direction::Row);
+    assert!(layout.style().has_class("row"));
     // The subtree is intact.
     assert_eq!(s.tree.find(&path("/@.form@.name")), Some(s.name));
     assert_eq!(s.tree.len(), 7);

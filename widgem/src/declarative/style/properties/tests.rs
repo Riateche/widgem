@@ -3,7 +3,7 @@ use {
     crate::{
         declarative::style::values::EmSuffix,
         declarative::test_widgets::test_pixmap,
-        declarative::widgets::{Button, Image, Layout, Text, Window},
+        declarative::widgets::{Button, Image, Layout, Text, TextInput, Window},
         types::LpxSuffix,
     },
     tracing_test::traced_test,
@@ -265,6 +265,50 @@ fn item_property_methods() {
     assert_eq!(
         declarations(&Layout::new().with_width(1.lpx())),
         [(Property::Width, px(1.0))]
+    );
+}
+
+#[test]
+fn widgets_that_are_not_atomic_and_windows_have_layout_methods() {
+    assert_eq!(
+        declarations(
+            &Button::new("a")
+                .with_width(1.lpx())
+                .with_row_gap(2.lpx())
+                .with_background(red())
+        ),
+        [
+            (Property::Width, px(1.0)),
+            (Property::RowGap, px(2.0)),
+            (Property::Background, Value::Background(red().into())),
+        ]
+    );
+    assert_eq!(
+        declarations(
+            &TextInput::new()
+                .with_height(1.lpx())
+                .with_column_gap(2.lpx())
+                .with_background(red())
+        ),
+        [
+            (Property::Height, px(1.0)),
+            (Property::ColumnGap, px(2.0)),
+            (Property::Background, Value::Background(red().into())),
+        ]
+    );
+    assert_eq!(
+        declarations(
+            &Window::new("a")
+                .with_grid_auto_flow(GridAutoFlow::Column)
+                .with_background(red())
+        ),
+        [
+            (
+                Property::GridAutoFlow,
+                Value::GridAutoFlow(GridAutoFlow::Column)
+            ),
+            (Property::Background, Value::Background(red().into())),
+        ]
     );
 }
 

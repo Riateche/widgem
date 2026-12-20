@@ -4,6 +4,10 @@ use {
         event::{Event, event_queue},
         input::{Action, KeyCode, KeyboardInput, MouseButton, MouseInput},
         render_context::RenderContext,
+        style::{
+            declaration::{Property, Value},
+            values::GridAutoFlow,
+        },
         test_widgets::{render_standalone, test_pixmap},
         tree::WidgetId,
         widgets::{Image, Text},
@@ -17,21 +21,17 @@ fn keys(children: &Children) -> Vec<&str> {
 #[test]
 fn new_uses_defaults() {
     let layout = Layout::new();
-    assert_eq!(layout.direction(), Direction::Column);
-    assert!(!layout.direction.is_specified());
     assert!(layout.children().unwrap().is_empty());
+    assert!(layout.style().declarations().is_empty());
 }
 
 #[test]
 fn builders() {
     let layout = Layout::new()
-        .with_direction(Direction::Row)
         .with_child("b", Text::new("text").arc())
         .unwrap()
         .with_child("a", Image::new(test_pixmap()).arc())
         .unwrap();
-    assert_eq!(layout.direction(), Direction::Row);
-    assert!(layout.direction.is_specified());
     // Ordered by key, not by insertion.
     assert_eq!(keys(&layout.children().unwrap()), ["a", "b"]);
 }
@@ -65,28 +65,6 @@ fn is_atomic() {
 }
 
 #[test]
-fn update_reconciles_properties() {
-    let mut layout = Layout::new().with_direction(Direction::Row);
-
-    layout.update(&Layout::new()).unwrap();
-    // Previously specified: reset to default.
-    assert_eq!(layout.direction(), Direction::Column);
-    assert!(!layout.direction.is_specified());
-
-    assert!(layout.direction.set_if_unspecified(Direction::Row));
-    layout.update(&Layout::new()).unwrap();
-    // Unspecified: retained.
-    assert_eq!(layout.direction(), Direction::Row);
-    assert!(!layout.direction.is_specified());
-
-    layout
-        .update(&Layout::new().with_direction(Direction::Column))
-        .unwrap();
-    assert_eq!(layout.direction(), Direction::Column);
-    assert!(layout.direction.is_specified());
-}
-
-#[test]
 fn update_replaces_children() {
     let mut layout = Layout::new()
         .with_child("a", Text::new("old a").arc())
@@ -113,11 +91,9 @@ fn update_replaces_children() {
 #[test]
 fn update_rejects_other_type() {
     let mut layout = Layout::new()
-        .with_direction(Direction::Row)
         .with_child("a", Text::new("text").arc())
         .unwrap();
     assert_eq!(layout.update(&Text::new("other")), Err(TypeMismatch));
-    assert_eq!(layout.direction(), Direction::Row);
     assert_eq!(keys(&layout.children().unwrap()), ["a"]);
 }
 
@@ -137,12 +113,12 @@ fn children_returns_shared_copy() {
 #[test]
 fn clone_box_copies_children() {
     let layout = Layout::new()
-        .with_direction(Direction::Row)
+        .with_class("row")
         .with_child("a", Text::new("text").arc())
         .unwrap();
     let copy = layout.clone_box();
     let copy = copy.downcast_ref::<Layout>().unwrap();
-    assert_eq!(copy.direction(), Direction::Row);
+    assert!(copy.style().has_class("row"));
     assert_eq!(keys(&copy.children().unwrap()), ["a"]);
 }
 
@@ -270,30 +246,6 @@ fn key_events_are_registered_and_replaced_by_update() {
 }
 
 #[test]
-fn update_reports_modification() {
-    let mut layout = Layout::new();
-    assert!(
-        !layout
-            .update(&Layout::new())
-            .unwrap()
-            .contains(UpdateFlags::data_modified)
-    );
-    let row = Layout::new().with_direction(Direction::Row);
-    assert!(
-        layout
-            .update(&row)
-            .unwrap()
-            .contains(UpdateFlags::data_modified)
-    );
-    assert!(
-        !layout
-            .update(&row)
-            .unwrap()
-            .contains(UpdateFlags::data_modified)
-    );
-}
-
-#[test]
 fn update_reports_new_children_as_modification() {
     let with_child = || Layout::new().with_child("a", Text::new("a").arc()).unwrap();
     let mut layout = Layout::new();
@@ -360,6 +312,27 @@ fn style_builders_and_update() {
     assert!(!properties.has_class("dark"));
     assert!(properties.has_class("light"));
     assert_eq!(properties.inline(), "");
+}
+
+#[test]
+fn direction_is_a_style_property() {
+    let row = Layout::new().with_grid_auto_flow(GridAutoFlow::Column);
+    let declarations = row.style().declarations();
+    assert_eq!(declarations.len(), 1);
+    assert_eq!(declarations[0].property, Property::GridAutoFlow);
+    assert_eq!(
+        declarations[0].value,
+        Value::GridAutoFlow(GridAutoFlow::Column)
+    );
+
+    // A change of the direction doesn't require rendering the widget again.
+    let mut widget = Layout::new();
+    assert_eq!(widget.update(&row), Ok(UpdateFlags::style_modified));
+    assert_eq!(widget.update(&row), Ok(UpdateFlags::empty()));
+    assert_eq!(
+        widget.update(&Layout::new()),
+        Ok(UpdateFlags::style_modified)
+    );
 }
 
 #[test]

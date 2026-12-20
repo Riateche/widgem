@@ -4,7 +4,10 @@ use {
         app::App,
         event::event_queue,
         key::{Key, KeyPath},
-        style::{PseudoClasses, WidgetWithStyle},
+        style::{
+            PseudoClasses, WidgetWithStyle,
+            declaration::{Property as CssProperty, Value},
+        },
         test_widgets::{log_events, log_renders, render_standalone, test_app, test_pixmap},
         tree::WidgetId,
         widget::{TypeMismatch, UpdateFlags, WidgetBox, WidgetCommon, WidgetFlags, update_field},
@@ -263,7 +266,13 @@ fn clone_box() {
 fn renders_layout_with_text() {
     let rendered = render_standalone(&Button::new("OK")).unwrap();
     let layout = rendered.downcast_ref::<Layout>().unwrap();
-    assert_eq!(layout.direction(), Direction::Row);
+    let declarations = layout.style().declarations();
+    assert_eq!(declarations.len(), 1);
+    assert_eq!(declarations[0].property, CssProperty::GridAutoFlow);
+    assert_eq!(
+        declarations[0].value,
+        Value::GridAutoFlow(GridAutoFlow::Column)
+    );
     let children = layout.children().unwrap();
     assert_eq!(children.keys().collect::<Vec<_>>(), [&Key::from("text")]);
     let text = children.get(&Key::from("text")).unwrap();
@@ -310,7 +319,7 @@ fn tree_shape() {
             "/@ Button { text: \"OK\", icon: Specified(Some(Pixmap(Pixmap { data: \"...\", width: 1, height: 1 }))), ",
             "auto_repeat: Unspecified(false), ",
             "triggered: EventEmitter { receivers: 1 }, style: Style, is_active: false, common: WidgetCommon }\n",
-            "/@@ Layout { direction: Specified(Row), children: {",
+            "/@@ Layout { children: {",
             "\"icon\": Image { pixmap: Pixmap(Pixmap { data: \"...\", width: 1, height: 1 }), mouse_events: [], style: Style, common: WidgetCommon }, ",
             "\"text\": Text { text: \"OK\", mouse_events: [], style: Style, common: WidgetCommon }}, ",
             "mouse_events: [mouse_input], key_events: [keyboard_input], style: Style, common: WidgetCommon }\n",
