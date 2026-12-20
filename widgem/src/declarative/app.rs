@@ -10,7 +10,7 @@ use {
         tree::{Tree, WidgetId},
         widget::{Widget, WidgetBox},
     },
-    crate::text::use_first_font_as_default_family,
+    crate::{text::use_first_font_as_default_family, types::Size},
     anyhow::Context,
     cosmic_text::{FontSystem, fontdb},
     std::{path::PathBuf, sync::Arc},
@@ -100,8 +100,8 @@ impl AppBuilder {
         self
     }
 
-    /// Creates the application, loads the fonts, expands the widget tree
-    /// and calculates the styles.
+    /// Creates the application, loads the fonts, expands the widget tree,
+    /// calculates the styles and the layout.
     pub fn build(self) -> anyhow::Result<App> {
         let (sender, event_receiver) = event_queue(DEFAULT_EVENT_QUEUE_CAPACITY);
         let mut system = System::new_with_font_system(self.create_font_system());
@@ -121,13 +121,14 @@ impl AppBuilder {
         let root = app.tree.root();
         app.tree.expand(&mut app.system, root)?;
         app.update_styles();
+        app.update_layout();
         Ok(app)
     }
 }
 
 impl App {
     /// Creates an application with the specified root widget and the built-in theme,
-    /// expands the widget tree and calculates the styles.
+    /// expands the widget tree, calculates the styles and the layout.
     ///
     /// Use `builder` to choose another theme or to add stylesheets.
     pub fn new(root: impl Widget) -> anyhow::Result<Self> {
@@ -173,6 +174,19 @@ impl App {
         self.tree.update_styles(&mut self.system);
     }
 
+    /// Brings the sizes and the positions of all widgets up to date
+    /// (see `Tree::update_layout`). The styles should be up to date.
+    pub fn update_layout(&mut self) {
+        self.tree.update_layout(&mut self.system);
+    }
+
+    /// Sets the size of a `Window` and updates the layout (see `Tree::set_window_size`).
+    pub fn set_window_size(&mut self, id: WidgetId, size: Option<Size>) -> anyhow::Result<()> {
+        self.tree.set_window_size(id, size)?;
+        self.update_layout();
+        Ok(())
+    }
+
     /// Emits the `mouse_input` event of the atomic widget at `path` and processes all events.
     ///
     /// Returns an error if there is no such widget or it does not have mouse events.
@@ -203,11 +217,12 @@ impl App {
 
     /// Calls the handlers of all pending events, including the events emitted by the handlers,
     /// then brings the tree up to date with the widgets that have handled an event
-    /// and calculates the styles.
+    /// and calculates the styles and the layout.
     pub fn process_events(&mut self) -> anyhow::Result<()> {
         let result = self.handle_events_and_expand_changed();
-        // Whatever was expanded successfully must be styled.
+        // Whatever was expanded successfully must be styled and arranged.
         self.update_styles();
+        self.update_layout();
         result
     }
 

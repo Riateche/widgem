@@ -4,7 +4,10 @@
 mod tests;
 
 mod expand;
+mod layout;
 mod style;
+
+pub use layout::{Geometry, SizeHints};
 
 use {
     crate::declarative::{
@@ -13,15 +16,15 @@ use {
         key::{Key, KeyPath, KeyPathSegment},
         style::StyleComputer,
         system::System,
-        tree::style::RestyleQueue,
+        tree::{layout::NodeLayout, style::RestyleQueue},
         widget::{TypeMismatch, UpdateFlags, Widget, WidgetArc, WidgetBox, WidgetFlags},
-        widgets::{Text, WidgetVec},
+        widgets::{Text, WidgetVec, Window},
     },
     crate::types::{PhysicalPixels, Size},
     anyhow::{Context, bail},
     std::{
         any::type_name,
-        collections::{BTreeMap, HashMap, btree_map, hash_map},
+        collections::{BTreeMap, BTreeSet, HashMap, btree_map, hash_map},
         fmt::{self, Display, Write},
         mem,
     },
@@ -68,6 +71,7 @@ pub struct Node {
     is_container: bool,
     /// Result of the last style calculation. `None` if the widget is new.
     style: Option<style::NodeStyle>,
+    layout: NodeLayout,
 }
 
 /// Successors of a widget in the tree.
@@ -191,6 +195,8 @@ pub struct Tree {
     event_sender: EventQueueSender,
     /// Widgets whose styles may be out of date.
     restyle_queue: RestyleQueue,
+    /// All `Window` widgets of the tree.
+    windows: BTreeSet<WidgetId>,
     hooks: Hooks,
 }
 
@@ -237,6 +243,7 @@ impl Tree {
             next_id: 1,
             event_sender,
             restyle_queue: RestyleQueue::default(),
+            windows: BTreeSet::new(),
             hooks: Hooks::default(),
         };
         tree.insert_node(system, root_id, root, None, 0);
@@ -723,6 +730,15 @@ impl Tree {
         let style_computer = widget.style_computer();
         let is_container = !widget.is::<WidgetVec>()
             && (!widget.flags().contains(WidgetFlags::atomic) || widget.children().is_some());
+        let window = if widget.is::<Window>() {
+            self.windows.insert(id);
+            Some(id)
+        } else {
+            let parent_node = parent
+                .as_ref()
+                .and_then(|(parent, _)| self.nodes.get(parent));
+            parent_node.and_then(|parent| parent.layout.window)
+        };
         if let Some(hook) = &mut self.hooks.on_lifecycle {
             hook(id, LifecycleAction::Added);
         }
@@ -742,6 +758,7 @@ impl Tree {
                 style_computer,
                 is_container,
                 style: None,
+                layout: NodeLayout::new(window),
             },
         );
     }
@@ -809,6 +826,7 @@ impl Tree {
                     stack.push((node.id, node.widget, node.successors.into_reversed_ids()));
                 }
             } else {
+                self.windows.remove(&id);
                 if let Some(hook) = &mut self.hooks.on_lifecycle {
                     hook(id, LifecycleAction::Removed);
                 }

@@ -97,6 +97,21 @@ fn keep_equal<T: PartialEq>(old: &Option<Arc<T>>, new: &mut Option<Arc<T>>) {
 }
 
 impl NodeStyle {
+    pub(super) fn inherited(&self) -> &Arc<InheritedStyle> {
+        &self.styles.inherited
+    }
+
+    /// Style of the widget as an item of the layout. `None` for a `WidgetVec`.
+    pub(super) fn item(&self) -> Option<&Arc<ItemStyle>> {
+        self.styles.item.as_ref()
+    }
+
+    /// Style of the widget as a container. `None` if the widget cannot contain
+    /// other widgets.
+    pub(super) fn container(&self) -> Option<&Arc<ContainerStyle>> {
+        self.styles.container.as_ref()
+    }
+
     /// Pseudo-classes that the widget had for selectors.
     fn pseudoclasses(&self) -> PseudoClasses {
         effective_pseudoclasses(self.own_pseudoclasses, self.is_enabled)

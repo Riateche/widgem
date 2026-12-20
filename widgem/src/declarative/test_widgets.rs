@@ -12,7 +12,7 @@ use {
         render_context::RenderContext,
         style::StyleChange,
         system::System,
-        tree::{LifecycleAction, Tree, WidgetId},
+        tree::{LifecycleAction, SizeHints, Tree, WidgetId},
         widget::{
             Render, TypeMismatch, UpdateFlags, Widget, WidgetArc, WidgetBox, WidgetCommon,
             update_field,
@@ -213,6 +213,18 @@ impl TestTree {
 
     pub fn update_styles(&mut self) {
         self.tree.update_styles(&mut self.system);
+    }
+
+    pub fn update_layout(&mut self) {
+        self.tree.update_layout(&mut self.system);
+    }
+
+    pub fn size_hint(
+        &mut self,
+        id: WidgetId,
+        width: Option<PhysicalPixels>,
+    ) -> anyhow::Result<SizeHints> {
+        self.tree.size_hint(&mut self.system, id, width)
     }
 }
 
