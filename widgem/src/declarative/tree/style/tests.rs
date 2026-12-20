@@ -2,7 +2,6 @@ use {
     super::*,
     crate::declarative::{
         app::App,
-        children::Children,
         event::Event,
         input::{Action, KeyCode, KeyboardInput, MouseButton, MouseInput, WidgetWithMouseEvents},
         my_app::MyApp,
@@ -18,10 +17,7 @@ use {
             Group, IdLog, LifecycleLog, Proxy, StyleTracked, log_styles, new_tree, test_app,
             test_app_builder, test_pixmap,
         },
-        widget::{
-            Render, TypeMismatch, UpdateFlags, Widget, WidgetArc, WidgetBox, WidgetCommon,
-            WidgetFlags,
-        },
+        widget::{Render, TypeMismatch, UpdateFlags, Widget, WidgetArc, WidgetBox, WidgetCommon},
         widgets::{Button, Image, Layout, Text, Window},
     },
     crate::types::{LpxSuffix, PpxSuffix},
@@ -255,7 +251,7 @@ fn widgets_have_styles_according_to_their_roles() {
         assert_eq!(width(&app, at), Some(5), "{at}");
     }
 
-    // Non-atomic widgets and atomic widgets with children are containers.
+    // Widgets that don't have content of their own are containers.
     for at in [
         "root",
         ".0",
@@ -647,18 +643,19 @@ fn enabled_state_follows_the_rendered_widget() {
     assert_eq!(width(&app, ".0.a"), None);
 }
 
-/// An atomic widget that reports pseudo-classes it is not allowed to report.
-#[derive(Debug, Clone, Default, Render)]
-#[flags(atomic)]
+/// A widget that reports pseudo-classes it is not allowed to report.
+#[derive(Debug, Clone, Default)]
 struct Liar {
     common: WidgetCommon,
 }
 
-impl Widget for Liar {
-    fn flags(&self) -> WidgetFlags {
-        WidgetFlags::atomic
+impl Render for Liar {
+    fn render(&self, _ctx: &mut RenderContext<'_>) -> anyhow::Result<RenderOutput> {
+        Ok(RenderOutput::new())
     }
+}
 
+impl Widget for Liar {
     fn update(&mut self, new: &dyn Widget) -> Result<UpdateFlags, TypeMismatch> {
         let Self { common } = new.downcast_ref::<Self>().ok_or(TypeMismatch)?;
         Ok(self.common.update(common))
@@ -666,10 +663,6 @@ impl Widget for Liar {
 
     fn clone_box(&self) -> WidgetBox {
         self.clone().boxed()
-    }
-
-    fn children(&self) -> Option<Children> {
-        Some(Children::new())
     }
 
     fn pseudoclasses(&self) -> PseudoClasses {

@@ -6,9 +6,9 @@ use {
         render_context::RenderContext,
         style::InheritedStyle,
         system::System,
-        test_widgets::{render_standalone, test_pixmap},
+        test_widgets::{rendered_children, test_pixmap},
         tree::WidgetId,
-        widget::{TypeMismatch, UpdateFlags, WidgetFlags},
+        widget::{TypeMismatch, UpdateFlags},
         widgets::Text,
     },
 };
@@ -20,14 +20,9 @@ fn new() {
 }
 
 #[test]
-fn is_atomic() {
+fn renders_nothing() {
     let image = Image::new(test_pixmap());
-    assert!(image.flags().contains(WidgetFlags::atomic));
-    let error = render_standalone(&image).unwrap_err();
-    assert_eq!(
-        error.to_string(),
-        "Image is an atomic widget and cannot be rendered"
-    );
+    assert!(rendered_children(&image).is_empty());
 }
 
 #[test]

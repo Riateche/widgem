@@ -4,14 +4,15 @@ use {
             event::Event,
             input::{MouseEvents, WidgetWithMouseEvents},
             layout::WidgetWithSizeHint,
+            render_context::RenderContext,
+            render_output::RenderOutput,
             style::{
                 InheritedStyle, Style, StyleChange, StyleComputer, TextStyle, WidgetWithItemStyle,
                 WidgetWithStyle,
             },
             system::System,
             widget::{
-                Render, TypeMismatch, UpdateFlags, Widget, WidgetBox, WidgetCommon, WidgetFlags,
-                update_field,
+                Render, TypeMismatch, UpdateFlags, Widget, WidgetBox, WidgetCommon, update_field,
             },
         },
         text::{edit::Edit, editor::Editor, unrestricted_text_size},
@@ -30,8 +31,7 @@ mod tests;
 const SCALE: f32 = 1.0;
 
 /// Atomic widget that displays a text.
-#[derive(Clone, Render)]
-#[flags(atomic)]
+#[derive(Clone)]
 pub struct Text {
     text: String,
     mouse_events: MouseEvents,
@@ -120,11 +120,14 @@ impl Debug for Text {
     }
 }
 
-impl Widget for Text {
-    fn flags(&self) -> WidgetFlags {
-        WidgetFlags::atomic
+impl Render for Text {
+    /// Returns nothing: the widget displays the text itself.
+    fn render(&self, _ctx: &mut RenderContext<'_>) -> anyhow::Result<RenderOutput> {
+        Ok(RenderOutput::new())
     }
+}
 
+impl Widget for Text {
     fn update(&mut self, new: &dyn Widget) -> Result<UpdateFlags, TypeMismatch> {
         let Self {
             text,

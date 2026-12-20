@@ -21,10 +21,9 @@ mod tests;
 /// Widget extension trait of a widget that has content of its own
 /// and knows the size of it (e.g. `Text` and `Image`).
 ///
-/// The layout uses it only for a widget that cannot contain other widgets:
-/// an atomic widget without `children`. The size of any other widget is determined
-/// by the widgets it contains. A widget that cannot contain other widgets
-/// and doesn't implement this trait has no size of its own.
+/// A widget that implements this trait cannot contain other widgets: the widgets
+/// it renders are not arranged. The size of any other widget is determined
+/// by the widgets it contains.
 ///
 /// `Widget::as_widget_with_size_hint` of the widget must return the widget.
 /// `#[derive(Widget)]` does it if the struct has

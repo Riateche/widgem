@@ -168,22 +168,13 @@ fn all_rendered_widgets_become_children() {
             ".group.d Group",
         ]
     );
-    let atomic = tree.atomic_children(tree.root()).unwrap();
-    assert_eq!(
-        atomic,
-        [
-            id(&tree, ".a"),
-            id(&tree, ".group.b.0"),
-            id(&tree, ".group.c")
-        ]
-    );
 
     // A widget that has rendered nothing is not rendered again
     // until it is modified.
     let renders = log_renders(&mut tree);
     let root = tree.root();
     tree.expand(root).unwrap();
-    assert_eq!(renders.take(), []);
+    assert_eq!(renders.take(), [root]);
 }
 
 #[test]
@@ -719,7 +710,16 @@ fn on_render_reports_rendered_widgets_in_order() {
     let renders = log_renders(&mut tree);
     let root = tree.root();
     tree.expand(root).unwrap();
-    assert_eq!(renders.take(), [root, id(&tree, ".0.clicker")]);
+    // Every widget is rendered, in the order of the tree.
+    let expected = [
+        "root",
+        ".0",
+        ".0.clicker",
+        ".0.clicker.0",
+        ".0.clicker.0.text",
+        ".0.summary",
+    ];
+    assert_eq!(renders.take(), expected.map(|path| id(&tree, path)));
     assert_eq!(renders.take(), []);
 }
 
@@ -738,15 +738,16 @@ fn on_render_replaces_previous_hook() {
     let renders = log_renders(&mut s.tree);
     s.tree.expand(s.clicker).unwrap();
     assert_eq!(s.renders.take(), []);
-    assert_eq!(renders.take(), [s.clicker]);
+    assert_eq!(renders.take(), [s.clicker, id(&s.tree, ".0.clicker.0")]);
 }
 
 #[test]
 fn unmodified_successor_is_not_expanded() {
     let mut s = panel_tree();
-    // The panel renders an equal clicker, so the clicker is not rendered again.
+    // The panel renders a layout with new children, so the layout is rendered again.
+    // It renders an equal clicker, so the clicker is not rendered again.
     s.tree.expand(s.panel).unwrap();
-    assert_eq!(s.renders.take(), [s.panel]);
+    assert_eq!(s.renders.take(), [s.panel, id(&s.tree, ".0")]);
 }
 
 #[test]
@@ -757,7 +758,8 @@ fn modified_successor_is_expanded() {
     let label = id(&tree, ".0");
 
     rerender_root(&mut tree, Label::new("b").arc());
-    assert_eq!(renders.take(), [root, label]);
+    // The label renders another text, which modifies the persistent text.
+    assert_eq!(renders.take(), [root, label, id(&tree, ".0.0")]);
     assert_eq!(text_at(&tree, ".0.0"), "b clicks=0 highlighted=false");
 
     // An equal label does not modify the persistent one.
@@ -776,9 +778,9 @@ fn unmodified_child_is_not_expanded() {
     };
     let mut tree = build(Proxy::new(content("b")));
     let renders = log_renders(&mut tree);
-    let root = tree.root();
     rerender_root(&mut tree, content("b2"));
-    assert_eq!(renders.take(), [root, id(&tree, ".0.b")]);
+    let expected = ["root", ".0", ".0.b", ".0.b.0"];
+    assert_eq!(renders.take(), expected.map(|path| id(&tree, path)));
     assert_eq!(text_at(&tree, ".0.b.0"), "b2 clicks=0 highlighted=false");
 }
 
@@ -816,7 +818,7 @@ fn expand_many_expands_each_widget_once() {
     proxy.downcast_mut::<Proxy>().unwrap().content = Label::new("b").arc();
     // The expansion of the root includes the modified label.
     tree.expand_many([label, root, label, root]).unwrap();
-    assert_eq!(renders.take(), [root, label]);
+    assert_eq!(renders.take(), [root, label, id(&tree, ".0.0")]);
 }
 
 #[test]
@@ -824,14 +826,15 @@ fn expand_many_expands_shallowest_first() {
     let mut s = panel_tree();
     // The expansion of the panel does not include the unmodified clicker.
     s.tree.expand_many([s.clicker, s.panel]).unwrap();
-    assert_eq!(s.renders.take(), [s.panel, s.clicker]);
+    let expected = ["root", ".0", ".0.clicker", ".0.clicker.0"];
+    assert_eq!(s.renders.take(), expected.map(|path| id(&s.tree, path)));
 }
 
 #[test]
 fn expand_many_expands_only_specified_subtrees() {
     let mut s = panel_tree();
     s.tree.expand_many([s.clicker]).unwrap();
-    assert_eq!(s.renders.take(), [s.clicker]);
+    assert_eq!(s.renders.take(), [s.clicker, id(&s.tree, ".0.clicker.0")]);
 
     s.tree.expand_many([]).unwrap();
     assert_eq!(s.renders.take(), []);
@@ -861,7 +864,7 @@ fn expand_many_skips_missing_and_removed_widgets() {
     // The expansion of the panel removes the clicker.
     s.tree.expand_many([s.clicker, s.panel]).unwrap();
     assert!(!s.tree.contains(s.clicker));
-    assert_eq!(s.renders.take(), [s.panel]);
+    assert_eq!(s.renders.take(), [s.panel, id(&s.tree, ".0")]);
 
     s.tree.expand_many([s.clicker]).unwrap();
     assert_eq!(s.renders.take(), []);
@@ -874,7 +877,10 @@ fn expand_many_reaches_widget_below_failed_render() {
     panel.downcast_mut::<Panel>().unwrap().fail = true;
     // The panel fails to render, so its expansion does not include the clicker.
     s.tree.expand_many([s.clicker, s.panel]).unwrap();
-    assert_eq!(s.renders.take(), [s.panel, s.clicker]);
+    assert_eq!(
+        s.renders.take(),
+        [s.panel, s.clicker, id(&s.tree, ".0.clicker.0")]
+    );
 }
 
 const NO_CALLS: [&str; 0] = [];

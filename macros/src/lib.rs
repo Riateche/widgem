@@ -4,8 +4,6 @@ use {
     syn::{Error, Ident, ItemFn, parse_macro_input},
 };
 
-mod flags;
-mod render;
 mod widget;
 
 #[cfg(test)]
@@ -36,18 +34,12 @@ pub fn test(_attr: TokenStream, item: TokenStream) -> TokenStream {
 
 /// Generates the boilerplate of a declarative widget: the `new` function,
 /// property getters and setters, event methods, the implementation of the `Widget` trait
-/// (`flags`, `update`, `clone_box`, `common` and `common_mut`) and the implementations
+/// (`update`, `clone_box`, `common` and `common_mut`) and the implementations
 /// of widget extension traits.
 ///
 /// The type must be a struct with named fields. It must implement
 /// `Debug`, `Clone` and `Render` (`Render::render` is the part of a widget
 /// that is always written by hand).
-///
-/// # Flags
-///
-/// `#[flags(..)]` on the struct lists the flags returned by `Widget::flags`:
-/// names of `WidgetFlags` constants, e.g. `#[flags(atomic)]`.
-/// Without the attribute the widget has no flags.
 ///
 /// # Style
 ///
@@ -153,43 +145,10 @@ pub fn test(_attr: TokenStream, item: TokenStream) -> TokenStream {
 /// ```
 #[proc_macro_derive(
     Widget,
-    attributes(
-        flags,
-        style_computer,
-        extensions,
-        required,
-        hidden,
-        property,
-        pseudoclass
-    )
+    attributes(style_computer, extensions, required, hidden, property, pseudoclass)
 )]
 pub fn derive_widget(input: TokenStream) -> TokenStream {
     widget::expand(input.into())
-        .unwrap_or_else(Error::into_compile_error)
-        .into()
-}
-
-/// Implements `Render` for an atomic widget: `render` returns an error,
-/// because atomic widgets are never rendered.
-///
-/// The struct must be marked with `#[flags(atomic)]`, the same attribute
-/// that `#[derive(Widget)]` uses to implement `Widget::flags`.
-/// A widget that is not atomic implements `Render` by hand.
-///
-/// # Example
-///
-/// ```ignore
-/// #[derive(Debug, Clone, Widget, Render)]
-/// #[flags(atomic)]
-/// pub struct Spacer {
-///     #[required]
-///     size: u32,
-///     common: WidgetCommon,
-/// }
-/// ```
-#[proc_macro_derive(Render, attributes(flags))]
-pub fn derive_render(input: TokenStream) -> TokenStream {
-    render::expand(input.into())
         .unwrap_or_else(Error::into_compile_error)
         .into()
 }

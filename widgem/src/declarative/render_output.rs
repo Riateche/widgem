@@ -1,10 +1,6 @@
 //! Output of `Render::render`.
 
-use {
-    crate::declarative::{key::Key, widget::WidgetArc},
-    anyhow::bail,
-    std::collections::{BTreeMap, btree_map},
-};
+use crate::declarative::{children::Children, key::Key, widget::WidgetArc};
 
 #[cfg(test)]
 mod tests;
@@ -19,11 +15,13 @@ pub const SINGLE_CHILD_KEY: &str = "0";
 ///
 /// A single widget converts into an output that contains it
 /// with the key `SINGLE_CHILD_KEY`: `Ok(widget.arc().into())`.
+/// `Children` convert into an output that contains them with the same keys;
+/// the conversion doesn't copy them.
 ///
 /// This is not a widget: it only groups the widgets.
 #[derive(Debug, Clone, Default)]
 pub struct RenderOutput {
-    children: BTreeMap<Key, WidgetArc>,
+    children: Children,
 }
 
 impl RenderOutput {
@@ -34,27 +32,27 @@ impl RenderOutput {
 
     /// Adds a child. Returns an error if a child with this key already exists.
     pub fn with_child(mut self, key: impl Into<Key>, widget: WidgetArc) -> anyhow::Result<Self> {
-        match self.children.entry(key.into()) {
-            btree_map::Entry::Occupied(entry) => {
-                bail!("duplicate child key {:?}", entry.key().as_str())
-            }
-            btree_map::Entry::Vacant(entry) => {
-                entry.insert(widget);
-            }
-        }
+        self.children.add(key, widget)?;
         Ok(self)
     }
 
     /// The children, ordered by key.
-    pub fn children(&self) -> &BTreeMap<Key, WidgetArc> {
+    pub fn children(&self) -> &Children {
         &self.children
     }
 }
 
 impl From<WidgetArc> for RenderOutput {
     fn from(widget: WidgetArc) -> Self {
-        Self {
-            children: BTreeMap::from([(Key::new(SINGLE_CHILD_KEY), widget)]),
-        }
+        let mut children = Children::new();
+        // A new collection has no keys, so this cannot fail.
+        let _ = children.add(SINGLE_CHILD_KEY, widget);
+        Self { children }
+    }
+}
+
+impl From<Children> for RenderOutput {
+    fn from(children: Children) -> Self {
+        Self { children }
     }
 }

@@ -1,6 +1,6 @@
 use {
     super::{RenderOutput, SINGLE_CHILD_KEY},
-    crate::declarative::{key::Key, widget::Widget, widgets::Text},
+    crate::declarative::{children::Children, key::Key, widget::Widget, widgets::Text},
 };
 
 #[test]
@@ -15,7 +15,21 @@ fn single_widget_has_key_zero() {
     let output = RenderOutput::from(widget.clone());
     assert_eq!(SINGLE_CHILD_KEY, "0");
     assert_eq!(output.children().len(), 1);
-    assert!(output.children()[&Key::new("0")].ptr_eq(&widget));
+    let child = output.children().get(&Key::new("0")).unwrap();
+    assert!(child.ptr_eq(&widget));
+}
+
+#[test]
+fn children_convert_without_copying() {
+    let mut children = Children::new();
+    children.add("a", Text::new("first").arc()).unwrap();
+    let output = RenderOutput::from(children.clone());
+    assert!(output.children().ptr_eq(&children));
+
+    // Adding a widget to the output doesn't change the original children.
+    let output = output.with_child("b", Text::new("second").arc()).unwrap();
+    assert_eq!(output.children().len(), 2);
+    assert_eq!(children.len(), 1);
 }
 
 #[test]

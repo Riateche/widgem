@@ -4,7 +4,7 @@ use {
         event::{Event, event_queue},
         input::{Action, KeyCode, KeyboardInput, MouseButton, MouseInput},
         render_context::RenderContext,
-        test_widgets::render_standalone,
+        test_widgets::rendered_children,
         tree::WidgetId,
         widgets::{Layout, Text},
     },
@@ -18,25 +18,14 @@ fn keys(children: &Children) -> Vec<&str> {
 fn builders() {
     let window = Window::new("title");
     assert_eq!(window.title(), "title");
-    assert!(window.children().unwrap().is_empty());
+    assert!(rendered_children(&window).is_empty());
 
     let window = window
         .with_child("content", Layout::new().arc())
         .unwrap()
         .with_child("status", Text::new("ready").arc())
         .unwrap();
-    assert_eq!(keys(&window.children().unwrap()), ["content", "status"]);
-}
-
-#[test]
-fn is_atomic() {
-    let window = Window::new("title");
-    assert!(window.flags().contains(WidgetFlags::atomic));
-    let error = render_standalone(&window).unwrap_err();
-    assert_eq!(
-        error.to_string(),
-        "Window is an atomic widget and cannot be rendered"
-    );
+    assert_eq!(keys(&rendered_children(&window)), ["content", "status"]);
 }
 
 #[test]
@@ -52,7 +41,7 @@ fn update_overwrites_title_and_children() {
         )
         .unwrap();
     assert_eq!(window.title(), "new");
-    assert_eq!(keys(&window.children().unwrap()), ["b"]);
+    assert_eq!(keys(&rendered_children(&window)), ["b"]);
 }
 
 #[test]
@@ -62,7 +51,7 @@ fn update_rejects_other_type() {
         .unwrap();
     assert_eq!(window.update(&Layout::new()), Err(TypeMismatch));
     assert_eq!(window.title(), "old");
-    assert_eq!(keys(&window.children().unwrap()), ["a"]);
+    assert_eq!(keys(&rendered_children(&window)), ["a"]);
 }
 
 #[test]
@@ -70,14 +59,14 @@ fn children_returns_shared_copy() {
     let widget = Window::new("title")
         .with_child("a", Text::new("a").arc())
         .unwrap();
-    let first = widget.children().unwrap();
-    let second = widget.children().unwrap();
+    let first = rendered_children(&widget);
+    let second = rendered_children(&widget);
     assert_eq!(keys(&first), ["a"]);
     assert!(first.ptr_eq(&second));
     // The widget is not modified.
-    assert_eq!(keys(&widget.children().unwrap()), ["a"]);
+    assert_eq!(keys(&rendered_children(&widget)), ["a"]);
 
-    assert!(Window::new("title").children().unwrap().is_empty());
+    assert!(rendered_children(&Window::new("title")).is_empty());
 }
 
 #[test]
@@ -88,7 +77,7 @@ fn clone_box_copies_children() {
         .clone_box();
     let copy = copy.downcast_ref::<Window>().unwrap();
     assert_eq!(copy.title(), "title");
-    assert_eq!(keys(&copy.children().unwrap()), ["a"]);
+    assert_eq!(keys(&rendered_children(copy)), ["a"]);
 }
 
 #[test]

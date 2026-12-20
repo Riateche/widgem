@@ -128,7 +128,16 @@ fn typing_name_updates_form_and_displayed_text() {
     assert_eq!(input_text(&app, NAME), "An");
     // The input reports the edit to the form, which gives the new value to the input.
     assert_eq!(events.take(), [name, form_id]);
-    assert_eq!(renders.take(), [form_id, name]);
+    // Only the widgets whose content is different are rendered again.
+    let rendered = [
+        FORM.to_string(),
+        format!("{FORM}.0"),
+        format!("{FORM}.0.greeting"),
+        NAME.to_string(),
+        format!("{NAME}.0"),
+        format!("{NAME}.0.text"),
+    ];
+    assert_eq!(renders.take(), rendered.map(|at| id(&app, &at)));
     // The widgets are the same persistent widgets.
     assert_eq!(id(&app, FORM), form_id);
     assert_eq!(id(&app, NAME), name);
@@ -175,7 +184,12 @@ fn typing_comment_changes_only_the_input() {
     assert_eq!(input.value(), "hi");
     // Nobody else is called or rendered.
     assert_eq!(events.take(), [comment, comment]);
-    assert_eq!(renders.take(), [comment, comment]);
+    let rendered = [
+        id(&app, COMMENT),
+        id(&app, &format!("{COMMENT}.0")),
+        id(&app, &format!("{COMMENT}.0.text")),
+    ];
+    assert_eq!(renders.take(), [rendered, rendered].concat());
     assert_eq!(form(&app).name(), "");
     assert_eq!(input_text(&app, NAME), "");
 }

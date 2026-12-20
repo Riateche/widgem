@@ -2,10 +2,11 @@ use crate::declarative::{
     children::Children,
     input::{KeyEvents, MouseEvents, WidgetWithKeyEvents, WidgetWithMouseEvents},
     key::Key,
+    render_context::RenderContext,
+    render_output::RenderOutput,
     style::{Style, WidgetWithBackground, WidgetWithLayoutStyle, WidgetWithStyle},
     widget::{
-        Render, TypeMismatch, UpdateFlags, Widget, WidgetArc, WidgetBox, WidgetCommon, WidgetFlags,
-        update_field,
+        Render, TypeMismatch, UpdateFlags, Widget, WidgetArc, WidgetBox, WidgetCommon, update_field,
     },
 };
 
@@ -15,8 +16,7 @@ mod tests;
 /// Atomic widget backed by an OS window. It delimits layout areas.
 ///
 /// The children are arranged like the children of a `Layout`.
-#[derive(Debug, Clone, Render)]
-#[flags(atomic)]
+#[derive(Debug, Clone)]
 pub struct Window {
     title: String,
     children: Children,
@@ -49,11 +49,14 @@ impl Window {
     }
 }
 
-impl Widget for Window {
-    fn flags(&self) -> WidgetFlags {
-        WidgetFlags::atomic
+impl Render for Window {
+    /// Returns the children.
+    fn render(&self, _ctx: &mut RenderContext<'_>) -> anyhow::Result<RenderOutput> {
+        Ok(self.children.clone().into())
     }
+}
 
+impl Widget for Window {
     fn update(&mut self, new: &dyn Widget) -> Result<UpdateFlags, TypeMismatch> {
         let Self {
             title,
@@ -75,10 +78,6 @@ impl Widget for Window {
 
     fn clone_box(&self) -> WidgetBox {
         self.clone().boxed()
-    }
-
-    fn children(&self) -> Option<Children> {
-        Some(self.children.clone())
     }
 
     fn as_widget_with_mouse_events(&self) -> Option<&dyn WidgetWithMouseEvents> {

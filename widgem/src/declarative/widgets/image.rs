@@ -2,6 +2,8 @@ use crate::{
     declarative::{
         input::MouseEvents,
         layout::WidgetWithSizeHint,
+        render_context::RenderContext,
+        render_output::RenderOutput,
         style::{ImageStyle, InheritedStyle, Style, WidgetWithItemStyle},
         system::System,
         widget::{Render, Widget, WidgetCommon},
@@ -14,8 +16,7 @@ use crate::{
 mod tests;
 
 /// Atomic widget that displays an image.
-#[derive(Debug, Clone, Widget, Render)]
-#[flags(atomic)]
+#[derive(Debug, Clone, Widget)]
 #[style_computer(ImageStyle::compute)]
 #[extensions(WidgetWithSizeHint)]
 pub struct Image {
@@ -26,6 +27,13 @@ pub struct Image {
     mouse_events: MouseEvents,
     style: Style,
     common: WidgetCommon,
+}
+
+impl Render for Image {
+    /// Returns nothing: the widget displays the image itself.
+    fn render(&self, _ctx: &mut RenderContext<'_>) -> anyhow::Result<RenderOutput> {
+        Ok(RenderOutput::new())
+    }
 }
 
 impl WidgetWithSizeHint for Image {

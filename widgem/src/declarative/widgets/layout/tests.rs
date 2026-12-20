@@ -8,7 +8,7 @@ use {
             declaration::{Property, Value},
             values::GridAutoFlow,
         },
-        test_widgets::{render_standalone, test_pixmap},
+        test_widgets::{rendered_children, test_pixmap},
         tree::WidgetId,
         widgets::{Image, Text},
     },
@@ -21,7 +21,7 @@ fn keys(children: &Children) -> Vec<&str> {
 #[test]
 fn new_uses_defaults() {
     let layout = Layout::new();
-    assert!(layout.children().unwrap().is_empty());
+    assert!(rendered_children(&layout).is_empty());
     assert!(layout.style().declarations().is_empty());
 }
 
@@ -33,7 +33,7 @@ fn builders() {
         .with_child("a", Image::new(test_pixmap()).arc())
         .unwrap();
     // Ordered by key, not by insertion.
-    assert_eq!(keys(&layout.children().unwrap()), ["a", "b"]);
+    assert_eq!(keys(&rendered_children(&layout)), ["a", "b"]);
 }
 
 #[test]
@@ -47,21 +47,10 @@ fn nested_children_are_plain_values() {
                 .arc(),
         )
         .unwrap();
-    let children = layout.children().unwrap();
+    let children = rendered_children(&layout);
     let outer = children.get(&Key::new("outer")).unwrap();
     let outer = outer.downcast_ref::<Layout>().unwrap();
-    assert_eq!(keys(&outer.children().unwrap()), ["inner"]);
-}
-
-#[test]
-fn is_atomic() {
-    let layout = Layout::new();
-    assert!(layout.flags().contains(WidgetFlags::atomic));
-    let error = render_standalone(&layout).unwrap_err();
-    assert_eq!(
-        error.to_string(),
-        "Layout is an atomic widget and cannot be rendered"
-    );
+    assert_eq!(keys(&rendered_children(outer)), ["inner"]);
 }
 
 #[test]
@@ -80,12 +69,12 @@ fn update_replaces_children() {
                 .unwrap(),
         )
         .unwrap();
-    assert_eq!(keys(&layout.children().unwrap()), ["a", "c"]);
-    let children = layout.children().unwrap();
+    assert_eq!(keys(&rendered_children(&layout)), ["a", "c"]);
+    let children = rendered_children(&layout);
     assert!(children.get(&Key::new("a")).unwrap().is::<Image>());
 
     layout.update(&Layout::new()).unwrap();
-    assert!(layout.children().unwrap().is_empty());
+    assert!(rendered_children(&layout).is_empty());
 }
 
 #[test]
@@ -94,20 +83,20 @@ fn update_rejects_other_type() {
         .with_child("a", Text::new("text").arc())
         .unwrap();
     assert_eq!(layout.update(&Text::new("other")), Err(TypeMismatch));
-    assert_eq!(keys(&layout.children().unwrap()), ["a"]);
+    assert_eq!(keys(&rendered_children(&layout)), ["a"]);
 }
 
 #[test]
 fn children_returns_shared_copy() {
     let widget = Layout::new().with_child("a", Text::new("a").arc()).unwrap();
-    let first = widget.children().unwrap();
-    let second = widget.children().unwrap();
+    let first = rendered_children(&widget);
+    let second = rendered_children(&widget);
     assert_eq!(keys(&first), ["a"]);
     assert!(first.ptr_eq(&second));
     // The widget is not modified.
-    assert_eq!(keys(&widget.children().unwrap()), ["a"]);
+    assert_eq!(keys(&rendered_children(&widget)), ["a"]);
 
-    assert!(Layout::new().children().unwrap().is_empty());
+    assert!(rendered_children(&Layout::new()).is_empty());
 }
 
 #[test]
@@ -119,7 +108,7 @@ fn clone_box_copies_children() {
     let copy = layout.clone_box();
     let copy = copy.downcast_ref::<Layout>().unwrap();
     assert!(copy.style().has_class("row"));
-    assert_eq!(keys(&copy.children().unwrap()), ["a"]);
+    assert_eq!(keys(&rendered_children(copy)), ["a"]);
 }
 
 #[test]

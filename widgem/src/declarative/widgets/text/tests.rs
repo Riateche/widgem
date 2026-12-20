@@ -9,10 +9,10 @@ use {
             style::Theme,
             system::System,
             test_widgets::{
-                Proxy, new_tree, render_standalone, test_app_builder, test_font_path, test_pixmap,
+                Proxy, new_tree, rendered_children, test_app_builder, test_font_path, test_pixmap,
             },
             tree::WidgetId,
-            widget::{TypeMismatch, UpdateFlags, WidgetFlags},
+            widget::{TypeMismatch, UpdateFlags},
             widgets::Image,
         },
         types::PpxSuffix,
@@ -67,14 +67,9 @@ fn new() {
 }
 
 #[test]
-fn is_atomic() {
+fn renders_nothing() {
     let text = Text::new("hello");
-    assert!(text.flags().contains(WidgetFlags::atomic));
-    let error = render_standalone(&text).unwrap_err();
-    assert_eq!(
-        error.to_string(),
-        "Text is an atomic widget and cannot be rendered"
-    );
+    assert!(rendered_children(&text).is_empty());
 }
 
 #[test]

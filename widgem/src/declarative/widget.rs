@@ -2,7 +2,6 @@
 
 use {
     crate::declarative::{
-        children::Children,
         event::Event,
         input::{WidgetWithKeyEvents, WidgetWithMouseEvents},
         layout::WidgetWithSizeHint,
@@ -23,21 +22,10 @@ use {
 #[cfg(test)]
 mod tests;
 
-/// Derives `Render` for an atomic widget (a struct marked with `#[flags(atomic)]`).
-pub use widgem_macros::Render;
 /// Derives `Widget` and generates the constructor, property and event methods of a widget.
 ///
 /// See the documentation of the macro for the supported field kinds and attributes.
 pub use widgem_macros::Widget;
-
-bitflags! {
-    /// Static properties of a widget type. See `Widget::flags`.
-    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-    pub struct WidgetFlags: u32 {
-        /// The widget is atomic: it is not expanded any further, so it is never rendered.
-        const atomic = 1;
-    }
-}
 
 /// Data that every widget has: the state required for the `Widget` trait.
 /// A widget stores it in a field and returns it from `Widget::common`
@@ -95,7 +83,7 @@ bitflags! {
     /// What was modified by `Widget::update`.
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
     pub struct UpdateFlags: u32 {
-        /// Something that can affect the output of `render` or the children of the widget
+        /// Something that can affect the output of `render` or the content of the widget
         /// is not the same as before, so the widget must be rendered again.
         const data_modified = 1;
         /// Something that can affect the style of the widget or its descendants
@@ -126,7 +114,9 @@ pub trait Render {
     /// If an error is returned, it is logged as a warning, and the widgets
     /// previously derived from this widget are left unchanged.
     ///
-    /// Atomic widgets are never rendered; their implementation returns an error.
+    /// An atomic widget (a widget that is implemented by the system instead of being
+    /// composed of other widgets) returns the children that were given to it
+    /// (e.g. `Layout`) or nothing (e.g. `Text`).
     fn render(&self, ctx: &mut RenderContext<'_>) -> anyhow::Result<RenderOutput>;
 }
 
@@ -147,22 +137,8 @@ pub trait Render {
 /// A widget type implements `Render` by hand. `Widget` itself is normally implemented
 /// with `#[derive(Widget)]`, which also generates `new`, getters, `with_<property>`,
 /// `on_<event>` and `forward_<event>` functions from the fields of the struct.
-/// Atomic widgets and widgets that need a custom `update` implement `Widget` by hand.
-///
-/// An atomic widget has the `atomic` flag (`#[flags(atomic)]`) and derives `Render`.
+/// Widgets that need a custom `update` implement `Widget` by hand.
 pub trait Widget: Render + Any + Debug + Send + Sync {
-    /// Returns the flags of this widget.
-    ///
-    /// The result may only depend on the type of the widget: it must be the same
-    /// for all values of the type and must not change over time.
-    /// It is read once, when the widget is added to the persistent tree.
-    ///
-    /// `#[derive(Widget)]` returns the flags listed in the `#[flags(..)]` attribute
-    /// of the struct.
-    fn flags(&self) -> WidgetFlags {
-        WidgetFlags::empty()
-    }
-
     /// Updates this persistent widget from a newly rendered widget.
     ///
     /// Required properties are overwritten, optional properties are reconciled,
@@ -181,7 +157,7 @@ pub trait Widget: Render + Any + Debug + Send + Sync {
     ///
     /// It is called once for each persistent widget. It is not called when the widget
     /// is updated from a newly rendered widget, and it is never called for rendered values:
-    /// widgets returned from `render` or stored as children of another widget.
+    /// widgets returned from `render`.
     /// The root widget is added when the tree is created.
     ///
     /// If an error is returned, it is logged as a warning; the widget is still added.
@@ -218,15 +194,6 @@ pub trait Widget: Render + Any + Debug + Send + Sync {
 
     /// Returns a new persistent widget that is a copy of this widget.
     fn clone_box(&self) -> WidgetBox;
-
-    /// Returns a copy of the children of this widget.
-    ///
-    /// Only atomic widgets that can have children return `Some`
-    /// (even if there are currently no children). The render pass creates
-    /// or updates a separate persistent widget for each of the children.
-    fn children(&self) -> Option<Children> {
-        None
-    }
 
     /// Returns this widget as an implementation of the `WidgetWithMouseEvents`
     /// extension trait.
@@ -291,6 +258,8 @@ pub trait Widget: Render + Any + Debug + Send + Sync {
     ///
     /// Must return `Some(self)` if the widget implements the trait and `None` otherwise.
     /// Only atomic widgets that have content of their own implement it (e.g. `Text`).
+    /// Such a widget cannot contain other widgets: the widgets it renders
+    /// are not arranged.
     /// `#[derive(Widget)]` returns the widget if the struct has
     /// the `#[extensions(WidgetWithSizeHint)]` attribute.
     fn as_widget_with_size_hint(&mut self) -> Option<&mut dyn WidgetWithSizeHint> {

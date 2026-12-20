@@ -1,7 +1,6 @@
 //! Implementation of `#[derive(Widget)]`.
 
 use {
-    crate::flags::parse_flags,
     proc_macro2::TokenStream,
     quote::{format_ident, quote},
     syn::{
@@ -165,7 +164,6 @@ pub fn expand(input: TokenStream) -> Result<TokenStream> {
         }
     };
 
-    let flags = parse_flags(&input.attrs)?;
     let style_computer = parse_style_computer(&input.attrs)?;
     let extensions = parse_extensions(&input.attrs)?;
     let root = quote! { ::widgem::declarative };
@@ -439,11 +437,6 @@ pub fn expand(input: TokenStream) -> Result<TokenStream> {
                 let mut flags = #root::widget::UpdateFlags::empty();
                 #(flags |= #updates;)*
                 ::core::result::Result::Ok(flags)
-            }
-
-            fn flags(&self) -> #root::widget::WidgetFlags {
-                #root::widget::WidgetFlags::empty()
-                    #(.union(#root::widget::WidgetFlags::#flags))*
             }
 
             fn clone_box(&self) -> #root::widget::WidgetBox {

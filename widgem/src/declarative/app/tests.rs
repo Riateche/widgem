@@ -61,6 +61,11 @@ fn path(path: &str) -> KeyPath {
     path.parse().unwrap()
 }
 
+/// Returns the widgets at the specified paths.
+fn ids<const N: usize>(app: &App, paths: [&str; N]) -> [WidgetId; N] {
+    paths.map(|at| app.tree().find(&path(at)).unwrap())
+}
+
 fn text<'a>(app: &'a App, at: &str) -> &'a str {
     app.tree().widget_at::<Text>(&path(at)).unwrap().text()
 }
@@ -206,7 +211,16 @@ fn event_emitted_by_handler_is_processed() {
 fn widgets_that_handled_events_are_rendered_once() {
     let mut s = panel_app();
     click(&mut s.app, ".0.clicker.0");
-    assert_eq!(s.renders.take(), [s.panel, s.clicker]);
+    // The panel renders an equal clicker, so the clicker is rendered separately.
+    let expected = [
+        "root",
+        ".0",
+        ".0.summary",
+        ".0.clicker",
+        ".0.clicker.0",
+        ".0.clicker.0.text",
+    ];
+    assert_eq!(s.renders.take(), ids(&s.app, expected));
 }
 
 #[test]
@@ -216,19 +230,21 @@ fn only_changed_subtree_is_rendered() {
     press(&mut s.app, ".0.clicker.0", KeyCode::Char('a'));
     assert_eq!(text(&s.app, ".0.clicker.0.text"), r#"clicks=0 typed="a""#);
     assert_eq!(s.events.take(), [s.clicker]);
-    assert_eq!(s.renders.take(), [s.clicker]);
+    let expected = [".0.clicker", ".0.clicker.0", ".0.clicker.0.text"];
+    assert_eq!(s.renders.take(), ids(&s.app, expected));
 }
 
 #[test]
 fn handler_can_remove_and_restore_widgets() {
     let mut s = panel_app();
     press(&mut s.app, ".0.clicker.0", KeyCode::Char('a'));
-    assert_eq!(s.renders.take(), [s.clicker]);
+    let clicker_paths = [".0.clicker", ".0.clicker.0", ".0.clicker.0.text"];
+    assert_eq!(s.renders.take(), ids(&s.app, clicker_paths));
 
     press(&mut s.app, ".0", KeyCode::Space);
     assert_eq!(s.app.tree().len(), 3);
     assert!(!s.app.tree().contains(s.clicker));
-    assert_eq!(s.renders.take(), [s.panel]);
+    assert_eq!(s.renders.take(), ids(&s.app, ["root", ".0"]));
 
     // The new clicker has no state of the old one.
     press(&mut s.app, ".0", KeyCode::Space);
@@ -236,7 +252,14 @@ fn handler_can_remove_and_restore_widgets() {
     assert_eq!(text(&s.app, ".0.clicker.0.text"), r#"clicks=0 typed="""#);
     let new_clicker = s.app.tree().find(&path(".0.clicker")).unwrap();
     assert_ne!(new_clicker, s.clicker);
-    assert_eq!(s.renders.take(), [s.panel, new_clicker]);
+    let expected = [
+        "root",
+        ".0",
+        ".0.clicker",
+        ".0.clicker.0",
+        ".0.clicker.0.text",
+    ];
+    assert_eq!(s.renders.take(), ids(&s.app, expected));
 }
 
 #[test]
@@ -282,7 +305,7 @@ fn failed_handler_is_logged_and_widget_is_rerendered() {
     let renders = log_renders(app.tree_mut());
     press(&mut app, ".0", KeyCode::Enter);
     assert!(logs_contain("event handler failed: Enter is not supported"));
-    assert_eq!(renders.take(), [root]);
+    assert_eq!(renders.take(), [root, ids(&app, [".0"])[0]]);
     assert_eq!(text(&app, ".0.text"), r#"clicks=0 typed="""#);
     press(&mut app, ".0", KeyCode::Char('a'));
     assert_eq!(text(&app, ".0.text"), r#"clicks=0 typed="a""#);

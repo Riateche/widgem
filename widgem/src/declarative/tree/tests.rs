@@ -5,7 +5,7 @@ use {
         style::WidgetWithStyle,
         test_widgets::{
             Group, Label, LifecycleLog, Proxy, TestTree, Tracked, log_events, log_lifecycle,
-            new_tree, test_pixmap,
+            new_tree, rendered_children, test_pixmap,
         },
         widgets::{Image, Layout, Text, Window},
     },
@@ -38,7 +38,7 @@ fn child_ids(tree: &Tree, id: WidgetId) -> Vec<WidgetId> {
 
 /// Stores new children in the `Window` widget of the sample tree, as an update
 /// from a newly rendered widget would do, and reconciles its child widgets with them.
-/// Returns the ids reported by `reconcile_children`.
+/// Returns the ids of the resulting children.
 fn reconcile_window_children(s: &mut Sample, items: Vec<(&str, WidgetArc)>) -> Vec<WidgetId> {
     let mut window = Window::new("window");
     for (key, widget) in items {
@@ -46,7 +46,7 @@ fn reconcile_window_children(s: &mut Sample, items: Vec<(&str, WidgetArc)>) -> V
     }
     let persistent = s.tree.widget_mut(s.window).unwrap();
     persistent.update(&window).unwrap();
-    let children = s.tree.reconcile_children(s.window).unwrap();
+    let children = s.tree.render_and_reconcile(s.window).unwrap();
     children.values().copied().collect()
 }
 
@@ -315,7 +315,7 @@ fn child_and_key() {
 }
 
 #[test]
-fn reconcile_children_keeps_adds_and_removes() {
+fn rendered_children_are_kept_added_and_removed() {
     let mut s = sample();
     let ids = reconcile_window_children(
         &mut s,
@@ -328,7 +328,7 @@ fn reconcile_children_keeps_adds_and_removes() {
     assert_eq!(child_ids(&s.tree, s.window), ids);
     // The widget is not modified: it still contains its children.
     let window = s.tree.widget_at::<Window>(&path(".0")).unwrap();
-    assert_eq!(window.children().unwrap().len(), 2);
+    assert_eq!(rendered_children(window).len(), 2);
 
     // "form" is updated and keeps its id and its subtree.
     assert_eq!(
@@ -354,7 +354,7 @@ fn reconcile_children_keeps_adds_and_removes() {
 }
 
 #[test]
-fn reconcile_children_replaces_child_of_another_type() {
+fn rendered_child_of_another_type_is_replaced() {
     let mut s = sample();
     let ids = reconcile_window_children(
         &mut s,
@@ -378,12 +378,11 @@ fn reconcile_children_replaces_child_of_another_type() {
     assert_eq!(s.tree.path_of(form).unwrap().to_string(), ".0.form");
     assert_eq!(s.tree.depth(form).unwrap(), 2);
     assert_eq!(s.tree.parent(form).unwrap(), Some(s.window));
-    assert!(s.tree.is_atomic(form).unwrap());
     assert_eq!(s.tree.len(), 4);
 }
 
 #[test]
-fn reconcile_children_empty_removes_all() {
+fn empty_render_output_removes_all_children() {
     let mut s = sample();
     let ids = reconcile_window_children(&mut s, Vec::new());
     assert!(ids.is_empty());
@@ -497,60 +496,23 @@ fn reconcile_rendered_with_multiple_widgets() {
 }
 
 #[test]
-fn atomic_children_skips_non_atomic_widgets() {
-    let s = sample();
-    // "form" is replaced by the layout it renders.
-    assert_eq!(
-        s.tree.atomic_children(s.window).unwrap(),
-        [s.form_layout, s.title]
-    );
-    assert_eq!(s.tree.atomic_children(s.root).unwrap(), [s.window]);
-    assert!(s.tree.atomic_children(s.title).unwrap().is_empty());
-}
-
-#[test]
-fn atomic_children_flattens_non_atomic_widgets() {
-    // root       Layout
-    // .1         Text("a")
-    // .2         Group
-    // .2.1       Text("b")
-    // .2.2       Group
-    // .2.2.1     Text("c")
-    // .2.2.2     Text("d")
-    // .2.3       Group
-    // .2.4       Text("e")
-    // .3         Text("f")
-    let mut tree = new_tree(Layout::new().boxed());
+fn reconcile_rendered_works_for_any_widget() {
+    let mut tree = new_tree(Text::new("root").boxed());
     let root = tree.root();
-    tree.add_child(root, "1", Text::new("a").boxed()).unwrap();
-    let group = tree.add_child(root, "2", Group::empty().boxed()).unwrap();
-    tree.add_child(root, "3", Text::new("f").boxed()).unwrap();
-    let inner = reconcile_output(
+    let ids = reconcile_output(
         &mut tree,
-        group,
-        vec![
-            ("1", Text::new("b").arc()),
-            ("2", Group::empty().arc()),
-            ("3", Group::empty().arc()),
-            ("4", Text::new("e").arc()),
-        ],
-    )[1];
-    reconcile_output(
-        &mut tree,
-        inner,
-        vec![("1", Text::new("c").arc()), ("2", Text::new("d").arc())],
+        root,
+        vec![("a", Text::new("first").arc()), ("b", Group::empty().arc())],
     );
-
-    let children = tree.atomic_children(root).unwrap();
-    assert_eq!(texts(&tree, &children), ["a", "b", "c", "d", "e", "f"]);
-
-    let children = tree.atomic_children(inner).unwrap();
-    assert_eq!(texts(&tree, &children), ["c", "d"]);
+    assert_eq!(child_keys(&tree, root), ["a", "b"]);
+    assert_eq!(child_ids(&tree, root), ids);
+    assert_eq!(tree.len(), 3);
 }
 
-/// Adds a child to `id`: a `Label` child if it is atomic, a rendered `Layout` otherwise.
+/// Adds a child to `id`: a `Label` with a key if it is a `Layout`,
+/// a rendered `Layout` otherwise.
 fn add_successor(tree: &mut TestTree, id: WidgetId) -> WidgetId {
-    if tree.is_atomic(id).unwrap() {
+    if tree.widget(id).unwrap().is::<Layout>() {
         tree.add_child(id, "child", Label::new("label").boxed())
             .unwrap()
     } else {
@@ -591,47 +553,7 @@ fn deep_tree_does_not_overflow_stack() {
 }
 
 #[test]
-fn is_atomic_is_remembered_from_widget() {
-    let s = sample();
-    assert!(!s.tree.is_atomic(s.root).unwrap());
-    assert!(s.tree.is_atomic(s.window).unwrap());
-    assert!(s.tree.is_atomic(s.title).unwrap());
-    assert!(!s.tree.is_atomic(s.form).unwrap());
-    assert!(s.tree.is_atomic(s.form_layout).unwrap());
-}
-
-#[test]
-fn reconcile_children_requires_atomic_widget() {
-    let mut s = sample();
-    let before = s.tree.dump();
-    let error = s.tree.reconcile_children(s.form).map(|_| ()).unwrap_err();
-    assert_eq!(
-        error.to_string(),
-        format!(
-            "widget {} is not atomic: its children are the output of its `render`",
-            s.form
-        )
-    );
-    assert_eq!(s.tree.dump(), before);
-}
-
-#[test]
-fn reconcile_rendered_requires_non_atomic_widget() {
-    let mut s = sample();
-    let before = s.tree.dump();
-    let error = s
-        .tree
-        .reconcile_rendered(s.window, &Text::new("a").arc())
-        .unwrap_err();
-    assert_eq!(
-        error.to_string(),
-        format!("widget {} is atomic and cannot be rendered", s.window)
-    );
-    assert_eq!(s.tree.dump(), before);
-}
-
-#[test]
-fn reconcile_children_is_repeatable() {
+fn rendering_again_changes_nothing() {
     let mut s = sample();
     let ids = reconcile_window_children(
         &mut s,
@@ -640,23 +562,23 @@ fn reconcile_children_is_repeatable() {
     let before = s.tree.dump();
 
     // The children stay in the widget, so reconciling again changes nothing.
-    let children = s.tree.reconcile_children(s.window).unwrap();
+    let children = s.tree.render_and_reconcile(s.window).unwrap();
     assert_eq!(children.values().copied().collect::<Vec<_>>(), ids);
     assert_eq!(s.tree.dump(), before);
 }
 
 #[test]
-fn reconcile_children_of_widget_without_children() {
+fn widget_that_renders_nothing_loses_its_children() {
     // The child widgets of the sample tree were added directly;
     // the `Window` widget itself has no children, so reconciling removes them.
     let mut s = sample();
-    assert!(s.tree.reconcile_children(s.window).unwrap().is_empty());
+    assert!(s.tree.render_and_reconcile(s.window).unwrap().is_empty());
     assert_eq!(s.tree.len(), 2);
 
-    // A widget that cannot have children has nothing to reconcile.
+    // A widget that renders nothing has nothing to reconcile.
     let mut tree = new_tree(Text::new("leaf").boxed());
     let root = tree.root();
-    assert!(tree.reconcile_children(root).unwrap().is_empty());
+    assert!(tree.render_and_reconcile(root).unwrap().is_empty());
     assert_eq!(tree.len(), 1);
 }
 
@@ -667,7 +589,6 @@ fn node() {
     assert_eq!(node.widget().downcast_ref::<Label>().unwrap().text, "form");
     assert_eq!(node.parent(), Some(s.window));
     assert_eq!(node.depth(), 2);
-    assert!(!node.is_atomic());
     assert_eq!(
         node.children().values().copied().collect::<Vec<_>>(),
         [s.form_layout]
@@ -675,7 +596,6 @@ fn node() {
     assert_eq!(node.key(), Some(&Key::new("form")));
 
     let node = s.tree.node(s.window).unwrap();
-    assert!(node.is_atomic());
     assert_eq!(
         node.children().values().copied().collect::<Vec<_>>(),
         [s.form, s.title]

@@ -88,7 +88,6 @@ fn generates_functions_for_each_field_kind() {
             "on_triggered",
             "forward_triggered",
             "update",
-            "flags",
             "clone_box",
             "common",
             "common_mut",
@@ -214,14 +213,7 @@ fn struct_with_only_common_field() {
     });
     assert_eq!(
         names(&signatures),
-        [
-            "new",
-            "update",
-            "flags",
-            "clone_box",
-            "common",
-            "common_mut"
-        ]
+        ["new", "update", "clone_box", "common", "common_mut"]
     );
     assert!(signature(&signatures, "new").args.is_empty());
     assert_eq!(
@@ -323,7 +315,6 @@ fn pseudoclass_field() {
         [
             "new",
             "update",
-            "flags",
             "clone_box",
             "common",
             "common_mut",
@@ -627,14 +618,7 @@ fn hidden_overrides_type_detection() {
     });
     assert_eq!(
         names(&signatures),
-        [
-            "new",
-            "update",
-            "flags",
-            "clone_box",
-            "common",
-            "common_mut"
-        ]
+        ["new", "update", "clone_box", "common", "common_mut"]
     );
 }
 
@@ -647,51 +631,6 @@ fn unsupported_items() {
     assert_eq!(
         error(quote! { enum Sample { A } }),
         "`Widget` can only be derived for structs"
-    );
-}
-
-#[test]
-fn flags_are_empty_by_default() {
-    let code = text(
-        expand(quote! {
-            struct Sample {
-                common: WidgetCommon,
-            }
-        })
-        .unwrap(),
-    );
-    assert!(
-        code.contains("{ :: widgem :: declarative :: widget :: WidgetFlags :: empty ( ) }"),
-        "{code}"
-    );
-}
-
-#[test]
-fn flags_attribute_sets_flags() {
-    let code = text(
-        expand(quote! {
-            #[flags(atomic)]
-            struct Sample {
-                common: WidgetCommon,
-            }
-        })
-        .unwrap(),
-    );
-    assert!(
-        code.contains(
-            "WidgetFlags :: empty ( ) . union ( :: widgem :: declarative :: widget :: WidgetFlags \
-             :: atomic ) }"
-        ),
-        "{code}"
-    );
-    assert_eq!(
-        error(quote! {
-            #[flags(atomic, atomic)]
-            struct Sample {
-                common: WidgetCommon,
-            }
-        }),
-        "duplicate flag `atomic`"
     );
 }
 
@@ -879,14 +818,7 @@ fn hidden_extension_trait_field_is_plain_state() {
     });
     assert_eq!(
         names(&signatures),
-        [
-            "new",
-            "update",
-            "flags",
-            "clone_box",
-            "common",
-            "common_mut"
-        ]
+        ["new", "update", "clone_box", "common", "common_mut"]
     );
 }
 

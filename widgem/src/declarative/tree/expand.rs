@@ -15,9 +15,8 @@ mod tests;
 impl Tree {
     /// Brings the part of the tree below `start` up to date with the current state of `start`.
     ///
-    /// A non-atomic widget is rendered, and its child widgets are reconciled
-    /// with the output. For an atomic widget, its child widgets are reconciled
-    /// with the children stored in it. Then the same is done for each child
+    /// The widget is rendered, and its child widgets are reconciled
+    /// with the output. Then the same is done for each child
     /// that was created or modified by the reconciliation (see `Widget::update`);
     /// what is below an unmodified child is already up to date.
     ///
@@ -77,29 +76,18 @@ impl Tree {
             };
             on_expand(id);
             let child_depth = node.depth + 1;
-            // The widgets that the children are reconciled with, ordered by key.
-            let stored;
-            let rendered;
-            let new_children = if node.is_atomic {
-                stored = node.widget.children().unwrap_or_default();
-                stored.iter()
-            } else {
-                if let Some(hook) = &mut self.hooks.on_render {
-                    hook(id);
-                }
-                match node.widget.render(&mut RenderContext::new(id, &queue)) {
-                    Ok(output) => {
-                        node.is_rendered = true;
-                        rendered = output;
-                        rendered.children().iter()
-                    }
-                    Err(error) => {
-                        let path = self.path_of(id)?;
-                        warn!(%path, %id, "failed to render widget: {error:#}");
-                        continue;
-                    }
+            if let Some(hook) = &mut self.hooks.on_render {
+                hook(id);
+            }
+            let output = match node.widget.render(&mut RenderContext::new(id, &queue)) {
+                Ok(output) => output,
+                Err(error) => {
+                    let path = self.path_of(id)?;
+                    warn!(%path, %id, "failed to render widget: {error:#}");
+                    continue;
                 }
             };
+            node.is_rendered = true;
             let old_children = mem::take(&mut node.children);
             let first = pending.len();
             self.reconcile_children_with(
@@ -107,7 +95,7 @@ impl Tree {
                 id,
                 child_depth,
                 old_children,
-                new_children,
+                output.children(),
                 &mut pending,
             )?;
             // Reversed, so that the children are expanded in the order of their keys.

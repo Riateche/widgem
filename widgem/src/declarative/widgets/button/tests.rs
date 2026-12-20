@@ -8,9 +8,11 @@ use {
             PseudoClasses, WidgetWithStyle,
             declaration::{Property as CssProperty, Value},
         },
-        test_widgets::{log_events, log_renders, render_standalone, test_app, test_pixmap},
+        test_widgets::{
+            log_events, log_renders, render_standalone, rendered_children, test_app, test_pixmap,
+        },
         tree::WidgetId,
-        widget::{TypeMismatch, UpdateFlags, WidgetBox, WidgetCommon, WidgetFlags, update_field},
+        widget::{TypeMismatch, UpdateFlags, WidgetBox, WidgetCommon, update_field},
     },
     std::sync::LazyLock,
 };
@@ -138,11 +140,6 @@ fn builders() {
         .with_auto_repeat(true);
     assert_eq!(button.icon(), Some(&ok_icon()));
     assert!(button.auto_repeat());
-}
-
-#[test]
-fn is_not_atomic() {
-    assert!(!Button::new("OK").flags().contains(WidgetFlags::atomic));
 }
 
 #[test]
@@ -275,7 +272,7 @@ fn renders_layout_with_text() {
         declarations[0].value,
         Value::GridAutoFlow(GridAutoFlow::Column)
     );
-    let children = layout.children().unwrap();
+    let children = rendered_children(layout);
     assert_eq!(children.keys().collect::<Vec<_>>(), [&Key::from("text")]);
     let text = children.get(&Key::from("text")).unwrap();
     assert_eq!(text.downcast_ref::<Text>().unwrap().text(), "OK");
@@ -302,7 +299,7 @@ fn renders_layout_with_text() {
 #[test]
 fn renders_icon_before_text() {
     let rendered = render_standalone(&Button::new("OK").with_icon(ok_icon())).unwrap();
-    let children = rendered.children().unwrap();
+    let children = rendered_children(&*rendered);
     assert_eq!(
         children.keys().collect::<Vec<_>>(),
         [&Key::from("icon"), &Key::from("text")]
@@ -425,8 +422,8 @@ fn triggering_renders_button_and_handler_widget_only() {
     let renders = log_renders(app.tree_mut());
     app.mouse_input(&path(".0.0"), mouse(MouseButton::Left, Action::Down))
         .unwrap();
-    // Neither render changes anything, so the layout is kept as is.
-    assert_eq!(renders.take(), [host, button]);
+    // Neither render changes anything below the layout of the button.
+    assert_eq!(renders.take(), [host, button, layout]);
     assert_eq!(id(&app, ".0.0"), layout);
     assert_eq!(app.tree().len(), 5);
 }

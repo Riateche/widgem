@@ -2,12 +2,12 @@ use crate::declarative::{
     children::Children,
     input::{KeyEvents, MouseEvents, WidgetWithKeyEvents, WidgetWithMouseEvents},
     key::Key,
+    render_context::RenderContext,
+    render_output::RenderOutput,
     style::{
         Style, WidgetWithBackground, WidgetWithItemStyle, WidgetWithLayoutStyle, WidgetWithStyle,
     },
-    widget::{
-        Render, TypeMismatch, UpdateFlags, Widget, WidgetArc, WidgetBox, WidgetCommon, WidgetFlags,
-    },
+    widget::{Render, TypeMismatch, UpdateFlags, Widget, WidgetArc, WidgetBox, WidgetCommon},
 };
 
 #[cfg(test)]
@@ -17,8 +17,7 @@ mod tests;
 ///
 /// The children are arranged vertically by default. Use `with_grid_auto_flow`
 /// (or `grid-auto-flow` in CSS) to arrange them horizontally.
-#[derive(Debug, Clone, Default, Render)]
-#[flags(atomic)]
+#[derive(Debug, Clone, Default)]
 pub struct Layout {
     children: Children,
     mouse_events: MouseEvents,
@@ -39,11 +38,14 @@ impl Layout {
     }
 }
 
-impl Widget for Layout {
-    fn flags(&self) -> WidgetFlags {
-        WidgetFlags::atomic
+impl Render for Layout {
+    /// Returns the children.
+    fn render(&self, _ctx: &mut RenderContext<'_>) -> anyhow::Result<RenderOutput> {
+        Ok(self.children.clone().into())
     }
+}
 
+impl Widget for Layout {
     fn update(&mut self, new: &dyn Widget) -> Result<UpdateFlags, TypeMismatch> {
         let Self {
             children,
@@ -63,10 +65,6 @@ impl Widget for Layout {
 
     fn clone_box(&self) -> WidgetBox {
         self.clone().boxed()
-    }
-
-    fn children(&self) -> Option<Children> {
-        Some(self.children.clone())
     }
 
     fn as_widget_with_mouse_events(&self) -> Option<&dyn WidgetWithMouseEvents> {

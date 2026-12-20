@@ -151,6 +151,13 @@ pub fn render_standalone(widget: &dyn Widget) -> anyhow::Result<WidgetArc> {
     single_rendered(&output)
 }
 
+/// Calls `render` of a widget that is not in a tree. Returns the widgets it renders.
+pub fn rendered_children(widget: &dyn Widget) -> Children {
+    let (sender, _receiver) = event_queue(1);
+    let mut ctx = RenderContext::new(WidgetId::for_tests(0), &sender);
+    widget.render(&mut ctx).unwrap().children().clone()
+}
+
 /// Returns the widget of an output of `render` that was created from a single widget.
 pub fn single_rendered(output: &RenderOutput) -> anyhow::Result<WidgetArc> {
     let children = output.children();
@@ -245,11 +252,16 @@ impl TestTree {
             .reconcile_rendered(&mut self.system, parent, output)
     }
 
-    pub fn reconcile_children(
+    /// Renders `parent` and reconciles its child widgets with the output.
+    pub fn render_and_reconcile(
         &mut self,
         parent: WidgetId,
     ) -> anyhow::Result<&BTreeMap<Key, WidgetId>> {
-        self.tree.reconcile_children(&mut self.system, parent)
+        let (sender, _receiver) = event_queue(1);
+        let mut ctx = RenderContext::new(parent, &sender);
+        let output = self.tree.widget(parent)?.render(&mut ctx)?;
+        self.tree
+            .reconcile_rendered(&mut self.system, parent, &output)
     }
 
     pub fn add_child(
@@ -403,11 +415,7 @@ impl Group {
 
 impl Render for Group {
     fn render(&self, _ctx: &mut RenderContext<'_>) -> anyhow::Result<RenderOutput> {
-        let mut output = RenderOutput::new();
-        for (key, widget) in &self.content {
-            output = output.with_child(key.clone(), widget.clone())?;
-        }
-        Ok(output)
+        Ok(self.content.clone().into())
     }
 }
 

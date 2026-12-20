@@ -13,11 +13,16 @@ use {
 };
 
 /// Emits `triggered` when a test asks it to.
-#[derive(Debug, Clone, Default, Widget, Render)]
-#[flags(atomic)]
+#[derive(Debug, Clone, Default, Widget)]
 struct Source {
     triggered: EventEmitter<u32>,
     common: WidgetCommon,
+}
+
+impl Render for Source {
+    fn render(&self, _ctx: &mut RenderContext<'_>) -> anyhow::Result<RenderOutput> {
+        Ok(RenderOutput::new())
+    }
 }
 
 /// Renders a `Source` and forwards its `triggered` event to its own `triggered` event.

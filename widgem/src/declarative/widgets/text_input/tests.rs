@@ -5,9 +5,9 @@ use {
         event::event_queue,
         input::{MouseButton, MouseInput},
         key::{Key, KeyPath},
-        test_widgets::{log_events, log_renders, render_standalone, test_app},
+        test_widgets::{log_events, log_renders, render_standalone, rendered_children, test_app},
         tree::WidgetId,
-        widget::{TypeMismatch, UpdateFlags, WidgetBox, WidgetCommon, WidgetFlags, update_field},
+        widget::{TypeMismatch, UpdateFlags, WidgetBox, WidgetCommon, update_field},
     },
 };
 
@@ -139,11 +139,6 @@ fn with_value() {
 }
 
 #[test]
-fn is_not_atomic() {
-    assert!(!TextInput::new().flags().contains(WidgetFlags::atomic));
-}
-
-#[test]
 fn update_takes_specified_value() {
     let mut input = TextInput::new().with_value("old");
     assert!(
@@ -230,7 +225,7 @@ fn clone_box() {
 fn renders_layout_with_text() {
     let rendered = render_standalone(&TextInput::new().with_value("abc")).unwrap();
     let layout = rendered.downcast_ref::<Layout>().unwrap();
-    let children = layout.children().unwrap();
+    let children = rendered_children(layout);
     assert_eq!(children.keys().collect::<Vec<_>>(), [&Key::from("text")]);
     let text = children.get(&Key::from("text")).unwrap();
     assert_eq!(text.downcast_ref::<Text>().unwrap().text(), "abc");
@@ -353,7 +348,10 @@ fn specified_value_follows_handler() {
     type_text(&mut app, "c");
     assert_eq!(events.take(), [input, host_id]);
     // Both handlers run before rendering, so the input is rendered once, with the new value.
-    assert_eq!(renders.take(), [host_id, input]);
+    assert_eq!(
+        renders.take(),
+        [host_id, input, id(&app, ".0.0"), id(&app, ".0.0.text")]
+    );
     assert_eq!(host(&app).name, "abc");
     assert_eq!(value(&app), "abc");
     assert_eq!(displayed(&app), "abc");
