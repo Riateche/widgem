@@ -5,7 +5,7 @@ use {
     crate::declarative::{
         event::{DEFAULT_EVENT_QUEUE_CAPACITY, EventQueueReceiver, EventQueueSender, event_queue},
         event_loop,
-        input::KeyboardInput,
+        input::{FocusReason, InputMethodEvent, KeyboardInput},
         key::KeyPath,
         style::{StyleSheet, Theme},
         system::{DEFAULT_LOCALE, System},
@@ -21,7 +21,10 @@ use {
     cosmic_text::{FontSystem, fontdb},
     std::{mem, path::PathBuf, sync::Arc},
     tracing::warn,
-    winit::event::{DeviceId, ElementState, MouseButton, MouseScrollDelta, TouchPhase},
+    winit::{
+        event::{DeviceId, ElementState, MouseButton, MouseScrollDelta, TouchPhase},
+        keyboard::ModifiersState,
+    },
 };
 
 #[cfg(test)]
@@ -175,7 +178,7 @@ impl AppBuilder {
         };
         let root = app.tree.root();
         app.tree.expand(&mut app.system, root)?;
-        app.update_all();
+        app.update_all()?;
         Ok(app)
     }
 }
@@ -425,6 +428,50 @@ impl App {
         Ok(is_consumed)
     }
 
+    /// Handles a key press or release in a `Window` (see `Tree::window_keyboard_input`)
+    /// and processes all events: the focused widget of the window receives the input,
+    /// and an unconsumed Tab moves the focus.
+    pub fn window_keyboard_input(
+        &mut self,
+        window: WidgetId,
+        input: KeyboardInput,
+    ) -> anyhow::Result<()> {
+        let touched = self
+            .tree
+            .window_keyboard_input(&mut self.system, window, input)?;
+        self.handle_events_and_update(touched)
+    }
+
+    /// Handles an input method event in a `Window`
+    /// (see `Tree::window_input_method_event`) and processes all events.
+    pub fn window_input_method_event(
+        &mut self,
+        window: WidgetId,
+        event: InputMethodEvent,
+    ) -> anyhow::Result<()> {
+        let touched = self
+            .tree
+            .window_input_method_event(&mut self.system, window, event)?;
+        self.handle_events_and_update(touched)
+    }
+
+    /// Stores the modifier keys that are held down in a `Window`
+    /// (see `Tree::set_modifiers`).
+    pub fn modifiers_changed(
+        &mut self,
+        window: WidgetId,
+        modifiers: ModifiersState,
+    ) -> anyhow::Result<()> {
+        self.tree.set_modifiers(window, modifiers)
+    }
+
+    /// Gives the keyboard focus of its window to the widget (see `Tree::set_focus`)
+    /// and processes all events.
+    pub fn set_focus(&mut self, id: WidgetId, reason: FocusReason) -> anyhow::Result<()> {
+        let touched = self.tree.set_focus(&mut self.system, id, reason)?;
+        self.handle_events_and_update(touched)
+    }
+
     /// Calls the handlers of all pending events, including the events emitted by the handlers,
     /// then brings the tree up to date with the widgets that have handled an event
     /// and calculates the styles and the layout. In an event loop, it also brings
@@ -442,8 +489,8 @@ impl App {
     fn handle_events_and_update(&mut self, touched: Vec<WidgetId>) -> anyhow::Result<()> {
         let result = self.handle_events_and_expand_changed(touched);
         // Whatever was expanded successfully must be styled and arranged.
-        self.update_all();
-        result
+        let update_result = self.update_all();
+        result.and(update_result)
     }
 
     fn handle_events_and_expand_changed(
@@ -462,14 +509,31 @@ impl App {
         }
     }
 
-    /// Calculates the styles and the layout, then creates the OS windows.
-    fn update_all(&mut self) {
-        self.update_styles();
+    /// Calculates the styles, brings the keyboard focus up to date, calculates
+    /// the layout, then creates the OS windows.
+    ///
+    /// The widgets that are notified of a focus change are rendered again, and the events
+    /// they emit are handled, so this can return an error like `process_events`.
+    fn update_all(&mut self) -> anyhow::Result<()> {
+        let mut result = Ok(());
+        loop {
+            self.update_styles();
+            // The styles tell which widgets can be focused.
+            let touched = self.tree.update_focus(&mut self.system);
+            if touched.is_empty() {
+                break;
+            }
+            let handled = self.handle_events_and_expand_changed(touched);
+            if result.is_ok() {
+                result = handled;
+            }
+        }
         self.update_layout();
         self.update_windows();
         if self.tree.windows().next().is_some() {
             self.had_windows = true;
         }
+        result
     }
 
     /// Creates the OS windows of the `Window` widgets that don't have them,

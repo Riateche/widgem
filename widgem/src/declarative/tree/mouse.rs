@@ -235,6 +235,9 @@ impl Tree {
     /// Handles a `Window` getting or losing the input focus. When the focus is lost,
     /// the mouse grab ends, and `mouse_leave` is dispatched to the widgets
     /// that the pointer has left in the meantime. See `cursor_moved`.
+    ///
+    /// The widget of the window that has the keyboard focus keeps it and is notified
+    /// (see `FocusEvent::WindowFocusChanged`).
     pub fn window_focus_changed(
         &mut self,
         system: &mut System,
@@ -247,6 +250,7 @@ impl Tree {
             self.dispatch_leaves(system, &mut state, &mut touched);
         }
         self.mouse.insert(window, state);
+        self.set_window_focused(system, window, is_focused, &mut touched)?;
         Ok(touched)
     }
 

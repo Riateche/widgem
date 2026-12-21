@@ -6,7 +6,7 @@ use {
     super::{Tree, WidgetId},
     crate::declarative::{
         event::Event,
-        input::{KeyboardInput, WidgetWithKeyEvents},
+        input::{InputMethodEvent, KeyboardInput, WidgetWithKeyEvents},
         system::System,
     },
     anyhow::bail,
@@ -39,26 +39,69 @@ impl Tree {
         if node.widget.as_widget_with_key_events().is_none() {
             bail!("widget {id} does not have keyboard events");
         }
+        Ok(
+            self.dispatch_to_delegates(system, id, "keyboard_input", |widget, system| {
+                let result = widget.keyboard_input(Event::new(input.clone(), system));
+                widget.key_events().keyboard_input.emit(input.clone());
+                result
+            }),
+        )
+    }
+
+    /// Dispatches an input method event to the widget: calls its `input_method_event`
+    /// callback, then emits its `input_method_event` event. If the callback doesn't
+    /// consume the event, the same is done for its key event delegates
+    /// (see `keyboard_input`).
+    ///
+    /// Returns whether the event was consumed, and the widgets that have received it:
+    /// they must be brought up to date with `expand_many`.
+    /// An error of a callback is logged, and the event is considered not consumed by it.
+    ///
+    /// Returns an error if there is no such widget or it does not have keyboard events.
+    pub fn input_method_event(
+        &mut self,
+        system: &mut System,
+        id: WidgetId,
+        event: InputMethodEvent,
+    ) -> anyhow::Result<(bool, Vec<WidgetId>)> {
+        let Some(node) = self.nodes.get(&id) else {
+            bail!("no widget {id}");
+        };
+        if node.widget.as_widget_with_key_events().is_none() {
+            bail!("widget {id} does not have keyboard events");
+        }
+        Ok(
+            self.dispatch_to_delegates(system, id, "input_method_event", |widget, system| {
+                let result = widget.input_method_event(Event::new(event.clone(), system));
+                widget.key_events().input_method_event.emit(event.clone());
+                result
+            }),
+        )
+    }
+
+    /// Calls `handler` with the widget, then with its key event delegate,
+    /// then with the delegate of the delegate, and so on, until the handler returns `true`
+    /// (the event is consumed). `name` is the name of the callback for the log.
+    ///
+    /// Returns whether the event was consumed, and the widgets that the handler
+    /// was called with.
+    fn dispatch_to_delegates(
+        &mut self,
+        system: &mut System,
+        id: WidgetId,
+        name: &str,
+        mut handler: impl FnMut(&mut dyn WidgetWithKeyEvents, &mut System) -> anyhow::Result<bool>,
+    ) -> (bool, Vec<WidgetId>) {
         let mut touched = Vec::new();
         let mut target = Some(id);
         while let Some(id) = target {
-            let is_consumed = self.call_key_handler(
-                system,
-                id,
-                &mut touched,
-                "keyboard_input",
-                |widget, system| {
-                    let result = widget.keyboard_input(Event::new(input.clone(), system));
-                    widget.key_events().keyboard_input.emit(input.clone());
-                    result
-                },
-            );
+            let is_consumed = self.call_key_handler(system, id, &mut touched, name, &mut handler);
             if is_consumed {
-                return Ok((true, touched));
+                return (true, touched);
             }
             target = self.key_event_delegate(id);
         }
-        Ok((false, touched))
+        (false, touched)
     }
 
     /// Returns the descendant of the widget that receives the keyboard events

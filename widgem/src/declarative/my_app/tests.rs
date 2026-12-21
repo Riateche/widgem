@@ -13,7 +13,10 @@ use {
     },
     crate::types::{LpxSuffix, PpxSuffix},
     tiny_skia::Color,
-    winit::event::{ElementState, MouseButton},
+    winit::{
+        event::{ElementState, MouseButton},
+        keyboard::{ModifiersState, NamedKey},
+    },
 };
 
 const FORM: &str = ".0.form";
@@ -413,4 +416,63 @@ fn styles_come_from_theme_added_css_and_handlers() {
     // The stylesheet is added only once.
     app.keyboard_input(&path(SUBMIT), key).unwrap();
     assert_eq!(app.system().style_sheets().rules().len(), sheets_before + 1);
+}
+
+/// Path of the widget that has the keyboard focus of the window.
+fn focused(app: &App) -> Option<String> {
+    let focused = app.tree().focused_widget(id(app, ".0"))?;
+    Some(app.tree().path_of(focused).unwrap().to_string())
+}
+
+/// Sends a key press to the window: the focused widget receives it.
+fn press_in_window(app: &mut App, input: KeyboardInput) {
+    let window = id(app, ".0");
+    app.window_keyboard_input(window, input).unwrap();
+}
+
+fn tab() -> KeyboardInput {
+    KeyboardInput::named(NamedKey::Tab, ElementState::Pressed)
+}
+
+#[test]
+fn form_can_be_used_with_keyboard_only() {
+    let mut app = new_app();
+    let key = |key| KeyboardInput::new(key, Action::Down);
+    // The first input is focused at start: the children of the form are ordered by key.
+    assert_eq!(focused(&app).as_deref(), Some(COMMENT));
+    press_in_window(&mut app, key(KeyCode::Char('h')));
+    assert_eq!(input_text(&app, COMMENT), "h");
+
+    // The input doesn't consume Tab, so the focus moves on.
+    press_in_window(&mut app, tab());
+    assert_eq!(focused(&app).as_deref(), Some(NAME));
+    assert_eq!(input_text(&app, COMMENT), "h");
+    press_in_window(&mut app, key(KeyCode::Char('A')));
+    assert_eq!(form(&app).name(), "A");
+    assert_eq!(text(&app, GREETING), "Hello, A!");
+
+    // Texts cannot be focused.
+    press_in_window(&mut app, tab());
+    assert_eq!(focused(&app).as_deref(), Some(SUBMIT));
+    press_in_window(&mut app, key(KeyCode::Space));
+    assert_eq!(form(&app).submit_count(), 1);
+    assert_eq!(title(&app), "My app: A");
+    // The reset button that has appeared doesn't take the focus.
+    assert!(exists(&app, RESET));
+    assert_eq!(focused(&app).as_deref(), Some(SUBMIT));
+
+    // The first widget follows the last one, and Shift+Tab goes back.
+    press_in_window(&mut app, tab());
+    assert_eq!(focused(&app).as_deref(), Some(COMMENT));
+    press_in_window(&mut app, tab().with_modifiers(ModifiersState::SHIFT));
+    assert_eq!(focused(&app).as_deref(), Some(SUBMIT));
+    press_in_window(&mut app, tab().with_modifiers(ModifiersState::SHIFT));
+    assert_eq!(focused(&app).as_deref(), Some(RESET));
+
+    // The reset button disappears when it's triggered, so the first widget is focused.
+    press_in_window(&mut app, key(KeyCode::Space));
+    assert!(!exists(&app, RESET));
+    assert_eq!(form(&app).name(), "");
+    assert_eq!(focused(&app).as_deref(), Some(COMMENT));
+    assert_eq!(input_text(&app, COMMENT), "h");
 }

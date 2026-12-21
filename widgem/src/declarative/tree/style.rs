@@ -160,6 +160,16 @@ impl NodeStyle {
         self.styles.container.as_ref()
     }
 
+    /// `false` if the widget or any of its ancestors is explicitly disabled.
+    pub(super) fn is_enabled(&self) -> bool {
+        self.is_enabled
+    }
+
+    /// Whether the widget is hidden by its style or by the style of an ancestor.
+    pub(super) fn is_hidden(&self) -> bool {
+        self.styles.inherited.is_hidden
+    }
+
     /// Pseudo-classes that the widget had for selectors.
     fn pseudoclasses(&self) -> PseudoClasses {
         effective_pseudoclasses(self.own_pseudoclasses, self.is_enabled)
@@ -176,10 +186,11 @@ fn effective_pseudoclasses(own: PseudoClasses, is_enabled: bool) -> PseudoClasse
 
 /// Returns the pseudo-classes that the widget has regardless of its ancestors:
 /// the ones that the widget is allowed to report (the ones that are not determined
-/// by the system), and `:hover`.
+/// by the system), `:hover` and `:focus`.
 fn own_pseudoclasses(node: &Node) -> PseudoClasses {
     let mut pseudoclasses = node.widget.pseudoclasses() & PseudoClasses::ACTIVE;
     pseudoclasses.set(PseudoClasses::HOVER, node.is_hovered);
+    pseudoclasses.set(PseudoClasses::FOCUS, node.is_focused);
     pseudoclasses
 }
 
@@ -477,6 +488,8 @@ impl Tree {
                     sheets_changed,
                     &mut shared,
                 ) else {
+                    // The widget itself could have changed.
+                    self.refresh_focusable(id);
                     continue;
                 };
                 if restyled.descend {
@@ -519,6 +532,8 @@ impl Tree {
                     // A hidden widget is not in the layout.
                     self.clear_geometry(id);
                 }
+                // The widget could have been enabled, disabled, shown or hidden.
+                self.refresh_focusable(id);
             }
         }
     }

@@ -5,6 +5,7 @@ mod tests;
 
 mod draw;
 mod expand;
+mod focus;
 mod keyboard;
 mod layout;
 mod mouse;
@@ -20,6 +21,7 @@ use {
         style::StyleComputer,
         system::System,
         tree::{
+            focus::FocusState,
             layout::{LayoutQueue, NodeLayout},
             mouse::MouseState,
             style::RestyleQueue,
@@ -86,6 +88,16 @@ pub struct Node {
     /// Whether the mouse pointer has entered the widget and not left it,
     /// so the widget has the `:hover` pseudo-class.
     is_hovered: bool,
+    /// Whether the widget has the keyboard focus of its window or is a key event delegate
+    /// of the widget that has it, so the widget has the `:focus` pseudo-class.
+    is_focused: bool,
+    /// Whether the widget is in the list of focusable widgets of its window.
+    /// Its key in that list is `path`.
+    is_registered_focusable: bool,
+    /// The path of the widget in the tree. It's constructed when it's first needed
+    /// (see `Tree::ensure_path`), so it's `None` until then. The path of a widget
+    /// never changes.
+    path: Option<KeyPath>,
 }
 
 impl Node {
@@ -147,6 +159,9 @@ pub struct Tree {
     layout_queue: LayoutQueue,
     /// State of the mouse in the windows that have received mouse events.
     mouse: HashMap<WidgetId, MouseState>,
+    /// State of the keyboard focus in the windows that have focusable widgets
+    /// or have received keyboard events.
+    focus: HashMap<WidgetId, FocusState>,
     hooks: Hooks,
 }
 
@@ -202,6 +217,7 @@ impl Tree {
             windows: BTreeSet::new(),
             layout_queue: LayoutQueue::default(),
             mouse: HashMap::new(),
+            focus: HashMap::new(),
             hooks: Hooks::default(),
         };
         tree.insert_node(system, root_id, root, None, 0);
@@ -511,12 +527,26 @@ impl Tree {
     pub fn path_of(&self, id: WidgetId) -> anyhow::Result<KeyPath> {
         let mut keys = Vec::new();
         let mut node = self.node(id)?;
+        if let Some(path) = &node.path {
+            return Ok(path.clone());
+        }
         while let Some((parent, key)) = &node.parent {
             keys.push(key.clone());
             node = self.node(*parent)?;
         }
         keys.reverse();
         Ok(KeyPath::from(keys))
+    }
+
+    /// Constructs the path of the widget and stores it in its node (see `Node::path`),
+    /// unless it's already there. Returns the stored path.
+    fn cached_path_of(&mut self, id: WidgetId) -> anyhow::Result<&KeyPath> {
+        if self.node(id)?.path.is_none() {
+            let path = self.path_of(id)?;
+            self.node_mut(id)?.path = Some(path);
+        }
+        let path = self.node(id)?.path.as_ref();
+        path.with_context(|| format!("widget {id} has no path"))
     }
 
     /// Returns the widget at the specified path if it has type `W`.
@@ -620,6 +650,9 @@ impl Tree {
                 style: None,
                 layout: NodeLayout::new(window),
                 is_hovered: false,
+                is_focused: false,
+                is_registered_focusable: false,
+                path: None,
             },
         );
     }
@@ -653,7 +686,10 @@ impl Tree {
                     // The size of the content could have changed.
                     self.layout_queue.add_hints(existing, &mut node.layout);
                 }
-                Ok((existing, data_modified || !node.is_rendered))
+                let needs_expand = data_modified || !node.is_rendered;
+                // The widget could have become focusable or not focusable.
+                self.refresh_focusable(existing);
+                Ok((existing, needs_expand))
             }
             Err(TypeMismatch) => {
                 let mut old_node = entry.remove();
@@ -691,16 +727,19 @@ impl Tree {
         let reversed_ids = |children: BTreeMap<Key, WidgetId>| -> Vec<WidgetId> {
             children.into_values().rev().collect()
         };
+        self.forget_focusable(&node);
         let mut stack = vec![(node.id, node.widget, reversed_ids(node.children))];
         while let Some((id, mut widget, mut children)) = stack.pop() {
             if let Some(child) = children.pop() {
                 stack.push((id, widget, children));
                 if let Some(node) = self.nodes.remove(&child) {
+                    self.forget_focusable(&node);
                     stack.push((node.id, node.widget, reversed_ids(node.children)));
                 }
             } else {
                 if self.windows.remove(&id) {
                     self.forget_mouse_state(id);
+                    self.forget_focus_state(id);
                 }
                 if let Some(hook) = &mut self.hooks.on_lifecycle {
                     hook(id, LifecycleAction::Removed);
