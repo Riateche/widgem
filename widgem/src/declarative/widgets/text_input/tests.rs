@@ -13,8 +13,11 @@ use {
         widget::{TypeMismatch, UpdateFlags, WidgetBox, WidgetCommon, update_field},
         widgets::Window,
     },
-    crate::shortcut::standard_shortcuts,
-    winit::{event::ElementState, keyboard::NamedKey},
+    crate::{shortcut::standard_shortcuts, types::Point},
+    winit::{
+        event::{DeviceId, ElementState, MouseButton},
+        keyboard::NamedKey,
+    },
 };
 
 /// Renders a text input and records the values reported by `value_edited`.
@@ -479,4 +482,40 @@ fn disabled_input_cannot_be_focused_or_edited_by_window_input() {
     app.window_keyboard_input(root, key).unwrap();
     assert_eq!(input_value(&app, ".a"), "");
     assert!(!app.tree().is_ime_allowed(root));
+}
+
+#[test]
+fn press_on_text_puts_cursor_at_pointer_and_pointer_enters_input() {
+    let window = Window::new("window")
+        .with_child("input", TextInput::new().arc())
+        .unwrap();
+    let mut app = test_app_with_font(window);
+    let (input, text) = (path(".input"), path(".input.text"));
+    let input_id = app.tree().find(&input).unwrap();
+    assert_eq!(app.tree().focused_widget(app.tree().root()), Some(input_id));
+    for char in "abc".chars() {
+        let key = KeyboardInput::new(KeyCode::Char(char), Action::Down);
+        assert!(app.keyboard_input(&input, key).unwrap());
+    }
+
+    // The pointer is at the start of the text.
+    let text_id = app.tree().find(&text).unwrap();
+    let rect = app.tree().rect_in_window(text_id).unwrap().unwrap();
+    let pos = Point::new(rect.left(), rect.top() + rect.size_y() / 2);
+    let window = app.tree().root();
+    app.cursor_moved(window, DeviceId::dummy(), pos).unwrap();
+    // The text doesn't consume the movement.
+    assert!(app.tree().is_hovered(input_id).unwrap());
+    for state in [ElementState::Pressed, ElementState::Released] {
+        app.mouse_input(window, DeviceId::dummy(), state, MouseButton::Left)
+            .unwrap();
+    }
+    assert_eq!(app.tree().focused_widget(window), Some(input_id));
+    let key = KeyboardInput::new(KeyCode::Char('x'), Action::Down);
+    assert!(app.keyboard_input(&input, key).unwrap());
+    let input_widget = app.tree().widget(input_id).unwrap();
+    assert_eq!(
+        input_widget.downcast_ref::<TextInput>().unwrap().value(),
+        "xabc"
+    );
 }

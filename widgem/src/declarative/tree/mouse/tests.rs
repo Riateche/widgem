@@ -199,14 +199,18 @@ impl WidgetWithMouseEvents for Probe {
 
     fn mouse_input(&mut self, event: Event<'_, MouseInputEvent>) -> anyhow::Result<bool> {
         let data = event.data();
-        let consumed = self.report(format!(
+        let mut report = format!(
             "input {:?} {:?} {} {} clicks={}",
             data.state(),
             data.button(),
             format_pos(data.pos()),
             format_inside(data.is_inside()),
             data.num_clicks()
-        ));
+        );
+        if !data.modifiers().is_empty() {
+            report.push_str(&format!(" modifiers={:?}", data.modifiers()));
+        }
+        let consumed = self.report(report);
         if self.fail {
             bail!("{} cannot handle input", self.name);
         }
@@ -1089,4 +1093,27 @@ fn press_during_grab_keeps_focus() {
         ["c input Pressed Right 5,-20 outside clicks=1"]
     );
     assert_eq!(fixture.focused().as_deref(), Some(".0.c"));
+}
+
+#[test]
+fn input_has_modifiers_of_window() {
+    let mut fixture = Fixture::new(Scene::default());
+    fixture.move_to(10, 60);
+    let window = fixture.window;
+    fixture
+        .app
+        .modifiers_changed(window, ModifiersState::SHIFT)
+        .unwrap();
+    assert_eq!(
+        fixture.press(),
+        ["c input Pressed Left 10,10 inside clicks=1 modifiers=ModifiersState(SHIFT)"]
+    );
+    fixture
+        .app
+        .modifiers_changed(window, ModifiersState::empty())
+        .unwrap();
+    assert_eq!(
+        fixture.release(),
+        ["c input Released Left 10,10 inside clicks=1"]
+    );
 }

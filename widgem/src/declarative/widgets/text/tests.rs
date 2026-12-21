@@ -26,7 +26,7 @@ use {
         sync::{Arc, Mutex},
     },
     tracing_test::traced_test,
-    winit::event::ElementState,
+    winit::event::{DeviceId, ElementState, MouseButton},
 };
 
 /// Creates an application with a font and a stylesheet whose root widget (a `Proxy`)
@@ -824,6 +824,62 @@ impl Editing {
         self.app.draw_window(self.window, &mut pixmap).unwrap();
         pixmap
     }
+
+    /// Moves the mouse pointer to the place in the edited text where a press
+    /// puts the cursor at `index` of the line that is shown as the line `line`.
+    fn move_mouse_to(&mut self, line: usize, index: usize) {
+        // The text is laid out for the size of the widget when it's drawn.
+        self.draw();
+        let editor = self.widget().editor.as_ref().unwrap();
+        let (x, y) = editor.with_buffer(|buffer| {
+            let run = buffer.layout_runs().nth(line).unwrap();
+            let x = match run.glyphs.get(index) {
+                Some(glyph) => glyph.x + 1.0,
+                None => run
+                    .glyphs
+                    .last()
+                    .map_or(0.0, |glyph| glyph.x + glyph.w - 1.0),
+            };
+            (x as i32, (run.line_top + run.line_height / 2.0) as i32)
+        });
+        let id = self.app.tree().find(&key_path(EDITED)).unwrap();
+        let rect = self.app.tree().rect_in_window(id).unwrap().unwrap();
+        let pos = rect.top_left() + Point::new(x.ppx(), y.ppx());
+        self.app
+            .cursor_moved(self.window, DeviceId::dummy(), pos)
+            .unwrap();
+    }
+
+    fn mouse_button(&mut self, state: ElementState, button: MouseButton) {
+        self.app
+            .mouse_input(self.window, DeviceId::dummy(), state, button)
+            .unwrap();
+    }
+
+    /// Presses the left mouse button.
+    fn mouse_press(&mut self) {
+        self.mouse_button(ElementState::Pressed, MouseButton::Left);
+    }
+
+    /// Releases the left mouse button.
+    fn mouse_release(&mut self) {
+        self.mouse_button(ElementState::Released, MouseButton::Left);
+    }
+
+    /// Presses and releases the left mouse button. It's a single click
+    /// even if the button has just been pressed.
+    fn single_click(&mut self) {
+        // A press of another button starts the count of the clicks again.
+        self.mouse_button(ElementState::Pressed, MouseButton::Right);
+        self.mouse_button(ElementState::Released, MouseButton::Right);
+        self.mouse_press();
+        self.mouse_release();
+    }
+
+    fn mouse_grabber(&self) -> Option<String> {
+        let grabber = self.app.tree().mouse_grabber(self.window)?;
+        Some(self.app.tree().path_of(grabber).unwrap().to_string())
+    }
 }
 
 fn shortcuts() -> &'static crate::shortcut::StandardShortcuts {
@@ -1323,4 +1379,268 @@ fn input_method_area_is_below_cursor_of_focused_editable_text() {
     editing.tab();
     editing.draw();
     assert_eq!(editing.app.tree().ime_cursor_area(window), None);
+}
+
+// Mouse.
+
+#[test]
+fn press_puts_cursor_at_pointer() {
+    let mut editing = Editing::new(Host::new("abcd\nef"));
+    assert_eq!(editing.cursor(), (1, 2));
+    editing.move_mouse_to(0, 1);
+    // Moving the pointer does nothing while the button is not held.
+    assert_eq!(editing.cursor(), (1, 2));
+    editing.mouse_press();
+    assert_eq!(editing.cursor(), (0, 1));
+    assert_eq!(editing.selected(), None);
+    assert_eq!(editing.mouse_grabber().as_deref(), Some(EDITED));
+    editing.mouse_release();
+    assert_eq!(editing.mouse_grabber(), None);
+    assert_eq!(editing.cursor(), (0, 1));
+
+    editing.move_mouse_to(1, 2);
+    editing.single_click();
+    assert_eq!(editing.cursor(), (1, 2));
+    editing.move_mouse_to(0, 4);
+    editing.single_click();
+    assert_eq!(editing.cursor(), (0, 4));
+    assert_eq!(editing.selected(), None);
+
+    // The text is typed at the cursor.
+    editing.type_text("x");
+    assert_eq!(editing.text(), "abcdx\nef");
+    assert_eq!(editing.edits(), ["abcdx\nef"]);
+}
+
+#[test]
+fn moving_pointer_with_held_button_selects_text() {
+    let mut editing = Editing::new(Host::new("abcd\nef"));
+    editing.move_mouse_to(0, 1);
+    editing.mouse_press();
+    editing.move_mouse_to(0, 3);
+    assert_eq!(editing.selected().as_deref(), Some("bc"));
+    assert_eq!(editing.cursor(), (0, 3));
+    editing.move_mouse_to(1, 1);
+    assert_eq!(editing.selected().as_deref(), Some("bcd\ne"));
+    // The selection can end before the place where it has started.
+    editing.move_mouse_to(0, 0);
+    assert_eq!(editing.selected().as_deref(), Some("a"));
+    editing.move_mouse_to(0, 2);
+    editing.mouse_release();
+    assert_eq!(editing.selected().as_deref(), Some("b"));
+
+    // The selection stays when the button is released.
+    editing.move_mouse_to(0, 4);
+    assert_eq!(editing.selected().as_deref(), Some("b"));
+    assert_eq!(editing.edits(), [""; 0]);
+    editing.type_text("x");
+    assert_eq!(editing.text(), "axcd\nef");
+
+    // A press removes the selection.
+    editing.shortcut(&shortcuts().select_all);
+    editing.single_click();
+    assert_eq!(editing.selected(), None);
+}
+
+#[test]
+fn other_mouse_buttons_are_consumed_and_do_nothing() {
+    let mut editing = Editing::new(Host::new("abcd"));
+    editing.move_mouse_to(0, 1);
+    editing.mouse_button(ElementState::Pressed, MouseButton::Right);
+    assert_eq!(editing.mouse_grabber().as_deref(), Some(EDITED));
+    editing.move_mouse_to(0, 3);
+    editing.mouse_button(ElementState::Released, MouseButton::Right);
+    assert_eq!(editing.cursor(), (0, 4));
+    assert_eq!(editing.selected(), None);
+
+    // Releasing another button doesn't stop the selection with the left button.
+    editing.mouse_press();
+    editing.mouse_button(ElementState::Pressed, MouseButton::Right);
+    editing.mouse_button(ElementState::Released, MouseButton::Right);
+    editing.move_mouse_to(0, 1);
+    assert_eq!(editing.selected().as_deref(), Some("bc"));
+    editing.mouse_release();
+}
+
+#[test]
+fn press_with_shift_selects_from_cursor_to_pointer() {
+    let mut editing = Editing::new(Host::new("abcd"));
+    let window = editing.window;
+    let set_modifiers = |editing: &mut Editing, modifiers| {
+        editing.app.modifiers_changed(window, modifiers).unwrap();
+    };
+    set_modifiers(&mut editing, ModifiersState::SHIFT);
+    editing.move_mouse_to(0, 1);
+    editing.mouse_press();
+    editing.mouse_release();
+    assert_eq!(editing.selected().as_deref(), Some("bcd"));
+    // The selection keeps its start.
+    editing.move_mouse_to(0, 3);
+    editing.single_click();
+    assert_eq!(editing.selected().as_deref(), Some("d"));
+
+    set_modifiers(&mut editing, ModifiersState::empty());
+    editing.single_click();
+    assert_eq!(editing.selected(), None);
+    assert_eq!(editing.cursor(), (0, 3));
+}
+
+#[test]
+fn double_click_selects_word_and_triple_click_selects_line() {
+    let mut editing = Editing::new(Host::new("ab cd ef\ngh"));
+    editing.move_mouse_to(0, 4);
+    editing.mouse_press();
+    editing.mouse_release();
+    assert_eq!(editing.selected(), None);
+    editing.mouse_press();
+    assert_eq!(editing.selected().as_deref(), Some("cd"));
+    // Whole words are selected while the button is held.
+    editing.move_mouse_to(0, 7);
+    assert_eq!(editing.selected().as_deref(), Some("cd ef"));
+    editing.move_mouse_to(0, 4);
+    editing.mouse_release();
+    assert_eq!(editing.selected().as_deref(), Some("cd"));
+
+    editing.mouse_press();
+    editing.mouse_release();
+    assert_eq!(editing.selected().as_deref(), Some("ab cd ef"));
+    // The fourth press is a single click again.
+    editing.mouse_press();
+    editing.mouse_release();
+    assert_eq!(editing.selected(), None);
+    assert_eq!(editing.cursor(), (0, 4));
+    assert_eq!(editing.edits(), [""; 0]);
+}
+
+#[test]
+fn press_gives_focus_without_selecting_text() {
+    let mut editing = Editing::new(Host::new("abcd"));
+    editing.tab();
+    assert_eq!(editing.focused(), ".0.z");
+    editing.move_mouse_to(0, 1);
+    editing.mouse_press();
+    assert_eq!(editing.focused(), EDITED);
+    assert!(editing.widget().is_focused);
+    assert_eq!(editing.selected(), None);
+    // The text is selected with the same press.
+    editing.move_mouse_to(0, 2);
+    assert_eq!(editing.selected().as_deref(), Some("b"));
+    editing.mouse_release();
+}
+
+#[test]
+fn text_that_is_not_editable_ignores_mouse() {
+    let mut host = Host::new("abcd");
+    host.is_editable = false;
+    let mut editing = Editing::new(host);
+    assert_eq!(editing.cursor(), (0, 0));
+    editing.move_mouse_to(0, 1);
+    editing.mouse_press();
+    // The press is not consumed.
+    assert_eq!(editing.mouse_grabber(), None);
+    editing.move_mouse_to(0, 3);
+    editing.mouse_release();
+    assert_eq!(editing.cursor(), (0, 0));
+    assert_eq!(editing.selected(), None);
+}
+
+#[test]
+fn text_that_stops_being_editable_is_not_selected_with_held_button() {
+    let mut editing = Editing::new(Host::new("abcd"));
+    editing.move_mouse_to(0, 1);
+    editing.mouse_press();
+    editing.change_host(|host| host.is_editable = false);
+    editing.move_mouse_to(0, 3);
+    assert_eq!(editing.selected(), None);
+    editing.mouse_release();
+}
+
+#[test]
+fn selecting_with_mouse_stops_when_window_loses_focus() {
+    let mut editing = Editing::new(Host::new("abcd"));
+    let window = editing.window;
+    editing.app.window_focus_changed(window, true).unwrap();
+    editing.move_mouse_to(0, 1);
+    editing.mouse_press();
+    // The release of the button is not reported to the window.
+    editing.app.window_focus_changed(window, false).unwrap();
+    assert_eq!(editing.mouse_grabber(), None);
+    editing.move_mouse_to(0, 3);
+    assert_eq!(editing.selected(), None);
+    assert_eq!(editing.cursor(), (0, 1));
+}
+
+#[test]
+fn selecting_with_mouse_stops_when_focus_is_lost() {
+    let mut editing = Editing::new(Host::new("abcd"));
+    editing.move_mouse_to(0, 1);
+    editing.mouse_press();
+    editing.tab();
+    assert_eq!(editing.focused(), ".0.z");
+    editing.move_mouse_to(0, 3);
+    assert_eq!(editing.selected(), None);
+    editing.mouse_release();
+}
+
+#[test]
+fn press_outside_of_composed_text_commits_it() {
+    let mut editing = Editing::new(Host::new("ab"));
+    editing.ime(Ime::Preedit("ka".into(), Some((2, 2))));
+    assert_eq!(editing.first_line(), "abka");
+    editing.move_mouse_to(0, 1);
+    editing.mouse_press();
+    assert_eq!(editing.text(), "abka");
+    assert_eq!(editing.value(), "abka");
+    assert_eq!(editing.edits(), ["abka"]);
+    assert_eq!(editing.cursor(), (0, 1));
+    // The input method of the window must discard its text.
+    assert!(
+        editing
+            .app
+            .tree_mut()
+            .take_ime_reset_request(editing.window)
+    );
+    editing.move_mouse_to(0, 3);
+    assert_eq!(editing.selected().as_deref(), Some("bk"));
+    editing.mouse_release();
+}
+
+#[test]
+fn press_on_composed_text_does_nothing() {
+    let mut editing = Editing::new(Host::new("ab"));
+    editing.ime(Ime::Preedit("ka".into(), Some((2, 2))));
+    let cursor = editing.cursor();
+    editing.move_mouse_to(0, 3);
+    editing.mouse_press();
+    // The press is still consumed.
+    assert_eq!(editing.mouse_grabber().as_deref(), Some(EDITED));
+    editing.move_mouse_to(0, 0);
+    editing.mouse_release();
+    assert_eq!(editing.first_line(), "abka");
+    assert_eq!(editing.text(), "ab");
+    assert_eq!(editing.cursor(), cursor);
+    assert_eq!(editing.selected(), None);
+    assert_eq!(editing.edits(), [""; 0]);
+    assert!(
+        !editing
+            .app
+            .tree_mut()
+            .take_ime_reset_request(editing.window)
+    );
+}
+
+#[traced_test]
+#[test]
+fn mouse_cannot_be_used_without_fonts() {
+    let mut editing = Editing::with_fonts(Host::new("ab"), false);
+    let id = editing.app.tree().find(&key_path(EDITED)).unwrap();
+    let (tree, system) = editing.app.tree_and_system_mut();
+    let text = tree.widget_mut(id).unwrap().downcast_mut::<Text>().unwrap();
+    let press = mouse_input_event(ElementState::Pressed);
+    let error = text.mouse_input(Event::new(press, system)).unwrap_err();
+    assert_eq!(error.to_string(), "no fonts are loaded");
+    assert!(!text.is_selecting_with_mouse);
+    // A release is consumed as usual.
+    let release = mouse_input_event(ElementState::Released);
+    assert!(text.mouse_input(Event::new(release, system)).unwrap());
 }

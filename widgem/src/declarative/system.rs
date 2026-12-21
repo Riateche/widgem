@@ -225,7 +225,7 @@ impl System {
     /// Asks the input method of the window to discard the text that is being composed
     /// (the preedit).
     ///
-    /// A widget calls it from a handler of a keyboard, input method or focus event
+    /// A widget calls it from a handler of a keyboard, input method, focus or mouse event
     /// when it stops the composition itself: the window of that widget is affected.
     pub fn cancel_ime_preedit(&mut self) {
         self.ime_preedit_cancelled = true;

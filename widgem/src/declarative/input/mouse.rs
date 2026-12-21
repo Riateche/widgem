@@ -10,7 +10,10 @@ use {
         types::Point,
     },
     std::fmt::{self, Debug},
-    winit::event::{DeviceId, ElementState, MouseButton, MouseScrollDelta, TouchPhase},
+    winit::{
+        event::{DeviceId, ElementState, MouseButton, MouseScrollDelta, TouchPhase},
+        keyboard::ModifiersState,
+    },
 };
 
 /// Data of the `mouse_input` event: a mouse button was pressed or released.
@@ -26,11 +29,13 @@ pub struct MouseInputEvent {
     pos: Point,
     pos_in_window: Point,
     is_inside: bool,
+    modifiers: ModifiersState,
 }
 
 impl MouseInputEvent {
     /// Creates the event. `pos` is the position of the pointer in the coordinates
-    /// of the widget that receives the event.
+    /// of the widget that receives the event. No modifier keys are pressed
+    /// (see `with_modifiers`).
     pub fn new(
         device_id: DeviceId,
         state: ElementState,
@@ -48,7 +53,14 @@ impl MouseInputEvent {
             pos,
             pos_in_window,
             is_inside,
+            modifiers: ModifiersState::empty(),
         }
+    }
+
+    /// Sets the modifier keys that are pressed.
+    pub fn with_modifiers(mut self, modifiers: ModifiersState) -> Self {
+        self.modifiers = modifiers;
+        self
     }
 
     pub fn device_id(&self) -> DeviceId {
@@ -82,6 +94,11 @@ impl MouseInputEvent {
     /// also receives events when it's not.
     pub fn is_inside(&self) -> bool {
         self.is_inside
+    }
+
+    /// The modifier keys that are pressed, as reported for the window.
+    pub fn modifiers(&self) -> ModifiersState {
+        self.modifiers
     }
 }
 

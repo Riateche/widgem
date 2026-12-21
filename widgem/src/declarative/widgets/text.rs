@@ -5,7 +5,7 @@ use {
             event::{Event, EventEmitter, Handler},
             input::{
                 FocusEvent, FocusReason, InputMethodEvent, KeyEvents, KeyboardInput, MouseEvents,
-                WidgetWithKeyEvents, WidgetWithMouseEvents,
+                MouseInputEvent, MouseMoveEvent, WidgetWithKeyEvents, WidgetWithMouseEvents,
             },
             layout::WidgetWithSizeHint,
             render_context::RenderContext,
@@ -37,7 +37,7 @@ use {
     tiny_skia::{Color, Paint, Pixmap, Shader, Transform},
     tracing::warn,
     winit::{
-        event::Ime,
+        event::{ElementState, Ime, MouseButton},
         keyboard::{Key, ModifiersState, NamedKey},
     },
 };
@@ -56,6 +56,10 @@ mod tests;
 /// and the selection stay in place. Any other text replaces the shown text
 /// and puts the cursor at its end: this is what happens to an edit
 /// that the handler doesn't accept.
+///
+/// An editable text also handles the mouse: a press of the left button puts
+/// the cursor at the pointer, and moving the pointer while the button is held
+/// selects the text (see `WidgetWithMouseEvents::mouse_input`).
 ///
 /// The widget is not focusable unless `with_focusable(true)` is used. Normally
 /// another widget receives the focus and names the text as its key event delegate
@@ -76,6 +80,9 @@ pub struct Text {
     /// Whether the widget has the keyboard focus or is a key event delegate
     /// of the widget that has it. It's the state of a persistent widget.
     is_focused: bool,
+    /// Whether the text is being selected with the left mouse button that is held.
+    /// It's the state of a persistent widget.
+    is_selecting_with_mouse: bool,
     /// Shaped text. It exists only in a persistent widget: it's created by `added`.
     editor: Option<Editor<'static>>,
     /// Image of the text that was drawn last. It exists only in a persistent widget.
@@ -136,6 +143,7 @@ impl Text {
             style: Style::default(),
             common: WidgetCommon::default(),
             is_focused: false,
+            is_selecting_with_mouse: false,
             editor: None,
             image: None,
         }
@@ -228,6 +236,55 @@ impl Text {
         }
         system.cancel_ime_preedit();
         self.report_edit(&old_text);
+    }
+
+    /// Handles a press of the left mouse button on an editable text: puts the cursor
+    /// at the pointer and starts selecting with the mouse.
+    fn left_button_pressed(
+        &mut self,
+        input: &MouseInputEvent,
+        system: &mut System,
+    ) -> anyhow::Result<()> {
+        let editor = self
+            .editor
+            .as_mut()
+            .context("Text is not added to a tree")?;
+        if system.font_system_mut().db().is_empty() {
+            bail!("no fonts are loaded");
+        }
+        // Measuring the text leaves its lines laid out for another width
+        // until the text is shaped again.
+        editor.shape_as_needed(system.font_system_mut(), false);
+        let x = input.pos().x().to_i32();
+        let y = input.pos().y().to_i32();
+        let Some(hit) = editor.with_buffer(|buffer| buffer.hit(x as f32, y as f32)) else {
+            return Ok(());
+        };
+        let is_in_preedit = hit.line == editor.cursor().line
+            && editor
+                .preedit_range()
+                .is_some_and(|range| range.contains(&hit.index));
+        if is_in_preedit {
+            // The text that an input method is composing is left to the input method.
+            return Ok(());
+        }
+        self.interrupt_preedit(system);
+        let Some(editor) = &mut self.editor else {
+            return Ok(());
+        };
+        editor.shape_as_needed(system.font_system_mut(), false);
+        let action = match input.num_clicks().saturating_sub(1) % 3 {
+            0 => Action::Click {
+                x,
+                y,
+                select: input.modifiers().shift_key(),
+            },
+            1 => Action::DoubleClick { x, y },
+            _ => Action::TripleClick { x, y },
+        };
+        editor.action(system.font_system_mut(), action);
+        self.is_selecting_with_mouse = true;
+        Ok(())
     }
 
     /// Returns the size of the text when its height is not restricted.
@@ -552,6 +609,7 @@ impl Debug for Text {
             style,
             common,
             is_focused: _,
+            is_selecting_with_mouse: _,
             editor: _,
             image: _,
         } = self;
@@ -597,6 +655,7 @@ impl Widget for Text {
             style,
             common,
             is_focused: _,
+            is_selecting_with_mouse: _,
             editor: _,
             image: _,
         } = new.downcast_ref::<Self>().ok_or(TypeMismatch)?;
@@ -710,6 +769,58 @@ impl WidgetWithMouseEvents for Text {
 
     fn mouse_events_mut(&mut self) -> &mut MouseEvents {
         &mut self.mouse_events
+    }
+
+    /// Puts the cursor of an editable text at the pointer when the left button
+    /// is pressed. With Shift, the text between the cursor and the pointer is selected.
+    /// A double click selects the word at the pointer, a triple click selects the line.
+    ///
+    /// The text that an input method is composing becomes a part of the text,
+    /// unless the press is on it: such a press does nothing.
+    ///
+    /// All presses and releases are consumed, so the widget grabs the mouse
+    /// while a button is held, and a press gives the focus to the widget
+    /// or to its closest ancestor that can receive it.
+    ///
+    /// Nothing is consumed if the text is not editable. Returns an error
+    /// if the application has no fonts.
+    fn mouse_input(&mut self, mut event: Event<'_, MouseInputEvent>) -> anyhow::Result<bool> {
+        if !self.is_editable {
+            return Ok(false);
+        }
+        let input = event.data().clone();
+        if input.button() == MouseButton::Left {
+            match input.state() {
+                ElementState::Pressed => self.left_button_pressed(&input, event.system())?,
+                ElementState::Released => self.is_selecting_with_mouse = false,
+            }
+        }
+        Ok(true)
+    }
+
+    /// Selects the text of an editable text from the place where the left button
+    /// was pressed to the pointer, while the button is held. After a double
+    /// or a triple click, whole words or lines are selected.
+    ///
+    /// The event is consumed only while the text is being selected.
+    fn mouse_move(&mut self, mut event: Event<'_, MouseMoveEvent>) -> anyhow::Result<bool> {
+        if !self.is_editable || !self.is_selecting_with_mouse {
+            return Ok(false);
+        }
+        let editor = self
+            .editor
+            .as_mut()
+            .context("Text is not added to a tree")?;
+        let pos = event.data().pos();
+        let font_system = event.system().font_system_mut();
+        // The text is measured again after each event.
+        editor.shape_as_needed(font_system, false);
+        let action = Action::Drag {
+            x: pos.x().to_i32(),
+            y: pos.y().to_i32(),
+        };
+        editor.action(font_system, action);
+        Ok(true)
     }
 }
 
@@ -840,7 +951,8 @@ impl WidgetWithKeyEvents for Text {
     /// The whole text is selected when the focus is received with the Tab key.
     /// When the focus is lost, the selection is removed. When the focus
     /// or the focus of the window is lost, the text that an input method
-    /// is composing becomes a part of the text.
+    /// is composing becomes a part of the text. In both cases, selecting with the mouse
+    /// stops: the release of the button can be missed.
     fn focus_event(&mut self, mut event: Event<'_, FocusEvent>) -> anyhow::Result<()> {
         match *event.data() {
             FocusEvent::In(reason) => {
@@ -858,6 +970,7 @@ impl WidgetWithKeyEvents for Text {
             }
             FocusEvent::Out => {
                 self.is_focused = false;
+                self.is_selecting_with_mouse = false;
                 self.interrupt_preedit(event.system());
                 if let Some(editor) = &mut self.editor {
                     editor.set_selection(Selection::None);
@@ -865,6 +978,7 @@ impl WidgetWithKeyEvents for Text {
             }
             FocusEvent::WindowFocusChanged(is_window_focused) => {
                 if !is_window_focused {
+                    self.is_selecting_with_mouse = false;
                     self.interrupt_preedit(event.system());
                 }
             }

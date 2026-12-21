@@ -33,7 +33,10 @@ use {
         time::{Duration, Instant},
     },
     tracing::warn,
-    winit::event::{DeviceId, ElementState, MouseButton, MouseScrollDelta, TouchPhase},
+    winit::{
+        event::{DeviceId, ElementState, MouseButton, MouseScrollDelta, TouchPhase},
+        keyboard::ModifiersState,
+    },
 };
 
 #[cfg(test)]
@@ -94,6 +97,7 @@ enum Propagating {
         state: ElementState,
         button: MouseButton,
         num_clicks: u32,
+        modifiers: ModifiersState,
     },
     Scroll {
         device_id: DeviceId,
@@ -204,6 +208,7 @@ impl Tree {
                 state,
                 button,
                 num_clicks: mouse.num_clicks,
+                modifiers: self.modifiers(window),
             };
             let propagation = self.propagate(system, window, &mut mouse, pos, event, &mut touched);
             if had_grabber {
@@ -464,6 +469,7 @@ impl Tree {
                 state,
                 button,
                 num_clicks,
+                modifiers,
             } => {
                 let data = MouseInputEvent::new(
                     device_id,
@@ -473,7 +479,8 @@ impl Tree {
                     pos,
                     pos_in_window,
                     is_inside,
-                );
+                )
+                .with_modifiers(modifiers);
                 self.call_mouse_handler(system, id, touched, "mouse_input", |widget, system| {
                     let result = widget.mouse_input(Event::new(data.clone(), system));
                     widget.mouse_events().mouse_input.emit(data);
@@ -542,6 +549,11 @@ impl Tree {
             return R::default();
         };
         let result = handler(widget, system);
+        if system.take_ime_preedit_cancelled() {
+            if let Some(window) = node.layout.window {
+                self.ime_reset_requests.insert(window);
+            }
+        }
         // The widget can change its pseudo-classes.
         self.restyle_queue.add(id);
         if !node.is_container {

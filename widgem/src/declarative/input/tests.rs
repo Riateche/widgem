@@ -32,6 +32,10 @@ fn constructors() {
     assert_eq!(mouse.pos(), pos);
     assert_eq!(mouse.pos_in_window(), pos_in_window);
     assert!(mouse.is_inside());
+    assert_eq!(mouse.modifiers(), ModifiersState::empty());
+    let with_shift = mouse.clone().with_modifiers(ModifiersState::SHIFT);
+    assert_eq!(with_shift.modifiers(), ModifiersState::SHIFT);
+    assert_ne!(mouse, with_shift);
     assert_ne!(mouse, input(ElementState::Pressed, MouseButton::Right));
     assert_ne!(mouse, input(ElementState::Released, button));
 
