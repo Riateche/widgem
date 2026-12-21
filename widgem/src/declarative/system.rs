@@ -5,9 +5,13 @@ use {
         event_loop::with_active_event_loop,
         style::sheet::{StyleSheet, StyleSheets},
     },
-    anyhow::Context,
+    anyhow::{Context, bail},
     cosmic_text::{FontSystem, SwashCache, fontdb},
-    std::{mem, sync::Arc},
+    std::{
+        fmt::{self, Debug},
+        mem,
+        sync::Arc,
+    },
     tracing::debug,
     winit::window::WindowAttributes,
 };
@@ -30,6 +34,58 @@ pub struct System {
     exit_status: Option<i32>,
     /// Scale of all windows, if it's set with `AppBuilder::with_scale`.
     fixed_scale: Option<f32>,
+    clipboard: Clipboard,
+}
+
+/// Access to the clipboard.
+enum Clipboard {
+    /// The clipboard of the OS that has not been used yet. The connection to it
+    /// is created on first use, because it can be slow or impossible
+    /// and most applications never need it.
+    NotConnected,
+    /// The clipboard of the OS.
+    Os(arboard::Clipboard),
+    /// A replacement of the clipboard that holds the text itself. It's used in unit tests,
+    /// so they don't depend on the clipboard of the OS and don't change it.
+    Memory(Option<String>),
+}
+
+impl Default for Clipboard {
+    fn default() -> Self {
+        if cfg!(test) {
+            Self::Memory(None)
+        } else {
+            Self::NotConnected
+        }
+    }
+}
+
+impl Clipboard {
+    /// Returns the clipboard of the OS, connecting to it first if needed.
+    /// Returns `None` for the replacement used in unit tests.
+    ///
+    /// If the connection fails, an error is returned, and the next call tries again.
+    fn os(&mut self) -> anyhow::Result<Option<&mut arboard::Clipboard>> {
+        if let Self::NotConnected = self {
+            let clipboard =
+                arboard::Clipboard::new().context("failed to connect to the clipboard")?;
+            *self = Self::Os(clipboard);
+        }
+        match self {
+            Self::Os(clipboard) => Ok(Some(clipboard)),
+            Self::NotConnected | Self::Memory(_) => Ok(None),
+        }
+    }
+}
+
+impl Debug for Clipboard {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NotConnected => f.write_str("NotConnected"),
+            Self::Os(_) => f.write_str("Os"),
+            Self::Memory(text) => f.debug_tuple("Memory").field(text).finish(),
+        }
+    }
 }
 
 impl Default for System {
@@ -44,6 +100,7 @@ impl Default for System {
             swash_cache: SwashCache::new(),
             exit_status: None,
             fixed_scale: None,
+            clipboard: Clipboard::default(),
         }
     }
 }
@@ -128,6 +185,38 @@ impl System {
     /// Returns the status passed to `exit`, or `None` if it has not been called.
     pub fn exit_status(&self) -> Option<i32> {
         self.exit_status
+    }
+
+    /// Returns the text that is in the clipboard.
+    ///
+    /// Returns an error if the clipboard is empty, its content is not a text,
+    /// or the clipboard is not available.
+    pub fn clipboard_text(&mut self) -> anyhow::Result<String> {
+        if let Some(clipboard) = self.clipboard.os()? {
+            return clipboard
+                .get_text()
+                .context("failed to get text from the clipboard");
+        }
+        match &self.clipboard {
+            Clipboard::Memory(Some(text)) => Ok(text.clone()),
+            Clipboard::Memory(None) => bail!("the clipboard is empty"),
+            Clipboard::NotConnected | Clipboard::Os(_) => {
+                bail!("the clipboard is not available")
+            }
+        }
+    }
+
+    /// Puts a text into the clipboard, replacing its content.
+    ///
+    /// Returns an error if the clipboard is not available.
+    pub fn set_clipboard_text(&mut self, text: &str) -> anyhow::Result<()> {
+        if let Some(clipboard) = self.clipboard.os()? {
+            return clipboard
+                .set_text(text)
+                .context("failed to put text into the clipboard");
+        }
+        self.clipboard = Clipboard::Memory(Some(text.into()));
+        Ok(())
     }
 
     pub(crate) fn set_fixed_scale(&mut self, scale: Option<f32>) {

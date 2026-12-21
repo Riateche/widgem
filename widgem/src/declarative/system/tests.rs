@@ -86,3 +86,45 @@ fn window_is_not_created_without_event_loop() {
     let window = system.create_window(WindowAttributes::default()).unwrap();
     assert!(window.is_none());
 }
+
+#[test]
+fn clipboard_is_empty_at_first() {
+    let mut system = System::new();
+    let error = system.clipboard_text().unwrap_err();
+    assert_eq!(error.to_string(), "the clipboard is empty");
+}
+
+#[test]
+fn clipboard_keeps_last_text() {
+    let mut system = System::new();
+    system.set_clipboard_text("first").unwrap();
+    assert_eq!(system.clipboard_text().unwrap(), "first");
+    // Reading does not take the text away.
+    assert_eq!(system.clipboard_text().unwrap(), "first");
+    system.set_clipboard_text("second\nline").unwrap();
+    assert_eq!(system.clipboard_text().unwrap(), "second\nline");
+    system.set_clipboard_text("").unwrap();
+    assert_eq!(system.clipboard_text().unwrap(), "");
+}
+
+#[test]
+fn clipboard_of_tests_is_not_shared() {
+    // Tests don't use the clipboard of the OS: each system has its own text.
+    let mut first = System::new();
+    let mut second = System::new();
+    first.set_clipboard_text("text").unwrap();
+    assert!(second.clipboard_text().is_err());
+    assert_eq!(first.clipboard_text().unwrap(), "text");
+    assert!(format!("{first:?}").contains(r#"clipboard: Memory(Some("text"))"#));
+    assert!(format!("{second:?}").contains("clipboard: Memory(None)"));
+}
+
+#[test]
+fn clipboard_is_available_to_event_handlers() {
+    use crate::declarative::event::Event;
+
+    let mut system = System::new();
+    let mut event = Event::new((), &mut system);
+    event.system().set_clipboard_text("copied").unwrap();
+    assert_eq!(event.system().clipboard_text().unwrap(), "copied");
+}
