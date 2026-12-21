@@ -1,6 +1,6 @@
 use crate::declarative::{
     event::{Event, EventEmitter},
-    input::{Action, KeyCode, KeyboardInput, WidgetWithKeyEvents},
+    input::{Action, KeyCode, KeyEvents, KeyboardInput, WidgetWithKeyEvents},
     property::Property,
     render_context::RenderContext,
     render_output::RenderOutput,
@@ -16,48 +16,57 @@ mod tests;
 ///
 /// Renders a `Layout` with the child `text` (a `Text` displaying the value).
 ///
-/// When a key press changes the text, emits `value_edited` with the new value.
+/// When a key press received by the input changes the text, emits `value_edited` with the new value.
 /// If `value` is not specified, the input also keeps the new value itself.
 /// If it is specified, the value changes only when a new value is specified,
 /// normally by the handler of `value_edited`.
 #[derive(Debug, Clone, Default, Widget)]
+#[extensions(WidgetWithKeyEvents)]
 pub struct TextInput {
     /// The edited text.
     value: Property<String>,
     /// Emitted with the new value when the user edits the text.
     value_edited: EventEmitter<String>,
+    key_events: KeyEvents,
     style: Style,
     common: WidgetCommon,
 }
 
-impl TextInput {
-    fn layout_keyboard_input(&mut self, event: Event<'_, KeyboardInput>) -> anyhow::Result<()> {
+impl WidgetWithKeyEvents for TextInput {
+    fn key_events(&self) -> &KeyEvents {
+        &self.key_events
+    }
+
+    fn key_events_mut(&mut self) -> &mut KeyEvents {
+        &mut self.key_events
+    }
+
+    fn keyboard_input(&mut self, event: Event<'_, KeyboardInput>) -> anyhow::Result<bool> {
         let input = event.data();
-        if input.action != Action::Down {
-            return Ok(());
+        if input.action() != Action::Down {
+            return Ok(false);
         }
         let mut value = self.value.get().clone();
-        match input.key {
-            KeyCode::Char(char) => value.push(char),
-            KeyCode::Space => value.push(' '),
-            KeyCode::Backspace => {
+        match input.key() {
+            Some(KeyCode::Char(char)) => value.push(char),
+            Some(KeyCode::Space) => value.push(' '),
+            Some(KeyCode::Backspace) => {
                 if value.pop().is_none() {
-                    return Ok(());
+                    return Ok(true);
                 }
             }
-            KeyCode::Enter => return Ok(()),
+            Some(KeyCode::Enter) | None => return Ok(false),
         }
         self.value_edited.emit(value.clone());
         self.value.set_if_unspecified(value);
-        Ok(())
+        Ok(true)
     }
 }
 
 impl Render for TextInput {
-    fn render(&self, ctx: &mut RenderContext<'_>) -> anyhow::Result<RenderOutput> {
+    fn render(&self, _ctx: &mut RenderContext<'_>) -> anyhow::Result<RenderOutput> {
         Ok(Layout::new()
             .with_child("text", Text::new(self.value()).arc())?
-            .on_keyboard_input(ctx, Self::layout_keyboard_input)
             .arc()
             .into())
     }

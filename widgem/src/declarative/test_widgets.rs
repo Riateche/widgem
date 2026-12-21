@@ -6,7 +6,7 @@ use {
         children::Children,
         event::{Event, EventEmitter, EventQueueSender, QueuedCall, event_queue},
         input::{
-            Action, KeyCode, KeyboardInput, MouseInputEvent, WidgetWithKeyEvents,
+            Action, KeyCode, KeyEvents, KeyboardInput, MouseInputEvent, WidgetWithKeyEvents,
             WidgetWithMouseEvents,
         },
         key::{Key, KeyPath},
@@ -644,8 +644,10 @@ impl Widget for Flaky {
 ///
 /// A mouse button press on the layout is a click; it emits `clicked` with the new number
 /// of clicks. Clicks are handled only until `max_clicks` is reached.
-/// Keys pressed on the layout are typed; the Enter key makes the keyboard handler fail.
+/// Keys pressed on the clicker itself are typed; the Enter key makes
+/// the keyboard callback fail.
 #[derive(Debug, Clone, Widget)]
+#[extensions(WidgetWithKeyEvents)]
 pub struct Clicker {
     #[required]
     pub max_clicks: u32,
@@ -654,6 +656,7 @@ pub struct Clicker {
     pub clicks: u32,
     #[hidden]
     pub typed: String,
+    key_events: KeyEvents,
     common: WidgetCommon,
 }
 
@@ -665,29 +668,39 @@ impl Clicker {
         }
         Ok(())
     }
+}
 
-    fn keyboard_input(&mut self, event: Event<'_, KeyboardInput>) -> anyhow::Result<()> {
-        let KeyboardInput { key, action } = event.into_data();
-        if action == Action::Down {
-            match key {
-                KeyCode::Char(char) => self.typed.push(char),
-                KeyCode::Space => self.typed.push(' '),
-                KeyCode::Backspace => {
-                    self.typed.pop();
-                }
-                KeyCode::Enter => bail!("Enter is not supported"),
-            }
+impl WidgetWithKeyEvents for Clicker {
+    fn key_events(&self) -> &KeyEvents {
+        &self.key_events
+    }
+
+    fn key_events_mut(&mut self) -> &mut KeyEvents {
+        &mut self.key_events
+    }
+
+    fn keyboard_input(&mut self, event: Event<'_, KeyboardInput>) -> anyhow::Result<bool> {
+        let input = event.data();
+        if input.action() != Action::Down {
+            return Ok(false);
         }
-        Ok(())
+        match input.key() {
+            Some(KeyCode::Char(char)) => self.typed.push(char),
+            Some(KeyCode::Space) => self.typed.push(' '),
+            Some(KeyCode::Backspace) => {
+                self.typed.pop();
+            }
+            Some(KeyCode::Enter) => bail!("Enter is not supported"),
+            None => return Ok(false),
+        }
+        Ok(true)
     }
 }
 
 impl Render for Clicker {
     fn render(&self, ctx: &mut RenderContext<'_>) -> anyhow::Result<RenderOutput> {
         let text = Text::new(format!("clicks={} typed={:?}", self.clicks, self.typed));
-        let mut layout = Layout::new()
-            .on_keyboard_input(ctx, Self::keyboard_input)
-            .with_child("text", text.arc())?;
+        let mut layout = Layout::new().with_child("text", text.arc())?;
         if self.clicks < self.max_clicks {
             layout = layout.on_mouse_input(ctx, Self::mouse_input);
         }
@@ -698,9 +711,10 @@ impl Render for Clicker {
 /// Renders a `Layout` with a `summary` text and a `clicker` child.
 ///
 /// The summary shows the number of clicks reported by the clicker's `clicked` event.
-/// A key press on the layout hides the clicker, the next one shows it again.
+/// A key press on the panel itself hides the clicker, the next one shows it again.
 /// `render` fails while `fail` is set.
 #[derive(Debug, Clone, Default, Widget)]
+#[extensions(WidgetWithKeyEvents)]
 pub struct Panel {
     #[hidden]
     pub clicker_clicks: u32,
@@ -708,6 +722,7 @@ pub struct Panel {
     pub clicker_hidden: bool,
     #[hidden]
     pub fail: bool,
+    key_events: KeyEvents,
     common: WidgetCommon,
 }
 
@@ -716,12 +731,23 @@ impl Panel {
         self.clicker_clicks = event.into_data();
         Ok(())
     }
+}
 
-    fn keyboard_input(&mut self, event: Event<'_, KeyboardInput>) -> anyhow::Result<()> {
-        if event.data().action == Action::Down {
-            self.clicker_hidden = !self.clicker_hidden;
+impl WidgetWithKeyEvents for Panel {
+    fn key_events(&self) -> &KeyEvents {
+        &self.key_events
+    }
+
+    fn key_events_mut(&mut self) -> &mut KeyEvents {
+        &mut self.key_events
+    }
+
+    fn keyboard_input(&mut self, event: Event<'_, KeyboardInput>) -> anyhow::Result<bool> {
+        if event.data().action() != Action::Down {
+            return Ok(false);
         }
-        Ok(())
+        self.clicker_hidden = !self.clicker_hidden;
+        Ok(true)
     }
 }
 
@@ -731,9 +757,7 @@ impl Render for Panel {
             bail!("panel failed");
         }
         let summary = Text::new(format!("clicker clicks={}", self.clicker_clicks));
-        let mut layout = Layout::new()
-            .on_keyboard_input(ctx, Self::keyboard_input)
-            .with_child("summary", summary.arc())?;
+        let mut layout = Layout::new().with_child("summary", summary.arc())?;
         if !self.clicker_hidden {
             let clicker = Clicker::new(10).on_clicked(ctx, Self::clicker_clicked);
             layout = layout.with_child("clicker", clicker.arc())?;

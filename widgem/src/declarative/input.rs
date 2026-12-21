@@ -1,7 +1,10 @@
 //! Input events.
 
 pub use self::{
-    key::{KeyCode, KeyEvents, KeyboardInput, WidgetWithKeyEvents},
+    key::{
+        FocusEvent, FocusReason, InputMethodEvent, KeyCode, KeyEvents, KeyboardInput,
+        WidgetWithKeyEvents,
+    },
     mouse::{
         MouseEnterEvent, MouseEvents, MouseInputEvent, MouseLeaveEvent, MouseMoveEvent,
         MouseScrollEvent, WidgetWithMouseEvents,

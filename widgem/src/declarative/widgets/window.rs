@@ -3,7 +3,7 @@ use {
         declarative::{
             children::Children,
             event::{Event, EventEmitter, Handler},
-            input::{KeyEvents, MouseEvents, WidgetWithKeyEvents, WidgetWithMouseEvents},
+            input::{MouseEvents, WidgetWithMouseEvents},
             key::Key,
             render_context::RenderContext,
             render_output::RenderOutput,
@@ -65,7 +65,6 @@ pub struct Window {
     children: Children,
     close_requested: EventEmitter<()>,
     mouse_events: MouseEvents,
-    key_events: KeyEvents,
     style: Style,
     common: WidgetCommon,
     /// Number of physical pixels in a logical pixel in this window.
@@ -82,7 +81,6 @@ impl Window {
             children: Children::new(),
             close_requested: EventEmitter::default(),
             mouse_events: MouseEvents::default(),
-            key_events: KeyEvents::default(),
             style: Style::default(),
             common: WidgetCommon::default(),
             scale: 1.0,
@@ -208,7 +206,6 @@ impl Widget for Window {
             children,
             close_requested,
             mouse_events,
-            key_events,
             style,
             common,
             scale: _,
@@ -225,7 +222,6 @@ impl Widget for Window {
         flags |= self.children.update(children);
         flags |= self.close_requested.update(close_requested);
         flags |= self.mouse_events.update(mouse_events);
-        flags |= self.key_events.update(key_events);
         flags |= self.style.update(style);
         flags |= self.common.update(common);
         Ok(flags)
@@ -257,14 +253,6 @@ impl Widget for Window {
         Some(self)
     }
 
-    fn as_widget_with_key_events(&self) -> Option<&dyn WidgetWithKeyEvents> {
-        Some(self)
-    }
-
-    fn as_widget_with_key_events_mut(&mut self) -> Option<&mut dyn WidgetWithKeyEvents> {
-        Some(self)
-    }
-
     fn as_widget_with_style(&self) -> Option<&dyn WidgetWithStyle> {
         Some(self)
     }
@@ -285,16 +273,6 @@ impl WidgetWithMouseEvents for Window {
 
     fn mouse_events_mut(&mut self) -> &mut MouseEvents {
         &mut self.mouse_events
-    }
-}
-
-impl WidgetWithKeyEvents for Window {
-    fn key_events(&self) -> &KeyEvents {
-        &self.key_events
-    }
-
-    fn key_events_mut(&mut self) -> &mut KeyEvents {
-        &mut self.key_events
     }
 }
 

@@ -30,6 +30,7 @@ use {
 const WINDOW: &str = ".0";
 const FORM: &str = ".0.form";
 const FORM_LAYOUT: &str = ".0.form.0";
+const NAME: &str = ".0.form.0.name";
 const NAME_LAYOUT: &str = ".0.form.0.name.0";
 const SUBMIT: &str = ".0.form.0.submit";
 const SUBMIT_TEXT: &str = ".0.form.0.submit.text";
@@ -873,7 +874,7 @@ fn new_widgets_are_styled_after_events() {
     let mut app = my_app("MyForm Text { width: 3px; color: #ff0000 }");
     assert!(app.tree().find(&path(GREETING)).is_none());
     app.keyboard_input(
-        &path(NAME_LAYOUT),
+        &path(NAME),
         KeyboardInput::new(KeyCode::Char('a'), Action::Down),
     )
     .unwrap();
@@ -921,7 +922,7 @@ fn changed_class_and_inline_style_are_applied() {
 
 // Incremental calculation.
 
-const COMMENT_LAYOUT: &str = ".0.form.0.comment.0";
+const COMMENT: &str = ".0.form.0.comment";
 
 /// Replaces the content rendered by the root `Proxy` and brings the tree up to date.
 fn set_content(app: &mut App, content: impl Widget) {
@@ -1000,7 +1001,7 @@ fn unrelated_event_restyles_nothing() {
     );
     let log = log_styles(app.tree_mut());
     app.keyboard_input(
-        &path(COMMENT_LAYOUT),
+        &path(COMMENT),
         KeyboardInput::new(KeyCode::Char('a'), Action::Down),
     )
     .unwrap();
@@ -1014,7 +1015,7 @@ fn only_new_widgets_are_styled() {
     let mut app = my_app("Text { width: 1px }");
     let log = log_styles(app.tree_mut());
     app.keyboard_input(
-        &path(NAME_LAYOUT),
+        &path(NAME),
         KeyboardInput::new(KeyCode::Char('a'), Action::Down),
     )
     .unwrap();

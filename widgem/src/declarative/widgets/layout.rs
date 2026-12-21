@@ -1,6 +1,6 @@
 use crate::declarative::{
     children::Children,
-    input::{KeyEvents, MouseEvents, WidgetWithKeyEvents, WidgetWithMouseEvents},
+    input::{MouseEvents, WidgetWithMouseEvents},
     key::Key,
     render_context::RenderContext,
     render_output::RenderOutput,
@@ -21,7 +21,6 @@ mod tests;
 pub struct Layout {
     children: Children,
     mouse_events: MouseEvents,
-    key_events: KeyEvents,
     style: Style,
     common: WidgetCommon,
 }
@@ -50,14 +49,12 @@ impl Widget for Layout {
         let Self {
             children,
             mouse_events,
-            key_events,
             style,
             common,
         } = new.downcast_ref::<Self>().ok_or(TypeMismatch)?;
         let mut flags = UpdateFlags::default();
         flags |= self.children.update(children);
         flags |= self.mouse_events.update(mouse_events);
-        flags |= self.key_events.update(key_events);
         flags |= self.style.update(style);
         flags |= self.common.update(common);
         Ok(flags)
@@ -72,14 +69,6 @@ impl Widget for Layout {
     }
 
     fn as_widget_with_mouse_events_mut(&mut self) -> Option<&mut dyn WidgetWithMouseEvents> {
-        Some(self)
-    }
-
-    fn as_widget_with_key_events(&self) -> Option<&dyn WidgetWithKeyEvents> {
-        Some(self)
-    }
-
-    fn as_widget_with_key_events_mut(&mut self) -> Option<&mut dyn WidgetWithKeyEvents> {
         Some(self)
     }
 
@@ -103,16 +92,6 @@ impl WidgetWithMouseEvents for Layout {
 
     fn mouse_events_mut(&mut self) -> &mut MouseEvents {
         &mut self.mouse_events
-    }
-}
-
-impl WidgetWithKeyEvents for Layout {
-    fn key_events(&self) -> &KeyEvents {
-        &self.key_events
-    }
-
-    fn key_events_mut(&mut self) -> &mut KeyEvents {
-        &mut self.key_events
     }
 }
 

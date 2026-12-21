@@ -1,4 +1,6 @@
 mod parse;
+#[cfg(test)]
+mod tests;
 
 use {
     crate::{
@@ -11,7 +13,7 @@ use {
     bitflags::bitflags,
     derive_more::From,
     once_cell::sync::OnceCell,
-    winit::keyboard::{KeyCode, ModifiersState, NamedKey},
+    winit::keyboard::{Key, KeyCode, ModifiersState, NamedKey, PhysicalKey},
 };
 
 #[derive(PartialEq, Debug, Clone, Default)]
@@ -33,6 +35,20 @@ impl KeyCombinations {
 
     pub fn matches(&self, event: &KeyboardInputEvent) -> bool {
         self.0.iter().any(|s| s.matches(event))
+    }
+
+    /// Returns whether a key event with these properties matches any of the combinations.
+    /// See `KeyCombination::matches_key`.
+    pub fn matches_key(
+        &self,
+        is_pressed: bool,
+        modifiers: ModifiersState,
+        logical_key: &Key,
+        physical_key: &PhysicalKey,
+    ) -> bool {
+        self.0
+            .iter()
+            .any(|s| s.matches_key(is_pressed, modifiers, logical_key, physical_key))
     }
 
     pub fn from_str_portable(text: &str) -> anyhow::Result<Self> {
@@ -109,15 +125,34 @@ impl KeyCombination {
     }
 
     pub fn matches(&self, event: &KeyboardInputEvent) -> bool {
-        if !event.info.state.is_pressed() {
+        self.matches_key(
+            event.info.state.is_pressed(),
+            event.modifiers,
+            &event.info.logical_key,
+            &event.info.physical_key,
+        )
+    }
+
+    /// Returns whether a key event with these properties matches the combination:
+    /// it's a key press, exactly the modifiers of the combination are active,
+    /// and the key is the key of the combination (a `ShortcutKey::Logical` is compared
+    /// with `logical_key`, a `ShortcutKey::Physical` with `physical_key`).
+    pub fn matches_key(
+        &self,
+        is_pressed: bool,
+        modifiers: ModifiersState,
+        logical_key: &Key,
+        physical_key: &PhysicalKey,
+    ) -> bool {
+        if !is_pressed {
             return false;
         }
-        if Modifiers::from(event.modifiers) != self.modifiers {
+        if Modifiers::from(modifiers) != self.modifiers {
             return false;
         }
         match &self.key {
-            ShortcutKey::Logical(key) => &event.info.logical_key == key,
-            ShortcutKey::Physical(key) => &event.info.physical_key == key,
+            ShortcutKey::Logical(key) => logical_key == key,
+            ShortcutKey::Physical(key) => physical_key == key,
         }
     }
 }

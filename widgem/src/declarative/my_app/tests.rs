@@ -72,8 +72,7 @@ fn input_text<'a>(app: &'a App, input: &str) -> &'a str {
 
 /// Presses a key in the text input at the path.
 fn press(app: &mut App, input: &str, key: KeyCode) {
-    let layout = path(&format!("{input}.0"));
-    app.keyboard_input(&layout, KeyboardInput::new(key, Action::Down))
+    app.keyboard_input(&path(input), KeyboardInput::new(key, Action::Down))
         .unwrap();
 }
 
@@ -134,11 +133,10 @@ fn typing_name_updates_form_and_displayed_text() {
     assert_eq!(form(&app).name(), "An");
     assert_eq!(input_text(&app, NAME), "An");
     // The input reports the edit to the form, which gives the new value to the input.
-    assert_eq!(events.take(), [name, form_id]);
-    // The widget that receives the input is rendered. After the handlers,
-    // only the widgets whose content is different are rendered again.
+    assert_eq!(events.take(), [form_id]);
+    // The handler runs first. Then only the widgets whose content is different
+    // are rendered, once.
     let rendered = [
-        format!("{NAME}.0"),
         FORM.to_string(),
         format!("{FORM}.0"),
         format!("{FORM}.0.greeting"),
@@ -183,7 +181,6 @@ fn greeting_is_displayed_while_name_is_not_empty() {
 #[test]
 fn typing_comment_changes_only_the_input() {
     let mut app = new_app();
-    let comment = id(&app, COMMENT);
     let events = log_events(app.tree_mut());
     let renders = log_renders(app.tree_mut());
 
@@ -191,11 +188,9 @@ fn typing_comment_changes_only_the_input() {
     assert_eq!(input_text(&app, COMMENT), "hi");
     let input = app.tree().widget_at::<TextInput>(&path(COMMENT)).unwrap();
     assert_eq!(input.value(), "hi");
-    // Nobody else is called or rendered.
-    assert_eq!(events.take(), [comment, comment]);
+    // No handler is called, and nobody else is rendered.
+    assert_eq!(events.take(), []);
     let rendered = [
-        // The widget that receives the input.
-        id(&app, &format!("{COMMENT}.0")),
         id(&app, COMMENT),
         id(&app, &format!("{COMMENT}.0")),
         id(&app, &format!("{COMMENT}.0.text")),
@@ -309,17 +304,18 @@ fn input_sent_to_other_widgets_is_rejected_or_ignored() {
     let mut app = new_app();
     let events = log_events(app.tree_mut());
     let key = KeyboardInput::new(KeyCode::Char('a'), Action::Down);
-    // Composite widgets and texts do not take keyboard input.
-    assert!(app.keyboard_input(&path(NAME), key).is_err());
-    assert!(app.keyboard_input(&path(STATUS), key).is_err());
-    // The layout of the form has no handlers.
-    app.keyboard_input(&path(".0.form.0"), key).unwrap();
+    // Composite widgets, containers and texts do not take keyboard input.
+    for at in ["root", ".0", FORM, ".0.form.0", STATUS] {
+        assert!(app.keyboard_input(&path(at), key.clone()).is_err(), "{at}");
+    }
     assert_eq!(events.take(), []);
-    // The window only reacts to its shortcut.
+    // The submit button only reacts to its keys: the handler of the form
+    // ignores this one.
     let rules = app.system().style_sheets().rules().len();
-    app.keyboard_input(&path(".0"), key).unwrap();
-    assert_eq!(events.take(), [id(&app, "root")]);
+    assert!(!app.keyboard_input(&path(SUBMIT), key).unwrap());
+    assert_eq!(events.take(), [id(&app, FORM)]);
     assert_eq!(app.system().style_sheets().rules().len(), rules);
+    assert_eq!(form(&app).submit_count(), 0);
     assert_eq!(form(&app).name(), "");
 }
 
@@ -401,7 +397,7 @@ fn styles_come_from_theme_added_css_and_handlers() {
     // A handler adds a stylesheet that redefines variables of the theme.
     let sheets_before = app.system().style_sheets().rules().len();
     let key = KeyboardInput::new(KeyCode::Char('d'), Action::Down);
-    app.keyboard_input(&path(".0"), key).unwrap();
+    app.keyboard_input(&path(SUBMIT), key.clone()).unwrap();
     assert_eq!(
         window_background(&app),
         Some(Background::Color(rgb(0x20, 0x20, 0x20)))
@@ -415,6 +411,6 @@ fn styles_come_from_theme_added_css_and_handlers() {
     assert_eq!(inherited(&app, RESET).color, white);
 
     // The stylesheet is added only once.
-    app.keyboard_input(&path(".0"), key).unwrap();
+    app.keyboard_input(&path(SUBMIT), key).unwrap();
     assert_eq!(app.system().style_sheets().rules().len(), sheets_before + 1);
 }

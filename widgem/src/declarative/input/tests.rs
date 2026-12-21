@@ -1,16 +1,20 @@
 use {
     super::*,
+    crate::shortcut::standard_shortcuts,
     crate::{
         declarative::{
             event::{Event, event_queue},
             render_context::RenderContext,
             tree::WidgetId,
-            widget::Widget,
-            widgets::Layout,
+            widget::{UpdateFlags, Widget},
+            widgets::{Button, Layout},
         },
         types::{Point, PpxSuffix},
     },
-    winit::event::{DeviceId, ElementState, MouseButton, MouseScrollDelta, TouchPhase},
+    winit::{
+        event::{DeviceId, ElementState, Ime, MouseButton, MouseScrollDelta, TouchPhase},
+        keyboard::{self, Key, ModifiersState, NamedKey, NativeKeyCode, PhysicalKey},
+    },
 };
 
 #[test]
@@ -52,9 +56,156 @@ fn constructors() {
     assert_eq!(MouseLeaveEvent::new(), MouseLeaveEvent::default());
 
     let keyboard = KeyboardInput::new(KeyCode::Char('a'), Action::Up);
-    assert_eq!(keyboard.key, KeyCode::Char('a'));
-    assert_eq!(keyboard.action, Action::Up);
+    assert_eq!(keyboard.key(), Some(KeyCode::Char('a')));
+    assert_eq!(keyboard.action(), Action::Up);
     assert_ne!(keyboard, KeyboardInput::new(KeyCode::Space, Action::Up));
+}
+
+fn unidentified() -> PhysicalKey {
+    PhysicalKey::Unidentified(NativeKeyCode::Unidentified)
+}
+
+#[test]
+fn keyboard_input_of_character_key() {
+    let input = KeyboardInput::new(KeyCode::Char('a'), Action::Down);
+    assert_eq!(input.logical_key, Key::Character("a".into()));
+    assert_eq!(
+        input.physical_key,
+        PhysicalKey::Code(keyboard::KeyCode::KeyA)
+    );
+    assert_eq!(input.text.as_deref(), Some("a"));
+    assert_eq!(input.state, ElementState::Pressed);
+    assert!(!input.is_repeat);
+    assert_eq!(input.modifiers, ModifiersState::empty());
+    assert!(input.is_pressed());
+    assert_eq!(input.action(), Action::Down);
+
+    // The physical key of an ASCII letter or digit is its key in the US layout.
+    let physical_key = |char| KeyboardInput::new(KeyCode::Char(char), Action::Down).physical_key;
+    assert_eq!(
+        physical_key('Z'),
+        PhysicalKey::Code(keyboard::KeyCode::KeyZ)
+    );
+    assert_eq!(
+        physical_key('0'),
+        PhysicalKey::Code(keyboard::KeyCode::Digit0)
+    );
+    assert_eq!(
+        physical_key('9'),
+        PhysicalKey::Code(keyboard::KeyCode::Digit9)
+    );
+    assert_eq!(physical_key('é'), unidentified());
+    assert_eq!(physical_key('-'), unidentified());
+
+    let input = KeyboardInput::new(KeyCode::Char('é'), Action::Up);
+    assert_eq!(input.logical_key, Key::Character("é".into()));
+    assert_eq!(input.text.as_deref(), Some("é"));
+    assert_eq!(input.state, ElementState::Released);
+    assert!(!input.is_pressed());
+    assert_eq!(input.key(), Some(KeyCode::Char('é')));
+}
+
+#[test]
+fn keyboard_input_of_named_key_code() {
+    let cases = [
+        (KeyCode::Space, NamedKey::Space, keyboard::KeyCode::Space),
+        (
+            KeyCode::Backspace,
+            NamedKey::Backspace,
+            keyboard::KeyCode::Backspace,
+        ),
+        (KeyCode::Enter, NamedKey::Enter, keyboard::KeyCode::Enter),
+    ];
+    for (code, named, physical) in cases {
+        let input = KeyboardInput::new(code, Action::Down);
+        assert_eq!(input.logical_key, Key::Named(named));
+        assert_eq!(input.physical_key, PhysicalKey::Code(physical));
+        assert_eq!(input.text.as_deref(), named.to_text());
+        assert_eq!(input.key(), Some(code));
+        assert_eq!(
+            input,
+            KeyboardInput::named(named, ElementState::Pressed).with_physical_key(physical)
+        );
+    }
+    assert_eq!(
+        KeyboardInput::new(KeyCode::Space, Action::Down)
+            .text
+            .as_deref(),
+        Some(" ")
+    );
+}
+
+#[test]
+fn keyboard_input_named_and_builders() {
+    let input = KeyboardInput::named(NamedKey::ArrowLeft, ElementState::Released);
+    assert_eq!(input.logical_key, Key::Named(NamedKey::ArrowLeft));
+    assert_eq!(input.physical_key, unidentified());
+    assert_eq!(input.text, None);
+    assert_eq!(input.action(), Action::Up);
+    // It's not a key that `KeyCode` describes.
+    assert_eq!(input.key(), None);
+    assert_eq!(
+        KeyboardInput::named(NamedKey::Tab, ElementState::Pressed)
+            .text
+            .as_deref(),
+        Some("\t")
+    );
+
+    let input = input
+        .with_physical_key(keyboard::KeyCode::ArrowLeft)
+        .with_text("x")
+        .with_modifiers(ModifiersState::SHIFT | ModifiersState::ALT)
+        .with_repeat(true);
+    assert_eq!(
+        input.physical_key,
+        PhysicalKey::Code(keyboard::KeyCode::ArrowLeft)
+    );
+    assert_eq!(input.text.as_deref(), Some("x"));
+    assert_eq!(input.modifiers, ModifiersState::SHIFT | ModifiersState::ALT);
+    assert!(input.is_repeat);
+
+    // A key that produces several characters is not a `KeyCode` either.
+    let mut input = KeyboardInput::new(KeyCode::Char('a'), Action::Down);
+    input.logical_key = Key::Character("ab".into());
+    assert_eq!(input.key(), None);
+    input.logical_key = Key::Character("".into());
+    assert_eq!(input.key(), None);
+}
+
+#[test]
+fn keyboard_input_matches_key_combinations() {
+    let shortcuts = standard_shortcuts();
+    let right = KeyboardInput::named(NamedKey::ArrowRight, ElementState::Pressed);
+    assert!(right.matches(&shortcuts.move_to_next_char));
+    assert!(!right.matches(&shortcuts.select_next_char));
+    assert!(!right.matches(&shortcuts.move_to_previous_char));
+
+    let shift_right = right.clone().with_modifiers(ModifiersState::SHIFT);
+    assert!(shift_right.matches(&shortcuts.select_next_char));
+    assert!(!shift_right.matches(&shortcuts.move_to_next_char));
+
+    // A release never matches.
+    let release = KeyboardInput::named(NamedKey::ArrowRight, ElementState::Released);
+    assert!(!release.matches(&shortcuts.move_to_next_char));
+
+    // Letter shortcuts are matched by the physical key.
+    let modifiers = if cfg!(target_os = "macos") {
+        ModifiersState::SUPER
+    } else {
+        ModifiersState::CONTROL
+    };
+    let copy = KeyboardInput::new(KeyCode::Char('c'), Action::Down).with_modifiers(modifiers);
+    assert!(copy.matches(&shortcuts.copy));
+    assert!(!copy.matches(&shortcuts.paste));
+    assert!(!KeyboardInput::new(KeyCode::Char('c'), Action::Down).matches(&shortcuts.copy));
+}
+
+#[test]
+fn input_method_event() {
+    let event = InputMethodEvent::new(Ime::Commit("text".into()));
+    assert_eq!(*event.ime(), Ime::Commit("text".into()));
+    assert_eq!(event, event.clone());
+    assert_ne!(event, InputMethodEvent::new(Ime::Enabled));
 }
 
 #[test]
@@ -112,6 +263,62 @@ fn key_events_debug_and_update() {
     assert_eq!(persistent.keyboard_input.receiver_count(), 1);
     persistent.update(&KeyEvents::default());
     assert_eq!(persistent.keyboard_input.receiver_count(), 0);
+
+    events.input_method_event.add_handler(
+        &ctx,
+        |_: &mut Layout, _: Event<'_, InputMethodEvent>| Ok(()),
+    );
+    assert_eq!(
+        format!("{events:?}"),
+        "[keyboard_input, input_method_event]"
+    );
+    persistent.update(&events);
+    assert_eq!(persistent.input_method_event.receiver_count(), 1);
+}
+
+#[test]
+fn key_events_focusable_setting() {
+    let mut events = KeyEvents::default();
+    assert_eq!(events.is_focusable(), None);
+    events.set_focusable(false);
+    assert_eq!(events.is_focusable(), Some(false));
+    assert_eq!(format!("{events:?}"), "[focusable=false]");
+
+    // `update` takes the setting and reports no modification.
+    let mut persistent = KeyEvents::default();
+    assert_eq!(persistent.update(&events), UpdateFlags::default());
+    assert_eq!(persistent.is_focusable(), Some(false));
+    events.set_focusable(true);
+    assert_eq!(persistent.update(&events), UpdateFlags::default());
+    assert_eq!(persistent.is_focusable(), Some(true));
+    assert_eq!(format!("{persistent:?}"), "[focusable=true]");
+    // The setting is no longer specified.
+    assert_eq!(
+        persistent.update(&KeyEvents::default()),
+        UpdateFlags::default()
+    );
+    assert_eq!(persistent.is_focusable(), None);
+}
+
+#[test]
+fn widget_with_key_events_is_focusable_by_default() {
+    let button = Button::new("a");
+    assert!(button.is_focusable_by_default());
+    assert!(button.is_focusable());
+    assert_eq!(button.key_events().is_focusable(), None);
+
+    let button = button.with_focusable(false);
+    assert!(button.is_focusable_by_default());
+    assert!(!button.is_focusable());
+    assert_eq!(button.key_events().is_focusable(), Some(false));
+    assert!(button.with_focusable(true).is_focusable());
+}
+
+#[test]
+fn widget_with_key_events_defaults() {
+    let button = Button::new("a");
+    assert_eq!(button.key_event_delegate(), None);
+    assert!(!button.accepts_input_method());
 }
 
 #[test]
@@ -126,20 +333,22 @@ fn methods_macros_define_builders() {
         )
         .on_mouse_enter(&ctx, |_: &mut Layout, _: Event<'_, MouseEnterEvent>| Ok(()))
         .on_mouse_move(&ctx, |_: &mut Layout, _: Event<'_, MouseMoveEvent>| Ok(()))
-        .on_mouse_leave(&ctx, |_: &mut Layout, _: Event<'_, MouseLeaveEvent>| Ok(()))
-        .on_keyboard_input(&ctx, |_: &mut Layout, _: Event<'_, KeyboardInput>| Ok(()));
+        .on_mouse_leave(&ctx, |_: &mut Layout, _: Event<'_, MouseLeaveEvent>| Ok(()));
     let mouse_events = layout.as_widget_with_mouse_events().unwrap().mouse_events();
     assert_eq!(
         format!("{mouse_events:?}"),
         "[mouse_input, mouse_scroll, mouse_enter, mouse_move, mouse_leave]"
     );
-    assert_ne!(
-        layout
-            .as_widget_with_key_events()
-            .unwrap()
-            .key_events()
-            .keyboard_input
-            .receiver_count(),
-        0
+
+    let button = Button::new("a")
+        .on_keyboard_input(&ctx, |_: &mut Layout, _: Event<'_, KeyboardInput>| Ok(()))
+        .on_input_method_event(
+            &ctx,
+            |_: &mut Layout, _: Event<'_, InputMethodEvent>| Ok(()),
+        );
+    let key_events = button.as_widget_with_key_events().unwrap().key_events();
+    assert_eq!(
+        format!("{key_events:?}"),
+        "[keyboard_input, input_method_event]"
     );
 }

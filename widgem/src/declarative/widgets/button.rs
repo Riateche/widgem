@@ -102,18 +102,19 @@ impl WidgetWithKeyEvents for Button {
         &mut self.key_events
     }
 
-    fn keyboard_input(&mut self, event: Event<'_, KeyboardInput>) -> anyhow::Result<()> {
+    fn keyboard_input(&mut self, event: Event<'_, KeyboardInput>) -> anyhow::Result<bool> {
         let input = event.data();
-        if input.key == KeyCode::Space {
-            match input.action {
-                Action::Down => {
-                    self.is_active = true;
-                    self.triggered.emit(());
-                }
-                Action::Up => self.is_active = false,
-            }
+        if input.key() != Some(KeyCode::Space) {
+            return Ok(false);
         }
-        Ok(())
+        match input.action() {
+            Action::Down => {
+                self.is_active = true;
+                self.triggered.emit(());
+            }
+            Action::Up => self.is_active = false,
+        }
+        Ok(true)
     }
 }
 

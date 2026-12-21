@@ -119,7 +119,7 @@ fn displayed(app: &App) -> &str {
 }
 
 fn press(app: &mut App, key: KeyCode) {
-    app.keyboard_input(&path(".0.0"), KeyboardInput::new(key, Action::Down))
+    app.keyboard_input(&path(".0"), KeyboardInput::new(key, Action::Down))
         .unwrap();
 }
 
@@ -232,15 +232,8 @@ fn renders_layout_with_text() {
     assert_eq!(children.keys().collect::<Vec<_>>(), [&Key::from("text")]);
     let text = children.get(&Key::from("text")).unwrap();
     assert_eq!(text.downcast_ref::<Text>().unwrap().text(), "abc");
-    assert_eq!(
-        layout
-            .as_widget_with_key_events()
-            .unwrap()
-            .key_events()
-            .keyboard_input
-            .receiver_count(),
-        1
-    );
+    // The keys are handled by the input itself.
+    assert!(layout.as_widget_with_key_events().is_none());
     assert_eq!(
         layout
             .as_widget_with_mouse_events()
@@ -296,14 +289,13 @@ fn backspace_removes_last_character() {
 #[test]
 fn input_that_does_not_change_value_emits_nothing() {
     let mut app = test_app(Host::default()).unwrap();
-    let input = id(&app, ".0");
     let events = log_events(app.tree_mut());
     press(&mut app, KeyCode::Backspace);
     press(&mut app, KeyCode::Enter);
     let release = KeyboardInput::new(KeyCode::Char('a'), Action::Up);
-    app.keyboard_input(&path(".0.0"), release).unwrap();
-    // Only the text input itself is called.
-    assert_eq!(events.take(), [input, input, input]);
+    app.keyboard_input(&path(".0"), release).unwrap();
+    // No handler is called.
+    assert_eq!(events.take(), []);
     assert_eq!(value(&app), "");
     assert!(host(&app).edits.is_empty());
 }
@@ -332,7 +324,7 @@ fn unspecified_value_survives_render_of_parent() {
 fn typing_without_handler_updates_unspecified_value() {
     let mut app = test_app(TextInput::new()).unwrap();
     let key = KeyboardInput::new(KeyCode::Char('a'), Action::Down);
-    app.keyboard_input(&path(".0"), key).unwrap();
+    app.keyboard_input(&path("root"), key).unwrap();
     let input = app.tree().widget_at::<TextInput>(&path("root")).unwrap();
     assert_eq!(input.value(), "a");
     let text = app.tree().widget_at::<Text>(&path(".0.text")).unwrap();
@@ -349,13 +341,13 @@ fn specified_value_follows_handler() {
     let renders = log_renders(app.tree_mut());
 
     type_text(&mut app, "c");
-    assert_eq!(events.take(), [input, host_id]);
-    // The layout that receives the key is rendered. Both handlers run before
-    // the rest is rendered, so the input is rendered once, with the new value.
-    let layout = id(&app, ".0.0");
+    // The input handles the key itself; only the handler of its event is called.
+    assert_eq!(events.take(), [host_id]);
+    // The handler runs before anything is rendered, so each widget is rendered once,
+    // with the new value.
     assert_eq!(
         renders.take(),
-        [layout, host_id, input, layout, id(&app, ".0.0.text")]
+        [host_id, input, id(&app, ".0.0"), id(&app, ".0.0.text")]
     );
     assert_eq!(host(&app).name, "abc");
     assert_eq!(value(&app), "abc");

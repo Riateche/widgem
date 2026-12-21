@@ -2,7 +2,7 @@ use {
     super::*,
     crate::declarative::{
         event::{Event, event_queue},
-        input::{Action, KeyCode, KeyboardInput, MouseInputEvent},
+        input::MouseInputEvent,
         render_context::RenderContext,
         style::{
             declaration::{Property, Value},
@@ -181,58 +181,11 @@ fn mouse_events_are_registered_and_replaced_by_update() {
 }
 
 #[test]
-fn key_events_are_registered_and_replaced_by_update() {
-    let (sender, queue) = event_queue(10);
-    let ctx = RenderContext::new(WidgetId::for_tests(1), &sender);
-    let handler = |_: &mut Layout, _: Event<'_, KeyboardInput>| Ok(());
-    assert_eq!(
-        Layout::new()
-            .as_widget_with_key_events()
-            .unwrap()
-            .key_events()
-            .keyboard_input
-            .receiver_count(),
-        0
-    );
-
-    // Registering a handler does not modify the widget.
-    let mut persistent = Layout::new();
-    assert!(
-        !persistent
-            .update(&Layout::new().on_keyboard_input(&ctx, handler))
-            .unwrap()
-            .contains(UpdateFlags::data_modified)
-    );
-    let events = persistent.as_widget_with_key_events().unwrap().key_events();
-    assert_ne!(events.keyboard_input.receiver_count(), 0);
-    // Emitting schedules a call of the handler on the widget of the context.
-    events
-        .keyboard_input
-        .emit(KeyboardInput::new(KeyCode::Space, Action::Down));
-    assert_eq!(queue.pop().unwrap().target(), WidgetId::for_tests(1));
-
-    // Replacing or removing handlers does not modify the widget.
-    assert!(
-        !persistent
-            .update(&Layout::new().on_keyboard_input(&ctx, handler))
-            .unwrap()
-            .contains(UpdateFlags::data_modified)
-    );
-    assert!(
-        !persistent
-            .update(&Layout::new())
-            .unwrap()
-            .contains(UpdateFlags::data_modified)
-    );
-    assert_eq!(
-        persistent
-            .as_widget_with_key_events()
-            .unwrap()
-            .key_events()
-            .keyboard_input
-            .receiver_count(),
-        0
-    );
+fn has_no_key_events() {
+    // It doesn't handle the keyboard, so it cannot be focused.
+    let mut widget = Layout::new();
+    assert!(widget.as_widget_with_key_events().is_none());
+    assert!(widget.as_widget_with_key_events_mut().is_none());
 }
 
 #[test]

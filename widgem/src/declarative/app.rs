@@ -19,7 +19,7 @@ use {
     },
     anyhow::{Context, bail},
     cosmic_text::{FontSystem, fontdb},
-    std::{path::PathBuf, sync::Arc},
+    std::{mem, path::PathBuf, sync::Arc},
     tracing::warn,
     winit::event::{DeviceId, ElementState, MouseButton, MouseScrollDelta, TouchPhase},
 };
@@ -406,17 +406,23 @@ impl App {
         result
     }
 
-    /// Dispatches a key press or release to the widget at `path` (calls its `keyboard_input`
-    /// callback and emits its `keyboard_input` event) and processes all events.
+    /// Dispatches a key press or release to the widget at `path` and processes all events.
+    /// The widget doesn't have to be focused.
     ///
-    /// Returns an error if there is no such widget or it does not have keyboard events.
-    pub fn keyboard_input(&mut self, path: &KeyPath, input: KeyboardInput) -> anyhow::Result<()> {
+    /// The `keyboard_input` callback of the widget is called and its `keyboard_input` event
+    /// is emitted. If the callback doesn't consume the event, the same is done for
+    /// the key event delegate of the widget.
+    ///
+    /// Returns whether the event was consumed. Returns an error if there is no such widget
+    /// or it does not have keyboard events.
+    pub fn keyboard_input(&mut self, path: &KeyPath, input: KeyboardInput) -> anyhow::Result<bool> {
         let id = self.find(path)?;
         if self.tree.widget(id)?.as_widget_with_key_events().is_none() {
             bail!("widget at {path} does not have keyboard events");
         }
-        self.tree.keyboard_input(&mut self.system, id, input)?;
-        self.expand_and_process_events(vec![id])
+        let (is_consumed, touched) = self.tree.keyboard_input(&mut self.system, id, input)?;
+        self.handle_events_and_update(touched)?;
+        Ok(is_consumed)
     }
 
     /// Calls the handlers of all pending events, including the events emitted by the handlers,
@@ -424,22 +430,35 @@ impl App {
     /// and calculates the styles and the layout. In an event loop, it also brings
     /// the OS windows up to date.
     pub fn process_events(&mut self) -> anyhow::Result<()> {
-        let result = self.handle_events_and_expand_changed();
+        self.handle_events_and_update(Vec::new())
+    }
+
+    /// Does the same as `process_events` and also brings the tree up to date
+    /// with the `touched` widgets, which have received an input event.
+    ///
+    /// The handlers of the pending events are called before that. So the events
+    /// that the touched widgets have emitted while handling the input are handled
+    /// by the time the widgets are rendered again.
+    fn handle_events_and_update(&mut self, touched: Vec<WidgetId>) -> anyhow::Result<()> {
+        let result = self.handle_events_and_expand_changed(touched);
         // Whatever was expanded successfully must be styled and arranged.
         self.update_all();
         result
     }
 
-    fn handle_events_and_expand_changed(&mut self) -> anyhow::Result<()> {
+    fn handle_events_and_expand_changed(
+        &mut self,
+        mut changed: Vec<WidgetId>,
+    ) -> anyhow::Result<()> {
         loop {
-            let mut changed = Vec::new();
             while let Some(call) = self.event_receiver.pop() {
                 changed.extend(self.tree.handle_event(&mut self.system, call));
             }
             if changed.is_empty() {
                 return Ok(());
             }
-            self.tree.expand_many(&mut self.system, changed)?;
+            self.tree
+                .expand_many(&mut self.system, mem::take(&mut changed))?;
         }
     }
 

@@ -138,11 +138,11 @@ fn mouse_input_calls_handler_and_rerenders() {
 #[test]
 fn keyboard_input_calls_handler_and_rerenders() {
     let mut app = test_app(Clicker::new(10)).unwrap();
-    press(&mut app, ".0", KeyCode::Char('h'));
-    press(&mut app, ".0", KeyCode::Char('i'));
-    press(&mut app, ".0", KeyCode::Space);
+    press(&mut app, "root", KeyCode::Char('h'));
+    press(&mut app, "root", KeyCode::Char('i'));
+    press(&mut app, "root", KeyCode::Space);
     assert_eq!(text(&app, ".0.text"), r#"clicks=0 typed="hi ""#);
-    press(&mut app, ".0", KeyCode::Backspace);
+    press(&mut app, "root", KeyCode::Backspace);
     assert_eq!(text(&app, ".0.text"), r#"clicks=0 typed="hi""#);
 }
 
@@ -172,15 +172,6 @@ fn handler_is_not_called_after_it_is_no_longer_registered() {
             .unwrap()
             .mouse_events()
             .mouse_input
-            .receiver_count(),
-        0
-    );
-    assert_ne!(
-        layout
-            .as_widget_with_key_events()
-            .unwrap()
-            .key_events()
-            .keyboard_input
             .receiver_count(),
         0
     );
@@ -232,44 +223,33 @@ fn widgets_that_handled_events_are_rendered_once() {
 fn only_changed_subtree_is_rendered() {
     let mut s = panel_app();
     // Only the clicker handles its keyboard input.
-    press(&mut s.app, ".0.clicker.0", KeyCode::Char('a'));
+    press(&mut s.app, ".0.clicker", KeyCode::Char('a'));
     assert_eq!(text(&s.app, ".0.clicker.0.text"), r#"clicks=0 typed="a""#);
-    assert_eq!(s.events.take(), [s.clicker]);
-    // The layout that receives the input is rendered, then the clicker that handles it.
-    let expected = [
-        ".0.clicker.0",
-        ".0.clicker",
-        ".0.clicker.0",
-        ".0.clicker.0.text",
-    ];
+    // No event is emitted.
+    assert_eq!(s.events.take(), []);
+    let expected = [".0.clicker", ".0.clicker.0", ".0.clicker.0.text"];
     assert_eq!(s.renders.take(), ids(&s.app, expected));
 }
 
 #[test]
 fn handler_can_remove_and_restore_widgets() {
     let mut s = panel_app();
-    press(&mut s.app, ".0.clicker.0", KeyCode::Char('a'));
-    let clicker_paths = [
-        ".0.clicker.0",
-        ".0.clicker",
-        ".0.clicker.0",
-        ".0.clicker.0.text",
-    ];
+    press(&mut s.app, ".0.clicker", KeyCode::Char('a'));
+    let clicker_paths = [".0.clicker", ".0.clicker.0", ".0.clicker.0.text"];
     assert_eq!(s.renders.take(), ids(&s.app, clicker_paths));
 
-    press(&mut s.app, ".0", KeyCode::Space);
+    press(&mut s.app, "root", KeyCode::Space);
     assert_eq!(s.app.tree().len(), 3);
     assert!(!s.app.tree().contains(s.clicker));
-    assert_eq!(s.renders.take(), ids(&s.app, [".0", "root", ".0"]));
+    assert_eq!(s.renders.take(), ids(&s.app, ["root", ".0"]));
 
     // The new clicker has no state of the old one.
-    press(&mut s.app, ".0", KeyCode::Space);
+    press(&mut s.app, "root", KeyCode::Space);
     assert_eq!(s.app.tree().len(), 6);
     assert_eq!(text(&s.app, ".0.clicker.0.text"), r#"clicks=0 typed="""#);
     let new_clicker = s.app.tree().find(&path(".0.clicker")).unwrap();
     assert_ne!(new_clicker, s.clicker);
     let expected = [
-        ".0",
         "root",
         ".0",
         ".0.clicker",
@@ -293,7 +273,7 @@ fn event_for_removed_widget_is_discarded() {
         .unwrap()
         .mouse_events()
         .clone();
-    press(&mut s.app, ".0", KeyCode::Space);
+    press(&mut s.app, "root", KeyCode::Space);
     assert!(!s.app.tree().contains(s.clicker));
     let before = s.app.tree().dump();
     s.events.take();
@@ -320,13 +300,14 @@ fn failed_handler_is_logged_and_widget_is_rerendered() {
     let mut app = test_app(Clicker::new(10)).unwrap();
     let root = app.tree().root();
     let renders = log_renders(app.tree_mut());
-    press(&mut app, ".0", KeyCode::Enter);
-    assert!(logs_contain("event handler failed: Enter is not supported"));
-    // The layout that receives the input is rendered, then the clicker whose handler failed.
-    let layout = ids(&app, [".0"])[0];
-    assert_eq!(renders.take(), [layout, root, layout]);
+    press(&mut app, "root", KeyCode::Enter);
+    assert!(logs_contain(
+        "`keyboard_input` handler failed: Enter is not supported"
+    ));
+    // The clicker whose callback failed is rendered.
+    assert_eq!(renders.take(), [root, ids(&app, [".0"])[0]]);
     assert_eq!(text(&app, ".0.text"), r#"clicks=0 typed="""#);
-    press(&mut app, ".0", KeyCode::Char('a'));
+    press(&mut app, "root", KeyCode::Char('a'));
     assert_eq!(text(&app, ".0.text"), r#"clicks=0 typed="a""#);
 }
 
@@ -352,7 +333,7 @@ fn input_on_widget_without_events_is_an_error() {
         error.to_string(),
         "widget at root does not have mouse events"
     );
-    let error = app.keyboard_input(&path("root"), key).unwrap_err();
+    let error = app.keyboard_input(&path("root"), key.clone()).unwrap_err();
     assert_eq!(
         error.to_string(),
         "widget at root does not have keyboard events"

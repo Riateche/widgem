@@ -2,7 +2,7 @@
 
 use crate::declarative::{
     event::{Event, EventEmitter},
-    input::{Action, KeyCode, KeyboardInput, WidgetWithKeyEvents},
+    input::{KeyCode, KeyboardInput, WidgetWithKeyEvents},
     render_context::RenderContext,
     render_output::RenderOutput,
     widget::{Render, Widget, WidgetCommon},
@@ -23,7 +23,7 @@ pub const DARK_THEME_CSS: &str = "
 
 /// The root widget: a window containing a `MyForm`.
 /// The window title shows the name that was submitted last.
-/// Pressing `d` in the window switches the application to the dark theme.
+/// When the form requests the dark theme, the application switches to it.
 #[derive(Debug, Clone, Default, Widget)]
 pub struct MyApp {
     #[hidden]
@@ -39,9 +39,8 @@ impl MyApp {
         Ok(())
     }
 
-    fn window_keyboard_input(&mut self, mut event: Event<'_, KeyboardInput>) -> anyhow::Result<()> {
-        let KeyboardInput { key, action } = *event.data();
-        if key == KeyCode::Char('d') && action == Action::Down && !self.is_dark {
+    fn dark_theme_requested(&mut self, mut event: Event<'_, ()>) -> anyhow::Result<()> {
+        if !self.is_dark {
             event.system().add_css(DARK_THEME_CSS)?;
             self.is_dark = true;
         }
@@ -56,10 +55,12 @@ impl Render for MyApp {
             None => "My app".into(),
         };
         Ok(Window::new(title)
-            .on_keyboard_input(ctx, Self::window_keyboard_input)
             .with_child(
                 "form",
-                MyForm::new().on_submitted(ctx, Self::form_submitted).arc(),
+                MyForm::new()
+                    .on_submitted(ctx, Self::form_submitted)
+                    .on_dark_theme_requested(ctx, Self::dark_theme_requested)
+                    .arc(),
             )?
             .arc()
             .into())
@@ -72,6 +73,7 @@ impl Render for MyApp {
 /// - `comment` is a text input that keeps its value itself.
 /// - `greeting` is displayed while the name is not empty.
 /// - `submit` counts submissions and emits `submitted` with the name.
+///   Pressing `d` on it emits `dark_theme_requested`.
 /// - `status` displays the number of submissions.
 /// - `reset` is displayed after the first submission; it clears the name and the count.
 #[derive(Debug, Clone, Default, Widget)]
@@ -82,6 +84,8 @@ pub struct MyForm {
     submit_count: u32,
     /// Emitted with the name when the form is submitted.
     submitted: EventEmitter<String>,
+    /// Emitted when the user asks for the dark theme.
+    dark_theme_requested: EventEmitter<()>,
     common: WidgetCommon,
 }
 
@@ -102,6 +106,14 @@ impl MyForm {
     fn submit_triggered(&mut self, _event: Event<'_, ()>) -> anyhow::Result<()> {
         self.submit_count += 1;
         self.submitted.emit(self.name.clone());
+        Ok(())
+    }
+
+    fn submit_keyboard_input(&mut self, event: Event<'_, KeyboardInput>) -> anyhow::Result<()> {
+        let input = event.data();
+        if input.key() == Some(KeyCode::Char('d')) && input.is_pressed() {
+            self.dark_theme_requested.emit(());
+        }
         Ok(())
     }
 
@@ -127,6 +139,7 @@ impl Render for MyForm {
                 "submit",
                 Button::new("Submit")
                     .on_triggered(ctx, Self::submit_triggered)
+                    .on_keyboard_input(ctx, Self::submit_keyboard_input)
                     .arc(),
             )?
             .with_child(
