@@ -261,6 +261,10 @@ impl Widget for Window {
         Some(self)
     }
 
+    fn as_widget_with_key_events_mut(&mut self) -> Option<&mut dyn WidgetWithKeyEvents> {
+        Some(self)
+    }
+
     fn as_widget_with_style(&self) -> Option<&dyn WidgetWithStyle> {
         Some(self)
     }

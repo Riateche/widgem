@@ -715,6 +715,12 @@ fn extension_trait_fields() {
                  WidgetWithKeyEvents >"
                     .to_string()
             ),
+            (
+                "as_widget_with_key_events_mut".to_string(),
+                ":: core :: option :: Option < & mut dyn :: widgem :: declarative :: input :: \
+                 WidgetWithKeyEvents >"
+                    .to_string()
+            ),
         ]
     );
 }

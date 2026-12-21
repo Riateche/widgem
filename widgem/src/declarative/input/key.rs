@@ -2,7 +2,7 @@
 
 use {
     crate::declarative::{
-        event::{EventEmitter, Handler},
+        event::{Event, EventEmitter, Handler},
         input::Action,
         render_context::RenderContext,
         widget::{UpdateFlags, Widget},
@@ -66,16 +66,28 @@ impl Debug for KeyEvents {
 /// It adds the builder methods that register handlers of keyboard events.
 ///
 /// The widget stores the state required for this trait (`KeyEvents`) in a field.
-/// An implementation only provides access to that field. `Widget::as_widget_with_key_events`
+/// An implementation provides access to that field and can override the callbacks.
+/// `Widget::as_widget_with_key_events` and `Widget::as_widget_with_key_events_mut`
 /// of the widget must return `Some(self)`, and `Widget::update` must update the field
 /// with `KeyEvents::update`. `#[derive(Widget)]` does all of this
-/// for a field of type `KeyEvents`.
+/// for a field of type `KeyEvents`. To override the callbacks, list `WidgetWithKeyEvents`
+/// in the `#[extensions(..)]` attribute and implement the trait by hand.
+///
+/// When a keyboard event is dispatched to the widget, the system calls the callback,
+/// then emits the same event with the emitter in `KeyEvents`, so the handlers
+/// registered by the parent with `on_...` are called as well.
 pub trait WidgetWithKeyEvents: Widget {
     /// Returns the state required for this trait.
     fn key_events(&self) -> &KeyEvents;
 
     /// Returns the state required for this trait.
     fn key_events_mut(&mut self) -> &mut KeyEvents;
+
+    /// Called when a key is pressed or released and the event is dispatched to this widget.
+    fn keyboard_input(&mut self, event: Event<'_, KeyboardInput>) -> anyhow::Result<()> {
+        let _ = event;
+        Ok(())
+    }
 
     /// Registers a handler of key presses and releases received by this widget.
     fn on_keyboard_input<W: Widget>(

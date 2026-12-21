@@ -231,7 +231,13 @@ fn only_changed_subtree_is_rendered() {
     press(&mut s.app, ".0.clicker.0", KeyCode::Char('a'));
     assert_eq!(text(&s.app, ".0.clicker.0.text"), r#"clicks=0 typed="a""#);
     assert_eq!(s.events.take(), [s.clicker]);
-    let expected = [".0.clicker", ".0.clicker.0", ".0.clicker.0.text"];
+    // The layout that receives the input is rendered, then the clicker that handles it.
+    let expected = [
+        ".0.clicker.0",
+        ".0.clicker",
+        ".0.clicker.0",
+        ".0.clicker.0.text",
+    ];
     assert_eq!(s.renders.take(), ids(&s.app, expected));
 }
 
@@ -239,13 +245,18 @@ fn only_changed_subtree_is_rendered() {
 fn handler_can_remove_and_restore_widgets() {
     let mut s = panel_app();
     press(&mut s.app, ".0.clicker.0", KeyCode::Char('a'));
-    let clicker_paths = [".0.clicker", ".0.clicker.0", ".0.clicker.0.text"];
+    let clicker_paths = [
+        ".0.clicker.0",
+        ".0.clicker",
+        ".0.clicker.0",
+        ".0.clicker.0.text",
+    ];
     assert_eq!(s.renders.take(), ids(&s.app, clicker_paths));
 
     press(&mut s.app, ".0", KeyCode::Space);
     assert_eq!(s.app.tree().len(), 3);
     assert!(!s.app.tree().contains(s.clicker));
-    assert_eq!(s.renders.take(), ids(&s.app, ["root", ".0"]));
+    assert_eq!(s.renders.take(), ids(&s.app, [".0", "root", ".0"]));
 
     // The new clicker has no state of the old one.
     press(&mut s.app, ".0", KeyCode::Space);
@@ -254,6 +265,7 @@ fn handler_can_remove_and_restore_widgets() {
     let new_clicker = s.app.tree().find(&path(".0.clicker")).unwrap();
     assert_ne!(new_clicker, s.clicker);
     let expected = [
+        ".0",
         "root",
         ".0",
         ".0.clicker",
@@ -306,7 +318,9 @@ fn failed_handler_is_logged_and_widget_is_rerendered() {
     let renders = log_renders(app.tree_mut());
     press(&mut app, ".0", KeyCode::Enter);
     assert!(logs_contain("event handler failed: Enter is not supported"));
-    assert_eq!(renders.take(), [root, ids(&app, [".0"])[0]]);
+    // The layout that receives the input is rendered, then the clicker whose handler failed.
+    let layout = ids(&app, [".0"])[0];
+    assert_eq!(renders.take(), [layout, root, layout]);
     assert_eq!(text(&app, ".0.text"), r#"clicks=0 typed="""#);
     press(&mut app, ".0", KeyCode::Char('a'));
     assert_eq!(text(&app, ".0.text"), r#"clicks=0 typed="a""#);
@@ -366,7 +380,7 @@ fn new_uses_built_in_theme() {
     let app = test_app(Button::new("ok")).unwrap();
     let rules = app.system().style_sheets().rules().len();
     assert!(rules > 10);
-    assert_eq!(border_width(&app, ".0"), 1);
+    assert_eq!(border_width(&app, "root"), 1);
 
     let default = test_app_builder(Button::new("ok")).build().unwrap();
     assert_eq!(default.system().style_sheets().rules().len(), rules);
@@ -384,7 +398,7 @@ fn builder_without_theme() {
         **tree.inherited_style(tree.root()).unwrap(),
         InheritedStyle::default()
     );
-    assert_eq!(border_width(&app, ".0"), 0);
+    assert_eq!(border_width(&app, "root"), 0);
 }
 
 #[test]

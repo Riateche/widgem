@@ -217,6 +217,14 @@ pub trait Widget: Render + Any + Debug + Send + Sync {
         None
     }
 
+    /// Returns this widget as an implementation of the `WidgetWithKeyEvents`
+    /// extension trait.
+    ///
+    /// Must return `Some(self)` if the widget implements the trait and `None` otherwise.
+    fn as_widget_with_key_events_mut(&mut self) -> Option<&mut dyn WidgetWithKeyEvents> {
+        None
+    }
+
     /// Returns the name that identifies this type of widget in CSS selectors:
     /// the name of the type without the module path and generic arguments.
     ///

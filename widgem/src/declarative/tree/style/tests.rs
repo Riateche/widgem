@@ -32,8 +32,7 @@ const FORM: &str = ".0.form";
 const FORM_LAYOUT: &str = ".0.form.0";
 const NAME_LAYOUT: &str = ".0.form.0.name.0";
 const SUBMIT: &str = ".0.form.0.submit";
-const SUBMIT_LAYOUT: &str = ".0.form.0.submit.0";
-const SUBMIT_TEXT: &str = ".0.form.0.submit.0.text";
+const SUBMIT_TEXT: &str = ".0.form.0.submit.text";
 const STATUS: &str = ".0.form.0.status";
 const GREETING: &str = ".0.form.0.greeting";
 
@@ -253,29 +252,21 @@ fn widgets_have_styles_according_to_their_roles() {
         ".0.group",
         ".0.group.c",
         ".0.button",
-        ".0.button.0",
-        ".0.button.0.text",
+        ".0.button.text",
     ];
     for at in items {
         assert_eq!(width(&app, at), Some(5), "{at}");
     }
 
     // Widgets that don't have content of their own are containers.
-    for at in [
-        "root",
-        ".0",
-        ".0.window",
-        ".0.group",
-        ".0.button",
-        ".0.button.0",
-    ] {
+    for at in ["root", ".0", ".0.window", ".0.group", ".0.button"] {
         assert_eq!(
             container_style(&app, at).background,
             Some(Background::Color(red())),
             "{at}"
         );
     }
-    for at in [".0.image", ".0.text", ".0.group.c", ".0.button.0.text"] {
+    for at in [".0.image", ".0.text", ".0.group.c", ".0.button.text"] {
         let id = id(&app, at);
         assert_eq!(
             tree.container_style(id).unwrap_err().to_string(),
@@ -330,7 +321,7 @@ fn selectors_see_all_widgets() {
         Window > Layout { width: 1px } \
         Window > MyForm > Layout { height: 2px } \
         MyForm Text { width: 3px } \
-        Button > Layout { width: 4px } \
+        Button > Text { height: 4px } \
         TextInput > Layout { width: 5px } \
         MyForm > Text { height: 6px }",
     );
@@ -343,7 +334,7 @@ fn selectors_see_all_widgets() {
     assert_eq!(item_style(&app, FORM_LAYOUT).height, Some(2.ppx()));
     assert_eq!(width(&app, STATUS), Some(3));
     assert_eq!(width(&app, SUBMIT_TEXT), Some(3));
-    assert_eq!(width(&app, SUBMIT_LAYOUT), Some(4));
+    assert_eq!(item_style(&app, SUBMIT_TEXT).height, Some(4.ppx()));
     assert_eq!(width(&app, NAME_LAYOUT), Some(5));
     // The layout rendered by the form is between the form and the text.
     assert_eq!(item_style(&app, STATUS).height, None);
@@ -402,12 +393,12 @@ fn class_of_container() {
     ]);
     let app = app(
         content,
-        "Button.primary > Layout { width: 1px } .primary { color: #ff0000 }",
+        "Button.primary > Text { width: 1px } .primary { color: #ff0000 }",
     );
-    assert_eq!(width(&app, ".0.a.0"), Some(1));
-    assert_eq!(width(&app, ".0.b.0"), None);
-    assert_eq!(color(&app, ".0.a.0.text"), red());
-    assert_eq!(color(&app, ".0.b.0.text"), Color::BLACK);
+    assert_eq!(width(&app, ".0.a.text"), Some(1));
+    assert_eq!(width(&app, ".0.b.text"), None);
+    assert_eq!(color(&app, ".0.a.text"), red());
+    assert_eq!(color(&app, ".0.b.text"), Color::BLACK);
 }
 
 #[test]
@@ -444,7 +435,7 @@ fn inline_style() {
     assert_eq!(width(&app, ".0.d"), Some(9));
     assert!(logs_contain("ignored CSS property `float`"));
     // The inline style of a widget sets inherited properties.
-    assert_eq!(color(&app, ".0.e.0.text"), green());
+    assert_eq!(color(&app, ".0.e.text"), green());
     assert_eq!(color(&app, ".0.a"), red());
 }
 
@@ -483,9 +474,8 @@ fn inherited_properties_reach_nested_widgets() {
     assert_eq!(color(&app, STATUS), red());
     assert_eq!(inherited(&app, STATUS).font_size, 20.0.lpx());
     assert_eq!(color(&app, SUBMIT), green());
-    assert_eq!(color(&app, SUBMIT_LAYOUT), green());
     assert_eq!(color(&app, SUBMIT_TEXT), green());
-    assert_eq!(inherited(&app, SUBMIT_LAYOUT).font_size, 20.0.lpx());
+    assert_eq!(inherited(&app, SUBMIT).font_size, 20.0.lpx());
     assert_eq!(inherited(&app, SUBMIT_TEXT).font_size, 10.0.lpx());
 }
 
@@ -518,9 +508,9 @@ fn unchanged_inherited_style_is_shared() {
 fn em_uses_inherited_font_size() {
     let app = my_app(
         "Window { font-size: 10px } \
-        Button > Layout { padding: 2em }",
+        Button { padding: 2em }",
     );
-    assert_eq!(container_style(&app, SUBMIT_LAYOUT).padding.top, 20.ppx());
+    assert_eq!(container_style(&app, SUBMIT).padding.top, 20.ppx());
 }
 
 #[test]
@@ -555,17 +545,17 @@ fn selection_style_reaches_text() {
 #[test]
 fn active_button() {
     let mut app = my_app(
-        "Button > Layout { width: 1px } \
-        Button:active > Layout { width: 2px; background: #ff0000 } \
-        Button:active { color: #00ff00 }",
+        "Button > Text { width: 1px } \
+        Button:active > Text { width: 2px } \
+        Button:active { color: #00ff00; background: #ff0000 }",
     );
-    assert_eq!(width(&app, SUBMIT_LAYOUT), Some(1));
-    assert_eq!(container_style(&app, SUBMIT_LAYOUT).background, None);
+    assert_eq!(width(&app, SUBMIT_TEXT), Some(1));
+    assert_eq!(container_style(&app, SUBMIT).background, None);
 
-    space_key(&mut app, SUBMIT_LAYOUT, Action::Down);
-    assert_eq!(width(&app, SUBMIT_LAYOUT), Some(2));
+    space_key(&mut app, SUBMIT, Action::Down);
+    assert_eq!(width(&app, SUBMIT_TEXT), Some(2));
     assert_eq!(
-        container_style(&app, SUBMIT_LAYOUT).background,
+        container_style(&app, SUBMIT).background,
         Some(Background::Color(red()))
     );
     assert_eq!(color(&app, SUBMIT_TEXT), green());
@@ -573,9 +563,9 @@ fn active_button() {
     assert_eq!(color(&app, STATUS), Color::BLACK);
     assert_eq!(width(&app, NAME_LAYOUT), None);
 
-    space_key(&mut app, SUBMIT_LAYOUT, Action::Up);
-    assert_eq!(width(&app, SUBMIT_LAYOUT), Some(1));
-    assert_eq!(container_style(&app, SUBMIT_LAYOUT).background, None);
+    space_key(&mut app, SUBMIT, Action::Up);
+    assert_eq!(width(&app, SUBMIT_TEXT), Some(1));
+    assert_eq!(container_style(&app, SUBMIT).background, None);
     assert_eq!(color(&app, SUBMIT_TEXT), Color::BLACK);
 }
 
@@ -600,29 +590,21 @@ fn explicitly_disabled_widget_disables_descendants() {
         ":disabled { color: #ff0000 } \
         Text:enabled { width: 1px } \
         Text:disabled { width: 2px } \
-        Button:disabled > Layout { width: 3px } \
-        Button:enabled > Layout { width: 4px }",
+        Button:disabled > Text { height: 3px } \
+        Button:enabled > Text { height: 4px }",
     );
-    for at in ["root", ".0", ".0.b", ".0.b.0", ".0.b.0.text"] {
+    for at in ["root", ".0", ".0.b", ".0.b.text"] {
         assert!(is_enabled(&app, at), "{at}");
         assert_eq!(color(&app, at), Color::BLACK, "{at}");
     }
-    for at in [
-        ".0.a",
-        ".0.a.0",
-        ".0.a.0.text",
-        ".0.c",
-        ".0.c.d",
-        ".0.c.e",
-        ".0.f",
-    ] {
+    for at in [".0.a", ".0.a.text", ".0.c", ".0.c.d", ".0.c.e", ".0.f"] {
         assert!(!is_enabled(&app, at), "{at}");
         assert_eq!(color(&app, at), red(), "{at}");
     }
-    assert_eq!(width(&app, ".0.a.0"), Some(3));
-    assert_eq!(width(&app, ".0.a.0.text"), Some(2));
-    assert_eq!(width(&app, ".0.b.0"), Some(4));
-    assert_eq!(width(&app, ".0.b.0.text"), Some(1));
+    assert_eq!(item_style(&app, ".0.a.text").height, Some(3.ppx()));
+    assert_eq!(width(&app, ".0.a.text"), Some(2));
+    assert_eq!(item_style(&app, ".0.b.text").height, Some(4.ppx()));
+    assert_eq!(width(&app, ".0.b.text"), Some(1));
     // A widget inside a disabled widget cannot be enabled.
     assert_eq!(width(&app, ".0.c.d"), Some(2));
     assert_eq!(width(&app, ".0.c.e"), Some(2));
@@ -812,7 +794,7 @@ fn set_properties_are_applied() {
 
     assert!(!inherited(&app, ".0.a").is_hidden);
     assert!(inherited(&app, ".0.b").is_hidden);
-    assert_eq!(inherited(&app, ".0.c.0.text").font_size, 20.0.lpx());
+    assert_eq!(inherited(&app, ".0.c.text").font_size, 20.0.lpx());
 }
 
 #[test]
@@ -1014,7 +996,7 @@ fn ancestors_are_styled_before_descendants() {
 fn unrelated_event_restyles_nothing() {
     let mut app = my_app(
         "Text { width: 1px }
-        Button:active > Layout { width: 2px }",
+        Button:active > Text { height: 2px }",
     );
     let log = log_styles(app.tree_mut());
     app.keyboard_input(
@@ -1144,31 +1126,31 @@ fn pseudoclass_change_without_dependent_rules_restyles_one_widget() {
         "Button { width: 1px } \
         Text:active { width: 2px }",
     );
-    space_key(&mut app, SUBMIT_LAYOUT, Action::Down);
+    space_key(&mut app, SUBMIT, Action::Down);
     let log = log_styles(app.tree_mut());
-    space_key(&mut app, SUBMIT_LAYOUT, Action::Up);
+    space_key(&mut app, SUBMIT, Action::Up);
     assert_eq!(restyled(&app, &log), [SUBMIT]);
 }
 
 #[test]
 fn pseudoclass_used_for_ancestors_restyles_descendants() {
-    let mut app = my_app("Button:active > Layout { width: 2px }");
-    space_key(&mut app, SUBMIT_LAYOUT, Action::Down);
-    assert_eq!(width(&app, SUBMIT_LAYOUT), Some(2));
+    let mut app = my_app("Button:active > Text { width: 2px }");
+    space_key(&mut app, SUBMIT, Action::Down);
+    assert_eq!(width(&app, SUBMIT_TEXT), Some(2));
     let log = log_styles(app.tree_mut());
-    space_key(&mut app, SUBMIT_LAYOUT, Action::Up);
-    assert_eq!(restyled(&app, &log), [SUBMIT, SUBMIT_LAYOUT, SUBMIT_TEXT]);
-    assert_eq!(width(&app, SUBMIT_LAYOUT), None);
+    space_key(&mut app, SUBMIT, Action::Up);
+    assert_eq!(restyled(&app, &log), [SUBMIT, SUBMIT_TEXT]);
+    assert_eq!(width(&app, SUBMIT_TEXT), None);
 }
 
 #[test]
 fn pseudoclass_changing_inherited_style_restyles_descendants() {
     let mut app = my_app("Button:active { color: #ff0000 }");
-    space_key(&mut app, SUBMIT_LAYOUT, Action::Down);
+    space_key(&mut app, SUBMIT, Action::Down);
     assert_eq!(color(&app, SUBMIT_TEXT), red());
     let log = log_styles(app.tree_mut());
-    space_key(&mut app, SUBMIT_LAYOUT, Action::Up);
-    assert_eq!(restyled(&app, &log), [SUBMIT, SUBMIT_LAYOUT, SUBMIT_TEXT]);
+    space_key(&mut app, SUBMIT, Action::Up);
+    assert_eq!(restyled(&app, &log), [SUBMIT, SUBMIT_TEXT]);
     assert_eq!(color(&app, SUBMIT_TEXT), Color::BLACK);
 }
 

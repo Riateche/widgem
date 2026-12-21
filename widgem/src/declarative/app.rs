@@ -20,7 +20,7 @@ use {
         text::use_first_font_as_default_family,
         types::{Point, Size},
     },
-    anyhow::Context,
+    anyhow::{Context, bail},
     cosmic_text::{FontSystem, fontdb},
     std::{path::PathBuf, sync::Arc},
     tracing::warn,
@@ -403,7 +403,7 @@ impl App {
         self.expand_and_process_events(touched)
     }
 
-    /// Brings the tree up to date with the widgets that have received a mouse event,
+    /// Brings the tree up to date with the widgets that have received an input event,
     /// then processes all events.
     fn expand_and_process_events(&mut self, touched: Vec<WidgetId>) -> anyhow::Result<()> {
         let result = self.tree.expand_many(&mut self.system, touched);
@@ -411,18 +411,17 @@ impl App {
         result
     }
 
-    /// Emits the `keyboard_input` event of the widget at `path` and processes all events.
+    /// Dispatches a key press or release to the widget at `path` (calls its `keyboard_input`
+    /// callback and emits its `keyboard_input` event) and processes all events.
     ///
     /// Returns an error if there is no such widget or it does not have keyboard events.
     pub fn keyboard_input(&mut self, path: &KeyPath, input: KeyboardInput) -> anyhow::Result<()> {
         let id = self.find(path)?;
-        let widget = self
-            .tree
-            .widget(id)?
-            .as_widget_with_key_events()
-            .with_context(|| format!("widget at {path} does not have keyboard events"))?;
-        widget.key_events().keyboard_input.emit(input);
-        self.process_events()
+        if self.tree.widget(id)?.as_widget_with_key_events().is_none() {
+            bail!("widget at {path} does not have keyboard events");
+        }
+        self.tree.keyboard_input(&mut self.system, id, input)?;
+        self.expand_and_process_events(vec![id])
     }
 
     /// Calls the handlers of all pending events, including the events emitted by the handlers,

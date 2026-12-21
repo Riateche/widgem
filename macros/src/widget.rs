@@ -56,7 +56,7 @@ const EXTENSION_TRAITS_WITH_STATE: &[ExtensionTraitWithState] = &[
         trait_name: "WidgetWithKeyEvents",
         accessor: "key_events",
         cast_method: "as_widget_with_key_events",
-        has_cast_method_mut: false,
+        has_cast_method_mut: true,
     },
     ExtensionTraitWithState {
         state_type: "Style",

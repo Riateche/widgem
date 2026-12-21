@@ -70,10 +70,16 @@ fn input_text<'a>(app: &'a App, input: &str) -> &'a str {
     text(app, &format!("{input}.0.text"))
 }
 
-/// Presses a key in the text input or button at the path.
-fn press(app: &mut App, widget: &str, key: KeyCode) {
-    let layout = path(&format!("{widget}.0"));
+/// Presses a key in the text input at the path.
+fn press(app: &mut App, input: &str, key: KeyCode) {
+    let layout = path(&format!("{input}.0"));
     app.keyboard_input(&layout, KeyboardInput::new(key, Action::Down))
+        .unwrap();
+}
+
+/// Presses a key in the button at the path.
+fn press_in_button(app: &mut App, button: &str, key: KeyCode) {
+    app.keyboard_input(&path(button), KeyboardInput::new(key, Action::Down))
         .unwrap();
 }
 
@@ -106,15 +112,14 @@ fn initial_tree() {
             ".0.form.0.name.0.text Text",
             ".0.form.0.status Text",
             ".0.form.0.submit Button",
-            ".0.form.0.submit.0 Layout",
-            ".0.form.0.submit.0.text Text",
+            ".0.form.0.submit.text Text",
         ]
     );
     assert_eq!(title(&app), "My app");
     assert_eq!(input_text(&app, NAME), "");
     assert_eq!(input_text(&app, COMMENT), "");
     assert_eq!(text(&app, STATUS), "Submitted 0 times");
-    assert_eq!(text(&app, ".0.form.0.submit.0.text"), "Submit");
+    assert_eq!(text(&app, ".0.form.0.submit.text"), "Submit");
 }
 
 #[test]
@@ -130,8 +135,10 @@ fn typing_name_updates_form_and_displayed_text() {
     assert_eq!(input_text(&app, NAME), "An");
     // The input reports the edit to the form, which gives the new value to the input.
     assert_eq!(events.take(), [name, form_id]);
-    // Only the widgets whose content is different are rendered again.
+    // The widget that receives the input is rendered. After the handlers,
+    // only the widgets whose content is different are rendered again.
     let rendered = [
+        format!("{NAME}.0"),
         FORM.to_string(),
         format!("{FORM}.0"),
         format!("{FORM}.0.greeting"),
@@ -155,11 +162,11 @@ fn typing_name_updates_form_and_displayed_text() {
 fn greeting_is_displayed_while_name_is_not_empty() {
     let mut app = new_app();
     assert!(!exists(&app, GREETING));
-    assert_eq!(app.tree().len(), 14);
+    assert_eq!(app.tree().len(), 13);
 
     type_text(&mut app, NAME, "A");
     assert_eq!(text(&app, GREETING), "Hello, A!");
-    assert_eq!(app.tree().len(), 15);
+    assert_eq!(app.tree().len(), 14);
     let greeting = id(&app, GREETING);
 
     type_text(&mut app, NAME, "n");
@@ -170,7 +177,7 @@ fn greeting_is_displayed_while_name_is_not_empty() {
     press(&mut app, NAME, KeyCode::Backspace);
     assert!(!exists(&app, GREETING));
     assert!(!app.tree().contains(greeting));
-    assert_eq!(app.tree().len(), 14);
+    assert_eq!(app.tree().len(), 13);
 }
 
 #[test]
@@ -187,6 +194,8 @@ fn typing_comment_changes_only_the_input() {
     // Nobody else is called or rendered.
     assert_eq!(events.take(), [comment, comment]);
     let rendered = [
+        // The widget that receives the input.
+        id(&app, &format!("{COMMENT}.0")),
         id(&app, COMMENT),
         id(&app, &format!("{COMMENT}.0")),
         id(&app, &format!("{COMMENT}.0.text")),
@@ -237,11 +246,11 @@ fn click_on_submit_calls_handlers_once() {
 #[test]
 fn space_key_on_submit_submits() {
     let mut app = new_app();
-    press(&mut app, SUBMIT, KeyCode::Space);
+    press_in_button(&mut app, SUBMIT, KeyCode::Space);
     assert_eq!(form(&app).submit_count(), 1);
     assert_eq!(title(&app), "My app: ");
 
-    press(&mut app, SUBMIT, KeyCode::Enter);
+    press_in_button(&mut app, SUBMIT, KeyCode::Enter);
     move_mouse_to(&mut app, &path(SUBMIT));
     let release = ElementState::Released;
     mouse_button(&mut app, &path(SUBMIT), release, MouseButton::Left);
@@ -253,14 +262,14 @@ fn reset_button_appears_after_submit_and_disappears_after_reset() {
     let mut app = new_app();
     assert!(!exists(&app, RESET));
     type_text(&mut app, NAME, "Ann");
-    assert_eq!(app.tree().len(), 15);
+    assert_eq!(app.tree().len(), 14);
 
     click(&mut app, SUBMIT);
-    assert_eq!(text(&app, ".0.form.0.reset.0.text"), "Reset");
-    // The button, its layout and its text.
-    assert_eq!(app.tree().len(), 18);
+    assert_eq!(text(&app, ".0.form.0.reset.text"), "Reset");
+    // The button and its text.
+    assert_eq!(app.tree().len(), 16);
     let reset = id(&app, RESET);
-    let reset_layout = id(&app, ".0.form.0.reset.0");
+    let reset_text = id(&app, ".0.form.0.reset.text");
     click(&mut app, SUBMIT);
     assert_eq!(id(&app, RESET), reset);
 
@@ -272,8 +281,8 @@ fn reset_button_appears_after_submit_and_disappears_after_reset() {
     assert!(!exists(&app, RESET));
     assert!(!exists(&app, GREETING));
     assert!(!app.tree().contains(reset));
-    assert!(!app.tree().contains(reset_layout));
-    assert_eq!(app.tree().len(), 14);
+    assert!(!app.tree().contains(reset_text));
+    assert_eq!(app.tree().len(), 13);
     // The application was not told about the reset.
     assert_eq!(title(&app), "My app: Ann");
 }
@@ -342,8 +351,7 @@ fn styles_come_from_theme_added_css_and_handlers() {
         .unwrap()
         .build()
         .unwrap();
-    let submit_layout = ".0.form.0.submit.0";
-    let submit_text = ".0.form.0.submit.0.text";
+    let submit_text = ".0.form.0.submit.text";
     let white = rgb(255, 255, 255);
     let black = rgb(0, 0, 0);
 
@@ -352,7 +360,7 @@ fn styles_come_from_theme_added_css_and_handlers() {
     assert_eq!(inherited(&app, FORM).color, black);
     assert_eq!(inherited(&app, FORM).font_size, 13.0.lpx());
     assert_eq!(inherited(&app, STATUS).line_height(), 18.0.lpx());
-    let button = container_style(&app, submit_layout);
+    let button = container_style(&app, SUBMIT);
     assert_eq!(button.padding.top, 4.ppx());
     assert_eq!(button.min_padding.top, 0.ppx());
     assert_eq!(button.border.width, 1.ppx());
@@ -378,13 +386,13 @@ fn styles_come_from_theme_added_css_and_handlers() {
     move_mouse_to(&mut app, &path(SUBMIT));
     mouse_button(&mut app, &path(SUBMIT), ElementState::Pressed, button);
     assert_eq!(
-        container_style(&app, submit_layout).background,
+        container_style(&app, SUBMIT).background,
         Some(Background::Color(rgb(0xdb, 0xdb, 0xdb)))
     );
     assert_eq!(inherited(&app, submit_text).color, rgb(255, 0, 0));
     mouse_button(&mut app, &path(SUBMIT), ElementState::Released, button);
     assert!(matches!(
-        container_style(&app, submit_layout).background,
+        container_style(&app, SUBMIT).background,
         Some(Background::LinearGradient(_))
     ));
     assert_eq!(inherited(&app, submit_text).color, rgb(0, 128, 0));

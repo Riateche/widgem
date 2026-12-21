@@ -5,6 +5,7 @@ mod tests;
 
 mod draw;
 mod expand;
+mod keyboard;
 mod layout;
 mod mouse;
 mod style;

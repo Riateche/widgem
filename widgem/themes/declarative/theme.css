@@ -28,7 +28,8 @@ Layout:min {
 Button:disabled {
     color: var(--disabled-foreground);
 }
-Button > Layout {
+Button {
+    grid-auto-flow: column;
     text-align: center;
     vertical-align: middle;
     border: 1px solid var(--border);
@@ -37,16 +38,16 @@ Button > Layout {
     gap: 4px;
     background: linear-gradient(#fefefe 0%, #eeeeee 100%);
 }
-Button > Layout:min {
+Button:min {
     padding: 0px 1px;
 }
-Button:hover > Layout {
+Button:hover {
     background: linear-gradient(#ffffff 0%, #f9f9f9 100%);
 }
-Button:active > Layout {
+Button:active {
     background: #dbdbdb;
 }
-Button:focus > Layout {
+Button:focus {
     border-color: var(--focus-border);
 }
 

@@ -3,18 +3,15 @@ use {
         declarative::{
             event::{Event, EventEmitter},
             input::{
-                Action, KeyCode, KeyboardInput, MouseEvents, MouseInputEvent, MouseMoveEvent,
-                WidgetWithKeyEvents, WidgetWithMouseEvents,
+                Action, KeyCode, KeyEvents, KeyboardInput, MouseEvents, MouseInputEvent,
+                MouseMoveEvent, WidgetWithKeyEvents, WidgetWithMouseEvents,
             },
             property::Property,
             render_context::RenderContext,
             render_output::RenderOutput,
-            style::{
-                Style, WidgetWithBackground, WidgetWithItemStyle, WidgetWithLayoutStyle,
-                values::GridAutoFlow,
-            },
+            style::{Style, WidgetWithBackground, WidgetWithItemStyle, WidgetWithLayoutStyle},
             widget::{Render, Widget, WidgetCommon},
-            widgets::{Image, Layout, Text},
+            widgets::{Image, Text},
         },
         pixmap::Pixmap,
     },
@@ -26,8 +23,6 @@ mod tests;
 
 /// A push button with a text and an optional icon.
 ///
-/// Renders a `Layout` with the children `icon` (an `Image`, if the icon is set)
-/// and `text` (a `Text`), arranged horizontally.
 ///
 /// Emits `triggered` when the left mouse button is released over the button
 /// after it was pressed over it (or when it's pressed, see `trigger_on_press`),
@@ -36,7 +31,7 @@ mod tests;
 ///
 /// The button consumes all mouse button events and mouse movements over it.
 #[derive(Debug, Clone, Widget)]
-#[extensions(WidgetWithMouseEvents)]
+#[extensions(WidgetWithMouseEvents, WidgetWithKeyEvents)]
 pub struct Button {
     #[required]
     text: String,
@@ -58,6 +53,7 @@ pub struct Button {
     /// Emitted when the button is triggered.
     triggered: EventEmitter<()>,
     mouse_events: MouseEvents,
+    key_events: KeyEvents,
     style: Style,
     #[hidden]
     #[pseudoclass(active)]
@@ -85,8 +81,28 @@ impl Button {
             self.triggered.emit(());
         }
     }
+}
 
-    fn layout_keyboard_input(&mut self, event: Event<'_, KeyboardInput>) -> anyhow::Result<()> {
+impl Render for Button {
+    fn render(&self, _ctx: &mut RenderContext<'_>) -> anyhow::Result<RenderOutput> {
+        let mut output = RenderOutput::new();
+        if let Some(icon) = self.icon() {
+            output = output.with_child("icon", Image::new(icon.clone()).arc())?;
+        }
+        output.with_child("text", Text::new(&self.text).arc())
+    }
+}
+
+impl WidgetWithKeyEvents for Button {
+    fn key_events(&self) -> &KeyEvents {
+        &self.key_events
+    }
+
+    fn key_events_mut(&mut self) -> &mut KeyEvents {
+        &mut self.key_events
+    }
+
+    fn keyboard_input(&mut self, event: Event<'_, KeyboardInput>) -> anyhow::Result<()> {
         let input = event.data();
         if input.key == KeyCode::Space {
             match input.action {
@@ -98,20 +114,6 @@ impl Button {
             }
         }
         Ok(())
-    }
-}
-
-impl Render for Button {
-    fn render(&self, ctx: &mut RenderContext<'_>) -> anyhow::Result<RenderOutput> {
-        let mut layout = Layout::new().with_grid_auto_flow(GridAutoFlow::Column);
-        if let Some(icon) = self.icon() {
-            layout = layout.with_child("icon", Image::new(icon.clone()).arc())?;
-        }
-        Ok(layout
-            .with_child("text", Text::new(&self.text).arc())?
-            .on_keyboard_input(ctx, Self::layout_keyboard_input)
-            .arc()
-            .into())
     }
 }
 

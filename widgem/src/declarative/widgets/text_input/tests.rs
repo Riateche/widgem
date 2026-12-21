@@ -350,10 +350,12 @@ fn specified_value_follows_handler() {
 
     type_text(&mut app, "c");
     assert_eq!(events.take(), [input, host_id]);
-    // Both handlers run before rendering, so the input is rendered once, with the new value.
+    // The layout that receives the key is rendered. Both handlers run before
+    // the rest is rendered, so the input is rendered once, with the new value.
+    let layout = id(&app, ".0.0");
     assert_eq!(
         renders.take(),
-        [host_id, input, id(&app, ".0.0"), id(&app, ".0.0.text")]
+        [layout, host_id, input, layout, id(&app, ".0.0.text")]
     );
     assert_eq!(host(&app).name, "abc");
     assert_eq!(value(&app), "abc");

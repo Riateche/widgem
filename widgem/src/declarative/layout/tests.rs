@@ -88,7 +88,7 @@ fn text_uses_font_of_theme() {
 #[test]
 fn button_with_text() {
     let mut app = app(window(vec![("b", Button::new("Submit").arc())]), "");
-    let text = width(&app, ".b.0.text");
+    let text = width(&app, ".b.text");
     // The text is surrounded by a padding of 4 and a border of 1.
     let button = format!("{}x{}", text + 10, LINE + 10);
     assert_eq!(
@@ -97,8 +97,7 @@ fn button_with_text() {
             "\
             root 0,0 {button}\n\
             .b 0,0 {button}\n\
-            .b.0 0,0 {button}\n\
-            .b.0.text 5,5 {text}x{LINE}\n"
+            .b.text 5,5 {text}x{LINE}\n"
         )
     );
     // The minimal padding is 0 vertically and 1 horizontally.
@@ -113,7 +112,7 @@ fn button_with_icon_and_text() {
     let icon = tiny_skia::Pixmap::new(16, 12).unwrap();
     let button = Button::new("Submit").with_icon(icon.into());
     let app = app(window(vec![("b", button.arc())]), "");
-    let text = width(&app, ".b.0.text");
+    let text = width(&app, ".b.text");
     // The icon and the text are separated by a gap of 4.
     let button = format!("{}x{}", text + 30, LINE + 10);
     assert_eq!(
@@ -122,9 +121,8 @@ fn button_with_icon_and_text() {
             "\
             root 0,0 {button}\n\
             .b 0,0 {button}\n\
-            .b.0 0,0 {button}\n\
-            .b.0.icon 5,5 16x12\n\
-            .b.0.text 25,5 {text}x{LINE}\n"
+            .b.icon 5,5 16x12\n\
+            .b.text 25,5 {text}x{LINE}\n"
         )
     );
 }
@@ -132,7 +130,7 @@ fn button_with_icon_and_text() {
 #[test]
 fn button_keeps_its_size_in_larger_window() {
     let mut app = app(window(vec![("b", Button::new("Submit").arc())]), "");
-    let text = width(&app, ".b.0.text");
+    let text = width(&app, ".b.text");
     resize(&mut app, 200, 100);
     let button = format!("{}x{}", text + 10, LINE + 10);
     assert_eq!(
@@ -141,8 +139,7 @@ fn button_keeps_its_size_in_larger_window() {
             "\
             root 0,0 200x100\n\
             .b 0,0 {button}\n\
-            .b.0 0,0 {button}\n\
-            .b.0.text 5,5 {text}x{LINE}\n"
+            .b.text 5,5 {text}x{LINE}\n"
         )
     );
 }
@@ -152,10 +149,10 @@ fn content_of_stretched_button_is_centered() {
     let mut app = app(
         window(vec![("b", Button::new("Submit").arc())]),
         "
-        Button > Layout { size-policy-x: expanding; size-policy-y: expanding }
+        Button { size-policy-x: expanding; size-policy-y: expanding }
         ",
     );
-    let text = width(&app, ".b.0.text");
+    let text = width(&app, ".b.text");
     resize(&mut app, 200, 100);
     let x = 5 + (190 - text) / 2;
     let y = 5 + (90 - LINE) / 2;
@@ -165,8 +162,7 @@ fn content_of_stretched_button_is_centered() {
             "\
             root 0,0 200x100\n\
             .b 0,0 200x100\n\
-            .b.0 0,0 200x100\n\
-            .b.0.text {x},{y} {text}x{LINE}\n"
+            .b.text {x},{y} {text}x{LINE}\n"
         )
     );
 }
@@ -174,7 +170,7 @@ fn content_of_stretched_button_is_centered() {
 #[test]
 fn button_shrinks_to_its_minimal_size() {
     let mut app = app(window(vec![("b", Button::new("Submit").arc())]), "");
-    let text = width(&app, ".b.0.text");
+    let text = width(&app, ".b.text");
     resize(&mut app, text + 4, LINE + 2);
     let button = format!("{}x{}", text + 4, LINE + 2);
     assert_eq!(
@@ -183,8 +179,7 @@ fn button_shrinks_to_its_minimal_size() {
             "\
             root 0,0 {button}\n\
             .b 0,0 {button}\n\
-            .b.0 0,0 {button}\n\
-            .b.0.text 2,1 {text}x{LINE}\n"
+            .b.text 2,1 {text}x{LINE}\n"
         )
     );
 }
@@ -274,7 +269,7 @@ fn form() {
     let label = width(&app, ".f.1");
     let short_label = width(&app, ".f.4");
     let multiline = width(&app, ".f.3");
-    let button_text = width(&app, ".f.6.0.text");
+    let button_text = width(&app, ".f.6.text");
     assert!(short_label < label, "{short_label} {label}");
     assert!(multiline < 130, "{multiline}");
 
@@ -298,8 +293,7 @@ fn form() {
             .f.5.0 0,0 130x26\n\
             .f.5.0.text 4,4 0x{LINE} (not shown)\n\
             .f.6 {field_x},109 {button_width}x28\n\
-            .f.6.0 0,0 {button_width}x28\n\
-            .f.6.0.text 5,5 {button_text}x{LINE}\n",
+            .f.6.text 5,5 {button_text}x{LINE}\n",
             window_width = field_x + 150,
             button_width = button_text + 10,
         )

@@ -5,13 +5,10 @@ use {
             app::App,
             event::event_queue,
             key::{Key, KeyPath},
-            style::{
-                PseudoClasses, WidgetWithStyle,
-                declaration::{Property as CssProperty, Value},
-            },
+            style::{PseudoClasses, WidgetWithStyle},
             test_widgets::{
-                click_at, log_events, log_renders, mouse_button, move_mouse_to, render_standalone,
-                rendered_children, test_app, test_pixmap, window_of,
+                click_at, log_events, log_renders, mouse_button, move_mouse_to, rendered_children,
+                test_app, test_pixmap, window_of,
             },
             tree::WidgetId,
             widget::{TypeMismatch, UpdateFlags, WidgetBox, WidgetCommon, update_field},
@@ -25,13 +22,15 @@ use {
 
 /// Path of the button rendered by `Host`.
 const BUTTON: &str = ".0.button";
-/// Path of the layout of the button rendered by `Host`.
-const LAYOUT: &str = ".0.button.0";
+/// Path of the icon of the button rendered by `Host`.
+const ICON: &str = ".0.button.icon";
+/// Path of the text of the button rendered by `Host`.
+const TEXT: &str = ".0.button.text";
 
 /// An icon. All calls return clones of the same pixmap.
 fn ok_icon() -> Pixmap {
-    static ICON: LazyLock<Pixmap> = LazyLock::new(test_pixmap);
-    ICON.clone()
+    static PIXMAP: LazyLock<Pixmap> = LazyLock::new(test_pixmap);
+    PIXMAP.clone()
 }
 
 /// Renders a window with a button (wrapped in a `Wrapper` if `wrapped` is set)
@@ -323,50 +322,29 @@ fn clone_box() {
 // Rendered widgets.
 
 #[test]
-fn renders_layout_with_text() {
-    let rendered = render_standalone(&Button::new("OK")).unwrap();
-    let layout = rendered.downcast_ref::<Layout>().unwrap();
-    let declarations = layout.style().declarations();
-    assert_eq!(declarations.len(), 1);
-    assert_eq!(declarations[0].property, CssProperty::GridAutoFlow);
-    assert_eq!(
-        declarations[0].value,
-        Value::GridAutoFlow(GridAutoFlow::Column)
-    );
-    let children = rendered_children(layout);
+fn renders_text() {
+    let children = rendered_children(&Button::new("OK"));
     assert_eq!(children.keys().collect::<Vec<_>>(), [&Key::from("text")]);
     let text = children.get(&Key::from("text")).unwrap();
     assert_eq!(text.downcast_ref::<Text>().unwrap().text(), "OK");
-    assert_eq!(
-        layout
-            .as_widget_with_mouse_events()
-            .unwrap()
-            .mouse_events()
-            .mouse_input
-            .receiver_count(),
-        0
-    );
-    assert_eq!(
-        layout
-            .as_widget_with_key_events()
-            .unwrap()
-            .key_events()
-            .keyboard_input
-            .receiver_count(),
-        1
-    );
+    // The appearance comes from the theme.
+    let style = text.as_widget_with_style().unwrap().style();
+    assert!(style.declarations().is_empty());
 }
 
 #[test]
 fn renders_icon_before_text() {
-    let rendered = render_standalone(&Button::new("OK").with_icon(ok_icon())).unwrap();
-    let children = rendered_children(&*rendered);
+    let children = rendered_children(&Button::new("OK").with_icon(ok_icon()));
     assert_eq!(
         children.keys().collect::<Vec<_>>(),
         [&Key::from("icon"), &Key::from("text")]
     );
     let icon = children.get(&Key::from("icon")).unwrap();
     assert_eq!(icon.downcast_ref::<Image>().unwrap().pixmap(), &ok_icon());
+    for (_key, child) in children.iter() {
+        let style = child.as_widget_with_style().unwrap().style();
+        assert!(style.declarations().is_empty());
+    }
 }
 
 #[test]
@@ -384,17 +362,11 @@ fn tree_shape() {
                 ".0.button Button { text: \"OK\", icon: Specified(Some(Pixmap(Pixmap { data: \"...\", width: 1, height: 1 }))), ",
                 "auto_repeat: Unspecified(false), trigger_on_press: Unspecified(false), ",
                 "mouse_leave_sensitive: Unspecified(true), ",
-                "triggered: EventEmitter { receivers: 1 }, mouse_events: [], style: Style, is_active: false, ",
+                "triggered: EventEmitter { receivers: 1 }, mouse_events: [], key_events: [], style: Style, is_active: false, ",
                 "is_pressed_by_mouse: false, was_pressed_but_moved_out: false, common: WidgetCommon }",
             ),
-            concat!(
-                ".0.button.0 Layout { children: {",
-                "\"icon\": Image { pixmap: Pixmap(Pixmap { data: \"...\", width: 1, height: 1 }), mouse_events: [], style: Style, common: WidgetCommon }, ",
-                "\"text\": Text { text: \"OK\", mouse_events: [], style: Style, common: WidgetCommon }}, ",
-                "mouse_events: [], key_events: [keyboard_input], style: Style, common: WidgetCommon }",
-            ),
-            ".0.button.0.icon Image { pixmap: Pixmap(Pixmap { data: \"...\", width: 1, height: 1 }), mouse_events: [], style: Style, common: WidgetCommon }",
-            ".0.button.0.text Text { text: \"OK\", mouse_events: [], style: Style, common: WidgetCommon }",
+            ".0.button.icon Image { pixmap: Pixmap(Pixmap { data: \"...\", width: 1, height: 1 }), mouse_events: [], style: Style, common: WidgetCommon }",
+            ".0.button.text Text { text: \"OK\", mouse_events: [], style: Style, common: WidgetCommon }",
         ]
     );
 }
@@ -505,7 +477,7 @@ fn mouse_leave_insensitive_button_stays_pressed_outside() {
 #[test]
 fn space_key_press_triggers() {
     let mut app = test_app(Host::default()).unwrap();
-    app.keyboard_input(&path(LAYOUT), key(KeyCode::Space, Action::Down))
+    app.keyboard_input(&path(BUTTON), key(KeyCode::Space, Action::Down))
         .unwrap();
     assert_eq!(triggered_count(&app), 1);
 }
@@ -538,7 +510,7 @@ fn other_keyboard_input_does_not_trigger() {
         key(KeyCode::Char('a'), Action::Down),
         key(KeyCode::Backspace, Action::Down),
     ] {
-        app.keyboard_input(&path(LAYOUT), input).unwrap();
+        app.keyboard_input(&path(BUTTON), input).unwrap();
     }
     assert_eq!(triggered_count(&app), 0);
 }
@@ -547,9 +519,9 @@ fn other_keyboard_input_does_not_trigger() {
 fn input_over_children_reaches_button() {
     // The children of the button don't consume the events.
     let mut app = test_app(Host::default()).unwrap();
-    click_at(&mut app, &path(".0.button.0.icon"));
+    click_at(&mut app, &path(ICON));
     assert_eq!(triggered_count(&app), 1);
-    click_at(&mut app, &path(LAYOUT));
+    click_at(&mut app, &path(BUTTON));
     assert_eq!(triggered_count(&app), 2);
 }
 
@@ -585,16 +557,15 @@ fn triggering_without_handler_does_nothing() {
 #[test]
 fn triggering_keeps_widgets() {
     let mut app = test_app(Host::default()).unwrap();
-    let (host, layout) = (id(&app, "root"), id(&app, LAYOUT));
+    let (host, text) = (id(&app, "root"), id(&app, TEXT));
     let len = app.tree().len();
     move_to_button(&mut app);
     press(&mut app);
     let renders = log_renders(app.tree_mut());
     release(&mut app);
-    // The host handles `triggered`. Neither render changes anything
-    // below the layout of the button.
+    // The host handles `triggered`. Neither render replaces the widgets in the button.
     assert!(renders.take().contains(&host));
-    assert_eq!(id(&app, LAYOUT), layout);
+    assert_eq!(id(&app, TEXT), text);
     assert_eq!(app.tree().len(), len);
 }
 
@@ -605,7 +576,7 @@ fn wrapper_forwards_triggered() {
         ..Host::default()
     };
     let mut app = test_app(host).unwrap();
-    let (host, wrapper, button) = (id(&app, "root"), id(&app, BUTTON), id(&app, ".0.button.0"));
+    let (host, wrapper) = (id(&app, "root"), id(&app, BUTTON));
     assert_eq!(
         app.tree()
             .widget_at::<Button>(&path(".0.button.0"))
@@ -619,9 +590,9 @@ fn wrapper_forwards_triggered() {
     assert_eq!(events.take(), [wrapper, host]);
     assert_eq!(triggered_count(&app), 1);
 
-    app.keyboard_input(&path(".0.button.0.0"), key(KeyCode::Space, Action::Down))
+    app.keyboard_input(&path(".0.button.0"), key(KeyCode::Space, Action::Down))
         .unwrap();
-    assert_eq!(events.take(), [button, wrapper, host]);
+    assert_eq!(events.take(), [wrapper, host]);
     assert_eq!(triggered_count(&app), 2);
 }
 
@@ -654,11 +625,16 @@ fn is_hovered_while_pointer_is_over_it() {
     assert!(is_hovered(&app, BUTTON));
     // The button consumes the movement, so the pointer doesn't enter the window.
     assert!(!is_hovered(&app, ".0"));
-    // The children of the button are entered first.
-    assert!(is_hovered(&app, LAYOUT));
     move_out(&mut app);
     assert!(!is_hovered(&app, BUTTON));
-    assert!(!is_hovered(&app, LAYOUT));
+
+    // The children of the button are entered as well.
+    move_mouse_to(&mut app, &path(ICON));
+    assert!(is_hovered(&app, ICON));
+    assert!(is_hovered(&app, BUTTON));
+    move_out(&mut app);
+    assert!(!is_hovered(&app, ICON));
+    assert!(!is_hovered(&app, BUTTON));
 
     move_to_button(&mut app);
     let window = window_of(&app, &path(BUTTON));
@@ -681,10 +657,10 @@ fn is_active_while_left_mouse_button_is_held() {
 #[test]
 fn is_active_while_space_key_is_held() {
     let mut app = test_app(Host::default()).unwrap();
-    app.keyboard_input(&path(LAYOUT), key(KeyCode::Space, Action::Down))
+    app.keyboard_input(&path(BUTTON), key(KeyCode::Space, Action::Down))
         .unwrap();
     assert!(is_button_active(&app));
-    app.keyboard_input(&path(LAYOUT), key(KeyCode::Space, Action::Up))
+    app.keyboard_input(&path(BUTTON), key(KeyCode::Space, Action::Up))
         .unwrap();
     assert!(!is_button_active(&app));
     assert_eq!(triggered_count(&app), 1);
@@ -695,13 +671,13 @@ fn other_input_does_not_change_active_state() {
     let mut app = test_app(Host::default()).unwrap();
     move_to_button(&mut app);
     mouse(&mut app, ElementState::Pressed, MouseButton::Right);
-    app.keyboard_input(&path(LAYOUT), key(KeyCode::Enter, Action::Down))
+    app.keyboard_input(&path(BUTTON), key(KeyCode::Enter, Action::Down))
         .unwrap();
     assert!(!is_button_active(&app));
 
     press(&mut app);
     mouse(&mut app, ElementState::Released, MouseButton::Right);
-    app.keyboard_input(&path(LAYOUT), key(KeyCode::Enter, Action::Up))
+    app.keyboard_input(&path(BUTTON), key(KeyCode::Enter, Action::Up))
         .unwrap();
     assert!(is_button_active(&app));
 }
