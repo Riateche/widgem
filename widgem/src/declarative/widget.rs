@@ -201,6 +201,14 @@ pub trait Widget: Render + Any + Debug + Send + Sync {
         None
     }
 
+    /// Returns this widget as an implementation of the `WidgetWithMouseEvents`
+    /// extension trait.
+    ///
+    /// Must return `Some(self)` if the widget implements the trait and `None` otherwise.
+    fn as_widget_with_mouse_events_mut(&mut self) -> Option<&mut dyn WidgetWithMouseEvents> {
+        None
+    }
+
     /// Returns this widget as an implementation of the `WidgetWithKeyEvents`
     /// extension trait.
     ///

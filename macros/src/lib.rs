@@ -54,8 +54,12 @@ pub fn test(_attr: TokenStream, item: TokenStream) -> TokenStream {
 /// required state that are implemented for the widget by hand,
 /// e.g. `#[extensions(WidgetWithSizeHint)]`. The corresponding method of `Widget`
 /// (`as_widget_with_size_hint`) returns the widget. `WidgetWithSizeHint`
-/// and `WidgetWithDraw` are such traits. The extension traits with required state
-/// are described below.
+/// and `WidgetWithDraw` are such traits.
+///
+/// An extension trait with required state (described below) can be listed too,
+/// e.g. `#[extensions(WidgetWithMouseEvents)]`. Then the trait is implemented
+/// for the widget by hand, which allows to override its provided functions,
+/// and everything else is still generated.
 ///
 /// # Fields
 ///

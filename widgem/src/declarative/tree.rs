@@ -6,6 +6,7 @@ mod tests;
 mod draw;
 mod expand;
 mod layout;
+mod mouse;
 mod style;
 
 pub use layout::{Geometry, SizeHints};
@@ -19,6 +20,7 @@ use {
         system::System,
         tree::{
             layout::{LayoutQueue, NodeLayout},
+            mouse::MouseState,
             style::RestyleQueue,
         },
         widget::{TypeMismatch, UpdateFlags, Widget, WidgetArc, WidgetBox},
@@ -80,6 +82,9 @@ pub struct Node {
     /// Result of the last style calculation. `None` if the widget is new.
     style: Option<style::NodeStyle>,
     layout: NodeLayout,
+    /// Whether the mouse pointer has entered the widget and not left it,
+    /// so the widget has the `:hover` pseudo-class.
+    is_hovered: bool,
 }
 
 impl Node {
@@ -139,6 +144,8 @@ pub struct Tree {
     windows: BTreeSet<WidgetId>,
     /// Widgets whose layout may be out of date.
     layout_queue: LayoutQueue,
+    /// State of the mouse in the windows that have received mouse events.
+    mouse: HashMap<WidgetId, MouseState>,
     hooks: Hooks,
 }
 
@@ -193,6 +200,7 @@ impl Tree {
             restyle_queue: RestyleQueue::default(),
             windows: BTreeSet::new(),
             layout_queue: LayoutQueue::default(),
+            mouse: HashMap::new(),
             hooks: Hooks::default(),
         };
         tree.insert_node(system, root_id, root, None, 0);
@@ -610,6 +618,7 @@ impl Tree {
                 is_container,
                 style: None,
                 layout: NodeLayout::new(window),
+                is_hovered: false,
             },
         );
     }
@@ -689,7 +698,9 @@ impl Tree {
                     stack.push((node.id, node.widget, reversed_ids(node.children)));
                 }
             } else {
-                self.windows.remove(&id);
+                if self.windows.remove(&id) {
+                    self.forget_mouse_state(id);
+                }
                 if let Some(hook) = &mut self.hooks.on_lifecycle {
                     hook(id, LifecycleAction::Removed);
                 }

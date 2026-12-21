@@ -8,7 +8,7 @@ use {
             event_queue,
         },
         event_loop,
-        input::{KeyboardInput, MouseInput},
+        input::KeyboardInput,
         key::KeyPath,
         style::{StyleSheet, Theme},
         system::{DEFAULT_LOCALE, System},
@@ -16,11 +16,15 @@ use {
         widget::{Widget, WidgetBox},
         widgets::Window,
     },
-    crate::{text::use_first_font_as_default_family, types::Size},
+    crate::{
+        text::use_first_font_as_default_family,
+        types::{Point, Size},
+    },
     anyhow::Context,
     cosmic_text::{FontSystem, fontdb},
     std::{path::PathBuf, sync::Arc},
     tracing::warn,
+    winit::event::{DeviceId, ElementState, MouseButton, MouseScrollDelta, TouchPhase},
 };
 
 #[cfg(test)]
@@ -245,7 +249,7 @@ impl App {
     }
 
     /// Sets the size of a `Window` and updates the layout (see `Tree::set_window_size`).
-    pub fn set_window_size(&mut self, id: WidgetId, size: Option<Size>) -> anyhow::Result<()> {
+    pub fn resized(&mut self, id: WidgetId, size: Option<Size>) -> anyhow::Result<()> {
         self.tree.set_window_size(id, size)?;
         self.update_layout();
         Ok(())
@@ -266,7 +270,7 @@ impl App {
     /// with `AppBuilder::with_scale`.
     ///
     /// Returns an error if there is no such widget or if it's not a `Window`.
-    pub fn set_window_scale(&mut self, id: WidgetId, scale: f32) -> anyhow::Result<()> {
+    pub fn scale_factor_changed(&mut self, id: WidgetId, scale: f32) -> anyhow::Result<()> {
         self.window(id)?;
         if self.system.fixed_scale().is_some() {
             return Ok(());
@@ -332,18 +336,79 @@ impl App {
         None
     }
 
-    /// Emits the `mouse_input` event of the widget at `path` and processes all events.
+    /// Dispatches a movement of the mouse pointer to `pos` in a `Window`
+    /// (see `Tree::cursor_moved`) and processes all events.
     ///
-    /// Returns an error if there is no such widget or it does not have mouse events.
-    pub fn mouse_input(&mut self, path: &KeyPath, input: MouseInput) -> anyhow::Result<()> {
-        let id = self.find(path)?;
-        let widget = self
+    /// Like the other functions that dispatch mouse events, returns an error
+    /// if there is no such widget or if it's not a `Window`.
+    pub fn cursor_moved(
+        &mut self,
+        window: WidgetId,
+        device_id: DeviceId,
+        pos: Point,
+    ) -> anyhow::Result<()> {
+        let touched = self
             .tree
-            .widget(id)?
-            .as_widget_with_mouse_events()
-            .with_context(|| format!("widget at {path} does not have mouse events"))?;
-        widget.mouse_events().mouse_input.emit(input);
-        self.process_events()
+            .cursor_moved(&mut self.system, window, device_id, pos)?;
+        self.expand_and_process_events(touched)
+    }
+
+    /// Dispatches the mouse pointer leaving a `Window` (see `Tree::cursor_left`)
+    /// and processes all events.
+    pub fn cursor_left(&mut self, window: WidgetId) -> anyhow::Result<()> {
+        let touched = self.tree.cursor_left(&mut self.system, window)?;
+        self.expand_and_process_events(touched)
+    }
+
+    /// Dispatches a press or a release of a mouse button in a `Window`
+    /// (see `Tree::mouse_input`) and processes all events.
+    pub fn mouse_input(
+        &mut self,
+        window: WidgetId,
+        device_id: DeviceId,
+        state: ElementState,
+        button: MouseButton,
+    ) -> anyhow::Result<()> {
+        let touched = self
+            .tree
+            .mouse_input(&mut self.system, window, device_id, state, button)?;
+        self.expand_and_process_events(touched)
+    }
+
+    /// Dispatches scrolling with the mouse wheel or a touchpad in a `Window`
+    /// (see `Tree::mouse_wheel`) and processes all events.
+    pub fn mouse_wheel(
+        &mut self,
+        window: WidgetId,
+        device_id: DeviceId,
+        delta: MouseScrollDelta,
+        touch_phase: TouchPhase,
+    ) -> anyhow::Result<()> {
+        let touched =
+            self.tree
+                .mouse_wheel(&mut self.system, window, device_id, delta, touch_phase)?;
+        self.expand_and_process_events(touched)
+    }
+
+    /// Handles a `Window` getting or losing the input focus
+    /// (see `Tree::window_focus_changed`) and processes all events.
+    pub fn window_focus_changed(
+        &mut self,
+        window: WidgetId,
+        is_focused: bool,
+    ) -> anyhow::Result<()> {
+        let touched = self
+            .tree
+            .window_focus_changed(&mut self.system, window, is_focused)?;
+        self.expand_and_process_events(touched)
+    }
+
+    /// Brings the tree up to date with the widgets that have received a mouse event,
+    /// then processes all events.
+    fn expand_and_process_events(&mut self, touched: Vec<WidgetId>) -> anyhow::Result<()> {
+        let result = self.tree.expand_many(&mut self.system, touched);
+        self.process_events()?;
+        result
     }
 
     /// Emits the `keyboard_input` event of the widget at `path` and processes all events.

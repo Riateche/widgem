@@ -5,12 +5,13 @@ use {
             app::App,
             draw::Painter,
             event::{Event, event_queue},
-            input::{Action, MouseButton, MouseInput, WidgetWithMouseEvents},
+            input::{MouseInputEvent, WidgetWithMouseEvents},
             render_context::RenderContext,
             style::Theme,
             system::System,
             test_widgets::{
-                Proxy, new_tree, rendered_children, test_app_builder, test_font_path, test_pixmap,
+                Proxy, mouse_input_event, new_tree, rendered_children, test_app_builder,
+                test_font_path, test_pixmap,
             },
             tree::WidgetId,
             widget::{TypeMismatch, UpdateFlags},
@@ -18,6 +19,7 @@ use {
         },
         types::PpxSuffix,
     },
+    winit::event::ElementState,
 };
 
 /// Creates an application with a font and a stylesheet whose root widget (a `Proxy`)
@@ -97,7 +99,7 @@ fn clone_box() {
 fn mouse_events_are_registered_and_replaced_by_update() {
     let (sender, queue) = event_queue(10);
     let ctx = RenderContext::new(WidgetId::for_tests(1), &sender);
-    let handler = |_: &mut Text, _: Event<'_, MouseInput>| Ok(());
+    let handler = |_: &mut Text, _: Event<'_, MouseInputEvent>| Ok(());
     assert_eq!(
         Text::new("a")
             .as_widget_with_mouse_events()
@@ -124,7 +126,7 @@ fn mouse_events_are_registered_and_replaced_by_update() {
     // Emitting schedules a call of the handler on the widget of the context.
     events
         .mouse_input
-        .emit(MouseInput::new(MouseButton::Left, Action::Down));
+        .emit(mouse_input_event(ElementState::Pressed));
     assert_eq!(queue.pop().unwrap().target(), WidgetId::for_tests(1));
 
     // Replacing or removing handlers does not modify the widget.

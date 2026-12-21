@@ -6,9 +6,10 @@ use {
         children::Children,
         event::{Event, EventEmitter, EventQueueSender, QueuedCall, event_queue},
         input::{
-            Action, KeyCode, KeyboardInput, MouseInput, WidgetWithKeyEvents, WidgetWithMouseEvents,
+            Action, KeyCode, KeyboardInput, MouseInputEvent, WidgetWithKeyEvents,
+            WidgetWithMouseEvents,
         },
-        key::Key,
+        key::{Key, KeyPath},
         property::Property,
         render_context::RenderContext,
         render_output::{RenderOutput, SINGLE_CHILD_KEY},
@@ -22,7 +23,7 @@ use {
         widgets::{Layout, Text},
     },
     crate::pixmap::Pixmap,
-    crate::types::{PhysicalPixels, Size},
+    crate::types::{PhysicalPixels, Point, Size},
     anyhow::{Context, bail},
     std::{
         collections::BTreeMap,
@@ -31,7 +32,83 @@ use {
         path::PathBuf,
         sync::{Arc, Mutex},
     },
+    winit::event::{DeviceId, ElementState, MouseButton},
 };
+
+/// Returns a `mouse_input` event of the left mouse button at zero position.
+pub fn mouse_input_event(state: ElementState) -> MouseInputEvent {
+    let pos = Point::default();
+    MouseInputEvent::new(
+        DeviceId::dummy(),
+        state,
+        MouseButton::Left,
+        1,
+        pos,
+        pos,
+        true,
+    )
+}
+
+/// Emits the `mouse_input` event of the widget at `path` and processes all events.
+///
+/// The event is only sent to the handlers registered by the parent of the widget:
+/// it's not dispatched (see `move_mouse_to` and `mouse_button` for that),
+/// so the widget doesn't have to be in a `Window`.
+pub fn emit_mouse_input(
+    app: &mut App,
+    path: &KeyPath,
+    event: MouseInputEvent,
+) -> anyhow::Result<()> {
+    let id = app
+        .tree()
+        .find(path)
+        .with_context(|| format!("no widget at {path}"))?;
+    let widget = app
+        .tree()
+        .widget(id)?
+        .as_widget_with_mouse_events()
+        .with_context(|| format!("widget at {path} does not have mouse events"))?;
+    widget.mouse_events().mouse_input.emit(event);
+    app.process_events()
+}
+
+/// Returns the window that contains the widget at `path`.
+pub fn window_of(app: &App, path: &KeyPath) -> WidgetId {
+    let id = app.tree().find(path).unwrap();
+    app.tree().window_of(id).unwrap().unwrap()
+}
+
+/// Returns the position of the centre of the widget at `path` in its window.
+pub fn center_of(app: &App, path: &KeyPath) -> Point {
+    let id = app.tree().find(path).unwrap();
+    let rect = app.tree().rect_in_window(id).unwrap().unwrap();
+    Point::new(
+        rect.left() + rect.size_x() / 2,
+        rect.top() + rect.size_y() / 2,
+    )
+}
+
+/// Moves the mouse pointer to the centre of the widget at `path`.
+pub fn move_mouse_to(app: &mut App, path: &KeyPath) {
+    let (window, pos) = (window_of(app, path), center_of(app, path));
+    app.cursor_moved(window, DeviceId::dummy(), pos).unwrap();
+}
+
+/// Presses or releases a mouse button in the window that contains the widget at `path`,
+/// at the current position of the mouse pointer.
+pub fn mouse_button(app: &mut App, path: &KeyPath, state: ElementState, button: MouseButton) {
+    let window = window_of(app, path);
+    app.mouse_input(window, DeviceId::dummy(), state, button)
+        .unwrap();
+}
+
+/// Moves the mouse pointer to the centre of the widget at `path`,
+/// then presses and releases the left mouse button.
+pub fn click_at(app: &mut App, path: &KeyPath) {
+    move_mouse_to(app, path);
+    mouse_button(app, path, ElementState::Pressed, MouseButton::Left);
+    mouse_button(app, path, ElementState::Released, MouseButton::Left);
+}
 
 /// List of widgets reported by a hook of a `Tree`. Clones share the list.
 #[derive(Debug, Clone, Default)]
@@ -581,8 +658,8 @@ pub struct Clicker {
 }
 
 impl Clicker {
-    fn mouse_input(&mut self, event: Event<'_, MouseInput>) -> anyhow::Result<()> {
-        if event.data().action == Action::Down {
+    fn mouse_input(&mut self, event: Event<'_, MouseInputEvent>) -> anyhow::Result<()> {
+        if event.data().state() == ElementState::Pressed {
             self.clicks += 1;
             self.clicked.emit(self.clicks);
         }

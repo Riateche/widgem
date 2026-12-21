@@ -55,6 +55,8 @@ static IMAGE: LazyLock<Pixmap> = LazyLock::new(|| {
 struct Root {
     #[hidden]
     closed: bool,
+    #[hidden]
+    triggers: usize,
     common: WidgetCommon,
 }
 
@@ -76,7 +78,19 @@ impl Render for Root {
             let window = Window::new("Declarative window")
                 .on_close_requested(ctx, Self::close_requested)
                 .with_child("1 frame", frame.arc())?
-                .with_child("2 button", Button::new("Button").arc())?;
+                .with_child(
+                    "2 button",
+                    Button::new(if self.triggers > 0 {
+                        format!("Button clicked {} times!", self.triggers)
+                    } else {
+                        "Button".into()
+                    })
+                    .on_triggered(ctx, |this: &mut Self, _| {
+                        this.triggers += 1;
+                        Ok(())
+                    })
+                    .arc(),
+                )?;
             layout = layout.with_child("window", window.arc())?;
         }
         Ok(layout.arc().into())

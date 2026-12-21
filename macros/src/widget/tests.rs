@@ -704,6 +704,12 @@ fn extension_trait_fields() {
                     .to_string()
             ),
             (
+                "as_widget_with_mouse_events_mut".to_string(),
+                ":: core :: option :: Option < & mut dyn :: widgem :: declarative :: input :: \
+                 WidgetWithMouseEvents >"
+                    .to_string()
+            ),
+            (
                 "as_widget_with_key_events".to_string(),
                 ":: core :: option :: Option < & dyn :: widgem :: declarative :: input :: \
                  WidgetWithKeyEvents >"
@@ -937,6 +943,46 @@ fn extensions_attribute_with_many_traits() {
 }
 
 #[test]
+fn extensions_attribute_with_trait_with_state() {
+    let code = text(
+        expand(quote! {
+            #[extensions(WidgetWithMouseEvents)]
+            struct Sample {
+                mouse: MouseEvents,
+                keys: KeyEvents,
+                common: WidgetCommon,
+            }
+        })
+        .unwrap(),
+    );
+    // The trait itself is implemented by hand.
+    assert!(!code.contains("WidgetWithMouseEvents for"), "{code}");
+    assert!(!code.contains("fn mouse_events"), "{code}");
+    // Everything else is still generated.
+    assert!(
+        code.contains(
+            "fn as_widget_with_mouse_events ( & self ) -> :: core :: option :: Option < \
+             & dyn :: widgem :: declarative :: input :: WidgetWithMouseEvents > { \
+             :: core :: option :: Option :: Some ( self ) }"
+        ),
+        "{code}"
+    );
+    assert!(
+        code.contains(
+            "fn as_widget_with_mouse_events_mut ( & mut self ) -> :: core :: option :: Option < \
+             & mut dyn :: widgem :: declarative :: input :: WidgetWithMouseEvents > { \
+             :: core :: option :: Option :: Some ( self ) }"
+        ),
+        "{code}"
+    );
+    assert!(
+        code.contains("flags |= self . mouse . update ( __new_mouse ) ;"),
+        "{code}"
+    );
+    assert!(code.contains("WidgetWithKeyEvents for Sample"), "{code}");
+}
+
+#[test]
 fn extensions_are_not_generated_by_default() {
     let code = text(
         expand(quote! {
@@ -972,6 +1018,16 @@ fn extensions_attribute_errors() {
         }),
         "duplicate extension `WidgetWithSizeHint`"
     );
+    assert_eq!(
+        error(quote! {
+            #[extensions(WidgetWithMouseEvents, WidgetWithMouseEvents)]
+            struct Sample {
+                mouse: MouseEvents,
+                common: WidgetCommon,
+            }
+        }),
+        "duplicate extension `WidgetWithMouseEvents`"
+    );
     // Traits with required state are enabled by a field.
     assert_eq!(
         error(quote! {
@@ -980,8 +1036,17 @@ fn extensions_attribute_errors() {
                 common: WidgetCommon,
             }
         }),
-        "unknown extension `WidgetWithStyle` \
-         (supported: `WidgetWithSizeHint`, `WidgetWithDraw`)"
+        "extension `WidgetWithStyle` requires a field of type `Style`"
+    );
+    assert_eq!(
+        error(quote! {
+            #[extensions(WidgetWithFocus)]
+            struct Sample {
+                common: WidgetCommon,
+            }
+        }),
+        "unknown extension `WidgetWithFocus` (supported: `WidgetWithSizeHint`, \
+         `WidgetWithDraw`, `WidgetWithMouseEvents`, `WidgetWithKeyEvents`, `WidgetWithStyle`)"
     );
     for input in [
         quote! {

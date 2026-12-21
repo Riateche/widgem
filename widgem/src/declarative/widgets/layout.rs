@@ -71,6 +71,10 @@ impl Widget for Layout {
         Some(self)
     }
 
+    fn as_widget_with_mouse_events_mut(&mut self) -> Option<&mut dyn WidgetWithMouseEvents> {
+        Some(self)
+    }
+
     fn as_widget_with_key_events(&self) -> Option<&dyn WidgetWithKeyEvents> {
         Some(self)
     }

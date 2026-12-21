@@ -72,7 +72,7 @@ fn size(width: i32, height: i32) -> Size {
 /// Sets the size of the window at `path` and updates the layout.
 fn resize(app: &mut App, path: &str, width: i32, height: i32) {
     let id = id(app, path);
-    app.set_window_size(id, Some(size(width, height))).unwrap();
+    app.resized(id, Some(size(width, height))).unwrap();
 }
 
 fn hints(app: &mut App, path: &str, width: Option<i32>) -> SizeHints {
@@ -121,7 +121,7 @@ fn window_has_preferred_size_until_its_size_is_set() {
     );
 
     let root = app.tree().root();
-    app.set_window_size(root, None).unwrap();
+    app.resized(root, None).unwrap();
     assert_eq!(app.tree().layout_dump(), preferred);
 }
 
@@ -147,7 +147,7 @@ fn size_of_window_is_stored_until_layout_is_updated() {
 fn only_window_can_be_resized() {
     let mut app = app(window(vec![("a", sized("a"))]), "");
     let a = id(&app, ".a");
-    let error = app.set_window_size(a, Some(size(1, 1))).unwrap_err();
+    let error = app.resized(a, Some(size(1, 1))).unwrap_err();
     assert_eq!(error.to_string(), format!("widget {a} is not a Window"));
 }
 
@@ -1359,7 +1359,7 @@ fn incremental_layout_is_the_same_as_full_layout() {
             "preferred size",
             Box::new(|app| {
                 let window = id(app, main);
-                app.set_window_size(window, None).unwrap();
+                app.resized(window, None).unwrap();
             }),
         ),
         (
@@ -1438,7 +1438,7 @@ fn changing_scale_of_window_updates_layout() {
     assert_eq!(geometry_size(&app, "root"), size(50, 30));
 
     let root = app.tree().root();
-    app.set_window_scale(root, 2.0).unwrap();
+    app.scale_factor_changed(root, 2.0).unwrap();
     assert_eq!(window_scale(&app, "root"), 2.0);
     assert_eq!(
         app.tree().layout_dump(),
@@ -1448,7 +1448,7 @@ fn changing_scale_of_window_updates_layout() {
         .b 0,20 100x40\n"
     );
 
-    app.set_window_scale(root, 1.0).unwrap();
+    app.scale_factor_changed(root, 1.0).unwrap();
     assert_eq!(geometry_size(&app, "root"), size(50, 30));
 }
 
@@ -1462,7 +1462,7 @@ fn text_is_measured_again_when_scale_changes() {
     assert_eq!(old_size.y(), 12.ppx());
 
     let root = app.tree().root();
-    app.set_window_scale(root, 2.0).unwrap();
+    app.scale_factor_changed(root, 2.0).unwrap();
     let new_size = geometry_size(&app, ".text");
     assert_eq!(new_size.y(), 24.ppx());
     assert!(new_size.x() > old_size.x());
@@ -1476,13 +1476,13 @@ fn nested_window_has_its_own_scale() {
         "",
     );
     let root = app.tree().root();
-    app.set_window_scale(root, 2.0).unwrap();
+    app.scale_factor_changed(root, 2.0).unwrap();
     // The scale of a window doesn't propagate into another window.
     assert_eq!(geometry_size(&app, ".a"), size(60, 20));
     assert_eq!(geometry_size(&app, ".nested"), size(50, 20));
 
     let nested = id(&app, ".nested");
-    app.set_window_scale(nested, 3.0).unwrap();
+    app.scale_factor_changed(nested, 3.0).unwrap();
     assert_eq!(geometry_size(&app, "root"), size(60, 20));
     assert_eq!(geometry_size(&app, ".nested"), size(150, 60));
     assert_eq!(geometry_size(&app, ".nested.b"), size(150, 60));
@@ -1505,7 +1505,7 @@ fn zoom_and_scale_are_multiplied() {
 fn fixed_scale_cannot_be_changed() {
     let mut app = scaled_app(window(vec![("a", sized("a"))]), 2.0, "");
     let root = app.tree().root();
-    app.set_window_scale(root, 3.0).unwrap();
+    app.scale_factor_changed(root, 3.0).unwrap();
     assert_eq!(window_scale(&app, "root"), 2.0);
     assert_eq!(geometry_size(&app, "root"), size(60, 20));
 }
@@ -1514,6 +1514,6 @@ fn fixed_scale_cannot_be_changed() {
 fn scale_can_only_be_set_for_window() {
     let mut app = app(window(vec![("a", sized("a"))]), "");
     let a = id(&app, ".a");
-    let error = app.set_window_scale(a, 2.0).unwrap_err();
+    let error = app.scale_factor_changed(a, 2.0).unwrap_err();
     assert_eq!(error.to_string(), format!("widget {a} is not a Window"));
 }

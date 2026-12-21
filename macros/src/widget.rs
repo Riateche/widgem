@@ -20,6 +20,10 @@ const PRIMITIVES: &[&str] = &[
 
 /// A widget extension trait that is implemented for a widget
 /// when the state required for the trait is used as the type of a field.
+///
+/// If the trait is listed in the `#[extensions(..)]` attribute of the struct,
+/// the widget implements it by hand, e.g. to override its provided functions.
+/// Everything else is still generated.
 struct ExtensionTraitWithState {
     /// Name of the type of the state required for the trait.
     state_type: &'static str,
@@ -32,6 +36,9 @@ struct ExtensionTraitWithState {
     accessor: &'static str,
     /// Method of `Widget` that returns the widget as an implementation of the trait.
     cast_method: &'static str,
+    /// Whether `Widget` also has such a method for a mutable reference,
+    /// with the `_mut` suffix.
+    has_cast_method_mut: bool,
 }
 
 const EXTENSION_TRAITS_WITH_STATE: &[ExtensionTraitWithState] = &[
@@ -41,6 +48,7 @@ const EXTENSION_TRAITS_WITH_STATE: &[ExtensionTraitWithState] = &[
         trait_name: "WidgetWithMouseEvents",
         accessor: "mouse_events",
         cast_method: "as_widget_with_mouse_events",
+        has_cast_method_mut: true,
     },
     ExtensionTraitWithState {
         state_type: "KeyEvents",
@@ -48,6 +56,7 @@ const EXTENSION_TRAITS_WITH_STATE: &[ExtensionTraitWithState] = &[
         trait_name: "WidgetWithKeyEvents",
         accessor: "key_events",
         cast_method: "as_widget_with_key_events",
+        has_cast_method_mut: false,
     },
     ExtensionTraitWithState {
         state_type: "Style",
@@ -55,6 +64,7 @@ const EXTENSION_TRAITS_WITH_STATE: &[ExtensionTraitWithState] = &[
         trait_name: "WidgetWithStyle",
         accessor: "style",
         cast_method: "as_widget_with_style",
+        has_cast_method_mut: false,
     },
 ];
 
@@ -336,19 +346,25 @@ pub fn expand(input: TokenStream) -> Result<TokenStream> {
                 let accessor_mut = format_ident!("{}_mut", extension.accessor);
                 let cast_method = format_ident!("{}", extension.cast_method);
                 new_fields.push(quote! { #ident: ::core::default::Default::default() });
-                extension_impls.push(quote! {
-                    impl #impl_generics #root::#module::#trait_name
-                        for #name #type_generics #where_clause
-                    {
-                        fn #accessor(&self) -> &#root::#module::#state_type {
-                            &self.#ident
-                        }
+                let is_manual = extensions
+                    .manual_with_state
+                    .iter()
+                    .any(|manual| manual.trait_name == extension.trait_name);
+                if !is_manual {
+                    extension_impls.push(quote! {
+                        impl #impl_generics #root::#module::#trait_name
+                            for #name #type_generics #where_clause
+                        {
+                            fn #accessor(&self) -> &#root::#module::#state_type {
+                                &self.#ident
+                            }
 
-                        fn #accessor_mut(&mut self) -> &mut #root::#module::#state_type {
-                            &mut self.#ident
+                            fn #accessor_mut(&mut self) -> &mut #root::#module::#state_type {
+                                &mut self.#ident
+                            }
                         }
-                    }
-                });
+                    });
+                }
                 widget_methods.push(quote! {
                     fn #cast_method(&self)
                         -> ::core::option::Option<&dyn #root::#module::#trait_name>
@@ -356,6 +372,16 @@ pub fn expand(input: TokenStream) -> Result<TokenStream> {
                         ::core::option::Option::Some(self)
                     }
                 });
+                if extension.has_cast_method_mut {
+                    let cast_method_mut = format_ident!("{}_mut", extension.cast_method);
+                    widget_methods.push(quote! {
+                        fn #cast_method_mut(&mut self)
+                            -> ::core::option::Option<&mut dyn #root::#module::#trait_name>
+                        {
+                            ::core::option::Option::Some(self)
+                        }
+                    });
+                }
                 update_patterns.push(quote! { #ident: #new_value });
                 updates.push(quote! { self.#ident.update(#new_value) });
             }
@@ -396,7 +422,18 @@ pub fn expand(input: TokenStream) -> Result<TokenStream> {
             }
         });
     }
-    for extension in extensions {
+    for extension in &extensions.manual_with_state {
+        if !used_extensions.contains(&extension.state_type) {
+            return Err(Error::new_spanned(
+                &input.ident,
+                format!(
+                    "extension `{}` requires a field of type `{}`",
+                    extension.trait_name, extension.state_type
+                ),
+            ));
+        }
+    }
+    for extension in extensions.without_state {
         let module = format_ident!("{}", extension.module);
         let trait_name = format_ident!("{}", extension.trait_name);
         let cast_method = format_ident!("{}", extension.cast_method);
@@ -472,22 +509,49 @@ fn parse_style_computer(attrs: &[Attribute]) -> Result<Option<Path>> {
     Ok(style_computer)
 }
 
+/// Traits listed in the `#[extensions(..)]` attributes of the struct:
+/// the extension traits that the widget implements by hand.
+#[derive(Default)]
+struct Extensions {
+    without_state: Vec<&'static ExtensionTrait>,
+    manual_with_state: Vec<&'static ExtensionTraitWithState>,
+}
+
 /// Returns the traits listed in the `#[extensions(..)]` attributes of the struct.
-fn parse_extensions(attrs: &[Attribute]) -> Result<Vec<&'static ExtensionTrait>> {
-    let mut extensions: Vec<&'static ExtensionTrait> = Vec::new();
+fn parse_extensions(attrs: &[Attribute]) -> Result<Extensions> {
+    let mut extensions = Extensions::default();
+    let mut names: Vec<Ident> = Vec::new();
     for attr in attrs {
         if !attr.path().is_ident("extensions") {
             continue;
         }
-        let names = attr.parse_args_with(Punctuated::<Ident, Token![,]>::parse_terminated)?;
-        for name in names {
-            let Some(extension) = EXTENSION_TRAITS
+        let new_names = attr.parse_args_with(Punctuated::<Ident, Token![,]>::parse_terminated)?;
+        for name in new_names {
+            if names.contains(&name) {
+                return Err(Error::new_spanned(
+                    &name,
+                    format!("duplicate extension `{name}`"),
+                ));
+            }
+            let without_state = EXTENSION_TRAITS
                 .iter()
-                .find(|extension| name == extension.trait_name)
-            else {
+                .find(|extension| name == extension.trait_name);
+            let with_state = EXTENSION_TRAITS_WITH_STATE
+                .iter()
+                .find(|extension| name == extension.trait_name);
+            if let Some(extension) = without_state {
+                extensions.without_state.push(extension);
+            } else if let Some(extension) = with_state {
+                extensions.manual_with_state.push(extension);
+            } else {
                 let supported: Vec<&str> = EXTENSION_TRAITS
                     .iter()
                     .map(|extension| extension.trait_name)
+                    .chain(
+                        EXTENSION_TRAITS_WITH_STATE
+                            .iter()
+                            .map(|extension| extension.trait_name),
+                    )
                     .collect();
                 return Err(Error::new_spanned(
                     &name,
@@ -496,17 +560,8 @@ fn parse_extensions(attrs: &[Attribute]) -> Result<Vec<&'static ExtensionTrait>>
                         supported.join("`, `")
                     ),
                 ));
-            };
-            if extensions
-                .iter()
-                .any(|other| other.trait_name == extension.trait_name)
-            {
-                return Err(Error::new_spanned(
-                    &name,
-                    format!("duplicate extension `{name}`"),
-                ));
             }
-            extensions.push(extension);
+            names.push(name);
         }
     }
     Ok(extensions)

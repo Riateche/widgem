@@ -50,7 +50,8 @@ pub(super) struct NodeStyle {
     widget_style: Option<Style>,
     /// Individually set properties of the widget followed by its parsed inline style.
     inline: Arc<[Declaration]>,
-    /// Pseudo-classes reported by the widget at the time of the calculation.
+    /// Pseudo-classes reported by the widget at the time of the calculation,
+    /// and `:hover` if the mouse pointer was over it.
     own_pseudoclasses: PseudoClasses,
     /// Whether the widget was not explicitly disabled at the time of the calculation.
     own_enabled: bool,
@@ -173,10 +174,13 @@ fn effective_pseudoclasses(own: PseudoClasses, is_enabled: bool) -> PseudoClasse
     pseudoclasses
 }
 
-/// Returns the pseudo-classes that the widget is allowed to report:
-/// the ones that are not determined by the system.
+/// Returns the pseudo-classes that the widget has regardless of its ancestors:
+/// the ones that the widget is allowed to report (the ones that are not determined
+/// by the system), and `:hover`.
 fn own_pseudoclasses(node: &Node) -> PseudoClasses {
-    node.widget.pseudoclasses() & PseudoClasses::ACTIVE
+    let mut pseudoclasses = node.widget.pseudoclasses() & PseudoClasses::ACTIVE;
+    pseudoclasses.set(PseudoClasses::HOVER, node.is_hovered);
+    pseudoclasses
 }
 
 /// Returns the classes, the individually set properties and the inline style

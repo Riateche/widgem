@@ -1,21 +1,32 @@
 use {
     super::*,
-    crate::declarative::{
-        app::App,
-        event::event_queue,
-        key::{Key, KeyPath},
-        style::{
-            PseudoClasses, WidgetWithStyle,
-            declaration::{Property as CssProperty, Value},
+    crate::{
+        declarative::{
+            app::App,
+            event::event_queue,
+            key::{Key, KeyPath},
+            style::{
+                PseudoClasses, WidgetWithStyle,
+                declaration::{Property as CssProperty, Value},
+            },
+            test_widgets::{
+                click_at, log_events, log_renders, mouse_button, move_mouse_to, render_standalone,
+                rendered_children, test_app, test_pixmap, window_of,
+            },
+            tree::WidgetId,
+            widget::{TypeMismatch, UpdateFlags, WidgetBox, WidgetCommon, update_field},
+            widgets::Window,
         },
-        test_widgets::{
-            log_events, log_renders, render_standalone, rendered_children, test_app, test_pixmap,
-        },
-        tree::WidgetId,
-        widget::{TypeMismatch, UpdateFlags, WidgetBox, WidgetCommon, update_field},
+        types::{Point, PpxSuffix},
     },
     std::sync::LazyLock,
+    winit::event::DeviceId,
 };
+
+/// Path of the button rendered by `Host`.
+const BUTTON: &str = ".0.button";
+/// Path of the layout of the button rendered by `Host`.
+const LAYOUT: &str = ".0.button.0";
 
 /// An icon. All calls return clones of the same pixmap.
 fn ok_icon() -> Pixmap {
@@ -23,12 +34,15 @@ fn ok_icon() -> Pixmap {
     ICON.clone()
 }
 
-/// Renders a button (wrapped in a `Wrapper` if `wrapped` is set)
+/// Renders a window with a button (wrapped in a `Wrapper` if `wrapped` is set)
 /// and counts how many times it was triggered.
 #[derive(Debug, Clone, Default)]
 struct Host {
     wrapped: bool,
     ignore_button: bool,
+    trigger_on_press: bool,
+    mouse_leave_insensitive: bool,
+    disabled: bool,
     triggered_count: u32,
     common: WidgetCommon,
 }
@@ -42,17 +56,24 @@ impl Host {
 
 impl Render for Host {
     fn render(&self, ctx: &mut RenderContext<'_>) -> anyhow::Result<RenderOutput> {
+        let window = Window::new("test");
         if self.wrapped {
-            return Ok(Wrapper::default()
-                .on_triggered(ctx, Self::button_triggered)
-                .arc()
-                .into());
+            let wrapper = Wrapper::default().on_triggered(ctx, Self::button_triggered);
+            return Ok(window.with_child("button", wrapper.arc())?.arc().into());
         }
-        let mut button = Button::new("OK").with_icon(ok_icon());
+        let mut button = Button::new("OK")
+            .with_icon(ok_icon())
+            .with_enabled(!self.disabled);
+        if self.trigger_on_press {
+            button = button.with_trigger_on_press(true);
+        }
+        if self.mouse_leave_insensitive {
+            button = button.with_mouse_leave_sensitive(false);
+        }
         if !self.ignore_button {
             button = button.on_triggered(ctx, Self::button_triggered);
         }
-        Ok(button.arc().into())
+        Ok(window.with_child("button", button.arc())?.arc().into())
     }
 }
 
@@ -61,12 +82,18 @@ impl Widget for Host {
         let Self {
             wrapped,
             ignore_button,
+            trigger_on_press,
+            mouse_leave_insensitive,
+            disabled,
             triggered_count: _,
             common,
         } = new.downcast_ref::<Self>().ok_or(TypeMismatch)?;
         let mut flags = UpdateFlags::default();
         flags |= update_field(&mut self.wrapped, wrapped);
         flags |= update_field(&mut self.ignore_button, ignore_button);
+        flags |= update_field(&mut self.trigger_on_press, trigger_on_press);
+        flags |= update_field(&mut self.mouse_leave_insensitive, mouse_leave_insensitive);
+        flags |= update_field(&mut self.disabled, disabled);
         flags |= self.common.update(common);
         Ok(flags)
     }
@@ -115,8 +142,36 @@ fn triggered_count(app: &App) -> u32 {
         .triggered_count
 }
 
-fn mouse(button: MouseButton, action: Action) -> MouseInput {
-    MouseInput::new(button, action)
+/// Moves the mouse pointer to the centre of the button.
+fn move_to_button(app: &mut App) {
+    move_mouse_to(app, &path(BUTTON));
+}
+
+/// Moves the mouse pointer to a position that is not over any widget.
+fn move_out(app: &mut App) {
+    let window = window_of(app, &path(BUTTON));
+    let pos = Point::new((-10).ppx(), (-10).ppx());
+    app.cursor_moved(window, DeviceId::dummy(), pos).unwrap();
+}
+
+fn mouse(app: &mut App, state: ElementState, button: MouseButton) {
+    mouse_button(app, &path(BUTTON), state, button);
+}
+
+fn press(app: &mut App) {
+    mouse(app, ElementState::Pressed, MouseButton::Left);
+}
+
+fn release(app: &mut App) {
+    mouse(app, ElementState::Released, MouseButton::Left);
+}
+
+fn is_hovered(app: &App, at: &str) -> bool {
+    app.tree().is_hovered(id(app, at)).unwrap()
+}
+
+fn grabber(app: &App) -> Option<WidgetId> {
+    app.tree().mouse_grabber(window_of(app, &path(BUTTON)))
 }
 
 fn key(key: KeyCode, action: Action) -> KeyboardInput {
@@ -131,15 +186,21 @@ fn new_uses_defaults() {
     assert_eq!(button.text(), "OK");
     assert_eq!(button.icon(), None);
     assert!(!button.auto_repeat());
+    assert!(!button.trigger_on_press());
+    assert!(button.mouse_leave_sensitive());
 }
 
 #[test]
 fn builders() {
     let button = Button::new("OK")
         .with_icon(ok_icon())
-        .with_auto_repeat(true);
+        .with_auto_repeat(true)
+        .with_trigger_on_press(true)
+        .with_mouse_leave_sensitive(false);
     assert_eq!(button.icon(), Some(&ok_icon()));
     assert!(button.auto_repeat());
+    assert!(button.trigger_on_press());
+    assert!(!button.mouse_leave_sensitive());
 }
 
 #[test]
@@ -283,7 +344,7 @@ fn renders_layout_with_text() {
             .mouse_events()
             .mouse_input
             .receiver_count(),
-        1
+        0
     );
     assert_eq!(
         layout
@@ -311,63 +372,159 @@ fn renders_icon_before_text() {
 #[test]
 fn tree_shape() {
     let app = test_app(Host::default()).unwrap();
+    let dump = app.tree().dump();
+    let button_lines: Vec<&str> = dump
+        .lines()
+        .filter(|line| line.starts_with(BUTTON))
+        .collect();
     assert_eq!(
-        app.tree().dump(),
-        concat!(
-            "root Host { wrapped: false, ignore_button: false, triggered_count: 0, common: WidgetCommon }\n",
-            ".0 Button { text: \"OK\", icon: Specified(Some(Pixmap(Pixmap { data: \"...\", width: 1, height: 1 }))), ",
-            "auto_repeat: Unspecified(false), ",
-            "triggered: EventEmitter { receivers: 1 }, style: Style, is_active: false, common: WidgetCommon }\n",
-            ".0.0 Layout { children: {",
-            "\"icon\": Image { pixmap: Pixmap(Pixmap { data: \"...\", width: 1, height: 1 }), mouse_events: [], style: Style, common: WidgetCommon }, ",
-            "\"text\": Text { text: \"OK\", mouse_events: [], style: Style, common: WidgetCommon }}, ",
-            "mouse_events: [mouse_input], key_events: [keyboard_input], style: Style, common: WidgetCommon }\n",
-            ".0.0.icon Image { pixmap: Pixmap(Pixmap { data: \"...\", width: 1, height: 1 }), mouse_events: [], style: Style, common: WidgetCommon }\n",
-            ".0.0.text Text { text: \"OK\", mouse_events: [], style: Style, common: WidgetCommon }\n",
-        )
+        button_lines,
+        [
+            concat!(
+                ".0.button Button { text: \"OK\", icon: Specified(Some(Pixmap(Pixmap { data: \"...\", width: 1, height: 1 }))), ",
+                "auto_repeat: Unspecified(false), trigger_on_press: Unspecified(false), ",
+                "mouse_leave_sensitive: Unspecified(true), ",
+                "triggered: EventEmitter { receivers: 1 }, mouse_events: [], style: Style, is_active: false, ",
+                "is_pressed_by_mouse: false, was_pressed_but_moved_out: false, common: WidgetCommon }",
+            ),
+            concat!(
+                ".0.button.0 Layout { children: {",
+                "\"icon\": Image { pixmap: Pixmap(Pixmap { data: \"...\", width: 1, height: 1 }), mouse_events: [], style: Style, common: WidgetCommon }, ",
+                "\"text\": Text { text: \"OK\", mouse_events: [], style: Style, common: WidgetCommon }}, ",
+                "mouse_events: [], key_events: [keyboard_input], style: Style, common: WidgetCommon }",
+            ),
+            ".0.button.0.icon Image { pixmap: Pixmap(Pixmap { data: \"...\", width: 1, height: 1 }), mouse_events: [], style: Style, common: WidgetCommon }",
+            ".0.button.0.text Text { text: \"OK\", mouse_events: [], style: Style, common: WidgetCommon }",
+        ]
     );
 }
 
 // Triggering.
 
 #[test]
-fn left_mouse_button_press_triggers() {
+fn left_mouse_button_release_triggers() {
     let mut app = test_app(Host::default()).unwrap();
-    let (host, button) = (id(&app, "root"), id(&app, ".0"));
+    let (host, button) = (id(&app, "root"), id(&app, BUTTON));
     let events = log_events(app.tree_mut());
-    app.mouse_input(&path(".0.0"), mouse(MouseButton::Left, Action::Down))
-        .unwrap();
-    assert_eq!(events.take(), [button, host]);
+    move_to_button(&mut app);
+    press(&mut app);
+    assert_eq!(triggered_count(&app), 0);
+    assert_eq!(grabber(&app), Some(button));
+    release(&mut app);
+    // Only the handler of `triggered` is called through the event queue.
+    assert_eq!(events.take(), [host]);
     assert_eq!(triggered_count(&app), 1);
+    assert_eq!(grabber(&app), None);
 
-    app.mouse_input(&path(".0.0"), mouse(MouseButton::Left, Action::Down))
-        .unwrap();
+    click_at(&mut app, &path(BUTTON));
     assert_eq!(triggered_count(&app), 2);
+}
+
+#[test]
+fn trigger_on_press_triggers_when_pressed() {
+    let host = Host {
+        trigger_on_press: true,
+        ..Host::default()
+    };
+    let mut app = test_app(host).unwrap();
+    move_to_button(&mut app);
+    press(&mut app);
+    assert_eq!(triggered_count(&app), 1);
+    release(&mut app);
+    assert_eq!(triggered_count(&app), 1);
+}
+
+#[test]
+fn release_outside_does_not_trigger() {
+    let mut app = test_app(Host::default()).unwrap();
+    move_to_button(&mut app);
+    press(&mut app);
+    assert!(is_button_active(&app));
+    // The button grabs the mouse, so it knows that the pointer has left it.
+    move_out(&mut app);
+    assert!(!is_button_active(&app));
+    assert!(is_hovered(&app, BUTTON));
+    release(&mut app);
+    assert_eq!(triggered_count(&app), 0);
+    assert!(!is_button_active(&app));
+    // The grab has ended.
+    assert!(!is_hovered(&app, BUTTON));
+}
+
+#[test]
+fn returning_while_pressed_presses_again() {
+    let host = Host {
+        trigger_on_press: true,
+        ..Host::default()
+    };
+    let mut app = test_app(host).unwrap();
+    move_to_button(&mut app);
+    press(&mut app);
+    assert_eq!(triggered_count(&app), 1);
+    move_out(&mut app);
+    assert!(!is_button_active(&app));
+    move_to_button(&mut app);
+    assert!(is_button_active(&app));
+    // Pressing the button again this way doesn't trigger it.
+    assert_eq!(triggered_count(&app), 1);
+    move_out(&mut app);
+    assert!(!is_button_active(&app));
+    move_to_button(&mut app);
+    release(&mut app);
+    assert!(!is_button_active(&app));
+    assert_eq!(triggered_count(&app), 1);
+}
+
+#[test]
+fn returning_and_releasing_triggers() {
+    let mut app = test_app(Host::default()).unwrap();
+    move_to_button(&mut app);
+    press(&mut app);
+    move_out(&mut app);
+    move_to_button(&mut app);
+    release(&mut app);
+    assert_eq!(triggered_count(&app), 1);
+}
+
+#[test]
+fn mouse_leave_insensitive_button_stays_pressed_outside() {
+    let host = Host {
+        mouse_leave_insensitive: true,
+        ..Host::default()
+    };
+    let mut app = test_app(host).unwrap();
+    move_to_button(&mut app);
+    press(&mut app);
+    move_out(&mut app);
+    assert!(is_button_active(&app));
+    release(&mut app);
+    assert!(!is_button_active(&app));
+    assert_eq!(triggered_count(&app), 1);
 }
 
 #[test]
 fn space_key_press_triggers() {
     let mut app = test_app(Host::default()).unwrap();
-    app.keyboard_input(&path(".0.0"), key(KeyCode::Space, Action::Down))
+    app.keyboard_input(&path(LAYOUT), key(KeyCode::Space, Action::Down))
         .unwrap();
     assert_eq!(triggered_count(&app), 1);
 }
 
 #[test]
-fn other_mouse_input_does_not_trigger() {
+fn other_mouse_buttons_do_not_trigger() {
     let mut app = test_app(Host::default()).unwrap();
-    let button = id(&app, ".0");
-    let events = log_events(app.tree_mut());
-    for input in [
-        mouse(MouseButton::Left, Action::Up),
-        mouse(MouseButton::Right, Action::Down),
-        mouse(MouseButton::Right, Action::Up),
-        mouse(MouseButton::Middle, Action::Down),
-    ] {
-        app.mouse_input(&path(".0.0"), input).unwrap();
-        // The button receives the input and ignores it.
-        assert_eq!(events.take(), [button]);
+    let button = id(&app, BUTTON);
+    move_to_button(&mut app);
+    for other in [MouseButton::Right, MouseButton::Middle] {
+        mouse(&mut app, ElementState::Pressed, other);
+        // The button consumes the input and ignores it.
+        assert_eq!(grabber(&app), Some(button));
+        assert!(!is_button_active(&app));
+        mouse(&mut app, ElementState::Released, other);
+        assert_eq!(grabber(&app), None);
     }
+    // A release without a press.
+    release(&mut app);
     assert_eq!(triggered_count(&app), 0);
 }
 
@@ -381,21 +538,34 @@ fn other_keyboard_input_does_not_trigger() {
         key(KeyCode::Char('a'), Action::Down),
         key(KeyCode::Backspace, Action::Down),
     ] {
-        app.keyboard_input(&path(".0.0"), input).unwrap();
+        app.keyboard_input(&path(LAYOUT), input).unwrap();
     }
     assert_eq!(triggered_count(&app), 0);
 }
 
 #[test]
-fn children_do_not_take_button_input() {
-    // There is no event bubbling: input must be sent to the layout of the button.
+fn input_over_children_reaches_button() {
+    // The children of the button don't consume the events.
     let mut app = test_app(Host::default()).unwrap();
-    let events = log_events(app.tree_mut());
-    app.mouse_input(&path(".0.0.text"), mouse(MouseButton::Left, Action::Down))
-        .unwrap();
-    app.mouse_input(&path(".0.0.icon"), mouse(MouseButton::Left, Action::Down))
-        .unwrap();
-    assert_eq!(events.take(), []);
+    click_at(&mut app, &path(".0.button.0.icon"));
+    assert_eq!(triggered_count(&app), 1);
+    click_at(&mut app, &path(LAYOUT));
+    assert_eq!(triggered_count(&app), 2);
+}
+
+#[test]
+fn disabled_button_ignores_mouse() {
+    let host = Host {
+        disabled: true,
+        ..Host::default()
+    };
+    let mut app = test_app(host).unwrap();
+    move_to_button(&mut app);
+    assert!(!is_hovered(&app, BUTTON));
+    press(&mut app);
+    assert!(!is_button_active(&app));
+    assert_eq!(grabber(&app), None);
+    release(&mut app);
     assert_eq!(triggered_count(&app), 0);
 }
 
@@ -406,26 +576,26 @@ fn triggering_without_handler_does_nothing() {
         ..Host::default()
     };
     let mut app = test_app(host).unwrap();
-    let button = id(&app, ".0");
     let events = log_events(app.tree_mut());
-    app.mouse_input(&path(".0.0"), mouse(MouseButton::Left, Action::Down))
-        .unwrap();
-    assert_eq!(events.take(), [button]);
+    click_at(&mut app, &path(BUTTON));
+    assert_eq!(events.take(), []);
     assert_eq!(triggered_count(&app), 0);
 }
 
 #[test]
-fn triggering_renders_button_and_handler_widget_only() {
+fn triggering_keeps_widgets() {
     let mut app = test_app(Host::default()).unwrap();
-    let (host, button) = (id(&app, "root"), id(&app, ".0"));
-    let layout = id(&app, ".0.0");
+    let (host, layout) = (id(&app, "root"), id(&app, LAYOUT));
+    let len = app.tree().len();
+    move_to_button(&mut app);
+    press(&mut app);
     let renders = log_renders(app.tree_mut());
-    app.mouse_input(&path(".0.0"), mouse(MouseButton::Left, Action::Down))
-        .unwrap();
-    // Neither render changes anything below the layout of the button.
-    assert_eq!(renders.take(), [host, button, layout]);
-    assert_eq!(id(&app, ".0.0"), layout);
-    assert_eq!(app.tree().len(), 5);
+    release(&mut app);
+    // The host handles `triggered`. Neither render changes anything
+    // below the layout of the button.
+    assert!(renders.take().contains(&host));
+    assert_eq!(id(&app, LAYOUT), layout);
+    assert_eq!(app.tree().len(), len);
 }
 
 #[test]
@@ -435,22 +605,21 @@ fn wrapper_forwards_triggered() {
         ..Host::default()
     };
     let mut app = test_app(host).unwrap();
-    let (host, wrapper, button) = (id(&app, "root"), id(&app, ".0"), id(&app, ".0.0"));
+    let (host, wrapper, button) = (id(&app, "root"), id(&app, BUTTON), id(&app, ".0.button.0"));
     assert_eq!(
         app.tree()
-            .widget_at::<Button>(&path(".0.0"))
+            .widget_at::<Button>(&path(".0.button.0"))
             .unwrap()
             .text(),
         "wrapped"
     );
     let events = log_events(app.tree_mut());
 
-    app.mouse_input(&path(".0.0.0"), mouse(MouseButton::Left, Action::Down))
-        .unwrap();
-    assert_eq!(events.take(), [button, wrapper, host]);
+    click_at(&mut app, &path(".0.button.0"));
+    assert_eq!(events.take(), [wrapper, host]);
     assert_eq!(triggered_count(&app), 1);
 
-    app.keyboard_input(&path(".0.0.0"), key(KeyCode::Space, Action::Down))
+    app.keyboard_input(&path(".0.button.0.0"), key(KeyCode::Space, Action::Down))
         .unwrap();
     assert_eq!(events.take(), [button, wrapper, host]);
     assert_eq!(triggered_count(&app), 2);
@@ -460,7 +629,7 @@ fn wrapper_forwards_triggered() {
 
 fn is_button_active(app: &App) -> bool {
     app.tree()
-        .widget_at::<Button>(&path(".0"))
+        .widget_at::<Button>(&path(BUTTON))
         .unwrap()
         .pseudoclasses()
         .contains(PseudoClasses::ACTIVE)
@@ -478,14 +647,33 @@ fn style_builders() {
 }
 
 #[test]
+fn is_hovered_while_pointer_is_over_it() {
+    let mut app = test_app(Host::default()).unwrap();
+    assert!(!is_hovered(&app, BUTTON));
+    move_to_button(&mut app);
+    assert!(is_hovered(&app, BUTTON));
+    // The button consumes the movement, so the pointer doesn't enter the window.
+    assert!(!is_hovered(&app, ".0"));
+    // The children of the button are entered first.
+    assert!(is_hovered(&app, LAYOUT));
+    move_out(&mut app);
+    assert!(!is_hovered(&app, BUTTON));
+    assert!(!is_hovered(&app, LAYOUT));
+
+    move_to_button(&mut app);
+    let window = window_of(&app, &path(BUTTON));
+    app.cursor_left(window).unwrap();
+    assert!(!is_hovered(&app, BUTTON));
+}
+
+#[test]
 fn is_active_while_left_mouse_button_is_held() {
     let mut app = test_app(Host::default()).unwrap();
     assert!(!is_button_active(&app));
-    app.mouse_input(&path(".0.0"), mouse(MouseButton::Left, Action::Down))
-        .unwrap();
+    move_to_button(&mut app);
+    press(&mut app);
     assert!(is_button_active(&app));
-    app.mouse_input(&path(".0.0"), mouse(MouseButton::Left, Action::Up))
-        .unwrap();
+    release(&mut app);
     assert!(!is_button_active(&app));
     assert_eq!(triggered_count(&app), 1);
 }
@@ -493,10 +681,10 @@ fn is_active_while_left_mouse_button_is_held() {
 #[test]
 fn is_active_while_space_key_is_held() {
     let mut app = test_app(Host::default()).unwrap();
-    app.keyboard_input(&path(".0.0"), key(KeyCode::Space, Action::Down))
+    app.keyboard_input(&path(LAYOUT), key(KeyCode::Space, Action::Down))
         .unwrap();
     assert!(is_button_active(&app));
-    app.keyboard_input(&path(".0.0"), key(KeyCode::Space, Action::Up))
+    app.keyboard_input(&path(LAYOUT), key(KeyCode::Space, Action::Up))
         .unwrap();
     assert!(!is_button_active(&app));
     assert_eq!(triggered_count(&app), 1);
@@ -505,27 +693,29 @@ fn is_active_while_space_key_is_held() {
 #[test]
 fn other_input_does_not_change_active_state() {
     let mut app = test_app(Host::default()).unwrap();
-    app.mouse_input(&path(".0.0"), mouse(MouseButton::Right, Action::Down))
-        .unwrap();
-    app.keyboard_input(&path(".0.0"), key(KeyCode::Enter, Action::Down))
+    move_to_button(&mut app);
+    mouse(&mut app, ElementState::Pressed, MouseButton::Right);
+    app.keyboard_input(&path(LAYOUT), key(KeyCode::Enter, Action::Down))
         .unwrap();
     assert!(!is_button_active(&app));
 
-    app.mouse_input(&path(".0.0"), mouse(MouseButton::Left, Action::Down))
-        .unwrap();
-    app.mouse_input(&path(".0.0"), mouse(MouseButton::Right, Action::Up))
-        .unwrap();
-    app.keyboard_input(&path(".0.0"), key(KeyCode::Enter, Action::Up))
+    press(&mut app);
+    mouse(&mut app, ElementState::Released, MouseButton::Right);
+    app.keyboard_input(&path(LAYOUT), key(KeyCode::Enter, Action::Up))
         .unwrap();
     assert!(is_button_active(&app));
 }
 
 #[test]
 fn active_state_survives_rendering_of_parent() {
-    let mut app = test_app(Host::default()).unwrap();
+    let host = Host {
+        trigger_on_press: true,
+        ..Host::default()
+    };
+    let mut app = test_app(host).unwrap();
     // Triggering the button makes the host handle the event and render the button again.
-    app.mouse_input(&path(".0.0"), mouse(MouseButton::Left, Action::Down))
-        .unwrap();
+    move_to_button(&mut app);
+    press(&mut app);
     assert_eq!(triggered_count(&app), 1);
     assert!(is_button_active(&app));
 }

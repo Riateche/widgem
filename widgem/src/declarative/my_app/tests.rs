@@ -2,14 +2,18 @@ use {
     super::*,
     crate::declarative::{
         app::App,
-        input::{Action, KeyCode, KeyboardInput, MouseButton, MouseInput},
+        input::{Action, KeyCode, KeyboardInput},
         key::KeyPath,
         style::{ContainerStyle, InheritedStyle, TextStyle, values::Background},
-        test_widgets::{log_events, log_renders, test_app, test_app_builder},
+        test_widgets::{
+            click_at, log_events, log_renders, mouse_button, move_mouse_to, test_app,
+            test_app_builder,
+        },
         tree::WidgetId,
     },
     crate::types::{LpxSuffix, PpxSuffix},
     tiny_skia::Color,
+    winit::event::{ElementState, MouseButton},
 };
 
 const FORM: &str = ".0.form";
@@ -79,11 +83,9 @@ fn type_text(app: &mut App, input: &str, text: &str) {
     }
 }
 
-/// Presses the left mouse button over the button at the path.
+/// Clicks the left mouse button over the button at the path.
 fn click(app: &mut App, button: &str) {
-    let layout = path(&format!("{button}.0"));
-    app.mouse_input(&layout, MouseInput::new(MouseButton::Left, Action::Down))
-        .unwrap();
+    click_at(app, &path(button));
 }
 
 #[test]
@@ -213,13 +215,13 @@ fn comment_survives_render_of_form() {
 #[test]
 fn click_on_submit_calls_handlers_once() {
     let mut app = new_app();
-    let (root, form_id, submit) = (id(&app, "root"), id(&app, FORM), id(&app, SUBMIT));
+    let (root, form_id) = (id(&app, "root"), id(&app, FORM));
     type_text(&mut app, NAME, "Ann");
     let events = log_events(app.tree_mut());
 
     click(&mut app, SUBMIT);
-    // The button, then the form, then the application that handles `submitted`.
-    assert_eq!(events.take(), [submit, form_id, root]);
+    // The form that handles `triggered`, then the application that handles `submitted`.
+    assert_eq!(events.take(), [form_id, root]);
     assert_eq!(form(&app).submit_count(), 1);
     assert_eq!(text(&app, STATUS), "Submitted 1 times");
     assert_eq!(title(&app), "My app: Ann");
@@ -240,9 +242,9 @@ fn space_key_on_submit_submits() {
     assert_eq!(title(&app), "My app: ");
 
     press(&mut app, SUBMIT, KeyCode::Enter);
-    let release = MouseInput::new(MouseButton::Left, Action::Up);
-    app.mouse_input(&path(".0.form.0.submit.0"), release)
-        .unwrap();
+    move_mouse_to(&mut app, &path(SUBMIT));
+    let release = ElementState::Released;
+    mouse_button(&mut app, &path(SUBMIT), release, MouseButton::Left);
     assert_eq!(form(&app).submit_count(), 1);
 }
 
@@ -373,15 +375,14 @@ fn styles_come_from_theme_added_css_and_handlers() {
 
     // The pressed button.
     let button = MouseButton::Left;
-    app.mouse_input(&path(submit_layout), MouseInput::new(button, Action::Down))
-        .unwrap();
+    move_mouse_to(&mut app, &path(SUBMIT));
+    mouse_button(&mut app, &path(SUBMIT), ElementState::Pressed, button);
     assert_eq!(
         container_style(&app, submit_layout).background,
         Some(Background::Color(rgb(0xdb, 0xdb, 0xdb)))
     );
     assert_eq!(inherited(&app, submit_text).color, rgb(255, 0, 0));
-    app.mouse_input(&path(submit_layout), MouseInput::new(button, Action::Up))
-        .unwrap();
+    mouse_button(&mut app, &path(SUBMIT), ElementState::Released, button);
     assert!(matches!(
         container_style(&app, submit_layout).background,
         Some(Background::LinearGradient(_))

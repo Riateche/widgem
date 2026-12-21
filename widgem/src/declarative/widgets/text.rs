@@ -229,6 +229,10 @@ impl Widget for Text {
         Some(self)
     }
 
+    fn as_widget_with_mouse_events_mut(&mut self) -> Option<&mut dyn WidgetWithMouseEvents> {
+        Some(self)
+    }
+
     fn as_widget_with_style(&self) -> Option<&dyn WidgetWithStyle> {
         Some(self)
     }

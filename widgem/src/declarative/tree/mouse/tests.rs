@@ -1,0 +1,916 @@
+use {
+    super::*,
+    crate::{
+        declarative::{
+            app::App,
+            children::Children,
+            input::MouseEvents,
+            key::{Key, KeyPath},
+            render_context::RenderContext,
+            render_output::RenderOutput,
+            style::{Style, Theme, WidgetWithStyle},
+            test_widgets::{log_renders, test_app_builder},
+            widget::{
+                Render, TypeMismatch, UpdateFlags, Widget, WidgetArc, WidgetBox, WidgetCommon,
+            },
+            widgets::Window,
+        },
+        types::PpxSuffix,
+    },
+    anyhow::bail,
+    std::{
+        mem,
+        sync::{Arc, Mutex},
+    },
+    tracing_test::traced_test,
+};
+
+/// List of reports of the widgets of a `Scene`. Clones share the list.
+#[derive(Debug, Clone, Default)]
+struct Log(Arc<Mutex<Vec<String>>>);
+
+impl Log {
+    fn push(&self, entry: String) {
+        self.0.lock().unwrap().push(entry);
+    }
+
+    /// Returns the reports added since the previous call.
+    fn take(&self) -> Vec<String> {
+        mem::take(&mut *self.0.lock().unwrap())
+    }
+}
+
+/// A container that reports the mouse events dispatched to it to `log`,
+/// starting with `name`.
+#[derive(Debug, Clone)]
+struct Probe {
+    name: &'static str,
+    log: Log,
+    /// Events that the widget consumes: `input`, `scroll`, `move`.
+    consumed: Vec<&'static str>,
+    /// Whether `mouse_input` fails.
+    fail: bool,
+    children: Children,
+    mouse_events: MouseEvents,
+    style: Style,
+    common: WidgetCommon,
+}
+
+impl Probe {
+    fn new(name: &'static str, scene: &Scene) -> Self {
+        let consumed = scene.consumed.iter();
+        Self {
+            name,
+            log: scene.log.clone(),
+            consumed: consumed
+                .filter(|(probe, _)| *probe == name)
+                .map(|(_, event)| *event)
+                .collect(),
+            fail: scene.failing == Some(name),
+            children: Children::default(),
+            mouse_events: MouseEvents::default(),
+            style: Style::default(),
+            common: WidgetCommon::default(),
+        }
+        .with_class(name)
+    }
+
+    fn with_child(mut self, key: impl Into<Key>, widget: WidgetArc) -> Self {
+        self.children.add(key, widget).unwrap();
+        self
+    }
+
+    fn report(&self, event: String) -> bool {
+        self.log.push(format!("{} {event}", self.name));
+        let kind = event.split(' ').next().unwrap();
+        self.consumed.contains(&kind)
+    }
+}
+
+fn format_pos(pos: Point) -> String {
+    format!("{},{}", pos.x().to_i32(), pos.y().to_i32())
+}
+
+fn format_inside(is_inside: bool) -> &'static str {
+    if is_inside { "inside" } else { "outside" }
+}
+
+impl Render for Probe {
+    fn render(&self, _ctx: &mut RenderContext<'_>) -> anyhow::Result<RenderOutput> {
+        Ok(self.children.clone().into())
+    }
+}
+
+impl Widget for Probe {
+    fn update(&mut self, new: &dyn Widget) -> Result<UpdateFlags, TypeMismatch> {
+        let Self {
+            name,
+            log,
+            consumed,
+            fail,
+            children,
+            mouse_events,
+            style,
+            common,
+        } = new.downcast_ref::<Self>().ok_or(TypeMismatch)?;
+        self.name = name;
+        self.log = log.clone();
+        self.consumed = consumed.clone();
+        self.fail = *fail;
+        let mut flags = UpdateFlags::default();
+        flags |= self.children.update(children);
+        flags |= self.mouse_events.update(mouse_events);
+        flags |= self.style.update(style);
+        flags |= self.common.update(common);
+        Ok(flags)
+    }
+
+    fn clone_box(&self) -> WidgetBox {
+        self.clone().boxed()
+    }
+
+    fn as_widget_with_mouse_events(&self) -> Option<&dyn WidgetWithMouseEvents> {
+        Some(self)
+    }
+
+    fn as_widget_with_mouse_events_mut(&mut self) -> Option<&mut dyn WidgetWithMouseEvents> {
+        Some(self)
+    }
+
+    fn as_widget_with_style(&self) -> Option<&dyn WidgetWithStyle> {
+        Some(self)
+    }
+
+    fn common(&self) -> &WidgetCommon {
+        &self.common
+    }
+
+    fn common_mut(&mut self) -> &mut WidgetCommon {
+        &mut self.common
+    }
+}
+
+impl WidgetWithStyle for Probe {
+    fn style(&self) -> &Style {
+        &self.style
+    }
+
+    fn style_mut(&mut self) -> &mut Style {
+        &mut self.style
+    }
+}
+
+impl WidgetWithMouseEvents for Probe {
+    fn mouse_events(&self) -> &MouseEvents {
+        &self.mouse_events
+    }
+
+    fn mouse_events_mut(&mut self) -> &mut MouseEvents {
+        &mut self.mouse_events
+    }
+
+    fn mouse_input(&mut self, event: Event<'_, MouseInputEvent>) -> anyhow::Result<bool> {
+        let data = event.data();
+        let consumed = self.report(format!(
+            "input {:?} {:?} {} {} clicks={}",
+            data.state(),
+            data.button(),
+            format_pos(data.pos()),
+            format_inside(data.is_inside()),
+            data.num_clicks()
+        ));
+        if self.fail {
+            bail!("{} cannot handle input", self.name);
+        }
+        Ok(consumed)
+    }
+
+    fn mouse_scroll(&mut self, event: Event<'_, MouseScrollEvent>) -> anyhow::Result<bool> {
+        let data = event.data();
+        Ok(self.report(format!(
+            "scroll {:?} {:?} {}",
+            data.delta(),
+            data.touch_phase(),
+            format_pos(data.pos())
+        )))
+    }
+
+    fn mouse_enter(&mut self, event: Event<'_, MouseEnterEvent>) -> anyhow::Result<()> {
+        self.report(format!("enter {}", format_pos(event.data().pos())));
+        Ok(())
+    }
+
+    fn mouse_move(&mut self, event: Event<'_, MouseMoveEvent>) -> anyhow::Result<bool> {
+        let data = event.data();
+        Ok(self.report(format!(
+            "move {} {}",
+            format_pos(data.pos()),
+            format_inside(data.is_inside())
+        )))
+    }
+
+    fn mouse_leave(&mut self, _event: Event<'_, MouseLeaveEvent>) -> anyhow::Result<()> {
+        self.report("leave".into());
+        Ok(())
+    }
+}
+
+/// Sizes and positions of the widgets of a `Scene`.
+const CSS: &str = "
+    .a { width: 100px; height: 50px }
+    .x { width: 40px; height: 20px }
+    .b { position: absolute; left: 20px; top: 10px; width: 30px; height: 30px }
+    .c { width: 100px; height: 30px }
+    .d { width: 100px; height: 20px }
+    .y { width: 50px; height: 20px }
+    .n { width: 60px; height: 40px }
+    .c:hover { padding: 3px }
+";
+
+/// The root widget. Renders a window with probes:
+///
+/// ```text
+/// .0      Window
+/// .0.a    0,0 100x50
+/// .0.a.x  0,0 40x20
+/// .0.b    20,10 30x30, over `a` and `x`
+/// .0.c    0,50 100x30
+/// .0.d    0,80 100x20, disabled
+/// .0.d.y  0,80 50x20
+/// .0.w    Window
+/// .0.w.n  0,0 60x40
+/// ```
+///
+/// It handles the events of `a` by reporting them to `log`, starting with `on a`.
+#[derive(Debug, Clone, Default)]
+struct Scene {
+    log: Log,
+    /// Probes and the events they consume.
+    consumed: Vec<(&'static str, &'static str)>,
+    /// The probe whose `mouse_input` fails.
+    failing: Option<&'static str>,
+    without_c: bool,
+    common: WidgetCommon,
+}
+
+impl Scene {
+    fn consuming(mut self, probe: &'static str, event: &'static str) -> Self {
+        self.consumed.push((probe, event));
+        self
+    }
+
+    fn a_input(&mut self, event: Event<'_, MouseInputEvent>) -> anyhow::Result<()> {
+        let data = event.data();
+        self.log.push(format!(
+            "on a input {:?} {}",
+            data.state(),
+            format_pos(data.pos())
+        ));
+        Ok(())
+    }
+
+    fn a_scroll(&mut self, event: Event<'_, MouseScrollEvent>) -> anyhow::Result<()> {
+        let pos = format_pos(event.data().pos());
+        self.log.push(format!("on a scroll {pos}"));
+        Ok(())
+    }
+
+    fn a_enter(&mut self, event: Event<'_, MouseEnterEvent>) -> anyhow::Result<()> {
+        let pos = format_pos(event.data().pos());
+        self.log.push(format!("on a enter {pos}"));
+        Ok(())
+    }
+
+    fn a_move(&mut self, event: Event<'_, MouseMoveEvent>) -> anyhow::Result<()> {
+        let pos = format_pos(event.data().pos());
+        self.log.push(format!("on a move {pos}"));
+        Ok(())
+    }
+
+    fn a_leave(&mut self, _event: Event<'_, MouseLeaveEvent>) -> anyhow::Result<()> {
+        self.log.push("on a leave".into());
+        Ok(())
+    }
+}
+
+impl Render for Scene {
+    fn render(&self, ctx: &mut RenderContext<'_>) -> anyhow::Result<RenderOutput> {
+        let a = Probe::new("a", self)
+            .with_child("x", Probe::new("x", self).arc())
+            .on_mouse_input(ctx, Self::a_input)
+            .on_mouse_scroll(ctx, Self::a_scroll)
+            .on_mouse_enter(ctx, Self::a_enter)
+            .on_mouse_move(ctx, Self::a_move)
+            .on_mouse_leave(ctx, Self::a_leave);
+        let d = Probe::new("d", self)
+            .with_child("y", Probe::new("y", self).arc())
+            .with_enabled(false);
+        let nested = Window::new("nested").with_child("n", Probe::new("n", self).arc())?;
+        let mut window = Window::new("main")
+            .with_child("a", a.arc())?
+            .with_child("b", Probe::new("b", self).arc())?
+            .with_child("d", d.arc())?
+            .with_child("w", nested.arc())?;
+        if !self.without_c {
+            window = window.with_child("c", Probe::new("c", self).arc())?;
+        }
+        Ok(window.arc().into())
+    }
+}
+
+impl Widget for Scene {
+    fn update(&mut self, new: &dyn Widget) -> Result<UpdateFlags, TypeMismatch> {
+        let new = new.downcast_ref::<Self>().ok_or(TypeMismatch)?;
+        *self = new.clone();
+        Ok(UpdateFlags::data_modified)
+    }
+
+    fn clone_box(&self) -> WidgetBox {
+        self.clone().boxed()
+    }
+
+    fn common(&self) -> &WidgetCommon {
+        &self.common
+    }
+
+    fn common_mut(&mut self) -> &mut WidgetCommon {
+        &mut self.common
+    }
+}
+
+/// An application of a `Scene` and what is used to send mouse events to it.
+struct Fixture {
+    app: App,
+    log: Log,
+    window: WidgetId,
+}
+
+impl Fixture {
+    fn new(scene: Scene) -> Self {
+        let log = scene.log.clone();
+        let app = test_app_builder(scene)
+            .with_theme(Theme::empty())
+            .with_css(CSS)
+            .unwrap()
+            .build()
+            .unwrap();
+        let window = app.tree().find(&path(".0")).unwrap();
+        Self { app, log, window }
+    }
+
+    fn id(&self, at: &str) -> WidgetId {
+        self.app.tree().find(&path(at)).unwrap()
+    }
+
+    /// Moves the pointer and returns what is reported.
+    fn move_to(&mut self, x: i32, y: i32) -> Vec<String> {
+        let pos = Point::new(x.ppx(), y.ppx());
+        self.app.cursor_moved(self.window, device(), pos).unwrap();
+        self.log.take()
+    }
+
+    fn leave_window(&mut self) -> Vec<String> {
+        self.app.cursor_left(self.window).unwrap();
+        self.log.take()
+    }
+
+    fn input(&mut self, state: ElementState, button: MouseButton) -> Vec<String> {
+        self.app
+            .mouse_input(self.window, device(), state, button)
+            .unwrap();
+        self.log.take()
+    }
+
+    fn press(&mut self) -> Vec<String> {
+        self.input(ElementState::Pressed, MouseButton::Left)
+    }
+
+    fn release(&mut self) -> Vec<String> {
+        self.input(ElementState::Released, MouseButton::Left)
+    }
+
+    fn scroll(&mut self) -> Vec<String> {
+        let delta = MouseScrollDelta::LineDelta(0.0, 1.0);
+        self.app
+            .mouse_wheel(self.window, device(), delta, TouchPhase::Moved)
+            .unwrap();
+        self.log.take()
+    }
+
+    fn lose_focus(&mut self) -> Vec<String> {
+        self.app.window_focus_changed(self.window, false).unwrap();
+        self.log.take()
+    }
+
+    fn grabber(&self) -> Option<WidgetId> {
+        self.app.tree().mouse_grabber(self.window)
+    }
+
+    /// Returns the paths of the widgets that have the `:hover` pseudo-class.
+    fn hovered(&self) -> Vec<&'static str> {
+        let paths = [
+            ".0", ".0.a", ".0.a.x", ".0.b", ".0.c", ".0.d", ".0.d.y", ".0.w", ".0.w.n",
+        ];
+        let is_hovered = |at: &&str| {
+            let id = self.app.tree().find(&path(at));
+            id.is_some_and(|id| self.app.tree().is_hovered(id).unwrap())
+        };
+        paths.into_iter().filter(is_hovered).collect()
+    }
+}
+
+fn path(path: &str) -> KeyPath {
+    path.parse().unwrap()
+}
+
+fn device() -> DeviceId {
+    DeviceId::dummy()
+}
+
+#[test]
+fn scene_layout() {
+    let fixture = Fixture::new(Scene::default());
+    assert_eq!(
+        fixture.app.tree().layout_dump(),
+        "\
+        .0 0,0 100x100\n\
+        .0.a 0,0 100x50\n\
+        .0.a.x 0,0 40x20\n\
+        .0.b 20,10 30x30\n\
+        .0.c 0,50 100x30\n\
+        .0.d 0,80 100x20\n\
+        .0.d.y 0,0 50x20\n\
+        .0.w 0,0 60x40\n\
+        .0.w.n 0,0 60x40\n"
+    );
+}
+
+#[test]
+fn input_is_offered_to_topmost_widget_then_to_others_then_to_parent() {
+    let mut fixture = Fixture::new(Scene::default());
+    fixture.move_to(30, 15);
+    assert_eq!(
+        fixture.press(),
+        [
+            "b input Pressed Left 10,5 inside clicks=1",
+            "x input Pressed Left 30,15 inside clicks=1",
+            "a input Pressed Left 30,15 inside clicks=1",
+            // The handler registered by the parent is called after the dispatch.
+            "on a input Pressed 30,15",
+        ]
+    );
+    // Nothing has consumed the press.
+    assert_eq!(fixture.grabber(), None);
+    assert_eq!(
+        fixture.release(),
+        [
+            "b input Released Left 10,5 inside clicks=1",
+            "x input Released Left 30,15 inside clicks=1",
+            "a input Released Left 30,15 inside clicks=1",
+            "on a input Released 30,15",
+        ]
+    );
+}
+
+#[test]
+fn input_is_offered_only_to_widgets_under_pointer() {
+    let mut fixture = Fixture::new(Scene::default());
+    fixture.move_to(70, 45);
+    assert_eq!(
+        fixture.press(),
+        [
+            "a input Pressed Left 70,45 inside clicks=1",
+            "on a input Pressed 70,45"
+        ]
+    );
+    fixture.release();
+    // The right and the bottom edges are not a part of a widget.
+    // The position of the pointer doesn't matter for counting the clicks.
+    fixture.move_to(50, 40);
+    assert_eq!(
+        fixture.press(),
+        [
+            "a input Pressed Left 50,40 inside clicks=2",
+            "on a input Pressed 50,40"
+        ]
+    );
+    fixture.release();
+    fixture.move_to(49, 39);
+    assert_eq!(
+        fixture.press()[..2],
+        [
+            "b input Pressed Left 29,29 inside clicks=3",
+            "a input Pressed Left 49,39 inside clicks=3",
+        ]
+    );
+}
+
+#[test]
+fn consumed_input_is_not_propagated() {
+    let mut fixture = Fixture::new(Scene::default().consuming("x", "input"));
+    fixture.move_to(30, 15);
+    assert_eq!(
+        fixture.press(),
+        [
+            "b input Pressed Left 10,5 inside clicks=1",
+            "x input Pressed Left 30,15 inside clicks=1",
+        ]
+    );
+    assert_eq!(fixture.grabber(), Some(fixture.id(".0.a.x")));
+}
+
+#[traced_test]
+#[test]
+fn failed_callback_does_not_consume_and_event_is_still_emitted() {
+    let scene = Scene {
+        failing: Some("a"),
+        ..Scene::default().consuming("a", "input")
+    };
+    let mut fixture = Fixture::new(scene);
+    fixture.move_to(70, 45);
+    assert_eq!(
+        fixture.press(),
+        [
+            "a input Pressed Left 70,45 inside clicks=1",
+            "on a input Pressed 70,45"
+        ]
+    );
+    assert!(logs_contain(
+        "`mouse_input` handler failed: a cannot handle input"
+    ));
+    assert_eq!(fixture.grabber(), None);
+}
+
+#[test]
+fn disabled_widgets_do_not_receive_events() {
+    let mut fixture = Fixture::new(Scene::default());
+    assert_eq!(fixture.move_to(10, 85), [""; 0]);
+    assert_eq!(fixture.press(), [""; 0]);
+    assert_eq!(fixture.release(), [""; 0]);
+    assert_eq!(fixture.scroll(), [""; 0]);
+    // Only the window is entered.
+    assert_eq!(fixture.hovered(), [".0"]);
+}
+
+#[test]
+fn nested_window_does_not_receive_events_of_outer_window() {
+    let mut fixture = Fixture::new(Scene::default());
+    // The pointer is within the rect that `n` has in its own window.
+    assert_eq!(
+        fixture.move_to(55, 30),
+        [
+            "a enter 55,30",
+            "a move 55,30 inside",
+            "on a enter 55,30",
+            "on a move 55,30"
+        ]
+    );
+
+    let nested = fixture.id(".0.w");
+    let pos = Point::new(55.ppx(), 30.ppx());
+    fixture.app.cursor_moved(nested, device(), pos).unwrap();
+    assert_eq!(fixture.log.take(), ["n enter 55,30", "n move 55,30 inside"]);
+    assert_eq!(fixture.hovered(), [".0", ".0.a", ".0.w", ".0.w.n"]);
+    // Each window has its own state.
+    fixture.app.cursor_left(nested).unwrap();
+    assert_eq!(fixture.log.take(), ["n leave"]);
+    assert_eq!(fixture.hovered(), [".0", ".0.a"]);
+}
+
+#[test]
+fn pointer_enters_and_leaves_widgets() {
+    let mut fixture = Fixture::new(Scene::default());
+    assert_eq!(fixture.hovered(), [""; 0]);
+    assert_eq!(
+        fixture.move_to(30, 15),
+        [
+            "b enter 10,5",
+            "b move 10,5 inside",
+            "x enter 30,15",
+            "x move 30,15 inside",
+            "a enter 30,15",
+            "a move 30,15 inside",
+            "on a enter 30,15",
+            "on a move 30,15",
+        ]
+    );
+    assert_eq!(fixture.hovered(), [".0", ".0.a", ".0.a.x", ".0.b"]);
+
+    // No widget is entered twice.
+    assert_eq!(
+        fixture.move_to(31, 15),
+        [
+            "b move 11,5 inside",
+            "x move 31,15 inside",
+            "a move 31,15 inside",
+            "on a move 31,15",
+        ]
+    );
+
+    // The widgets that the pointer has left are notified first, in the order of entering.
+    assert_eq!(
+        fixture.move_to(70, 45),
+        [
+            "b leave",
+            "x leave",
+            "a move 70,45 inside",
+            "on a move 70,45"
+        ]
+    );
+    assert_eq!(fixture.hovered(), [".0", ".0.a"]);
+
+    assert_eq!(
+        fixture.move_to(10, 60),
+        [
+            "a leave",
+            "c enter 10,10",
+            "c move 10,10 inside",
+            "on a leave"
+        ]
+    );
+    assert_eq!(fixture.hovered(), [".0", ".0.c"]);
+
+    assert_eq!(fixture.leave_window(), ["c leave"]);
+    assert_eq!(fixture.hovered(), [""; 0]);
+    // The position of the pointer is not known now.
+    assert_eq!(fixture.press(), [""; 0]);
+    assert_eq!(fixture.scroll(), [""; 0]);
+}
+
+#[test]
+fn unchanged_position_is_ignored() {
+    let mut fixture = Fixture::new(Scene::default());
+    assert_eq!(fixture.move_to(10, 60).len(), 2);
+    assert_eq!(fixture.move_to(10, 60), [""; 0]);
+}
+
+#[test]
+fn consumed_move_is_not_propagated_and_parent_is_not_entered() {
+    let mut fixture = Fixture::new(Scene::default().consuming("x", "move"));
+    assert_eq!(fixture.move_to(5, 5), ["x enter 5,5", "x move 5,5 inside"]);
+    assert_eq!(fixture.hovered(), [".0.a.x"]);
+    // The parent is entered when the pointer moves over a part of it
+    // that is not covered by the child.
+    assert_eq!(
+        fixture.move_to(5, 30),
+        [
+            "x leave",
+            "a enter 5,30",
+            "a move 5,30 inside",
+            "on a enter 5,30",
+            "on a move 5,30"
+        ]
+    );
+    // Moving over the child doesn't make the pointer leave the parent.
+    assert_eq!(fixture.move_to(5, 5), ["x enter 5,5", "x move 5,5 inside"]);
+    assert_eq!(fixture.hovered(), [".0", ".0.a", ".0.a.x"]);
+}
+
+#[test]
+fn hover_pseudoclass_changes_style() {
+    let mut fixture = Fixture::new(Scene::default());
+    let c = fixture.id(".0.c");
+    let padding = |fixture: &Fixture| fixture.app.tree().container_style(c).unwrap().padding.top;
+    assert_eq!(padding(&fixture), 0.ppx());
+    fixture.move_to(10, 60);
+    assert_eq!(padding(&fixture), 3.ppx());
+    fixture.move_to(10, 10);
+    assert_eq!(padding(&fixture), 0.ppx());
+}
+
+#[test]
+fn scroll_is_propagated_until_consumed() {
+    let mut fixture = Fixture::new(Scene::default());
+    fixture.move_to(30, 15);
+    assert_eq!(
+        fixture.scroll(),
+        [
+            "b scroll LineDelta(0.0, 1.0) Moved 10,5",
+            "x scroll LineDelta(0.0, 1.0) Moved 30,15",
+            "a scroll LineDelta(0.0, 1.0) Moved 30,15",
+            "on a scroll 30,15",
+        ]
+    );
+
+    let mut fixture = Fixture::new(Scene::default().consuming("b", "scroll"));
+    fixture.move_to(30, 15);
+    assert_eq!(
+        fixture.scroll(),
+        ["b scroll LineDelta(0.0, 1.0) Moved 10,5"]
+    );
+    // Scrolling doesn't start a mouse grab.
+    assert_eq!(fixture.grabber(), None);
+}
+
+#[test]
+fn widget_that_consumes_press_grabs_mouse_until_all_buttons_are_released() {
+    let mut fixture = Fixture::new(Scene::default().consuming("c", "input"));
+    let c = fixture.id(".0.c");
+    fixture.move_to(10, 60);
+    assert_eq!(
+        fixture.press(),
+        ["c input Pressed Left 10,10 inside clicks=1"]
+    );
+    assert_eq!(fixture.grabber(), Some(c));
+
+    // All events are sent to the grabber. Other widgets are not entered,
+    // and the grabber is not left.
+    assert_eq!(fixture.move_to(30, 15), ["c move 30,-35 outside"]);
+    assert_eq!(fixture.hovered(), [".0", ".0.c"]);
+    assert_eq!(
+        fixture.scroll(),
+        ["c scroll LineDelta(0.0, 1.0) Moved 30,-35"]
+    );
+    assert_eq!(
+        fixture.input(ElementState::Pressed, MouseButton::Right),
+        ["c input Pressed Right 30,-35 outside clicks=1"]
+    );
+    assert_eq!(
+        fixture.release(),
+        ["c input Released Left 30,-35 outside clicks=1"]
+    );
+    assert_eq!(fixture.grabber(), Some(c));
+
+    // The last release is still sent to the grabber. Then it's left.
+    assert_eq!(
+        fixture.input(ElementState::Released, MouseButton::Right),
+        ["c input Released Right 30,-35 outside clicks=1", "c leave"]
+    );
+    assert_eq!(fixture.grabber(), None);
+    assert_eq!(fixture.hovered(), [".0"]);
+
+    // The widgets under the pointer are entered when it moves.
+    assert_eq!(fixture.move_to(30, 16)[0], "b enter 10,6");
+}
+
+#[test]
+fn grabber_offers_events_to_its_children() {
+    let mut fixture = Fixture::new(Scene::default().consuming("a", "input"));
+    fixture.move_to(70, 45);
+    fixture.press();
+    assert_eq!(fixture.grabber(), Some(fixture.id(".0.a")));
+    assert_eq!(
+        fixture.move_to(5, 5),
+        [
+            "x enter 5,5",
+            "x move 5,5 inside",
+            "a move 5,5 inside",
+            "on a move 5,5"
+        ]
+    );
+    // The press of another button is not sent to `b`.
+    fixture.move_to(30, 15);
+    assert_eq!(
+        fixture.input(ElementState::Pressed, MouseButton::Right),
+        [
+            "x input Pressed Right 30,15 inside clicks=1",
+            "a input Pressed Right 30,15 inside clicks=1",
+            "on a input Pressed 30,15",
+        ]
+    );
+}
+
+#[test]
+fn scroll_ends_grab_when_no_buttons_are_pressed() {
+    let mut fixture = Fixture::new(Scene::default().consuming("c", "input"));
+    fixture.move_to(10, 60);
+    fixture.press();
+    fixture.move_to(10, 10);
+    // The release is not delivered while the pointer is outside of the window.
+    fixture.leave_window();
+    assert_eq!(fixture.release(), [""; 0]);
+    assert_eq!(fixture.grabber(), Some(fixture.id(".0.c")));
+
+    fixture.move_to(10, 10);
+    assert_eq!(
+        fixture.scroll(),
+        ["c scroll LineDelta(0.0, 1.0) Moved 10,-40", "c leave"]
+    );
+    assert_eq!(fixture.grabber(), None);
+}
+
+#[test]
+fn losing_window_focus_ends_grab() {
+    let mut fixture = Fixture::new(Scene::default().consuming("c", "input"));
+    fixture.move_to(10, 60);
+    fixture.press();
+    // The pointer is still over the grabber.
+    assert_eq!(fixture.lose_focus(), [""; 0]);
+    assert_eq!(fixture.grabber(), None);
+    assert_eq!(fixture.hovered(), [".0", ".0.c"]);
+    fixture.release();
+
+    fixture.press();
+    fixture.move_to(10, 10);
+    assert_eq!(fixture.lose_focus(), ["c leave"]);
+    assert_eq!(fixture.grabber(), None);
+
+    // Getting the focus or losing it without a grab does nothing.
+    fixture
+        .app
+        .window_focus_changed(fixture.window, true)
+        .unwrap();
+    assert_eq!(fixture.lose_focus(), [""; 0]);
+}
+
+#[test]
+fn events_for_removed_grabber_are_dropped() {
+    let mut fixture = Fixture::new(Scene::default().consuming("c", "input"));
+    fixture.move_to(10, 60);
+    fixture.press();
+    let c = fixture.id(".0.c");
+    assert_eq!(fixture.grabber(), Some(c));
+
+    let (tree, system) = fixture.app.tree_and_system_mut();
+    let root = tree.root();
+    let scene = tree.widget_mut(root).unwrap();
+    scene.downcast_mut::<Scene>().unwrap().without_c = true;
+    tree.expand(system, root).unwrap();
+    fixture.app.process_events().unwrap();
+    assert!(!fixture.app.tree().contains(c));
+
+    assert_eq!(fixture.move_to(30, 15), [""; 0]);
+    assert_eq!(fixture.scroll(), [""; 0]);
+    assert_eq!(fixture.release(), [""; 0]);
+    // The grab still ends.
+    assert_eq!(fixture.grabber(), None);
+    assert_eq!(fixture.move_to(30, 16)[0], "b enter 10,6");
+}
+
+#[test]
+fn presses_of_same_button_are_counted() {
+    let mut fixture = Fixture::new(Scene::default());
+    fixture.move_to(10, 60);
+    assert_eq!(
+        fixture.press(),
+        ["c input Pressed Left 10,10 inside clicks=1"]
+    );
+    assert_eq!(
+        fixture.release(),
+        ["c input Released Left 10,10 inside clicks=1"]
+    );
+    assert_eq!(
+        fixture.press(),
+        ["c input Pressed Left 10,10 inside clicks=2"]
+    );
+    assert_eq!(
+        fixture.release(),
+        ["c input Released Left 10,10 inside clicks=2"]
+    );
+    assert_eq!(
+        fixture.input(ElementState::Pressed, MouseButton::Right),
+        ["c input Pressed Right 10,10 inside clicks=1"]
+    );
+    fixture.input(ElementState::Released, MouseButton::Right);
+
+    std::thread::sleep(DOUBLE_CLICK_TIMEOUT);
+    assert_eq!(
+        fixture.input(ElementState::Pressed, MouseButton::Right),
+        ["c input Pressed Right 10,10 inside clicks=1"]
+    );
+}
+
+#[test]
+fn widgets_that_received_events_are_rendered_again() {
+    let mut fixture = Fixture::new(Scene::default());
+    let (a, x, window) = (fixture.id(".0.a"), fixture.id(".0.a.x"), fixture.window);
+    let renders = log_renders(fixture.app.tree_mut());
+    fixture.move_to(5, 5);
+    // Then the scene handles the events of `a`, so it's rendered too.
+    let root = fixture.app.tree().root();
+    assert_eq!(renders.take()[..4], [window, a, x, root]);
+}
+
+#[test]
+fn mouse_events_require_window() {
+    let mut fixture = Fixture::new(Scene::default());
+    let a = fixture.id(".0.a");
+    let app = &mut fixture.app;
+    let pos = Point::default();
+    let (pressed, left) = (ElementState::Pressed, MouseButton::Left);
+    let delta = MouseScrollDelta::LineDelta(0.0, 1.0);
+    let errors = [
+        app.cursor_moved(a, device(), pos).unwrap_err(),
+        app.cursor_left(a).unwrap_err(),
+        app.mouse_input(a, device(), pressed, left).unwrap_err(),
+        app.mouse_wheel(a, device(), delta, TouchPhase::Moved)
+            .unwrap_err(),
+        app.window_focus_changed(a, false).unwrap_err(),
+    ];
+    for error in errors {
+        assert_eq!(error.to_string(), format!("widget {a} is not a Window"));
+    }
+}
+
+#[test]
+fn state_of_removed_window_is_forgotten() {
+    let mut fixture = Fixture::new(Scene::default().consuming("c", "input"));
+    fixture.move_to(10, 60);
+    fixture.press();
+    let window = fixture.window;
+    assert!(fixture.app.tree().mouse.contains_key(&window));
+    let (tree, system) = fixture.app.tree_and_system_mut();
+    tree.remove_subtree(system, window).unwrap();
+    assert!(tree.mouse.is_empty());
+    assert_eq!(tree.mouse_grabber(window), None);
+}

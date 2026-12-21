@@ -3,15 +3,16 @@ use {
     crate::declarative::{
         draw::Painter,
         event::{Event, event_queue},
-        input::{Action, MouseButton, MouseInput, WidgetWithMouseEvents},
+        input::{MouseInputEvent, WidgetWithMouseEvents},
         render_context::RenderContext,
         style::InheritedStyle,
         system::System,
-        test_widgets::{rendered_children, test_pixmap},
+        test_widgets::{mouse_input_event, rendered_children, test_pixmap},
         tree::WidgetId,
         widget::{TypeMismatch, UpdateFlags},
         widgets::Text,
     },
+    winit::event::ElementState,
 };
 
 #[test]
@@ -53,7 +54,7 @@ fn clone_box() {
 fn mouse_events_are_registered_and_replaced_by_update() {
     let (sender, queue) = event_queue(10);
     let ctx = RenderContext::new(WidgetId::for_tests(1), &sender);
-    let handler = |_: &mut Image, _: Event<'_, MouseInput>| Ok(());
+    let handler = |_: &mut Image, _: Event<'_, MouseInputEvent>| Ok(());
     let pixmap = test_pixmap();
     assert_eq!(
         Image::new(pixmap.clone())
@@ -81,7 +82,7 @@ fn mouse_events_are_registered_and_replaced_by_update() {
     // Emitting schedules a call of the handler on the widget of the context.
     events
         .mouse_input
-        .emit(MouseInput::new(MouseButton::Left, Action::Down));
+        .emit(mouse_input_event(ElementState::Pressed));
     assert_eq!(queue.pop().unwrap().target(), WidgetId::for_tests(1));
 
     // Replacing or removing handlers does not modify the widget.

@@ -3,12 +3,15 @@ use {
     crate::declarative::{
         app::App,
         event::event_queue,
-        input::{MouseButton, MouseInput},
         key::{Key, KeyPath},
-        test_widgets::{log_events, log_renders, render_standalone, rendered_children, test_app},
+        test_widgets::{
+            emit_mouse_input, log_events, log_renders, mouse_input_event, render_standalone,
+            rendered_children, test_app,
+        },
         tree::WidgetId,
         widget::{TypeMismatch, UpdateFlags, WidgetBox, WidgetCommon, update_field},
     },
+    winit::event::ElementState,
 };
 
 /// Renders a text input and records the values reported by `value_edited`.
@@ -309,8 +312,8 @@ fn input_that_does_not_change_value_emits_nothing() {
 fn mouse_input_is_ignored() {
     let mut app = test_app(Host::default()).unwrap();
     let events = log_events(app.tree_mut());
-    let click = MouseInput::new(MouseButton::Left, Action::Down);
-    app.mouse_input(&path(".0.0"), click).unwrap();
+    let click = mouse_input_event(ElementState::Pressed);
+    emit_mouse_input(&mut app, &path(".0.0"), click).unwrap();
     assert_eq!(events.take(), []);
 }
 

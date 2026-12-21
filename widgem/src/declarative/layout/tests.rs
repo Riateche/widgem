@@ -67,7 +67,7 @@ fn hints(app: &mut App, path: &str) -> ((i32, i32), (i32, i32)) {
 fn resize(app: &mut App, width: i32, height: i32) {
     let root = app.tree().root();
     let size = Size::new(width.ppx(), height.ppx());
-    app.set_window_size(root, Some(size)).unwrap();
+    app.resized(root, Some(size)).unwrap();
 }
 
 #[test]

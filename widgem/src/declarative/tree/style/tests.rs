@@ -3,7 +3,7 @@ use {
     crate::declarative::{
         app::App,
         event::Event,
-        input::{Action, KeyCode, KeyboardInput, MouseButton, MouseInput, WidgetWithMouseEvents},
+        input::{Action, KeyCode, KeyboardInput, MouseInputEvent, WidgetWithMouseEvents},
         my_app::MyApp,
         render_context::RenderContext,
         render_output::RenderOutput,
@@ -14,8 +14,8 @@ use {
             values::{Background, BorderStyle, EmSuffix},
         },
         test_widgets::{
-            Group, IdLog, LifecycleLog, Proxy, StyleTracked, log_styles, new_tree, test_app,
-            test_app_builder, test_pixmap,
+            Group, IdLog, LifecycleLog, Proxy, StyleTracked, emit_mouse_input, log_styles,
+            mouse_input_event, new_tree, test_app, test_app_builder, test_pixmap,
         },
         widget::{Render, TypeMismatch, UpdateFlags, Widget, WidgetArc, WidgetBox, WidgetCommon},
         widgets::{Button, Image, Layout, Text, Window},
@@ -24,6 +24,7 @@ use {
     std::ptr,
     tiny_skia::Color,
     tracing_test::traced_test,
+    winit::event::ElementState,
 };
 
 const WINDOW: &str = ".0";
@@ -122,9 +123,17 @@ fn is_enabled(app: &App, at: &str) -> bool {
     app.tree().is_enabled(id(app, at)).unwrap()
 }
 
-fn mouse(app: &mut App, at: &str, action: Action) {
-    app.mouse_input(&path(at), MouseInput::new(MouseButton::Left, action))
+/// Presses or releases the Space key in the widget at the path. A button is `:active`
+/// while the key is held down. The mouse is not used for this: without a theme
+/// and fonts, the buttons have no area.
+fn space_key(app: &mut App, at: &str, action: Action) {
+    app.keyboard_input(&path(at), KeyboardInput::new(KeyCode::Space, action))
         .unwrap();
+}
+
+/// Emits the `mouse_input` event of the widget at the path.
+fn emit_mouse(app: &mut App, at: &str, state: ElementState) {
+    emit_mouse_input(app, &path(at), mouse_input_event(state)).unwrap();
 }
 
 /// Returns the paths of all widgets.
@@ -553,7 +562,7 @@ fn active_button() {
     assert_eq!(width(&app, SUBMIT_LAYOUT), Some(1));
     assert_eq!(container_style(&app, SUBMIT_LAYOUT).background, None);
 
-    mouse(&mut app, SUBMIT_LAYOUT, Action::Down);
+    space_key(&mut app, SUBMIT_LAYOUT, Action::Down);
     assert_eq!(width(&app, SUBMIT_LAYOUT), Some(2));
     assert_eq!(
         container_style(&app, SUBMIT_LAYOUT).background,
@@ -564,7 +573,7 @@ fn active_button() {
     assert_eq!(color(&app, STATUS), Color::BLACK);
     assert_eq!(width(&app, NAME_LAYOUT), None);
 
-    mouse(&mut app, SUBMIT_LAYOUT, Action::Up);
+    space_key(&mut app, SUBMIT_LAYOUT, Action::Up);
     assert_eq!(width(&app, SUBMIT_LAYOUT), Some(1));
     assert_eq!(container_style(&app, SUBMIT_LAYOUT).background, None);
     assert_eq!(color(&app, SUBMIT_TEXT), Color::BLACK);
@@ -1135,19 +1144,19 @@ fn pseudoclass_change_without_dependent_rules_restyles_one_widget() {
         "Button { width: 1px } \
         Text:active { width: 2px }",
     );
-    mouse(&mut app, SUBMIT_LAYOUT, Action::Down);
+    space_key(&mut app, SUBMIT_LAYOUT, Action::Down);
     let log = log_styles(app.tree_mut());
-    mouse(&mut app, SUBMIT_LAYOUT, Action::Up);
+    space_key(&mut app, SUBMIT_LAYOUT, Action::Up);
     assert_eq!(restyled(&app, &log), [SUBMIT]);
 }
 
 #[test]
 fn pseudoclass_used_for_ancestors_restyles_descendants() {
     let mut app = my_app("Button:active > Layout { width: 2px }");
-    mouse(&mut app, SUBMIT_LAYOUT, Action::Down);
+    space_key(&mut app, SUBMIT_LAYOUT, Action::Down);
     assert_eq!(width(&app, SUBMIT_LAYOUT), Some(2));
     let log = log_styles(app.tree_mut());
-    mouse(&mut app, SUBMIT_LAYOUT, Action::Up);
+    space_key(&mut app, SUBMIT_LAYOUT, Action::Up);
     assert_eq!(restyled(&app, &log), [SUBMIT, SUBMIT_LAYOUT, SUBMIT_TEXT]);
     assert_eq!(width(&app, SUBMIT_LAYOUT), None);
 }
@@ -1155,10 +1164,10 @@ fn pseudoclass_used_for_ancestors_restyles_descendants() {
 #[test]
 fn pseudoclass_changing_inherited_style_restyles_descendants() {
     let mut app = my_app("Button:active { color: #ff0000 }");
-    mouse(&mut app, SUBMIT_LAYOUT, Action::Down);
+    space_key(&mut app, SUBMIT_LAYOUT, Action::Down);
     assert_eq!(color(&app, SUBMIT_TEXT), red());
     let log = log_styles(app.tree_mut());
-    mouse(&mut app, SUBMIT_LAYOUT, Action::Up);
+    space_key(&mut app, SUBMIT_LAYOUT, Action::Up);
     assert_eq!(restyled(&app, &log), [SUBMIT, SUBMIT_LAYOUT, SUBMIT_TEXT]);
     assert_eq!(color(&app, SUBMIT_TEXT), Color::BLACK);
 }
@@ -1271,8 +1280,8 @@ struct Themer {
 }
 
 impl Themer {
-    fn mouse_input(&mut self, mut event: Event<'_, MouseInput>) -> anyhow::Result<()> {
-        if event.data().action != Action::Down {
+    fn mouse_input(&mut self, mut event: Event<'_, MouseInputEvent>) -> anyhow::Result<()> {
+        if event.data().state() != ElementState::Pressed {
             return Ok(());
         }
         if event.system().add_css(self.css).is_err() {
@@ -1304,7 +1313,7 @@ fn themer_failures(app: &App) -> u32 {
 fn handler_adds_css_to_the_system_of_the_tree() {
     let mut app = app(Themer::new("Text { color: #ff0000 }"), "");
     assert!(app.system().style_sheets().rules().is_empty());
-    mouse(&mut app, ".0.0", Action::Down);
+    emit_mouse(&mut app, ".0.0", ElementState::Pressed);
     assert_eq!(app.system().style_sheets().rules().len(), 1);
     assert_eq!(themer_failures(&app), 0);
 }
@@ -1315,11 +1324,11 @@ fn css_added_by_handler_applies_after_events_are_processed() {
     let log = log_styles(app.tree_mut());
     assert_ne!(color(&app, ".0.0.text"), red());
 
-    mouse(&mut app, ".0.0", Action::Up);
+    emit_mouse(&mut app, ".0.0", ElementState::Released);
     assert_eq!(restyled(&app, &log), NO_PATHS);
 
     // A new stylesheet restyles everything.
-    mouse(&mut app, ".0.0", Action::Down);
+    emit_mouse(&mut app, ".0.0", ElementState::Pressed);
     assert_eq!(color(&app, ".0.0.text"), red());
     assert_eq!(restyled(&app, &log), paths_sorted(&app));
 }
@@ -1331,7 +1340,7 @@ fn css_added_by_handler_takes_priority_over_older_sheets() {
         "Text { color: #0000ff }",
     );
     assert_eq!(color(&app, ".0.0.text"), blue());
-    mouse(&mut app, ".0.0", Action::Down);
+    emit_mouse(&mut app, ".0.0", ElementState::Pressed);
     assert_eq!(color(&app, ".0.0.text"), red());
 }
 
@@ -1342,7 +1351,7 @@ fn invalid_css_error_is_returned_to_the_handler() {
         "Text { color: #0000ff }",
     );
     let log = log_styles(app.tree_mut());
-    mouse(&mut app, ".0.0", Action::Down);
+    emit_mouse(&mut app, ".0.0", ElementState::Pressed);
     assert_eq!(themer_failures(&app), 1);
     assert_eq!(app.system().style_sheets().rules().len(), 1);
     assert_eq!(color(&app, ".0.0.text"), blue());

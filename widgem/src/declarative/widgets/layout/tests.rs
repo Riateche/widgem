@@ -2,16 +2,17 @@ use {
     super::*,
     crate::declarative::{
         event::{Event, event_queue},
-        input::{Action, KeyCode, KeyboardInput, MouseButton, MouseInput},
+        input::{Action, KeyCode, KeyboardInput, MouseInputEvent},
         render_context::RenderContext,
         style::{
             declaration::{Property, Value},
             values::GridAutoFlow,
         },
-        test_widgets::{rendered_children, test_pixmap},
+        test_widgets::{mouse_input_event, rendered_children, test_pixmap},
         tree::WidgetId,
         widgets::{Image, Text},
     },
+    winit::event::ElementState,
 };
 
 fn keys(children: &Children) -> Vec<&str> {
@@ -125,7 +126,7 @@ fn with_child_rejects_duplicate_key() {
 fn mouse_events_are_registered_and_replaced_by_update() {
     let (sender, queue) = event_queue(10);
     let ctx = RenderContext::new(WidgetId::for_tests(1), &sender);
-    let handler = |_: &mut Layout, _: Event<'_, MouseInput>| Ok(());
+    let handler = |_: &mut Layout, _: Event<'_, MouseInputEvent>| Ok(());
     assert_eq!(
         Layout::new()
             .as_widget_with_mouse_events()
@@ -152,7 +153,7 @@ fn mouse_events_are_registered_and_replaced_by_update() {
     // Emitting schedules a call of the handler on the widget of the context.
     events
         .mouse_input
-        .emit(MouseInput::new(MouseButton::Left, Action::Down));
+        .emit(mouse_input_event(ElementState::Pressed));
     assert_eq!(queue.pop().unwrap().target(), WidgetId::for_tests(1));
 
     // Replacing or removing handlers does not modify the widget.

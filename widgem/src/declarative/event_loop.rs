@@ -1,11 +1,14 @@
 //! The winit event loop of an application.
 
 use {
-    crate::declarative::{
-        app::{App, AppBuilder},
-        event::{EventQueueSender, QueuedCall},
-        surface::WindowSurface,
-        tree::WidgetId,
+    crate::{
+        declarative::{
+            app::{App, AppBuilder},
+            event::{EventQueueSender, QueuedCall},
+            surface::WindowSurface,
+            tree::WidgetId,
+        },
+        types::{PhysicalPixels, Point},
     },
     scoped_tls::scoped_thread_local,
     std::collections::{HashMap, hash_map},
@@ -172,10 +175,35 @@ impl ApplicationHandler<UserEvent> for Handler {
                 WindowEvent::CloseRequested => app.close_requested(window),
                 // The widgets are arranged in the new size, and the update
                 // that follows requests the window to be drawn again.
-                WindowEvent::Resized(size) => app.set_window_size(window, Some(size.into())),
+                WindowEvent::Resized(size) => app.resized(window, Some(size.into())),
                 WindowEvent::ScaleFactorChanged { scale_factor, .. } => {
-                    app.set_window_scale(window, scale_factor as f32)
+                    app.scale_factor_changed(window, scale_factor as f32)
                 }
+                WindowEvent::CursorMoved {
+                    device_id,
+                    position,
+                    ..
+                } => {
+                    // At least on macOS, the position has to be rounded down to match
+                    // the way the mouse pointer is displayed.
+                    let pos = Point::new(
+                        PhysicalPixels::from_i32(position.x.floor() as i32),
+                        PhysicalPixels::from_i32(position.y.floor() as i32),
+                    );
+                    app.cursor_moved(window, device_id, pos)
+                }
+                WindowEvent::CursorLeft { .. } => app.cursor_left(window),
+                WindowEvent::MouseInput {
+                    device_id,
+                    state,
+                    button,
+                } => app.mouse_input(window, device_id, state, button),
+                WindowEvent::MouseWheel {
+                    device_id,
+                    delta,
+                    phase,
+                } => app.mouse_wheel(window, device_id, delta, phase),
+                WindowEvent::Focused(is_focused) => app.window_focus_changed(window, is_focused),
                 _ => return,
             };
             if let Err(error) = result {

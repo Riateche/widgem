@@ -2,13 +2,14 @@ use {
     super::*,
     crate::declarative::{
         event::{Event, event_queue},
-        input::{Action, KeyCode, MouseButton},
+        input::{Action, KeyCode, MouseInputEvent},
         render_context::RenderContext,
         render_output::RenderOutput,
         style::{ImageStyle, InheritedStyle, ResourceOrigin},
         test_widgets::{
-            Broken, Clicker, IdLog, Label, LifecycleLog, Panel, Proxy, Tracked, log_events,
-            log_renders, test_app, test_app_builder, test_font_path, test_pixmap,
+            Broken, Clicker, IdLog, Label, LifecycleLog, Panel, Proxy, Tracked, emit_mouse_input,
+            log_events, log_renders, mouse_input_event, test_app, test_app_builder, test_font_path,
+            test_pixmap,
         },
         tree::WidgetId,
         widget::{Render, TypeMismatch, UpdateFlags, WidgetCommon},
@@ -70,12 +71,12 @@ fn text<'a>(app: &'a App, at: &str) -> &'a str {
     app.tree().widget_at::<Text>(&path(at)).unwrap().text()
 }
 
-fn mouse_down() -> MouseInput {
-    MouseInput::new(MouseButton::Left, Action::Down)
+fn mouse_down() -> MouseInputEvent {
+    mouse_input_event(ElementState::Pressed)
 }
 
 fn click(app: &mut App, at: &str) {
-    app.mouse_input(&path(at), mouse_down()).unwrap();
+    emit_mouse_input(app, &path(at), mouse_down()).unwrap();
 }
 
 fn press(app: &mut App, at: &str, key: KeyCode) {
@@ -125,8 +126,8 @@ fn mouse_input_calls_handler_and_rerenders() {
     assert_eq!(text(&app, ".0.text"), r#"clicks=2 typed="""#);
 
     // The handler ignores button releases.
-    let release = MouseInput::new(MouseButton::Left, Action::Up);
-    app.mouse_input(&path(".0"), release).unwrap();
+    let release = mouse_input_event(ElementState::Released);
+    emit_mouse_input(&mut app, &path(".0"), release).unwrap();
     assert_eq!(text(&app, ".0.text"), r#"clicks=2 typed="""#);
 }
 
@@ -314,9 +315,7 @@ fn failed_handler_is_logged_and_widget_is_rerendered() {
 #[test]
 fn input_at_unknown_path_is_an_error() {
     let mut app = test_app(Clicker::new(10)).unwrap();
-    let error = app
-        .mouse_input(&path(".0.missing"), mouse_down())
-        .unwrap_err();
+    let error = emit_mouse_input(&mut app, &path(".0.missing"), mouse_down()).unwrap_err();
     assert_eq!(error.to_string(), "no widget at .0.missing");
     let input = KeyboardInput::new(KeyCode::Space, Action::Down);
     let error = app.keyboard_input(&path(".0.0"), input).unwrap_err();
@@ -330,7 +329,7 @@ fn input_on_widget_without_events_is_an_error() {
     let key = KeyboardInput::new(KeyCode::Space, Action::Down);
 
     // Root widget has no events.
-    let error = app.mouse_input(&path("root"), mouse_down()).unwrap_err();
+    let error = emit_mouse_input(&mut app, &path("root"), mouse_down()).unwrap_err();
     assert_eq!(
         error.to_string(),
         "widget at root does not have mouse events"
@@ -342,7 +341,7 @@ fn input_on_widget_without_events_is_an_error() {
     );
 
     // A `Text` has only mouse events.
-    app.mouse_input(&path(".0.a"), mouse_down()).unwrap();
+    emit_mouse_input(&mut app, &path(".0.a"), mouse_down()).unwrap();
     let error = app.keyboard_input(&path(".0.a"), key).unwrap_err();
     assert_eq!(
         error.to_string(),
