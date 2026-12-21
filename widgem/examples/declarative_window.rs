@@ -1,6 +1,6 @@
-//! Shows a window using the declarative widgets: a text, an image and a button
-//! in a window with a background and a border. The application quits
-//! when the window is closed.
+//! Shows a window using the declarative widgets: a text, an image, a text input,
+//! a text area and a button in a window with a background and a border.
+//! The application quits when the window is closed.
 
 use {
     std::{process, sync::LazyLock},
@@ -14,7 +14,7 @@ use {
             render_output::RenderOutput,
             style::WidgetWithStyle,
             widget::{Render, Widget, WidgetCommon},
-            widgets::{Button, Image, Layout, Text, Window},
+            widgets::{Button, Image, Layout, Text, TextArea, TextInput, Window},
         },
     },
 };
@@ -57,12 +57,26 @@ struct Root {
     closed: bool,
     #[hidden]
     triggers: usize,
+    #[hidden]
+    name: String,
+    #[hidden]
+    notes: String,
     common: WidgetCommon,
 }
 
 impl Root {
     fn close_requested(&mut self, _event: Event<'_, ()>) -> anyhow::Result<()> {
         self.closed = true;
+        Ok(())
+    }
+
+    fn name_edited(&mut self, event: Event<'_, String>) -> anyhow::Result<()> {
+        self.name = event.into_data();
+        Ok(())
+    }
+
+    fn notes_edited(&mut self, event: Event<'_, String>) -> anyhow::Result<()> {
+        self.notes = event.into_data();
         Ok(())
     }
 }
@@ -78,8 +92,41 @@ impl Render for Root {
             let window = Window::new("Declarative window")
                 .on_close_requested(ctx, Self::close_requested)
                 .with_child("1 frame", frame.arc())?
+                .with_child("2 name label", Text::new("Name:").arc())?
                 .with_child(
-                    "2 button",
+                    "3 name",
+                    TextInput::new()
+                        .with_value(&self.name)
+                        .on_value_edited(ctx, Self::name_edited)
+                        .arc(),
+                )?
+                .with_child(
+                    "4 notes label",
+                    Text::new(format!(
+                        "Notes ({} lines, {} characters):",
+                        self.notes.lines().count(),
+                        self.notes.chars().count()
+                    ))
+                    .arc(),
+                )?
+                .with_child(
+                    "5 notes",
+                    TextArea::new()
+                        .with_value(&self.notes)
+                        .on_value_edited(ctx, Self::notes_edited)
+                        .arc(),
+                )?
+                .with_child(
+                    "6 greeting",
+                    Text::new(if self.name.is_empty() {
+                        "Type a name, press Tab to move between the fields".into()
+                    } else {
+                        format!("Hello, {}!", self.name)
+                    })
+                    .arc(),
+                )?
+                .with_child(
+                    "7 button",
                     Button::new(if self.triggers > 0 {
                         format!("Button clicked {} times!", self.triggers)
                     } else {

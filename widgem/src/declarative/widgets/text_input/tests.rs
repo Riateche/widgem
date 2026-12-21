@@ -3,15 +3,18 @@ use {
     crate::declarative::{
         app::App,
         event::event_queue,
+        input::{Action, KeyCode, KeyboardInput},
         key::{Key, KeyPath},
         test_widgets::{
-            emit_mouse_input, log_events, log_renders, mouse_input_event, render_standalone,
-            rendered_children, test_app,
+            click_at, emit_mouse_input, log_events, log_renders, mouse_input_event,
+            rendered_children, shortcut_press, test_app_with_font,
         },
         tree::WidgetId,
         widget::{TypeMismatch, UpdateFlags, WidgetBox, WidgetCommon, update_field},
+        widgets::Window,
     },
-    winit::event::ElementState,
+    crate::shortcut::standard_shortcuts,
+    winit::{event::ElementState, keyboard::NamedKey},
 };
 
 /// Renders a text input and records the values reported by `value_edited`.
@@ -113,7 +116,7 @@ fn value(app: &App) -> &str {
 /// Text displayed by the text input.
 fn displayed(app: &App) -> &str {
     app.tree()
-        .widget_at::<Text>(&path(".0.0.text"))
+        .widget_at::<Text>(&path(".0.text"))
         .unwrap()
         .text()
 }
@@ -225,39 +228,32 @@ fn clone_box() {
 // Rendered widgets.
 
 #[test]
-fn renders_layout_with_text() {
-    let rendered = render_standalone(&TextInput::new().with_value("abc")).unwrap();
-    let layout = rendered.downcast_ref::<Layout>().unwrap();
-    let children = rendered_children(layout);
+fn renders_editable_single_line_text() {
+    let input = TextInput::new().with_value("abc");
+    let children = rendered_children(&input);
     assert_eq!(children.keys().collect::<Vec<_>>(), [&Key::from("text")]);
     let text = children.get(&Key::from("text")).unwrap();
-    assert_eq!(text.downcast_ref::<Text>().unwrap().text(), "abc");
-    // The keys are handled by the input itself.
-    assert!(layout.as_widget_with_key_events().is_none());
-    assert_eq!(
-        layout
-            .as_widget_with_mouse_events()
-            .unwrap()
-            .mouse_events()
-            .mouse_input
-            .receiver_count(),
-        0
-    );
+    let text = text.downcast_ref::<Text>().unwrap();
+    assert_eq!(text.text(), "abc");
+    assert!(text.is_editable());
+    assert!(!text.is_multiline());
+    // The input receives the focus, and the text handles the keys.
+    assert!(!text.is_focusable());
+    assert!(input.is_focusable());
+    assert_eq!(input.key_event_delegate(), Some(path(".text")));
+    assert!(input.as_widget_with_mouse_events().is_none());
 }
 
 #[test]
 fn tree_shape() {
-    let app = test_app(Host::controlled("abc")).unwrap();
+    let app = test_app_with_font(Host::controlled("abc"));
     let paths: Vec<_> = app
         .tree()
         .dump()
         .lines()
         .map(|line| line.split(" {").next().unwrap().to_owned())
         .collect();
-    assert_eq!(
-        paths,
-        ["root Host", ".0 TextInput", ".0.0 Layout", ".0.0.text Text",]
-    );
+    assert_eq!(paths, ["root Host", ".0 TextInput", ".0.text Text"]);
     assert_eq!(displayed(&app), "abc");
 }
 
@@ -265,7 +261,7 @@ fn tree_shape() {
 
 #[test]
 fn typing_updates_unspecified_value() {
-    let mut app = test_app(Host::default()).unwrap();
+    let mut app = test_app_with_font(Host::default());
     type_text(&mut app, "ab");
     press(&mut app, KeyCode::Space);
     type_text(&mut app, "c");
@@ -276,7 +272,7 @@ fn typing_updates_unspecified_value() {
 
 #[test]
 fn backspace_removes_last_character() {
-    let mut app = test_app(Host::default()).unwrap();
+    let mut app = test_app_with_font(Host::default());
     type_text(&mut app, "aé");
     press(&mut app, KeyCode::Backspace);
     assert_eq!(value(&app), "a");
@@ -288,7 +284,7 @@ fn backspace_removes_last_character() {
 
 #[test]
 fn input_that_does_not_change_value_emits_nothing() {
-    let mut app = test_app(Host::default()).unwrap();
+    let mut app = test_app_with_font(Host::default());
     let events = log_events(app.tree_mut());
     press(&mut app, KeyCode::Backspace);
     press(&mut app, KeyCode::Enter);
@@ -302,16 +298,16 @@ fn input_that_does_not_change_value_emits_nothing() {
 
 #[test]
 fn mouse_input_is_ignored() {
-    let mut app = test_app(Host::default()).unwrap();
+    let mut app = test_app_with_font(Host::default());
     let events = log_events(app.tree_mut());
     let click = mouse_input_event(ElementState::Pressed);
-    emit_mouse_input(&mut app, &path(".0.0"), click).unwrap();
+    emit_mouse_input(&mut app, &path(".0.text"), click).unwrap();
     assert_eq!(events.take(), []);
 }
 
 #[test]
 fn unspecified_value_survives_render_of_parent() {
-    let mut app = test_app(Host::default()).unwrap();
+    let mut app = test_app_with_font(Host::default());
     type_text(&mut app, "ab");
     let root = app.tree().root();
     let (tree, system) = app.tree_and_system_mut();
@@ -322,12 +318,12 @@ fn unspecified_value_survives_render_of_parent() {
 
 #[test]
 fn typing_without_handler_updates_unspecified_value() {
-    let mut app = test_app(TextInput::new()).unwrap();
+    let mut app = test_app_with_font(TextInput::new());
     let key = KeyboardInput::new(KeyCode::Char('a'), Action::Down);
     app.keyboard_input(&path("root"), key).unwrap();
     let input = app.tree().widget_at::<TextInput>(&path("root")).unwrap();
     assert_eq!(input.value(), "a");
-    let text = app.tree().widget_at::<Text>(&path(".0.text")).unwrap();
+    let text = app.tree().widget_at::<Text>(&path(".text")).unwrap();
     assert_eq!(text.text(), "a");
 }
 
@@ -335,20 +331,18 @@ fn typing_without_handler_updates_unspecified_value() {
 
 #[test]
 fn specified_value_follows_handler() {
-    let mut app = test_app(Host::controlled("ab")).unwrap();
+    let mut app = test_app_with_font(Host::controlled("ab"));
     let (host_id, input) = (id(&app, "root"), id(&app, ".0"));
     let events = log_events(app.tree_mut());
     let renders = log_renders(app.tree_mut());
 
     type_text(&mut app, "c");
-    // The input handles the key itself; only the handler of its event is called.
-    assert_eq!(events.take(), [host_id]);
+    // The text handles the key itself; the input handles the event of the text,
+    // then the host handles the event of the input.
+    assert_eq!(events.take(), [input, host_id]);
     // The handler runs before anything is rendered, so each widget is rendered once,
     // with the new value.
-    assert_eq!(
-        renders.take(),
-        [host_id, input, id(&app, ".0.0"), id(&app, ".0.0.text")]
-    );
+    assert_eq!(renders.take(), [host_id, input, id(&app, ".0.text")]);
     assert_eq!(host(&app).name, "abc");
     assert_eq!(value(&app), "abc");
     assert_eq!(displayed(&app), "abc");
@@ -361,7 +355,7 @@ fn specified_value_follows_handler() {
 
 #[test]
 fn specified_value_stays_if_handler_does_not_change_it() {
-    let mut app = test_app(Host::controlled("ab")).unwrap();
+    let mut app = test_app_with_font(Host::controlled("ab"));
     host_mut(&mut app).read_only = true;
     type_text(&mut app, "cd");
     press(&mut app, KeyCode::Backspace);
@@ -373,7 +367,7 @@ fn specified_value_stays_if_handler_does_not_change_it() {
 
 #[test]
 fn value_specified_by_parent_replaces_typed_value() {
-    let mut app = test_app(Host::default()).unwrap();
+    let mut app = test_app_with_font(Host::default());
     type_text(&mut app, "typed");
     let root = app.tree().root();
     let host = host_mut(&mut app);
@@ -390,4 +384,99 @@ fn value_specified_by_parent_replaces_typed_value() {
     tree.expand(system, root).unwrap();
     assert_eq!(value(&app), "");
     assert_eq!(displayed(&app), "");
+}
+
+#[test]
+fn cursor_stays_in_place_when_host_accepts_edit() {
+    let mut app = test_app_with_font(Host::controlled("ad"));
+    let left = shortcut_press(&standard_shortcuts().move_to_previous_char);
+    assert!(app.keyboard_input(&path(".0"), left).unwrap());
+    // Each key is inserted after the previous one, not at the end
+    // of the new value.
+    type_text(&mut app, "bc");
+    assert_eq!(host(&app).name, "abcd");
+    assert_eq!(displayed(&app), "abcd");
+}
+
+#[test]
+fn enter_and_tab_are_not_consumed() {
+    let mut app = test_app_with_font(Host::default());
+    type_text(&mut app, "a");
+    let enter = KeyboardInput::new(KeyCode::Enter, Action::Down);
+    assert!(!app.keyboard_input(&path(".0"), enter).unwrap());
+    let tab = KeyboardInput::named(NamedKey::Tab, ElementState::Pressed);
+    assert!(!app.keyboard_input(&path(".0"), tab).unwrap());
+    assert_eq!(value(&app), "a");
+    assert_eq!(host(&app).edits, ["a"]);
+}
+
+// Focus.
+
+/// Renders a window with the text inputs `a` and `b`.
+#[derive(Debug, Clone, Default, Widget)]
+struct TwoInputs {
+    common: WidgetCommon,
+}
+
+impl Render for TwoInputs {
+    fn render(&self, _ctx: &mut RenderContext<'_>) -> anyhow::Result<RenderOutput> {
+        Ok(Window::new("window")
+            .with_child("a", TextInput::new().arc())?
+            .with_child("b", TextInput::new().arc())?
+            .arc()
+            .into())
+    }
+}
+
+/// Paths of the widgets that have the `:focus` pseudo-class.
+fn with_focus(app: &App) -> Vec<&'static str> {
+    let paths = [".0", ".0.a", ".0.a.text", ".0.b", ".0.b.text"];
+    let is_focused = |at: &&str| app.tree().is_focused(id(app, at)).unwrap();
+    paths.into_iter().filter(is_focused).collect()
+}
+
+fn input_value<'a>(app: &'a App, at: &str) -> &'a str {
+    app.tree()
+        .widget_at::<TextInput>(&path(at))
+        .unwrap()
+        .value()
+}
+
+#[test]
+fn input_is_focused_with_its_text_by_click_and_tab() {
+    let mut app = test_app_with_font(TwoInputs::new());
+    let window = id(&app, ".0");
+    // The first input is focused at start. The text is its delegate.
+    assert_eq!(app.tree().focusable_widgets(window).count(), 2);
+    assert_eq!(with_focus(&app), [".0.a", ".0.a.text"]);
+    assert!(app.tree().is_ime_allowed(window));
+
+    // A click on the text of an input focuses the input.
+    click_at(&mut app, &path(".0.b.text"));
+    assert_eq!(with_focus(&app), [".0.b", ".0.b.text"]);
+    let key = KeyboardInput::new(KeyCode::Char('x'), Action::Down);
+    app.window_keyboard_input(window, key).unwrap();
+    assert_eq!(input_value(&app, ".0.b"), "x");
+    assert_eq!(input_value(&app, ".0.a"), "");
+
+    // The input doesn't consume Tab.
+    let tab = KeyboardInput::named(NamedKey::Tab, ElementState::Pressed);
+    app.window_keyboard_input(window, tab).unwrap();
+    assert_eq!(with_focus(&app), [".0.a", ".0.a.text"]);
+    assert_eq!(input_value(&app, ".0.b"), "x");
+    click_at(&mut app, &path(".0.b"));
+    assert_eq!(with_focus(&app), [".0.b", ".0.b.text"]);
+}
+
+#[test]
+fn disabled_input_cannot_be_focused_or_edited_by_window_input() {
+    let input = TextInput::new().with_enabled(false);
+    let window = Window::new("window").with_child("a", input.arc()).unwrap();
+    let mut app = test_app_with_font(window);
+    let root = app.tree().root();
+    assert_eq!(app.tree().focused_widget(root), None);
+    let key = KeyboardInput::new(KeyCode::Char('x'), Action::Down);
+    app.window_keyboard_input(root, key).unwrap();
+    assert_eq!(input_value(&app, ".a"), "");
+    assert!(!app.tree().is_ime_allowed(root));
 }

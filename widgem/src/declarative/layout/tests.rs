@@ -188,15 +188,14 @@ fn button_shrinks_to_its_minimal_size() {
 fn text_input() {
     let mut app = app(window(vec![("i", TextInput::new().arc())]), "");
     // The width is 10em, and the font size is 13px. The text is surrounded
-    // by a padding of 3 and a border of 1.
+    // by a padding of 3 and a border of 1. An empty text has the width of the cursor.
     assert_eq!(
         app.tree().layout_dump(),
         format!(
             "\
             root 0,0 130x{height}\n\
             .i 0,0 130x{height}\n\
-            .i.0 0,0 130x{height}\n\
-            .i.0.text 4,4 0x{LINE} (not shown)\n",
+            .i.text 4,4 1x{LINE}\n",
             height = LINE + 8
         )
     );
@@ -211,7 +210,7 @@ fn text_input_with_long_value_keeps_its_width() {
         window(vec![("i", TextInput::new().with_value(value).arc())]),
         "",
     );
-    let text = width(&app, ".i.0.text");
+    let text = width(&app, ".i.text");
     assert!(text > 130, "{text}");
     // The text is not wrapped. It doesn't fit, so there is no space for the padding
     // and the border, and the part of the text outside the input is cut off.
@@ -221,8 +220,7 @@ fn text_input_with_long_value_keeps_its_width() {
             "\
             root 0,0 130x{height}\n\
             .i 0,0 130x{height}\n\
-            .i.0 0,0 130x{height}\n\
-            .i.0.text 0,4 {text}x{LINE} (shown: 0,4 130x{LINE})\n",
+            .i.text 0,4 {text}x{LINE} (shown: 0,4 130x{LINE})\n",
             height = LINE + 8
         )
     );
@@ -239,8 +237,7 @@ fn text_input_follows_font_size() {
         "\
         root 0,0 200x38\n\
         .i 0,0 200x38\n\
-        .i.0 0,0 200x38\n\
-        .i.0.text 4,4 0x30 (not shown)\n"
+        .i.text 4,4 1x30\n"
     );
 }
 
@@ -285,13 +282,11 @@ fn form() {
             .f 10,10 {form_size}\n\
             .f.\"1\" 0,0 {label}x{LINE}\n\
             .f.\"2\" {field_x},0 130x26\n\
-            .f.\"2\".0 0,0 130x26\n\
-            .f.\"2\".0.text 4,4 0x{LINE} (not shown)\n\
+            .f.\"2\".text 4,4 1x{LINE}\n\
             .f.\"3\" {field_x},33 {multiline}x36\n\
             .f.\"4\" 0,76 {short_label}x{LINE}\n\
             .f.\"5\" {field_x},76 130x26\n\
-            .f.\"5\".0 0,0 130x26\n\
-            .f.\"5\".0.text 4,4 0x{LINE} (not shown)\n\
+            .f.\"5\".text 4,4 1x{LINE}\n\
             .f.\"6\" {field_x},109 {button_width}x28\n\
             .f.\"6\".text 5,5 {button_text}x{LINE}\n",
             window_width = field_x + 150,
@@ -327,8 +322,7 @@ fn form_shrinks_gaps_and_inputs() {
             .f 0,0 {form_size}\n\
             .f.\"1\" 0,0 {label}x{LINE}\n\
             .f.\"2\" {field_x},0 26x{height}\n\
-            .f.\"2\".0 0,0 26x{height}\n\
-            .f.\"2\".0.text 4,1 0x{LINE} (not shown)\n",
+            .f.\"2\".text 4,1 1x{LINE}\n",
             form_size = format!("{}x{}", label + 27, LINE + 2),
             field_x = label + 1,
             height = LINE + 2,

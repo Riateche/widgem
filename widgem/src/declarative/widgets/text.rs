@@ -730,7 +730,8 @@ impl WidgetWithKeyEvents for Text {
     /// Tab, Escape without a selection to remove, and Enter in a text of a single line
     /// are not consumed. All releases are consumed.
     ///
-    /// Nothing is consumed if the text is not editable.
+    /// Nothing is consumed if the text is not editable. Returns an error
+    /// if the application has no fonts: a text cannot be edited without them.
     fn keyboard_input(&mut self, mut event: Event<'_, KeyboardInput>) -> anyhow::Result<bool> {
         if !self.is_editable {
             return Ok(false);
@@ -743,6 +744,9 @@ impl WidgetWithKeyEvents for Text {
         if !input.is_pressed() {
             return Ok(true);
         }
+        if event.system().font_system_mut().db().is_empty() {
+            bail!("no fonts are loaded");
+        }
         let old_text = editor.with_buffer(text_without_preedit);
         let system = event.system();
         match edit_command(&input, self.is_multiline) {
@@ -750,6 +754,10 @@ impl WidgetWithKeyEvents for Text {
                 if action == Action::ClearSelection && !editor.has_selection() {
                     return Ok(false);
                 }
+                // Measuring the text leaves its lines laid out for another width
+                // until the text is shaped again, and the keys that work
+                // with lines depend on it.
+                editor.shape_as_needed(system.font_system_mut(), false);
                 editor.action(system.font_system_mut(), action);
             }
             Some(EditCommand::Cut) => {
@@ -790,7 +798,8 @@ impl WidgetWithKeyEvents for Text {
     /// Shows the text that the input method is composing (the preedit) at the cursor
     /// and inserts the text that it commits. Consumes the event.
     ///
-    /// Nothing is done if the text is not editable.
+    /// Nothing is done if the text is not editable. Returns an error
+    /// if the application has no fonts.
     fn input_method_event(
         &mut self,
         mut event: Event<'_, InputMethodEvent>,
@@ -802,6 +811,9 @@ impl WidgetWithKeyEvents for Text {
             .editor
             .as_mut()
             .context("Text is not added to a tree")?;
+        if event.system().font_system_mut().db().is_empty() {
+            bail!("no fonts are loaded");
+        }
         let old_text = editor.with_buffer(text_without_preedit);
         match event.data().ime().clone() {
             Ime::Enabled | Ime::Disabled => {}

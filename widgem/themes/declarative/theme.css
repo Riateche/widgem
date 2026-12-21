@@ -51,20 +51,24 @@ Button:focus {
     border-color: var(--focus-border);
 }
 
-TextInput:disabled {
+TextInput:disabled,
+TextArea:disabled {
     color: var(--disabled-foreground);
 }
-TextInput > Layout {
+TextInput,
+TextArea {
     border: 1px solid #c8c8c8;
     border-radius: 2px;
     padding: 3px;
     gap: 0;
     width: 10em;
 }
-TextInput > Layout:min {
+TextInput:min,
+TextArea:min {
     padding: 0px 1px;
     width: 2em;
 }
-TextInput:focus > Layout {
+TextInput:focus,
+TextArea:focus {
     border-color: #6464ff;
 }

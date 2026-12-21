@@ -1,12 +1,13 @@
 use crate::declarative::{
     event::{Event, EventEmitter},
-    input::{Action, KeyCode, KeyEvents, KeyboardInput, WidgetWithKeyEvents},
+    input::{KeyEvents, WidgetWithKeyEvents},
+    key::KeyPath,
     property::Property,
     render_context::RenderContext,
     render_output::RenderOutput,
     style::{Style, WidgetWithBackground, WidgetWithItemStyle, WidgetWithLayoutStyle},
     widget::{Render, Widget, WidgetCommon},
-    widgets::{Layout, Text},
+    widgets::Text,
 };
 
 #[cfg(test)]
@@ -14,10 +15,13 @@ mod tests;
 
 /// A single-line text editor.
 ///
-/// Renders a `Layout` with the child `text` (a `Text` displaying the value).
+/// Renders the child `text`: an editable `Text` that shows the value.
+/// The widget receives the keyboard focus, and the `Text` is its key event delegate:
+/// it handles the keys and the events of the input method.
+/// Enter and Tab are not consumed, so Tab moves the focus to the next widget.
 ///
-/// When a key press received by the input changes the text, emits `value_edited` with the new value.
-/// If `value` is not specified, the input also keeps the new value itself.
+/// When the user changes the text, emits `value_edited` with the new value.
+/// If `value` is not specified, the widget also keeps the new value itself.
 /// If it is specified, the value changes only when a new value is specified,
 /// normally by the handler of `value_edited`.
 #[derive(Debug, Clone, Default, Widget)]
@@ -32,6 +36,16 @@ pub struct TextInput {
     common: WidgetCommon,
 }
 
+impl TextInput {
+    /// Handles the text changed by the user in the `Text`.
+    fn text_edited(&mut self, event: Event<'_, String>) -> anyhow::Result<()> {
+        let value = event.into_data();
+        self.value_edited.emit(value.clone());
+        self.value.set_if_unspecified(value);
+        Ok(())
+    }
+}
+
 impl WidgetWithKeyEvents for TextInput {
     fn key_events(&self) -> &KeyEvents {
         &self.key_events
@@ -41,34 +55,18 @@ impl WidgetWithKeyEvents for TextInput {
         &mut self.key_events
     }
 
-    fn keyboard_input(&mut self, event: Event<'_, KeyboardInput>) -> anyhow::Result<bool> {
-        let input = event.data();
-        if input.action() != Action::Down {
-            return Ok(false);
-        }
-        let mut value = self.value.get().clone();
-        match input.key() {
-            Some(KeyCode::Char(char)) => value.push(char),
-            Some(KeyCode::Space) => value.push(' '),
-            Some(KeyCode::Backspace) => {
-                if value.pop().is_none() {
-                    return Ok(true);
-                }
-            }
-            Some(KeyCode::Enter) | None => return Ok(false),
-        }
-        self.value_edited.emit(value.clone());
-        self.value.set_if_unspecified(value);
-        Ok(true)
+    fn key_event_delegate(&self) -> Option<KeyPath> {
+        Some(KeyPath::root().child("text"))
     }
 }
 
 impl Render for TextInput {
-    fn render(&self, _ctx: &mut RenderContext<'_>) -> anyhow::Result<RenderOutput> {
-        Ok(Layout::new()
-            .with_child("text", Text::new(self.value()).arc())?
-            .arc()
-            .into())
+    fn render(&self, ctx: &mut RenderContext<'_>) -> anyhow::Result<RenderOutput> {
+        let text = Text::new(self.value())
+            .with_editable(true)
+            .with_multiline(false)
+            .on_text_edited(ctx, Self::text_edited);
+        RenderOutput::new().with_child("text", text.arc())
     }
 }
 

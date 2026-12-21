@@ -6,8 +6,8 @@ use {
         key::KeyPath,
         style::{ContainerStyle, InheritedStyle, TextStyle, values::Background},
         test_widgets::{
-            click_at, log_events, log_renders, mouse_button, move_mouse_to, test_app,
-            test_app_builder,
+            click_at, log_events, log_renders, mouse_button, move_mouse_to, test_app_builder,
+            test_app_with_font,
         },
         tree::WidgetId,
     },
@@ -28,7 +28,7 @@ const GREETING: &str = ".0.form.0.greeting";
 const STATUS: &str = ".0.form.0.status";
 
 fn new_app() -> App {
-    test_app(MyApp::new()).unwrap()
+    test_app_with_font(MyApp::new())
 }
 
 fn path(path: &str) -> KeyPath {
@@ -70,7 +70,7 @@ fn text<'a>(app: &'a App, at: &str) -> &'a str {
 
 /// Text displayed by the text input at the path.
 fn input_text<'a>(app: &'a App, input: &str) -> &'a str {
-    text(app, &format!("{input}.0.text"))
+    text(app, &format!("{input}.text"))
 }
 
 /// Presses a key in the text input at the path.
@@ -107,11 +107,9 @@ fn initial_tree() {
             ".0.form MyForm",
             ".0.form.0 Layout",
             ".0.form.0.comment TextInput",
-            ".0.form.0.comment.0 Layout",
-            ".0.form.0.comment.0.text Text",
+            ".0.form.0.comment.text Text",
             ".0.form.0.name TextInput",
-            ".0.form.0.name.0 Layout",
-            ".0.form.0.name.0.text Text",
+            ".0.form.0.name.text Text",
             ".0.form.0.status Text",
             ".0.form.0.submit Button",
             ".0.form.0.submit.text Text",
@@ -135,8 +133,9 @@ fn typing_name_updates_form_and_displayed_text() {
     type_text(&mut app, NAME, "n");
     assert_eq!(form(&app).name(), "An");
     assert_eq!(input_text(&app, NAME), "An");
-    // The input reports the edit to the form, which gives the new value to the input.
-    assert_eq!(events.take(), [form_id]);
+    // The text reports the edit to the input, and the input reports it to the form,
+    // which gives the new value to the input.
+    assert_eq!(events.take(), [name, form_id]);
     // The handler runs first. Then only the widgets whose content is different
     // are rendered, once.
     let rendered = [
@@ -144,8 +143,7 @@ fn typing_name_updates_form_and_displayed_text() {
         format!("{FORM}.0"),
         format!("{FORM}.0.greeting"),
         NAME.to_string(),
-        format!("{NAME}.0"),
-        format!("{NAME}.0.text"),
+        format!("{NAME}.text"),
     ];
     assert_eq!(renders.take(), rendered.map(|at| id(&app, &at)));
     // The widgets are the same persistent widgets.
@@ -163,11 +161,11 @@ fn typing_name_updates_form_and_displayed_text() {
 fn greeting_is_displayed_while_name_is_not_empty() {
     let mut app = new_app();
     assert!(!exists(&app, GREETING));
-    assert_eq!(app.tree().len(), 13);
+    assert_eq!(app.tree().len(), 11);
 
     type_text(&mut app, NAME, "A");
     assert_eq!(text(&app, GREETING), "Hello, A!");
-    assert_eq!(app.tree().len(), 14);
+    assert_eq!(app.tree().len(), 12);
     let greeting = id(&app, GREETING);
 
     type_text(&mut app, NAME, "n");
@@ -178,7 +176,7 @@ fn greeting_is_displayed_while_name_is_not_empty() {
     press(&mut app, NAME, KeyCode::Backspace);
     assert!(!exists(&app, GREETING));
     assert!(!app.tree().contains(greeting));
-    assert_eq!(app.tree().len(), 13);
+    assert_eq!(app.tree().len(), 11);
 }
 
 #[test]
@@ -191,13 +189,10 @@ fn typing_comment_changes_only_the_input() {
     assert_eq!(input_text(&app, COMMENT), "hi");
     let input = app.tree().widget_at::<TextInput>(&path(COMMENT)).unwrap();
     assert_eq!(input.value(), "hi");
-    // No handler is called, and nobody else is rendered.
-    assert_eq!(events.take(), []);
-    let rendered = [
-        id(&app, COMMENT),
-        id(&app, &format!("{COMMENT}.0")),
-        id(&app, &format!("{COMMENT}.0.text")),
-    ];
+    // Only the handler of the input is called, and nobody else is rendered.
+    let comment = id(&app, COMMENT);
+    assert_eq!(events.take(), [comment, comment]);
+    let rendered = [comment, id(&app, &format!("{COMMENT}.text"))];
     assert_eq!(renders.take(), [rendered, rendered].concat());
     assert_eq!(form(&app).name(), "");
     assert_eq!(input_text(&app, NAME), "");
@@ -260,12 +255,12 @@ fn reset_button_appears_after_submit_and_disappears_after_reset() {
     let mut app = new_app();
     assert!(!exists(&app, RESET));
     type_text(&mut app, NAME, "Ann");
-    assert_eq!(app.tree().len(), 14);
+    assert_eq!(app.tree().len(), 12);
 
     click(&mut app, SUBMIT);
     assert_eq!(text(&app, ".0.form.0.reset.text"), "Reset");
     // The button and its text.
-    assert_eq!(app.tree().len(), 16);
+    assert_eq!(app.tree().len(), 14);
     let reset = id(&app, RESET);
     let reset_text = id(&app, ".0.form.0.reset.text");
     click(&mut app, SUBMIT);
@@ -280,7 +275,7 @@ fn reset_button_appears_after_submit_and_disappears_after_reset() {
     assert!(!exists(&app, GREETING));
     assert!(!app.tree().contains(reset));
     assert!(!app.tree().contains(reset_text));
-    assert_eq!(app.tree().len(), 13);
+    assert_eq!(app.tree().len(), 11);
     // The application was not told about the reset.
     assert_eq!(title(&app), "My app: Ann");
 }
@@ -370,7 +365,7 @@ fn styles_come_from_theme_added_css_and_handlers() {
         button.background,
         Some(Background::LinearGradient(_))
     ));
-    let input = app.tree().item_style(id(&app, ".0.form.0.name.0")).unwrap();
+    let input = app.tree().item_style(id(&app, NAME)).unwrap();
     assert_eq!(input.width, Some(130.ppx()));
     assert_eq!(input.min_width, Some(26.ppx()));
     let selection = app.tree().style_at::<TextStyle>(&path(STATUS)).unwrap();

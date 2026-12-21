@@ -11,14 +11,14 @@ use {
             style::Theme,
             system::System,
             test_widgets::{
-                Proxy, mouse_input_event, new_tree, rendered_children, test_app_builder,
-                test_font_path, test_pixmap,
+                Proxy, mouse_input_event, new_tree, rendered_children, shortcut_press,
+                test_app_builder, test_font_path, test_pixmap,
             },
             tree::WidgetId,
             widget::{TypeMismatch, UpdateFlags},
             widgets::{Image, Window},
         },
-        shortcut::{KeyCombinations, Modifiers, ShortcutKey},
+        shortcut::KeyCombinations,
         types::PpxSuffix,
     },
     std::{
@@ -699,34 +699,6 @@ fn key_path(path: &str) -> KeyPath {
     path.parse().unwrap()
 }
 
-/// Returns a press of the first key combination of a shortcut on this platform.
-fn shortcut(shortcut: &KeyCombinations) -> KeyboardInput {
-    let combination = &shortcut.0[0];
-    let input = match &combination.key {
-        ShortcutKey::Logical(key) => KeyboardInput::named(*key, ElementState::Pressed),
-        ShortcutKey::Physical(key) => {
-            KeyboardInput::new(KeyCode::Char('?'), input::Action::Down).with_physical_key(*key)
-        }
-    };
-    let (ctrl_or_mac_cmd, meta_or_mac_ctrl) = if cfg!(target_os = "macos") {
-        (ModifiersState::SUPER, ModifiersState::CONTROL)
-    } else {
-        (ModifiersState::CONTROL, ModifiersState::SUPER)
-    };
-    let mut modifiers = ModifiersState::empty();
-    for (modifier, state) in [
-        (Modifiers::SHIFT, ModifiersState::SHIFT),
-        (Modifiers::ALT, ModifiersState::ALT),
-        (Modifiers::CTRL_OR_MAC_CMD, ctrl_or_mac_cmd),
-        (Modifiers::META_OR_MAC_CTRL, meta_or_mac_ctrl),
-    ] {
-        if combination.modifiers.contains(modifier) {
-            modifiers |= state;
-        }
-    }
-    input.with_modifiers(modifiers)
-}
-
 fn char_key(char: char) -> KeyboardInput {
     KeyboardInput::new(KeyCode::Char(char), input::Action::Down)
 }
@@ -810,7 +782,7 @@ impl Editing {
 
     /// Presses a standard shortcut, which must be consumed.
     fn shortcut(&mut self, keys: &KeyCombinations) {
-        assert!(self.press(shortcut(keys)), "{keys:?}");
+        assert!(self.press(shortcut_press(keys)), "{keys:?}");
     }
 
     fn type_text(&mut self, text: &str) {
@@ -864,8 +836,8 @@ fn text_that_is_not_editable_ignores_input() {
     host.is_editable = false;
     let mut editing = Editing::new(host);
     assert!(!editing.press(char_key('x')));
-    assert!(!editing.press(shortcut(&shortcuts().backspace)));
-    assert!(!editing.press(shortcut(&shortcuts().select_all)));
+    assert!(!editing.press(shortcut_press(&shortcuts().backspace)));
+    assert!(!editing.press(shortcut_press(&shortcuts().select_all)));
     let release = KeyboardInput::new(KeyCode::Char('x'), input::Action::Up);
     assert!(!editing.press(release));
     editing.ime(Ime::Commit("x".into()));
@@ -896,15 +868,24 @@ fn typed_text_is_inserted_at_end_and_reported() {
     assert_eq!(editing.edits(), ["abcd "]);
 }
 
+#[traced_test]
 #[test]
-fn text_can_be_edited_without_fonts() {
+fn text_cannot_be_edited_without_fonts() {
     let mut editing = Editing::with_fonts(Host::new("ab"), false);
-    editing.type_text("c");
-    editing.shortcut(&shortcuts().move_to_previous_char);
-    editing.shortcut(&shortcuts().backspace);
-    editing.shortcut(&shortcuts().select_all);
-    assert_eq!(editing.text(), "ac");
-    assert_eq!(editing.selected().as_deref(), Some("ac"));
+    assert!(!editing.press(char_key('c')));
+    assert!(logs_contain(
+        "`keyboard_input` handler failed: no fonts are loaded"
+    ));
+    assert!(!editing.press(shortcut_press(&shortcuts().backspace)));
+    editing.ime(Ime::Commit("c".into()));
+    assert!(logs_contain(
+        "`input_method_event` handler failed: no fonts are loaded"
+    ));
+    assert_eq!(editing.text(), "ab");
+    assert_eq!(editing.edits(), [""; 0]);
+    // A release is consumed as usual.
+    let release = KeyboardInput::new(KeyCode::Char('x'), input::Action::Up);
+    assert!(editing.press(release));
 }
 
 #[test]
@@ -999,7 +980,7 @@ fn selection() {
     editing.shortcut(&shortcuts().deselect);
     assert_eq!(editing.selected(), None);
     // There is nothing to deselect now, so the key is not consumed.
-    assert!(!editing.press(shortcut(&shortcuts().deselect)));
+    assert!(!editing.press(shortcut_press(&shortcuts().deselect)));
 
     editing.shortcut(&shortcuts().select_all);
     assert_eq!(editing.selected().as_deref(), Some("abcx"));
@@ -1069,7 +1050,7 @@ fn single_line_text_does_not_handle_keys_of_lines() {
         &shortcuts().move_to_next_page,
         &shortcuts().move_to_previous_page,
     ] {
-        assert!(!editing.press(shortcut(keys)), "{keys:?}");
+        assert!(!editing.press(shortcut_press(keys)), "{keys:?}");
     }
     let enter = KeyboardInput::new(KeyCode::Enter, input::Action::Down);
     assert!(!editing.press(enter));

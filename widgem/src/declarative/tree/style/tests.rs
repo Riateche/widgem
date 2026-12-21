@@ -15,7 +15,7 @@ use {
         },
         test_widgets::{
             Group, IdLog, LifecycleLog, Proxy, StyleTracked, emit_mouse_input, log_styles,
-            mouse_input_event, new_tree, test_app, test_app_builder, test_pixmap,
+            mouse_input_event, new_tree, test_app, test_app_builder, test_font_path, test_pixmap,
         },
         widget::{Render, TypeMismatch, UpdateFlags, Widget, WidgetArc, WidgetBox, WidgetCommon},
         widgets::{Button, Image, Layout, Text, Window},
@@ -31,7 +31,7 @@ const WINDOW: &str = ".0";
 const FORM: &str = ".0.form";
 const FORM_LAYOUT: &str = ".0.form.0";
 const NAME: &str = ".0.form.0.name";
-const NAME_LAYOUT: &str = ".0.form.0.name.0";
+const NAME_INPUT: &str = ".0.form.0.name";
 const SUBMIT: &str = ".0.form.0.submit";
 const SUBMIT_TEXT: &str = ".0.form.0.submit.text";
 const STATUS: &str = ".0.form.0.status";
@@ -68,6 +68,8 @@ fn add_css(app: &mut App, css: &str) {
 /// Creates an application with the example widgets and a stylesheet.
 fn my_app(css: &str) -> App {
     let mut app = test_app_builder(MyApp::new())
+        // The texts of the inputs cannot be edited without fonts.
+        .with_font(test_font_path())
         .with_theme(Theme::empty())
         .build()
         .unwrap();
@@ -124,8 +126,8 @@ fn is_enabled(app: &App, at: &str) -> bool {
 }
 
 /// Presses or releases the Space key in the widget at the path. A button is `:active`
-/// while the key is held down. The mouse is not used for this: without a theme
-/// and fonts, the buttons have no area.
+/// while the key is held down. The mouse is not used for this: the styles are tested
+/// without the layout.
 fn space_key(app: &mut App, at: &str, action: Action) {
     app.keyboard_input(&path(at), KeyboardInput::new(KeyCode::Space, action))
         .unwrap();
@@ -323,7 +325,7 @@ fn selectors_see_all_widgets() {
         Window > MyForm > Layout { height: 2px } \
         MyForm Text { width: 3px } \
         Button > Text { height: 4px } \
-        TextInput > Layout { width: 5px } \
+        Layout > TextInput { width: 5px } \
         MyForm > Text { height: 6px }",
     );
     assert_eq!(
@@ -336,7 +338,7 @@ fn selectors_see_all_widgets() {
     assert_eq!(width(&app, STATUS), Some(3));
     assert_eq!(width(&app, SUBMIT_TEXT), Some(3));
     assert_eq!(item_style(&app, SUBMIT_TEXT).height, Some(4.ppx()));
-    assert_eq!(width(&app, NAME_LAYOUT), Some(5));
+    assert_eq!(width(&app, NAME_INPUT), Some(5));
     // The layout rendered by the form is between the form and the text.
     assert_eq!(item_style(&app, STATUS).height, None);
 }
@@ -562,7 +564,7 @@ fn active_button() {
     assert_eq!(color(&app, SUBMIT_TEXT), green());
     // Other widgets are not affected.
     assert_eq!(color(&app, STATUS), Color::BLACK);
-    assert_eq!(width(&app, NAME_LAYOUT), None);
+    assert_eq!(width(&app, NAME_INPUT), None);
 
     space_key(&mut app, SUBMIT, Action::Up);
     assert_eq!(width(&app, SUBMIT_TEXT), Some(1));

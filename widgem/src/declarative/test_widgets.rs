@@ -23,6 +23,7 @@ use {
         widgets::{Layout, Text},
     },
     crate::pixmap::Pixmap,
+    crate::shortcut::{KeyCombinations, Modifiers, ShortcutKey},
     crate::types::{PhysicalPixels, Point, Size},
     anyhow::{Context, bail},
     std::{
@@ -32,7 +33,10 @@ use {
         path::PathBuf,
         sync::{Arc, Mutex},
     },
-    winit::event::{DeviceId, ElementState, MouseButton},
+    winit::{
+        event::{DeviceId, ElementState, MouseButton},
+        keyboard::ModifiersState,
+    },
 };
 
 /// Returns a `mouse_input` event of the left mouse button at zero position.
@@ -100,6 +104,34 @@ pub fn mouse_button(app: &mut App, path: &KeyPath, state: ElementState, button: 
     let window = window_of(app, path);
     app.mouse_input(window, DeviceId::dummy(), state, button)
         .unwrap();
+}
+
+/// Returns a press of the first key combination of a shortcut on this platform.
+pub fn shortcut_press(shortcut: &KeyCombinations) -> KeyboardInput {
+    let combination = &shortcut.0[0];
+    let input = match &combination.key {
+        ShortcutKey::Logical(key) => KeyboardInput::named(*key, ElementState::Pressed),
+        ShortcutKey::Physical(key) => {
+            KeyboardInput::new(KeyCode::Char('?'), Action::Down).with_physical_key(*key)
+        }
+    };
+    let (ctrl_or_mac_cmd, meta_or_mac_ctrl) = if cfg!(target_os = "macos") {
+        (ModifiersState::SUPER, ModifiersState::CONTROL)
+    } else {
+        (ModifiersState::CONTROL, ModifiersState::SUPER)
+    };
+    let mut modifiers = ModifiersState::empty();
+    for (modifier, state) in [
+        (Modifiers::SHIFT, ModifiersState::SHIFT),
+        (Modifiers::ALT, ModifiersState::ALT),
+        (Modifiers::CTRL_OR_MAC_CMD, ctrl_or_mac_cmd),
+        (Modifiers::META_OR_MAC_CTRL, meta_or_mac_ctrl),
+    ] {
+        if combination.modifiers.contains(modifier) {
+            modifiers |= state;
+        }
+    }
+    input.with_modifiers(modifiers)
 }
 
 /// Moves the mouse pointer to the centre of the widget at `path`,
@@ -219,15 +251,6 @@ pub fn log_lifecycle(tree: &mut Tree) -> ActionLog {
     log
 }
 
-/// Calls `render` of a widget that is not in a tree. Returns the widget it renders.
-///
-/// Returns an error if `render` fails or returns anything but a single widget.
-pub fn render_standalone(widget: &dyn Widget) -> anyhow::Result<WidgetArc> {
-    let (sender, _receiver) = event_queue(1);
-    let output = widget.render(&mut RenderContext::new(WidgetId::for_tests(0), &sender))?;
-    single_rendered(&output)
-}
-
 /// Calls `render` of a widget that is not in a tree. Returns the widgets it renders.
 pub fn rendered_children(widget: &dyn Widget) -> Children {
     let (sender, _receiver) = event_queue(1);
@@ -255,6 +278,15 @@ pub fn test_app_builder(root: impl Widget) -> AppBuilder {
 /// the fonts installed in the OS.
 pub fn test_app(root: impl Widget) -> anyhow::Result<App> {
     test_app_builder(root).build()
+}
+
+/// Creates an application with the built-in theme and the test font:
+/// a text cannot be measured, drawn or edited without fonts.
+pub fn test_app_with_font(root: impl Widget) -> App {
+    test_app_builder(root)
+        .with_font(test_font_path())
+        .build()
+        .unwrap()
 }
 
 /// Creates a new 1x1 image. Each call returns a pixmap that is not equal to the others.
