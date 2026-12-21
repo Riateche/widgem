@@ -4,7 +4,7 @@ use {
     crate::{
         declarative::{
             app::{App, AppBuilder},
-            event::{EventQueueSender, QueuedCall},
+            event::{DEFAULT_EVENT_QUEUE_CAPACITY, event_queue_with_waker},
             surface::WindowSurface,
             tree::WidgetId,
         },
@@ -24,8 +24,8 @@ use {
 /// Event that is delivered to the application through the event loop.
 #[derive(Debug)]
 pub(crate) enum UserEvent {
-    /// A pending call of an event handler.
-    Call(QueuedCall),
+    /// An event handler call has been added to the event queue of the application.
+    Wake,
 }
 
 scoped_thread_local!(static ACTIVE_EVENT_LOOP: ActiveEventLoop);
@@ -66,8 +66,13 @@ impl Handler {
         let Some(builder) = self.builder.take() else {
             return;
         };
-        let sender = EventQueueSender::from_event_loop_proxy(self.proxy.clone());
-        match builder.build_with_sender(sender, None) {
+        let proxy = self.proxy.clone();
+        let (sender, receiver) = event_queue_with_waker(DEFAULT_EVENT_QUEUE_CAPACITY, move || {
+            if proxy.send_event(UserEvent::Wake).is_err() {
+                warn!("event loop is closed, pending events will not be handled");
+            }
+        });
+        match builder.build_with_sender(sender, receiver) {
             Ok(app) => {
                 self.app = Some(app);
                 self.needs_update = true;
@@ -130,21 +135,13 @@ impl ApplicationHandler<UserEvent> for Handler {
         })
     }
 
-    fn user_event(&mut self, event_loop: &ActiveEventLoop, event: UserEvent) {
-        ACTIVE_EVENT_LOOP.set(event_loop, || {
-            let Some(app) = &mut self.app else {
-                warn!("cannot dispatch event when application doesn't exist: {event:?}");
-                return;
-            };
-            match event {
-                UserEvent::Call(call) => {
-                    if let Err(error) = app.handle_call(call) {
-                        warn!("failed to update the widgets after an event: {error:#}");
-                    }
-                }
-            }
-            self.needs_update = true;
-        })
+    fn user_event(&mut self, _event_loop: &ActiveEventLoop, event: UserEvent) {
+        match event {
+            // The call is already in the event queue of the application (see
+            // `event_queue_with_waker`). It's handled by `update` along with the calls
+            // added by other events.
+            UserEvent::Wake => self.needs_update = true,
+        }
     }
 
     fn window_event(

@@ -9,6 +9,10 @@ use {
         widgets::Text,
     },
     anyhow::bail,
+    std::{
+        sync::{Mutex, OnceLock, mpsc},
+        thread,
+    },
     tracing_test::traced_test,
 };
 
@@ -313,6 +317,148 @@ fn closed_queue_discards_calls_with_warning() {
     assert!(!logs_contain("event queue is closed"));
     sender.push(id(4), |_, _| {});
     assert!(logs_contain("event queue is closed, event discarded id=#4"));
+}
+
+/// A queue with a waker that records the number of calls in the queue
+/// at the time of each wake-up.
+struct LoggedQueue {
+    sender: EventQueueSender,
+    receiver: Arc<OnceLock<EventQueueReceiver>>,
+    wakes: Arc<Mutex<Vec<usize>>>,
+}
+
+impl LoggedQueue {
+    fn new() -> Self {
+        let receiver = Arc::new(OnceLock::<EventQueueReceiver>::new());
+        let wakes = Arc::new(Mutex::new(Vec::new()));
+        let (sender, queue) = event_queue_with_waker(DEFAULT_EVENT_QUEUE_CAPACITY, {
+            let receiver = Arc::clone(&receiver);
+            let wakes = Arc::clone(&wakes);
+            move || {
+                let len = receiver.get().unwrap().len();
+                wakes.lock().unwrap().push(len);
+            }
+        });
+        receiver.set(queue).unwrap();
+        Self {
+            sender,
+            receiver,
+            wakes,
+        }
+    }
+
+    fn wakes(&self) -> Vec<usize> {
+        self.wakes.lock().unwrap().clone()
+    }
+}
+
+#[test]
+fn waker_is_called_after_call_is_queued() {
+    let queue = LoggedQueue::new();
+    assert_eq!(queue.wakes(), Vec::<usize>::new());
+
+    // The call is already in the queue when the waker runs.
+    queue.sender.push(id(1), add_to_total(1));
+    assert_eq!(queue.wakes(), [1]);
+    queue.sender.clone().push(id(2), add_to_total(10));
+    assert_eq!(queue.wakes(), [1, 2]);
+
+    // A wake-up can find calls of the later wake-ups.
+    let mut counter = Counter::new(0);
+    let receiver = queue.receiver.get().unwrap();
+    assert_eq!(run(receiver, &mut counter), [id(1), id(2)]);
+    assert_eq!(counter.total, 11);
+    queue.sender.push(id(3), add_to_total(100));
+    assert_eq!(queue.wakes(), [1, 2, 1]);
+}
+
+#[test]
+fn woken_receiver_finds_calls_pushed_from_other_threads() {
+    const THREADS: usize = 4;
+    const CALLS_PER_THREAD: usize = 500;
+
+    // The waker passes the wake-ups to this thread, like an event loop proxy does.
+    let (wake_sender, wake_receiver) = mpsc::channel();
+    // The queue has room for all calls, so none is discarded however slow this thread is.
+    let (sender, queue) = event_queue_with_waker(THREADS * CALLS_PER_THREAD, move || {
+        wake_sender.send(()).unwrap()
+    });
+    let threads: Vec<_> = (0..THREADS)
+        .map(|_| {
+            let sender = sender.clone();
+            thread::spawn(move || {
+                for _ in 0..CALLS_PER_THREAD {
+                    sender.push(id(1), add_to_total(1));
+                }
+            })
+        })
+        .collect();
+    // The wake-up channel is closed when the last sender is dropped.
+    drop(sender);
+
+    let mut counter = Counter::new(0);
+    let mut wakes = 0;
+    let mut handled = 0;
+    while wake_receiver.recv().is_ok() {
+        wakes += 1;
+        handled += run(&queue, &mut counter).len();
+        // The call that has caused this wake-up was in the queue, unless an earlier
+        // wake-up has found it.
+        assert!(handled >= wakes, "{handled} calls after {wakes} wake-ups");
+    }
+    for thread in threads {
+        thread.join().unwrap();
+    }
+    // No call is left behind after the last wake-up.
+    assert!(queue.is_empty());
+    assert_eq!(wakes, THREADS * CALLS_PER_THREAD);
+    assert_eq!(handled, THREADS * CALLS_PER_THREAD);
+    assert_eq!(counter.total as usize, THREADS * CALLS_PER_THREAD);
+}
+
+#[traced_test]
+#[test]
+fn full_queue_with_waker_discards_calls_without_waking() {
+    let wakes = Arc::new(Mutex::new(0));
+    let (sender, queue) = event_queue_with_waker(2, {
+        let wakes = Arc::clone(&wakes);
+        move || *wakes.lock().unwrap() += 1
+    });
+    assert_eq!(queue.capacity(), 2);
+    sender.push(id(1), add_to_total(1));
+    sender.push(id(2), add_to_total(10));
+    assert_eq!(*wakes.lock().unwrap(), 2);
+    assert!(!logs_contain("event queue is full"));
+
+    sender.push(id(3), add_to_total(100));
+    assert!(logs_contain("event queue is full, event discarded id=#3"));
+    assert_eq!(queue.len(), 2);
+    assert_eq!(*wakes.lock().unwrap(), 2);
+
+    // The queue accepts calls and wakes the receiver again when there is room.
+    let mut counter = Counter::new(0);
+    assert_eq!(queue.pop().unwrap().target(), id(1));
+    sender.push(id(4), add_to_total(1000));
+    assert_eq!(*wakes.lock().unwrap(), 3);
+    assert_eq!(run(&queue, &mut counter), [id(2), id(4)]);
+    assert_eq!(counter.total, 1010);
+}
+
+#[traced_test]
+#[test]
+fn closed_queue_with_waker_discards_calls_without_waking() {
+    let wakes = Arc::new(Mutex::new(0));
+    let (sender, queue) = event_queue_with_waker(DEFAULT_EVENT_QUEUE_CAPACITY, {
+        let wakes = Arc::clone(&wakes);
+        move || *wakes.lock().unwrap() += 1
+    });
+    sender.push(id(1), |_, _| {});
+    assert_eq!(*wakes.lock().unwrap(), 1);
+
+    drop(queue);
+    sender.push(id(5), |_, _| {});
+    assert!(logs_contain("event queue is closed, event discarded id=#5"));
+    assert_eq!(*wakes.lock().unwrap(), 1);
 }
 
 #[test]

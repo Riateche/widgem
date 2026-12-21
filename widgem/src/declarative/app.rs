@@ -3,10 +3,7 @@
 
 use {
     crate::declarative::{
-        event::{
-            DEFAULT_EVENT_QUEUE_CAPACITY, EventQueueReceiver, EventQueueSender, QueuedCall,
-            event_queue,
-        },
+        event::{DEFAULT_EVENT_QUEUE_CAPACITY, EventQueueReceiver, EventQueueSender, event_queue},
         event_loop,
         input::KeyboardInput,
         key::KeyPath,
@@ -36,9 +33,8 @@ pub struct App {
     tree: Tree,
     /// Global state of the application, including the stylesheets and the fonts.
     system: System,
-    /// Pending event handler calls for the widgets of the tree. `None` if the calls
-    /// are delivered by the event loop (see `handle_call`).
-    event_receiver: Option<EventQueueReceiver>,
+    /// Pending event handler calls for the widgets of the tree.
+    event_receiver: EventQueueReceiver,
     /// Whether the tree has ever contained a `Window`.
     had_windows: bool,
     exit_after_last_window_closes: bool,
@@ -137,7 +133,7 @@ impl AppBuilder {
     /// Use `run` to show it to the user.
     pub fn build(self) -> anyhow::Result<App> {
         let (sender, receiver) = event_queue(DEFAULT_EVENT_QUEUE_CAPACITY);
-        self.build_with_sender(sender, Some(receiver))
+        self.build_with_sender(sender, receiver)
     }
 
     /// Creates the application and runs it in an event loop: the `Window` widgets
@@ -153,13 +149,12 @@ impl AppBuilder {
         event_loop::run(self)
     }
 
-    /// Creates the application. `sender` adds event handler calls to a queue.
-    /// `receiver` is the other side of the queue, or `None` if the calls are
-    /// passed to `App::handle_call`.
+    /// Creates the application. `sender` adds event handler calls to a queue,
+    /// `event_receiver` is the other side of that queue.
     pub(crate) fn build_with_sender(
         self,
         sender: EventQueueSender,
-        event_receiver: Option<EventQueueReceiver>,
+        event_receiver: EventQueueReceiver,
     ) -> anyhow::Result<App> {
         let mut system = System::new_with_font_system(self.create_font_system());
         system.set_fixed_scale(self.fixed_scale);
@@ -426,10 +421,8 @@ impl App {
 
     /// Calls the handlers of all pending events, including the events emitted by the handlers,
     /// then brings the tree up to date with the widgets that have handled an event
-    /// and calculates the styles and the layout.
-    ///
-    /// In an event loop, the events are delivered by the event loop (see `handle_call`),
-    /// so this only brings the styles, the layout and the OS windows up to date.
+    /// and calculates the styles and the layout. In an event loop, it also brings
+    /// the OS windows up to date.
     pub fn process_events(&mut self) -> anyhow::Result<()> {
         let result = self.handle_events_and_expand_changed();
         // Whatever was expanded successfully must be styled and arranged.
@@ -438,12 +431,9 @@ impl App {
     }
 
     fn handle_events_and_expand_changed(&mut self) -> anyhow::Result<()> {
-        let Some(event_receiver) = &self.event_receiver else {
-            return Ok(());
-        };
         loop {
             let mut changed = Vec::new();
-            while let Some(call) = event_receiver.pop() {
+            while let Some(call) = self.event_receiver.pop() {
                 changed.extend(self.tree.handle_event(&mut self.system, call));
             }
             if changed.is_empty() {
@@ -451,14 +441,6 @@ impl App {
             }
             self.tree.expand_many(&mut self.system, changed)?;
         }
-    }
-
-    /// Calls the handler of an event and brings the tree up to date with the widget
-    /// that has handled it. The styles and the layout are not updated:
-    /// `process_events` does it.
-    pub(crate) fn handle_call(&mut self, call: QueuedCall) -> anyhow::Result<()> {
-        let changed = self.tree.handle_event(&mut self.system, call);
-        self.tree.expand_many(&mut self.system, changed)
     }
 
     /// Calculates the styles and the layout, then creates the OS windows.

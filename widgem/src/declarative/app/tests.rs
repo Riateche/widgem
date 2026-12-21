@@ -1,7 +1,7 @@
 use {
     super::*,
     crate::declarative::{
-        event::{Event, event_queue},
+        event::{Event, event_queue_with_waker},
         input::{Action, KeyCode, MouseInputEvent},
         render_context::RenderContext,
         render_output::RenderOutput,
@@ -14,6 +14,10 @@ use {
         tree::WidgetId,
         widget::{Render, TypeMismatch, UpdateFlags, WidgetCommon},
         widgets::{Button, Image, Layout, Text, Window},
+    },
+    std::{
+        sync::atomic::{AtomicUsize, Ordering},
+        thread,
     },
     tracing_test::traced_test,
 };
@@ -702,31 +706,46 @@ fn close_can_only_be_requested_for_window() {
 }
 
 #[test]
-fn calls_can_be_delivered_from_outside() {
+fn queue_with_waker_is_handled_by_process_events() {
     // This is how an application works in an event loop.
-    let (sender, receiver) = event_queue(16);
+    let wakes = Arc::new(AtomicUsize::new(0));
+    let (sender, receiver) = event_queue_with_waker(16, {
+        let wakes = Arc::clone(&wakes);
+        move || {
+            wakes.fetch_add(1, Ordering::SeqCst);
+        }
+    });
     let mut app = test_app_builder(Closable::new(false, None))
-        .build_with_sender(sender, None)
+        .build_with_sender(sender.clone(), receiver)
         .unwrap();
     let renders = log_renders(app.tree_mut());
     let [root, layout] = ids(&app, ["root", ".0"]);
+    assert_eq!(wakes.load(Ordering::SeqCst), 0);
 
-    // The application doesn't take the calls from the queue.
+    // An event emitted while the application handles input is handled right away.
     request_close(&mut app, ".0.main");
-    assert_eq!(receiver.len(), 1);
-    assert_eq!(window_count(&app), 1);
-    assert_eq!(renders.take(), []);
-
-    let call = receiver.pop().unwrap();
-    assert_eq!(call.target(), root);
-    app.handle_call(call).unwrap();
+    assert_eq!(wakes.load(Ordering::SeqCst), 1);
     // The layout no longer contains the window.
     assert_eq!(renders.take(), [root, layout]);
     assert_eq!(window_count(&app), 0);
     assert!(app.tree().find(&path(".0.main")).is_none());
-
-    app.process_events().unwrap();
     assert_eq!(app.exit_status(), Some(0));
+
+    // A call added from another thread waits in the queue until the application
+    // is woken up.
+    thread::spawn(move || sender.push(root, |_widget, system| system.exit(3)))
+        .join()
+        .unwrap();
+    assert_eq!(wakes.load(Ordering::SeqCst), 2);
+    assert_eq!(app.system().exit_status(), None);
+    assert_eq!(renders.take(), []);
+    app.process_events().unwrap();
+    assert_eq!(app.system().exit_status(), Some(3));
+    assert_eq!(renders.take(), [root]);
+
+    // Being woken up when there is nothing in the queue is fine.
+    app.process_events().unwrap();
+    assert_eq!(renders.take(), []);
 }
 
 #[test]
