@@ -4,7 +4,7 @@ use {
         declarative::{
             app::App,
             children::Children,
-            input::MouseEvents,
+            input::{FocusEvent, KeyEvents, MouseEvents, WidgetWithKeyEvents},
             key::{Key, KeyPath},
             render_context::RenderContext,
             render_output::RenderOutput,
@@ -40,8 +40,8 @@ impl Log {
     }
 }
 
-/// A container that reports the mouse events dispatched to it to `log`,
-/// starting with `name`.
+/// A container that reports the mouse and focus events dispatched to it to `log`,
+/// starting with `name`. It's focusable if the scene says so.
 #[derive(Debug, Clone)]
 struct Probe {
     name: &'static str,
@@ -52,6 +52,7 @@ struct Probe {
     fail: bool,
     children: Children,
     mouse_events: MouseEvents,
+    key_events: KeyEvents,
     style: Style,
     common: WidgetCommon,
 }
@@ -69,10 +70,12 @@ impl Probe {
             fail: scene.failing == Some(name),
             children: Children::default(),
             mouse_events: MouseEvents::default(),
+            key_events: KeyEvents::default(),
             style: Style::default(),
             common: WidgetCommon::default(),
         }
         .with_class(name)
+        .with_focusable(scene.focusable.contains(&name))
     }
 
     fn with_child(mut self, key: impl Into<Key>, widget: WidgetArc) -> Self {
@@ -110,6 +113,7 @@ impl Widget for Probe {
             fail,
             children,
             mouse_events,
+            key_events,
             style,
             common,
         } = new.downcast_ref::<Self>().ok_or(TypeMismatch)?;
@@ -120,6 +124,7 @@ impl Widget for Probe {
         let mut flags = UpdateFlags::default();
         flags |= self.children.update(children);
         flags |= self.mouse_events.update(mouse_events);
+        flags |= self.key_events.update(key_events);
         flags |= self.style.update(style);
         flags |= self.common.update(common);
         Ok(flags)
@@ -134,6 +139,14 @@ impl Widget for Probe {
     }
 
     fn as_widget_with_mouse_events_mut(&mut self) -> Option<&mut dyn WidgetWithMouseEvents> {
+        Some(self)
+    }
+
+    fn as_widget_with_key_events(&self) -> Option<&dyn WidgetWithKeyEvents> {
+        Some(self)
+    }
+
+    fn as_widget_with_key_events_mut(&mut self) -> Option<&mut dyn WidgetWithKeyEvents> {
         Some(self)
     }
 
@@ -157,6 +170,21 @@ impl WidgetWithStyle for Probe {
 
     fn style_mut(&mut self) -> &mut Style {
         &mut self.style
+    }
+}
+
+impl WidgetWithKeyEvents for Probe {
+    fn key_events(&self) -> &KeyEvents {
+        &self.key_events
+    }
+
+    fn key_events_mut(&mut self) -> &mut KeyEvents {
+        &mut self.key_events
+    }
+
+    fn focus_event(&mut self, event: Event<'_, FocusEvent>) -> anyhow::Result<()> {
+        self.report(format!("focus {:?}", event.data()));
+        Ok(())
     }
 }
 
@@ -249,6 +277,8 @@ struct Scene {
     consumed: Vec<(&'static str, &'static str)>,
     /// The probe whose `mouse_input` fails.
     failing: Option<&'static str>,
+    /// Probes that can receive the keyboard focus.
+    focusable: Vec<&'static str>,
     without_c: bool,
     common: WidgetCommon,
 }
@@ -256,6 +286,11 @@ struct Scene {
 impl Scene {
     fn consuming(mut self, probe: &'static str, event: &'static str) -> Self {
         self.consumed.push((probe, event));
+        self
+    }
+
+    fn focusable(mut self, probes: &[&'static str]) -> Self {
+        self.focusable.extend(probes);
         self
     }
 
@@ -400,6 +435,12 @@ impl Fixture {
     fn lose_focus(&mut self) -> Vec<String> {
         self.app.window_focus_changed(self.window, false).unwrap();
         self.log.take()
+    }
+
+    /// Path of the widget that has the keyboard focus of the window.
+    fn focused(&self) -> Option<String> {
+        let focused = self.app.tree().focused_widget(self.window)?;
+        Some(self.app.tree().path_of(focused).unwrap().to_string())
     }
 
     fn grabber(&self) -> Option<WidgetId> {
@@ -913,4 +954,139 @@ fn state_of_removed_window_is_forgotten() {
     tree.remove_subtree(system, window).unwrap();
     assert!(tree.mouse.is_empty());
     assert_eq!(tree.mouse_grabber(window), None);
+}
+
+// Focus.
+
+#[test]
+fn press_focuses_topmost_widget_under_pointer() {
+    let mut fixture = Fixture::new(Scene::default().focusable(&["a", "b", "c"]));
+    assert_eq!(fixture.log.take(), ["a focus In(Auto)"]);
+    fixture.move_to(10, 60);
+    assert_eq!(
+        fixture.press(),
+        [
+            "c input Pressed Left 10,10 inside clicks=1",
+            "a focus Out",
+            "c focus In(Mouse)",
+        ]
+    );
+    assert_eq!(fixture.focused().as_deref(), Some(".0.c"));
+    // A release doesn't change the focus, and neither does a press
+    // on the focused widget.
+    assert_eq!(
+        fixture.release(),
+        ["c input Released Left 10,10 inside clicks=1"]
+    );
+    fixture.press();
+    fixture.release();
+    assert_eq!(fixture.focused().as_deref(), Some(".0.c"));
+
+    // `b` is over `a` and `x`.
+    fixture.move_to(30, 15);
+    let reports = fixture.press();
+    assert_eq!(reports[3..5], ["c focus Out", "b focus In(Mouse)"]);
+    assert_eq!(fixture.focused().as_deref(), Some(".0.b"));
+}
+
+#[test]
+fn press_focuses_widget_that_consumes_it() {
+    let scene = Scene::default()
+        .focusable(&["a", "b", "c"])
+        .consuming("a", "input");
+    let mut fixture = Fixture::new(scene);
+    fixture.move_to(10, 60);
+    fixture.press();
+    fixture.release();
+    assert_eq!(fixture.focused().as_deref(), Some(".0.c"));
+
+    // `b` is the topmost widget, but it doesn't consume the press.
+    fixture.move_to(30, 15);
+    assert_eq!(
+        fixture.press(),
+        [
+            "b input Pressed Left 10,5 inside clicks=2",
+            "x input Pressed Left 30,15 inside clicks=2",
+            "a input Pressed Left 30,15 inside clicks=2",
+            "c focus Out",
+            "a focus In(Mouse)",
+            "on a input Pressed 30,15",
+        ]
+    );
+    assert_eq!(fixture.focused().as_deref(), Some(".0.a"));
+}
+
+#[test]
+fn press_focuses_closest_focusable_ancestor() {
+    let mut fixture = Fixture::new(Scene::default().focusable(&["a", "c"]));
+    fixture.move_to(10, 60);
+    fixture.press();
+    fixture.release();
+    fixture.log.take();
+
+    // Only `x` and `a` are here.
+    fixture.move_to(5, 5);
+    let reports = fixture.press();
+    assert_eq!(reports[2..4], ["c focus Out", "a focus In(Mouse)"]);
+    assert_eq!(fixture.focused().as_deref(), Some(".0.a"));
+    fixture.release();
+
+    // The same if the widget that cannot receive the focus consumes the press.
+    let scene = Scene::default()
+        .focusable(&["a", "c"])
+        .consuming("x", "input");
+    let mut fixture = Fixture::new(scene);
+    fixture.move_to(10, 60);
+    fixture.press();
+    fixture.release();
+    fixture.move_to(5, 5);
+    assert_eq!(
+        fixture.press(),
+        [
+            "x input Pressed Left 5,5 inside clicks=2",
+            "c focus Out",
+            "a focus In(Mouse)",
+        ]
+    );
+}
+
+#[test]
+fn press_elsewhere_keeps_focus() {
+    let mut fixture = Fixture::new(Scene::default().focusable(&["c", "y"]));
+    assert_eq!(fixture.log.take(), ["c focus In(Auto)"]);
+    // Neither `x` nor `a` can receive the focus.
+    fixture.move_to(5, 5);
+    let reports = fixture.press();
+    assert!(reports.iter().all(|report| !report.contains("focus")));
+    fixture.release();
+    // `b` is over `a`, and it has no ancestors that can receive the focus.
+    fixture.move_to(30, 35);
+    fixture.press();
+    fixture.release();
+    // `d` and `y` are disabled.
+    fixture.move_to(10, 85);
+    assert_eq!(fixture.press(), [""; 0]);
+    assert_eq!(fixture.release(), [""; 0]);
+    assert_eq!(fixture.focused().as_deref(), Some(".0.c"));
+}
+
+#[test]
+fn press_during_grab_keeps_focus() {
+    let scene = Scene::default()
+        .focusable(&["a", "c"])
+        .consuming("c", "input");
+    let mut fixture = Fixture::new(scene);
+    fixture.move_to(10, 60);
+    fixture.press();
+    assert_eq!(fixture.focused().as_deref(), Some(".0.c"));
+    assert_eq!(fixture.grabber(), Some(fixture.id(".0.c")));
+
+    // The grabber receives the press of another button over `a`.
+    fixture.move_to(5, 30);
+    fixture.log.take();
+    assert_eq!(
+        fixture.input(ElementState::Pressed, MouseButton::Right),
+        ["c input Pressed Right 5,-20 outside clicks=1"]
+    );
+    assert_eq!(fixture.focused().as_deref(), Some(".0.c"));
 }

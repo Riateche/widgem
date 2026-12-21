@@ -20,7 +20,7 @@ use {
         declarative::{
             event::Event,
             input::{
-                MouseEnterEvent, MouseInputEvent, MouseLeaveEvent, MouseMoveEvent,
+                FocusReason, MouseEnterEvent, MouseInputEvent, MouseLeaveEvent, MouseMoveEvent,
                 MouseScrollEvent, WidgetWithMouseEvents,
             },
             system::System,
@@ -105,6 +105,16 @@ enum Propagating {
     },
 }
 
+/// What has happened to a propagating event.
+#[derive(Default)]
+struct Propagation {
+    /// The widget that the event has been offered to first. If there is no mouse grabber,
+    /// it's the topmost widget under the pointer.
+    first: Option<WidgetId>,
+    /// The widget that has consumed the event.
+    consumer: Option<WidgetId>,
+}
+
 /// A widget that a propagating event has reached.
 struct Frame {
     id: WidgetId,
@@ -166,6 +176,13 @@ impl Tree {
     /// The widget that consumes a press becomes the mouse grabber. The grab ends
     /// when all buttons are released. See `cursor_moved`.
     ///
+    /// A press also moves the keyboard focus of the window, unless there is a mouse
+    /// grabber: the widget that consumes the press receives the focus,
+    /// or else the topmost widget under the pointer does (the widget
+    /// that the press is offered to first). If that widget cannot
+    /// receive the focus, its closest ancestor that can receives it. The focus
+    /// doesn't change if there is no such widget.
+    ///
     /// Nothing is dispatched if the position of the pointer is not known.
     pub fn mouse_input(
         &mut self,
@@ -177,6 +194,8 @@ impl Tree {
     ) -> anyhow::Result<Vec<WidgetId>> {
         let mut mouse = self.take_mouse_state(window)?;
         let mut touched = Vec::new();
+        // The widget that receives the keyboard focus because of this event.
+        let mut focus_target = None;
         mouse.register_input(state, button);
         if let Some(pos) = mouse.cursor_position {
             let had_grabber = mouse.grabber.is_some();
@@ -186,16 +205,21 @@ impl Tree {
                 button,
                 num_clicks: mouse.num_clicks,
             };
-            let consumer = self.propagate(system, window, &mut mouse, pos, event, &mut touched);
+            let propagation = self.propagate(system, window, &mut mouse, pos, event, &mut touched);
             if had_grabber {
                 self.end_grab_if_released(system, &mut mouse, &mut touched);
             } else if state == ElementState::Pressed {
-                mouse.grabber = consumer;
+                mouse.grabber = propagation.consumer;
+                let pressed = propagation.consumer.or(propagation.first);
+                focus_target = pressed.and_then(|pressed| self.focusable_at_or_above(pressed));
             }
         } else {
             warn!(%window, "mouse input without a position of the pointer is ignored");
         }
         self.mouse.insert(window, mouse);
+        if let Some(focus_target) = focus_target {
+            touched.extend(self.set_focus(system, focus_target, FocusReason::Mouse)?);
+        }
         Ok(touched)
     }
 
@@ -326,7 +350,8 @@ impl Tree {
     /// Offers an event to the widgets under the pointer or to the mouse grabber.
     /// `pos_in_window` is the position of the pointer.
     ///
-    /// Returns the widget that has consumed the event.
+    /// Returns the widget that has consumed the event and the widget
+    /// that it has been offered to first.
     fn propagate(
         &mut self,
         system: &mut System,
@@ -335,11 +360,14 @@ impl Tree {
         pos_in_window: Point,
         event: Propagating,
         touched: &mut Vec<WidgetId>,
-    ) -> Option<WidgetId> {
+    ) -> Propagation {
+        let mut propagation = Propagation::default();
         let (target, pos) = match state.grabber {
             Some(grabber) => {
                 // Nothing is dispatched if the grabber is removed or hidden.
-                let rect = self.rect_in_window(grabber).ok()??;
+                let Some(rect) = self.rect_in_window(grabber).ok().flatten() else {
+                    return propagation;
+                };
                 (grabber, pos_in_window - rect.top_left())
             }
             None => (window, pos_in_window),
@@ -353,12 +381,30 @@ impl Tree {
                 continue;
             }
             let (id, pos) = (frame.id, frame.pos);
+            propagation.first.get_or_insert(id);
             if self.dispatch_propagating(system, state, id, pos, pos_in_window, event, touched) {
-                return Some(id);
+                propagation.consumer = Some(id);
+                break;
             }
             stack.pop();
         }
-        None
+        propagation
+    }
+
+    /// Returns the widget if it can receive the keyboard focus, or else its closest
+    /// ancestor in the same window that can.
+    fn focusable_at_or_above(&self, id: WidgetId) -> Option<WidgetId> {
+        let mut node = self.nodes.get(&id)?;
+        let window = node.layout.window?;
+        loop {
+            if node.is_registered_focusable {
+                return Some(node.id);
+            }
+            if node.id == window {
+                return None;
+            }
+            node = self.nodes.get(&node.parent()?)?;
+        }
     }
 
     /// Returns the state of the propagation of an event that has reached a widget.
