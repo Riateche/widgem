@@ -13,7 +13,7 @@ use {
     },
     std::fmt::{self, Debug},
     winit::{
-        event::{ElementState, Ime},
+        event::{ElementState, Ime, KeyEvent},
         keyboard::{self, ModifiersState, NamedKey, NativeKeyCode, PhysicalKey, SmolStr},
     },
 };
@@ -79,6 +79,19 @@ impl KeyboardInput {
             KeyCode::Enter => {
                 Self::named(NamedKey::Enter, state).with_physical_key(keyboard::KeyCode::Enter)
             }
+        }
+    }
+
+    /// Creates an event from a key event of an OS window. `modifiers` are
+    /// the modifier keys that are held down in that window.
+    pub(crate) fn from_winit(event: &KeyEvent, modifiers: ModifiersState) -> Self {
+        Self {
+            logical_key: event.logical_key.clone(),
+            physical_key: event.physical_key,
+            text: event.text.clone(),
+            state: event.state,
+            is_repeat: event.repeat,
+            modifiers,
         }
     }
 

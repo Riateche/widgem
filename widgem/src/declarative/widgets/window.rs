@@ -14,12 +14,12 @@ use {
                 update_field,
             },
         },
-        types::Size,
+        types::{Rect, Size},
     },
     std::sync::Arc,
     tracing::info,
     winit::{
-        dpi::PhysicalSize,
+        dpi::{PhysicalPosition, PhysicalSize},
         window::{WindowAttributes, WindowId},
     },
 };
@@ -38,6 +38,11 @@ struct NativeWindow {
     window: Option<Arc<winit::window::Window>>,
     /// Whether creating the window has failed. It's not attempted again.
     creation_failed: bool,
+    /// Whether the input method is enabled in the window (see `Window::sync_ime`).
+    /// A new window has it disabled.
+    is_ime_allowed: bool,
+    /// The area that the window was told to show the input method next to.
+    ime_cursor_area: Option<Rect>,
 }
 
 impl Clone for NativeWindow {
@@ -132,6 +137,44 @@ impl Window {
     pub(crate) fn request_redraw(&self) {
         if let Some(window) = &self.native.window {
             window.request_redraw();
+        }
+    }
+
+    /// Brings the input method of the OS window up to date, if the window exists.
+    /// Only what has changed is passed to the OS.
+    ///
+    /// - `is_allowed`: whether the input method is enabled: a widget that accepts
+    ///   its events has the keyboard focus.
+    /// - `cursor_area`: where the input method should show its window,
+    ///   in the coordinates of the window. `None` keeps the previous area.
+    /// - `reset`: whether the input method must discard the text that
+    ///   is being composed. It's done by disabling the input method and enabling it again.
+    pub(crate) fn sync_ime(&mut self, is_allowed: bool, cursor_area: Option<Rect>, reset: bool) {
+        let native = &mut self.native;
+        let Some(window) = &native.window else {
+            return;
+        };
+        if is_allowed != native.is_ime_allowed {
+            window.set_ime_allowed(is_allowed);
+            native.is_ime_allowed = is_allowed;
+            // The area is passed again to the input method that is enabled.
+            native.ime_cursor_area = None;
+        } else if reset && is_allowed {
+            window.set_ime_allowed(false);
+            window.set_ime_allowed(true);
+            native.ime_cursor_area = None;
+        }
+        if !is_allowed {
+            return;
+        }
+        if let Some(area) = cursor_area {
+            if native.ime_cursor_area != Some(area) {
+                window.set_ime_cursor_area(
+                    PhysicalPosition::from(area.top_left()),
+                    PhysicalSize::from(area.size()),
+                );
+                native.ime_cursor_area = Some(area);
+            }
         }
     }
 

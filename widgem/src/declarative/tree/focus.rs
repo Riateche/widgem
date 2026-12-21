@@ -11,6 +11,7 @@ use {
             input::{FocusEvent, FocusReason, InputMethodEvent, KeyboardInput},
             key::KeyPath,
             system::System,
+            widgets::Window,
         },
         types::Rect,
     },
@@ -341,6 +342,25 @@ impl Tree {
     /// `DrawContext::set_ime_cursor_area` when the window was drawn last.
     pub fn ime_cursor_area(&self, window: WidgetId) -> Option<Rect> {
         self.focus.get(&window)?.ime_cursor_area
+    }
+
+    /// Brings the input methods of the OS windows up to date with the focus
+    /// (see `is_ime_allowed`, `take_ime_reset_request` and `ime_cursor_area`).
+    /// It must be called after the focus could have changed and after
+    /// a window is drawn.
+    pub(crate) fn sync_native_ime(&mut self) {
+        let windows: Vec<WidgetId> = self.windows().collect();
+        for id in windows {
+            let is_allowed = self.is_ime_allowed(id);
+            let reset = self.take_ime_reset_request(id);
+            let cursor_area = self.ime_cursor_area(id);
+            // The widget is not changed by this, so it's not accessed with `widget_mut`.
+            let node = self.nodes.get_mut(&id);
+            let window = node.and_then(|node| node.widget.downcast_mut::<Window>());
+            if let Some(window) = window {
+                window.sync_ime(is_allowed, cursor_area, reset);
+            }
+        }
     }
 
     /// Stores whether a `Window` is the active window of the OS and notifies

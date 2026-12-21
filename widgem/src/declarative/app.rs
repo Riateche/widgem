@@ -260,7 +260,19 @@ impl App {
         id: WidgetId,
         pixmap: &mut tiny_skia::Pixmap,
     ) -> anyhow::Result<()> {
-        self.tree.draw_window(&mut self.system, id, pixmap)
+        self.tree.draw_window(&mut self.system, id, pixmap)?;
+        // The widgets tell where the input method should be shown when they are drawn.
+        self.sync_native_ime();
+        Ok(())
+    }
+
+    /// Brings the input methods of the OS windows up to date with the focus
+    /// of the `Window` widgets (see `Tree::sync_native_ime`). Nothing is done
+    /// if the application is not running in an event loop: there are no OS windows.
+    fn sync_native_ime(&mut self) {
+        if self.system.has_event_loop() {
+            self.tree.sync_native_ime();
+        }
     }
 
     /// Sets the scale of a `Window` (see `Window::scale`) and updates the styles
@@ -530,6 +542,7 @@ impl App {
         }
         self.update_layout();
         self.update_windows();
+        self.sync_native_ime();
         if self.tree.windows().next().is_some() {
             self.had_windows = true;
         }

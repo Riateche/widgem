@@ -5,6 +5,7 @@ use {
         declarative::{
             app::{App, AppBuilder},
             event::{DEFAULT_EVENT_QUEUE_CAPACITY, event_queue_with_waker},
+            input::{InputMethodEvent, KeyboardInput},
             surface::WindowSurface,
             tree::WidgetId,
         },
@@ -15,7 +16,7 @@ use {
     tracing::warn,
     winit::{
         application::ApplicationHandler,
-        event::WindowEvent,
+        event::{ElementState, WindowEvent},
         event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy},
         window::WindowId,
     },
@@ -201,6 +202,28 @@ impl ApplicationHandler<UserEvent> for Handler {
                     phase,
                 } => app.mouse_wheel(window, device_id, delta, phase),
                 WindowEvent::Focused(is_focused) => app.window_focus_changed(window, is_focused),
+                WindowEvent::ModifiersChanged(modifiers) => {
+                    app.modifiers_changed(window, modifiers.state())
+                }
+                WindowEvent::KeyboardInput {
+                    event,
+                    is_synthetic,
+                    ..
+                } => {
+                    // The OS reports the keys that are already held down when the window
+                    // becomes active as synthetic presses: the user has pressed them
+                    // for another window. Synthetic releases are handled, so a widget
+                    // doesn't stay pressed.
+                    if is_synthetic && event.state == ElementState::Pressed {
+                        return;
+                    }
+                    let modifiers = app.tree().modifiers(window);
+                    let input = KeyboardInput::from_winit(&event, modifiers);
+                    app.window_keyboard_input(window, input)
+                }
+                WindowEvent::Ime(ime) => {
+                    app.window_input_method_event(window, InputMethodEvent::new(ime))
+                }
                 _ => return,
             };
             if let Err(error) = result {
