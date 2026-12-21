@@ -12,8 +12,8 @@ use {
     winit::event::ElementState,
 };
 
-fn keys(children: &Children) -> Vec<&str> {
-    children.keys().map(Key::as_str).collect()
+fn keys(children: &Children) -> Vec<String> {
+    children.keys().map(Key::to_string).collect()
 }
 
 #[test]
@@ -89,7 +89,7 @@ fn with_child_rejects_duplicate_key() {
         .unwrap()
         .with_child("a", Text::new("second").arc())
         .unwrap_err();
-    assert_eq!(error.to_string(), r#"duplicate child key "a""#);
+    assert_eq!(error.to_string(), "duplicate child key a");
 }
 
 #[test]

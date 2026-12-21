@@ -266,10 +266,10 @@ fn form() {
         .field { grid-column-start: 2 }
         ",
     );
-    let label = width(&app, ".f.1");
-    let short_label = width(&app, ".f.4");
-    let multiline = width(&app, ".f.3");
-    let button_text = width(&app, ".f.6.text");
+    let label = width(&app, r#".f."1""#);
+    let short_label = width(&app, r#".f."4""#);
+    let multiline = width(&app, r#".f."3""#);
+    let button_text = width(&app, r#".f."6".text"#);
     assert!(short_label < label, "{short_label} {label}");
     assert!(multiline < 130, "{multiline}");
 
@@ -283,17 +283,17 @@ fn form() {
             "\
             root 0,0 {window_width}x157\n\
             .f 10,10 {form_size}\n\
-            .f.1 0,0 {label}x{LINE}\n\
-            .f.2 {field_x},0 130x26\n\
-            .f.2.0 0,0 130x26\n\
-            .f.2.0.text 4,4 0x{LINE} (not shown)\n\
-            .f.3 {field_x},33 {multiline}x36\n\
-            .f.4 0,76 {short_label}x{LINE}\n\
-            .f.5 {field_x},76 130x26\n\
-            .f.5.0 0,0 130x26\n\
-            .f.5.0.text 4,4 0x{LINE} (not shown)\n\
-            .f.6 {field_x},109 {button_width}x28\n\
-            .f.6.text 5,5 {button_text}x{LINE}\n",
+            .f.\"1\" 0,0 {label}x{LINE}\n\
+            .f.\"2\" {field_x},0 130x26\n\
+            .f.\"2\".0 0,0 130x26\n\
+            .f.\"2\".0.text 4,4 0x{LINE} (not shown)\n\
+            .f.\"3\" {field_x},33 {multiline}x36\n\
+            .f.\"4\" 0,76 {short_label}x{LINE}\n\
+            .f.\"5\" {field_x},76 130x26\n\
+            .f.\"5\".0 0,0 130x26\n\
+            .f.\"5\".0.text 4,4 0x{LINE} (not shown)\n\
+            .f.\"6\" {field_x},109 {button_width}x28\n\
+            .f.\"6\".text 5,5 {button_text}x{LINE}\n",
             window_width = field_x + 150,
             button_width = button_text + 10,
         )
@@ -310,7 +310,7 @@ fn form_shrinks_gaps_and_inputs() {
         window(vec![("f", form.arc())]),
         ".field { grid-column-start: 2 }",
     );
-    let label = width(&app, ".f.1");
+    let label = width(&app, r#".f."1""#);
     // The minimal gap is 1, and the minimal width of an input is 2em.
     assert_eq!(
         hints(&mut app, ".f"),
@@ -325,10 +325,10 @@ fn form_shrinks_gaps_and_inputs() {
             "\
             root 0,0 {form_size}\n\
             .f 0,0 {form_size}\n\
-            .f.1 0,0 {label}x{LINE}\n\
-            .f.2 {field_x},0 26x{height}\n\
-            .f.2.0 0,0 26x{height}\n\
-            .f.2.0.text 4,1 0x{LINE} (not shown)\n",
+            .f.\"1\" 0,0 {label}x{LINE}\n\
+            .f.\"2\" {field_x},0 26x{height}\n\
+            .f.\"2\".0 0,0 26x{height}\n\
+            .f.\"2\".0.text 4,1 0x{LINE} (not shown)\n",
             form_size = format!("{}x{}", label + 27, LINE + 2),
             field_x = label + 1,
             height = LINE + 2,
@@ -354,9 +354,9 @@ fn row_with_collapsed_borders() {
         "\
         root 0,0 86x20\n\
         .r 0,0 86x20\n\
-        .r.1 0,0 30x20\n\
-        .r.2 28,0 30x20\n\
-        .r.3 56,0 30x20\n"
+        .r.\"1\" 0,0 30x20\n\
+        .r.\"2\" 28,0 30x20\n\
+        .r.\"3\" 56,0 30x20\n"
     );
 
     let separate = css.replace("collapse }", "separate }");
@@ -374,8 +374,8 @@ fn row_with_collapsed_borders() {
         "\
         root 0,0 60x20\n\
         .r 0,0 60x20\n\
-        .r.1 0,0 30x20\n\
-        .r.2 30,0 30x20\n"
+        .r.\"1\" 0,0 30x20\n\
+        .r.\"2\" 30,0 30x20\n"
     );
 }
 

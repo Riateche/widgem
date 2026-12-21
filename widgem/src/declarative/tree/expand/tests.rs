@@ -139,8 +139,8 @@ fn persistent_containers_keep_their_children() {
     // The persistent `Layout` still contains the children it was rendered with,
     // and each of them also has a separate persistent widget.
     let expected = [
-        r#"root Proxy { content: Layout { children: {"a": Text { text: "A", mouse_events: [], style: Style, common: WidgetCommon }, "b": Label { text: "B", highlighted: Unspecified(false), clicks: 0, common: WidgetCommon }}, mouse_events: [], key_events: [], style: Style, common: WidgetCommon }, common: WidgetCommon }"#,
-        r#".0 Layout { children: {"a": Text { text: "A", mouse_events: [], style: Style, common: WidgetCommon }, "b": Label { text: "B", highlighted: Unspecified(false), clicks: 0, common: WidgetCommon }}, mouse_events: [], key_events: [], style: Style, common: WidgetCommon }"#,
+        r#"root Proxy { content: Layout { children: { a: Text { text: "A", mouse_events: [], style: Style, common: WidgetCommon }, b: Label { text: "B", highlighted: Unspecified(false), clicks: 0, common: WidgetCommon } }, mouse_events: [], key_events: [], style: Style, common: WidgetCommon }, common: WidgetCommon }"#,
+        r#".0 Layout { children: { a: Text { text: "A", mouse_events: [], style: Style, common: WidgetCommon }, b: Label { text: "B", highlighted: Unspecified(false), clicks: 0, common: WidgetCommon } }, mouse_events: [], key_events: [], style: Style, common: WidgetCommon }"#,
         r#".0.a Text { text: "A", mouse_events: [], style: Style, common: WidgetCommon }"#,
         r#".0.b Label { text: "B", highlighted: Unspecified(false), clicks: 0, common: WidgetCommon }"#,
         r#".0.b.0 Text { text: "B clicks=0 highlighted=false", mouse_events: [], style: Style, common: WidgetCommon }"#,
@@ -608,7 +608,7 @@ fn render_error_is_logged_as_warning() {
                 "path=.0.flaky id=",
             ),
             (
-                r#"failed to render widget: duplicate child key "a""#,
+                "failed to render widget: duplicate child key a",
                 "path=.0.broken id=",
             ),
         ];

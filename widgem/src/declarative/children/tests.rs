@@ -17,8 +17,8 @@ fn sample() -> Children {
     children
 }
 
-fn keys(children: &Children) -> Vec<&str> {
-    children.keys().map(Key::as_str).collect()
+fn keys(children: &Children) -> Vec<String> {
+    children.keys().map(Key::to_string).collect()
 }
 
 #[test]
@@ -42,7 +42,7 @@ fn children_are_ordered_by_key() {
 fn iter() {
     let children = sample();
     let (key, widget) = children.iter().next().unwrap();
-    assert_eq!(key.as_str(), "a");
+    assert_eq!(key, &Key::from("a"));
     assert!(widget.is::<Image>());
 
     let mut count = 0;
@@ -55,16 +55,16 @@ fn iter() {
 #[test]
 fn get() {
     let children = sample();
-    let widget = children.get(&Key::new("a")).unwrap();
+    let widget = children.get(&Key::from("a")).unwrap();
     assert!(widget.is::<Image>());
-    assert!(children.get(&Key::new("missing")).is_none());
+    assert!(children.get(&Key::from("missing")).is_none());
 }
 
 #[test]
 fn contains_key() {
     let children = sample();
-    assert!(children.contains_key(&Key::new("a")));
-    assert!(!children.contains_key(&Key::new("missing")));
+    assert!(children.contains_key(&Key::from("a")));
+    assert!(!children.contains_key(&Key::from("missing")));
 }
 
 #[test]
@@ -73,11 +73,11 @@ fn add_rejects_duplicate_key() {
     children.add("a", Text::new("first").arc()).unwrap();
     children.add("b", Text::new("other").arc()).unwrap();
     let error = children.add("a", Text::new("second").arc()).unwrap_err();
-    assert_eq!(error.to_string(), r#"duplicate child key "a""#);
+    assert_eq!(error.to_string(), "duplicate child key a");
 
     // The existing children are unchanged.
     assert_eq!(keys(&children), ["a", "b"]);
-    let widget = children.get(&Key::new("a")).unwrap();
+    let widget = children.get(&Key::from("a")).unwrap();
     assert_eq!(widget.downcast_ref::<Text>().unwrap().text(), "first");
 }
 
@@ -115,7 +115,7 @@ fn clone_is_independent() {
     original.add("d", Text::new("fourth").arc()).unwrap();
     assert_eq!(original.len(), 4);
     assert_eq!(keys(&copy), ["a", "b", "c"]);
-    assert!(!copy.contains_key(&Key::new("d")));
+    assert!(!copy.contains_key(&Key::from("d")));
 }
 
 #[test]
@@ -126,7 +126,7 @@ fn debug() {
     children.add("a", Text::new("second").arc()).unwrap();
     assert_eq!(
         format!("{children:?}"),
-        r#"{"a": Text { text: "second", mouse_events: [], style: Style, common: WidgetCommon }, "b": Text { text: "first", mouse_events: [], style: Style, common: WidgetCommon }}"#
+        r#"{ a: Text { text: "second", mouse_events: [], style: Style, common: WidgetCommon }, b: Text { text: "first", mouse_events: [], style: Style, common: WidgetCommon } }"#
     );
 }
 

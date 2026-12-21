@@ -465,7 +465,7 @@ impl Tree {
         let parent_node = self.node_mut(parent)?;
         let depth = parent_node.depth + 1;
         match parent_node.children.entry(key.clone()) {
-            btree_map::Entry::Occupied(_) => bail!("duplicate child key {:?}", key.as_str()),
+            btree_map::Entry::Occupied(_) => bail!("duplicate child key {key}"),
             btree_map::Entry::Vacant(entry) => {
                 entry.insert(id);
             }

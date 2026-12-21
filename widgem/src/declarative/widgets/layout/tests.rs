@@ -15,8 +15,8 @@ use {
     winit::event::ElementState,
 };
 
-fn keys(children: &Children) -> Vec<&str> {
-    children.keys().map(Key::as_str).collect()
+fn keys(children: &Children) -> Vec<String> {
+    children.keys().map(Key::to_string).collect()
 }
 
 #[test]
@@ -49,7 +49,7 @@ fn nested_children_are_plain_values() {
         )
         .unwrap();
     let children = rendered_children(&layout);
-    let outer = children.get(&Key::new("outer")).unwrap();
+    let outer = children.get(&Key::from("outer")).unwrap();
     let outer = outer.downcast_ref::<Layout>().unwrap();
     assert_eq!(keys(&rendered_children(outer)), ["inner"]);
 }
@@ -72,7 +72,7 @@ fn update_replaces_children() {
         .unwrap();
     assert_eq!(keys(&rendered_children(&layout)), ["a", "c"]);
     let children = rendered_children(&layout);
-    assert!(children.get(&Key::new("a")).unwrap().is::<Image>());
+    assert!(children.get(&Key::from("a")).unwrap().is::<Image>());
 
     layout.update(&Layout::new()).unwrap();
     assert!(rendered_children(&layout).is_empty());
@@ -119,7 +119,7 @@ fn with_child_rejects_duplicate_key() {
         .unwrap()
         .with_child("a", Text::new("second").arc())
         .unwrap_err();
-    assert_eq!(error.to_string(), r#"duplicate child key "a""#);
+    assert_eq!(error.to_string(), "duplicate child key a");
 }
 
 #[test]

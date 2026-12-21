@@ -238,7 +238,7 @@ pub fn rendered_children(widget: &dyn Widget) -> Children {
 /// Returns the widget of an output of `render` that was created from a single widget.
 pub fn single_rendered(output: &RenderOutput) -> anyhow::Result<WidgetArc> {
     let children = output.children();
-    let widget = children.get(&Key::new(SINGLE_CHILD_KEY));
+    let widget = children.get(&SINGLE_CHILD_KEY);
     match widget {
         Some(widget) if children.len() == 1 => Ok(widget.clone()),
         _ => bail!("expected a single rendered widget, got {output:?}"),
@@ -315,7 +315,7 @@ impl TestTree {
             .tree
             .reconcile_rendered(&mut self.system, parent, &output)?;
         children
-            .get(&Key::new(SINGLE_CHILD_KEY))
+            .get(&SINGLE_CHILD_KEY)
             .copied()
             .context("no child for the rendered widget")
     }

@@ -28,8 +28,12 @@ fn texts(tree: &Tree, ids: &[WidgetId]) -> Vec<String> {
     ids.iter().map(|id| text(tree, *id).to_owned()).collect()
 }
 
-fn child_keys(tree: &Tree, id: WidgetId) -> Vec<&str> {
-    tree.children(id).unwrap().keys().map(Key::as_str).collect()
+fn child_keys(tree: &Tree, id: WidgetId) -> Vec<String> {
+    tree.children(id)
+        .unwrap()
+        .keys()
+        .map(Key::to_string)
+        .collect()
 }
 
 fn child_ids(tree: &Tree, id: WidgetId) -> Vec<WidgetId> {
@@ -238,7 +242,7 @@ fn add_child_rejects_duplicate_key() {
         .tree
         .add_child(s.window, "title", Text::new("other").boxed())
         .unwrap_err();
-    assert_eq!(error.to_string(), r#"duplicate child key "title""#);
+    assert_eq!(error.to_string(), "duplicate child key title");
     assert_eq!(s.tree.len(), 7);
     assert_eq!(text(&s.tree, s.title), "title");
 }
@@ -295,23 +299,23 @@ fn child_and_key() {
     let s = sample();
     let tree = &s.tree;
     assert_eq!(
-        tree.child(s.window, &Key::new("title")).unwrap(),
+        tree.child(s.window, &Key::from("title")).unwrap(),
         Some(s.title)
     );
     assert_eq!(
-        tree.child(s.window, &Key::new("form")).unwrap(),
+        tree.child(s.window, &Key::from("form")).unwrap(),
         Some(s.form)
     );
-    assert_eq!(tree.child(s.window, &Key::new("missing")).unwrap(), None);
-    assert_eq!(tree.child(s.form, &Key::new("title")).unwrap(), None);
+    assert_eq!(tree.child(s.window, &Key::from("missing")).unwrap(), None);
+    assert_eq!(tree.child(s.form, &Key::from("title")).unwrap(), None);
     assert_eq!(
-        tree.child(s.form, &Key::new("0")).unwrap(),
+        tree.child(s.form, &Key::from(0)).unwrap(),
         Some(s.form_layout)
     );
 
-    assert_eq!(tree.key(s.title).unwrap(), Some(&Key::new("title")));
+    assert_eq!(tree.key(s.title).unwrap(), Some(&Key::from("title")));
     assert_eq!(tree.key(s.root).unwrap(), None);
-    assert_eq!(tree.key(s.window).unwrap(), Some(&Key::new("0")));
+    assert_eq!(tree.key(s.window).unwrap(), Some(&Key::from(0)));
 }
 
 #[test]
@@ -332,7 +336,7 @@ fn rendered_children_are_kept_added_and_removed() {
 
     // "form" is updated and keeps its id and its subtree.
     assert_eq!(
-        s.tree.child(s.window, &Key::new("form")).unwrap(),
+        s.tree.child(s.window, &Key::from("form")).unwrap(),
         Some(s.form)
     );
     let form = s.tree.widget_at::<Label>(&path(".0.form")).unwrap();
@@ -349,7 +353,7 @@ fn rendered_children_are_kept_added_and_removed() {
 
     // "title" is removed.
     assert!(!s.tree.contains(s.title));
-    assert_eq!(s.tree.child(s.window, &Key::new("title")).unwrap(), None);
+    assert_eq!(s.tree.child(s.window, &Key::from("title")).unwrap(), None);
     assert_eq!(s.tree.len(), 7);
 }
 
@@ -387,7 +391,7 @@ fn empty_render_output_removes_all_children() {
     let ids = reconcile_window_children(&mut s, Vec::new());
     assert!(ids.is_empty());
     assert!(s.tree.children(s.window).unwrap().is_empty());
-    assert_eq!(s.tree.child(s.window, &Key::new("title")).unwrap(), None);
+    assert_eq!(s.tree.child(s.window, &Key::from("title")).unwrap(), None);
     assert_eq!(s.tree.len(), 2);
 }
 
@@ -433,7 +437,7 @@ fn reconcile_rendered_adds_missing_child() {
         .reconcile_rendered(root, &Text::new("leaf").arc())
         .unwrap();
     assert_eq!(child_ids(&tree, root), [id]);
-    assert_eq!(tree.key(id).unwrap(), Some(&Key::new("0")));
+    assert_eq!(tree.key(id).unwrap(), Some(&Key::from(0)));
     assert_eq!(text(&tree, id), "leaf");
     assert_eq!(tree.len(), 2);
 }
@@ -593,7 +597,7 @@ fn node() {
         node.children().values().copied().collect::<Vec<_>>(),
         [s.form_layout]
     );
-    assert_eq!(node.key(), Some(&Key::new("form")));
+    assert_eq!(node.key(), Some(&Key::from("form")));
 
     let node = s.tree.node(s.window).unwrap();
     assert_eq!(
@@ -601,8 +605,8 @@ fn node() {
         [s.form, s.title]
     );
     assert_eq!(node.id(), s.window);
-    assert_eq!(node.child(&Key::new("title")), Some(s.title));
-    assert_eq!(node.key(), Some(&Key::new("0")));
+    assert_eq!(node.child(&Key::from("title")), Some(s.title));
+    assert_eq!(node.key(), Some(&Key::from(0)));
     assert_eq!(s.tree.node(s.root).unwrap().key(), None);
     assert_eq!(s.tree.node(s.root).unwrap().parent(), None);
 }

@@ -36,7 +36,7 @@ impl Children {
     pub fn add(&mut self, key: impl Into<Key>, widget: WidgetArc) -> anyhow::Result<()> {
         match Arc::make_mut(&mut self.0).entry(key.into()) {
             btree_map::Entry::Occupied(entry) => {
-                bail!("duplicate child key {:?}", entry.key().as_str())
+                bail!("duplicate child key {}", entry.key())
             }
             btree_map::Entry::Vacant(entry) => {
                 entry.insert(widget);
@@ -92,12 +92,25 @@ impl Children {
     }
 }
 
-/// Formats as a map from keys to widgets.
+/// Formats as a map from keys to widgets: `{ a: Text { .. }, b: Text { .. } }`.
 impl Debug for Children {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_map()
-            .entries(self.0.iter().map(|(key, widget)| (key.as_str(), widget)))
-            .finish()
+        if f.alternate() || self.0.is_empty() {
+            let mut map = f.debug_map();
+            for (key, widget) in self.0.iter() {
+                map.entry(&format_args!("{key}"), widget);
+            }
+            return map.finish();
+        }
+        // Unlike `debug_map`, put spaces inside the braces, like structs do.
+        f.write_str("{ ")?;
+        for (index, (key, widget)) in self.0.iter().enumerate() {
+            if index > 0 {
+                f.write_str(", ")?;
+            }
+            write!(f, "{key}: {widget:?}")?;
+        }
+        f.write_str(" }")
     }
 }
 

@@ -1,12 +1,15 @@
 //! Output of `Render::render`.
 
-use crate::declarative::{children::Children, key::Key, widget::WidgetArc};
+use {
+    crate::declarative::{children::Children, key::Key, widget::WidgetArc},
+    std::sync::LazyLock,
+};
 
 #[cfg(test)]
 mod tests;
 
 /// Key of the child in a `RenderOutput` created from a single widget.
-pub const SINGLE_CHILD_KEY: &str = "0";
+pub static SINGLE_CHILD_KEY: LazyLock<Key> = LazyLock::new(|| Key::from(0));
 
 /// Widgets returned by `Render::render`, with unique keys.
 ///
@@ -46,7 +49,7 @@ impl From<WidgetArc> for RenderOutput {
     fn from(widget: WidgetArc) -> Self {
         let mut children = Children::new();
         // A new collection has no keys, so this cannot fail.
-        let _ = children.add(SINGLE_CHILD_KEY, widget);
+        let _ = children.add(&*SINGLE_CHILD_KEY, widget);
         Self { children }
     }
 }
