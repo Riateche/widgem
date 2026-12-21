@@ -83,6 +83,7 @@ impl Tree {
                 (pixmap.height() as i32).ppx(),
             ),
         );
+        let mut ime_cursor_area = None;
         let mut stack = vec![Pending {
             id: window,
             parent_origin: Point::default(),
@@ -125,6 +126,10 @@ impl Tree {
                 if let Err(error) = widget.draw(&mut ctx) {
                     warn!(id = %pending.id, "failed to draw a widget: {error:#}");
                 }
+                if let Some(area) = ctx.ime_cursor_area() {
+                    let top_left = origin + area.top_left();
+                    ime_cursor_area = Some(Rect::from_pos_size(top_left, area.size()));
+                }
             }
 
             if node.children.is_empty() {
@@ -155,6 +160,10 @@ impl Tree {
                     mask: mask.clone(),
                 });
             }
+        }
+        if ime_cursor_area.is_some() || self.focus.contains_key(&window) {
+            let state = self.focus.entry(window).or_default();
+            state.set_ime_cursor_area(ime_cursor_area);
         }
         Ok(())
     }

@@ -10,7 +10,7 @@ use {
         test_widgets::{log_renders, test_app},
         tree::WidgetId,
         widget::{Render, TypeMismatch, UpdateFlags, Widget, WidgetArc, WidgetBox, WidgetCommon},
-        widgets::Text,
+        widgets::Layout,
     },
     anyhow::bail,
     std::{
@@ -159,7 +159,7 @@ impl WidgetWithKeyEvents for Probe {
 /// .0              Probe "host"
 /// .0.inner        Probe "inner"
 /// .0.inner.leaf   Probe "leaf"
-/// .0.label        Text
+/// .0.label        Layout
 /// ```
 #[derive(Debug, Clone, Default, Widget)]
 struct Scene {
@@ -225,7 +225,7 @@ impl Render for Scene {
             .with_delegate(self.host_delegate)
             .on_keyboard_input(ctx, Self::host_key)
             .with_child("inner", inner.arc())
-            .with_child("label", Text::new("label").arc());
+            .with_child("label", Layout::new().arc());
         Ok(host.arc().into())
     }
 }

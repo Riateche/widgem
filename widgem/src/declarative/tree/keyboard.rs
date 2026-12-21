@@ -158,6 +158,11 @@ impl Tree {
             return R::default();
         };
         let result = handler(widget, system);
+        if system.take_ime_preedit_cancelled() {
+            if let Some(window) = node.layout.window {
+                self.ime_reset_requests.insert(window);
+            }
+        }
         // The widget can change its pseudo-classes.
         self.restyle_queue.add(id);
         if !node.is_container {

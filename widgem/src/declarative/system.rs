@@ -35,6 +35,8 @@ pub struct System {
     /// Scale of all windows, if it's set with `AppBuilder::with_scale`.
     fixed_scale: Option<f32>,
     clipboard: Clipboard,
+    /// Whether `cancel_ime_preedit` has been called and the tree has not handled it yet.
+    ime_preedit_cancelled: bool,
 }
 
 /// Access to the clipboard.
@@ -101,6 +103,7 @@ impl Default for System {
             exit_status: None,
             fixed_scale: None,
             clipboard: Clipboard::default(),
+            ime_preedit_cancelled: false,
         }
     }
 }
@@ -217,6 +220,20 @@ impl System {
         }
         self.clipboard = Clipboard::Memory(Some(text.into()));
         Ok(())
+    }
+
+    /// Asks the input method of the window to discard the text that is being composed
+    /// (the preedit).
+    ///
+    /// A widget calls it from a handler of a keyboard, input method or focus event
+    /// when it stops the composition itself: the window of that widget is affected.
+    pub fn cancel_ime_preedit(&mut self) {
+        self.ime_preedit_cancelled = true;
+    }
+
+    /// Returns whether `cancel_ime_preedit` has been called since the previous call.
+    pub(crate) fn take_ime_preedit_cancelled(&mut self) -> bool {
+        mem::take(&mut self.ime_preedit_cancelled)
     }
 
     pub(crate) fn set_fixed_scale(&mut self, scale: Option<f32>) {

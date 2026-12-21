@@ -49,6 +49,7 @@ pub struct DrawContext<'a> {
     system: &'a mut System,
     style: &'a InheritedStyle,
     size: Size,
+    ime_cursor_area: Option<Rect>,
 }
 
 impl<'a> DrawContext<'a> {
@@ -63,6 +64,7 @@ impl<'a> DrawContext<'a> {
             system,
             style,
             size,
+            ime_cursor_area: None,
         }
     }
 
@@ -84,6 +86,20 @@ impl<'a> DrawContext<'a> {
     /// Size of the widget calculated by the layout.
     pub fn size(&self) -> Size {
         self.size
+    }
+
+    /// Tells the input method where to show its window: next to `area`,
+    /// which is in the coordinates of the widget, without covering it.
+    ///
+    /// A widget that edits a text calls it each time it's drawn while it has
+    /// the keyboard focus. The area of the widget that is drawn last is used.
+    pub fn set_ime_cursor_area(&mut self, area: Rect) {
+        self.ime_cursor_area = Some(area);
+    }
+
+    /// Returns the area passed to `set_ime_cursor_area`.
+    pub(crate) fn ime_cursor_area(&self) -> Option<Rect> {
+        self.ime_cursor_area
     }
 }
 

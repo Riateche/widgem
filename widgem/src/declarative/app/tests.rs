@@ -339,13 +339,9 @@ fn input_on_widget_without_events_is_an_error() {
         "widget at root does not have keyboard events"
     );
 
-    // A `Text` has only mouse events.
+    // A `Text` has both, but it doesn't consume keys unless it's editable.
     emit_mouse_input(&mut app, &path(".0.a"), mouse_down()).unwrap();
-    let error = app.keyboard_input(&path(".0.a"), key).unwrap_err();
-    assert_eq!(
-        error.to_string(),
-        "widget at .0.a does not have keyboard events"
-    );
+    assert!(!app.keyboard_input(&path(".0.a"), key).unwrap());
 }
 
 fn text_width(app: &App) -> Option<i32> {

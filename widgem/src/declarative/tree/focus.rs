@@ -5,11 +5,14 @@
 
 use {
     super::{Node, Tree, WidgetId},
-    crate::declarative::{
-        event::Event,
-        input::{FocusEvent, FocusReason, InputMethodEvent, KeyboardInput},
-        key::KeyPath,
-        system::System,
+    crate::{
+        declarative::{
+            event::Event,
+            input::{FocusEvent, FocusReason, InputMethodEvent, KeyboardInput},
+            key::KeyPath,
+            system::System,
+        },
+        types::Rect,
     },
     anyhow::bail,
     std::{
@@ -42,6 +45,15 @@ pub(super) struct FocusState {
     modifiers: ModifiersState,
     /// Whether the window is the active window of the OS.
     is_window_focused: bool,
+    /// Where the input method should show its window, in the coordinates of the window:
+    /// the area that was reported when the window was drawn last.
+    ime_cursor_area: Option<Rect>,
+}
+
+impl FocusState {
+    pub(super) fn set_ime_cursor_area(&mut self, area: Option<Rect>) {
+        self.ime_cursor_area = area;
+    }
 }
 
 /// Returns whether the widget can receive the focus now: it's focusable (see
@@ -112,6 +124,7 @@ impl Tree {
     /// Removes the state of the focus in a window that no longer exists.
     pub(super) fn forget_focus_state(&mut self, window: WidgetId) {
         self.focus.remove(&window);
+        self.ime_reset_requests.remove(&window);
     }
 
     /// Returns the state of the focus in a window, creating it if needed.
@@ -301,6 +314,33 @@ impl Tree {
     pub fn is_window_focused(&self, window: WidgetId) -> bool {
         let state = self.focus.get(&window);
         state.is_some_and(|state| state.is_window_focused)
+    }
+
+    /// Returns whether the input method should be enabled in a `Window`: the focused widget
+    /// of the window or one of its key event delegates accepts its events
+    /// (see `WidgetWithKeyEvents::accepts_input_method`).
+    pub fn is_ime_allowed(&self, window: WidgetId) -> bool {
+        let Some(state) = self.focus.get(&window) else {
+            return false;
+        };
+        state.focused_delegates.iter().any(|id| {
+            let node = self.nodes.get(id);
+            let widget = node.and_then(|node| node.widget.as_widget_with_key_events());
+            widget.is_some_and(|widget| widget.accepts_input_method())
+        })
+    }
+
+    /// Returns whether a widget of a `Window` has called `System::cancel_ime_preedit`
+    /// since the previous call. The input method of the OS window must be reset then.
+    pub fn take_ime_reset_request(&mut self, window: WidgetId) -> bool {
+        self.ime_reset_requests.remove(&window)
+    }
+
+    /// Returns where the input method of a `Window` should show its window,
+    /// in the coordinates of the window: the area that a widget reported with
+    /// `DrawContext::set_ime_cursor_area` when the window was drawn last.
+    pub fn ime_cursor_area(&self, window: WidgetId) -> Option<Rect> {
+        self.focus.get(&window)?.ime_cursor_area
     }
 
     /// Stores whether a `Window` is the active window of the OS and notifies

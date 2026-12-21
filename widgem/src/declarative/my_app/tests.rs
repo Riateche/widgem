@@ -307,10 +307,12 @@ fn input_sent_to_other_widgets_is_rejected_or_ignored() {
     let mut app = new_app();
     let events = log_events(app.tree_mut());
     let key = KeyboardInput::new(KeyCode::Char('a'), Action::Down);
-    // Composite widgets, containers and texts do not take keyboard input.
-    for at in ["root", ".0", FORM, ".0.form.0", STATUS] {
+    // Composite widgets and containers do not take keyboard input.
+    for at in ["root", ".0", FORM, ".0.form.0"] {
         assert!(app.keyboard_input(&path(at), key.clone()).is_err(), "{at}");
     }
+    // A text that is not editable ignores it.
+    assert!(!app.keyboard_input(&path(STATUS), key.clone()).unwrap());
     assert_eq!(events.take(), []);
     // The submit button only reacts to its keys: the handler of the form
     // ignores this one.

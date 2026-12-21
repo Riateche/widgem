@@ -2,8 +2,11 @@ use {
     crate::{
         declarative::{
             draw::{DrawContext, WidgetWithDraw},
-            event::Event,
-            input::{MouseEvents, WidgetWithMouseEvents},
+            event::{Event, EventEmitter, Handler},
+            input::{
+                FocusEvent, FocusReason, InputMethodEvent, KeyEvents, KeyboardInput, MouseEvents,
+                WidgetWithKeyEvents, WidgetWithMouseEvents,
+            },
             layout::WidgetWithSizeHint,
             render_context::RenderContext,
             render_output::RenderOutput,
@@ -16,34 +19,71 @@ use {
                 Render, TypeMismatch, UpdateFlags, Widget, WidgetBox, WidgetCommon, update_field,
             },
         },
+        shortcut::standard_shortcuts,
         text::{
+            action::Action,
             edit::Edit,
             editor::{Editor, EditorDrawStyle},
-            unrestricted_text_size,
+            text_without_preedit, unrestricted_text_size,
         },
-        types::{LogicalPixels, PhysicalPixels, Point, PpxSuffix, Size},
+        types::{LogicalPixels, PhysicalPixels, Point, PpxSuffix, Rect, Size},
     },
     anyhow::{Context, bail},
-    cosmic_text::{Attrs, Buffer, FontSystem, Metrics, Shaping},
-    std::fmt::{self, Debug},
+    cosmic_text::{Attrs, Buffer, Cursor, FontSystem, Metrics, Motion, Selection, Shaping, Wrap},
+    std::{
+        borrow::Cow,
+        fmt::{self, Debug},
+    },
     tiny_skia::{Color, Paint, Pixmap, Shader, Transform},
+    tracing::warn,
+    winit::{
+        event::Ime,
+        keyboard::{Key, ModifiersState, NamedKey},
+    },
 };
 
 #[cfg(test)]
 mod tests;
 
-/// A widget that displays a text.
+/// A widget that displays a text and, if it's editable, lets the user edit it.
+///
+/// An editable text handles the keyboard and input method events it receives:
+/// the keys that move the cursor, select and delete the text, the clipboard shortcuts
+/// and the input of a text. When the user changes the text, the widget shows
+/// the new text and emits `text_edited` with it, but its `text` stays as specified.
+/// The handler of `text_edited` is expected to render the widget with the new text.
+/// If the text that is specified is the text that the widget already shows, the cursor
+/// and the selection stay in place. Any other text replaces the shown text
+/// and puts the cursor at its end: this is what happens to an edit
+/// that the handler doesn't accept.
+///
+/// The widget is not focusable unless `with_focusable(true)` is used. Normally
+/// another widget receives the focus and names the text as its key event delegate
+/// (see `WidgetWithKeyEvents::key_event_delegate`).
+///
+/// The cursor is shown while the widget is editable and has the focus.
 #[derive(Clone)]
 pub struct Text {
     text: String,
+    is_editable: bool,
+    is_multiline: bool,
+    /// Emitted with the new text when the user edits the text.
+    text_edited: EventEmitter<String>,
     mouse_events: MouseEvents,
+    key_events: KeyEvents,
     style: Style,
     common: WidgetCommon,
+    /// Whether the widget has the keyboard focus or is a key event delegate
+    /// of the widget that has it. It's the state of a persistent widget.
+    is_focused: bool,
     /// Shaped text. It exists only in a persistent widget: it's created by `added`.
     editor: Option<Editor<'static>>,
     /// Image of the text that was drawn last. It exists only in a persistent widget.
     image: Option<TextImage>,
 }
+
+/// Width of the cursor of an edited text that the editor draws, in physical pixels.
+const CURSOR_WIDTH: i32 = 1;
 
 /// Image of a text and what it depends on, apart from the content of the buffer.
 #[derive(Clone)]
@@ -88,16 +128,106 @@ impl Text {
     pub fn new(text: impl Into<String>) -> Self {
         Self {
             text: text.into(),
+            is_editable: false,
+            is_multiline: true,
+            text_edited: EventEmitter::default(),
             mouse_events: MouseEvents::default(),
+            key_events: KeyEvents::default(),
             style: Style::default(),
             common: WidgetCommon::default(),
+            is_focused: false,
             editor: None,
             image: None,
         }
     }
 
+    /// Sets whether the user can edit the text. A text is not editable by default.
+    pub fn with_editable(mut self, editable: bool) -> Self {
+        self.is_editable = editable;
+        self
+    }
+
+    /// Sets whether the text can have more than one line. It can by default.
+    ///
+    /// A text of a single line is not wrapped, line breaks in it are replaced
+    /// with spaces, and the keys that work with lines of a text are not handled:
+    /// Enter, Up, Down and others.
+    pub fn with_multiline(mut self, multiline: bool) -> Self {
+        self.is_multiline = multiline;
+        self
+    }
+
+    /// Registers a handler of the text changed by the user. It receives the new text.
+    pub fn on_text_edited<W: Widget>(
+        mut self,
+        ctx: &RenderContext<'_>,
+        handler: impl Handler<W, String>,
+    ) -> Self {
+        self.text_edited.add_handler(ctx, handler);
+        self
+    }
+
+    /// The specified text. The changes made by the user are not a part of it
+    /// until the widget is rendered with the changed text (see `on_text_edited`).
     pub fn text(&self) -> &str {
         &self.text
+    }
+
+    pub fn is_editable(&self) -> bool {
+        self.is_editable
+    }
+
+    pub fn is_multiline(&self) -> bool {
+        self.is_multiline
+    }
+
+    /// Returns the selected part of the text. Returns `None` if nothing is selected
+    /// or this is not a persistent widget.
+    pub fn selected_text(&self) -> Option<String> {
+        let selection = self.editor.as_ref()?.copy_selection()?;
+        (!selection.is_empty()).then_some(selection)
+    }
+
+    /// Shows the cursor if the widget is editable and has the focus, hides it otherwise.
+    fn update_cursor_visibility(&mut self) {
+        if let Some(editor) = &mut self.editor {
+            editor.set_cursor_hidden(!self.is_editable || !self.is_focused);
+        }
+    }
+
+    /// Emits `text_edited` if the text of the editor is not `old_text`,
+    /// which is the text it had before the user's action.
+    fn report_edit(&self, old_text: &str) {
+        let Some(editor) = &self.editor else {
+            return;
+        };
+        let text = editor.with_buffer(text_without_preedit);
+        if text != old_text {
+            self.text_edited.emit(text);
+        }
+    }
+
+    /// Makes the text that an input method is composing a part of the text
+    /// and tells the input method to discard it.
+    fn interrupt_preedit(&mut self, system: &mut System) {
+        let Some(editor) = &mut self.editor else {
+            return;
+        };
+        let Some(preedit) = editor.preedit_text() else {
+            return;
+        };
+        let old_text = editor.with_buffer(text_without_preedit);
+        let action = Action::SetPreedit {
+            preedit: String::new(),
+            cursor: None,
+            attrs: None,
+        };
+        editor.action(system.font_system_mut(), action);
+        if !preedit.is_empty() {
+            editor.insert_string(&preedit, None);
+        }
+        system.cancel_ime_preedit();
+        self.report_edit(&old_text);
     }
 
     /// Returns the size of the text when its height is not restricted.
@@ -146,22 +276,305 @@ fn set_buffer_text(buffer: &mut Buffer, text: &str) {
     buffer.set_text(text, &Attrs::new(), Shaping::Advanced, None);
 }
 
+/// Returns the text as a text with one line or many lines can have it:
+/// line breaks in a text of one line are replaced with spaces.
+fn sanitize(text: &str, is_multiline: bool) -> Cow<'_, str> {
+    if is_multiline || !text.contains('\n') {
+        text.into()
+    } else {
+        text.replace('\n', " ").into()
+    }
+}
+
+fn wrap(is_multiline: bool) -> Wrap {
+    if is_multiline {
+        Wrap::WordOrGlyph
+    } else {
+        Wrap::None
+    }
+}
+
+/// Replaces the text of the editor and removes the selection. The cursor is put
+/// at the end of the text if `is_editable`, at the start of the text otherwise.
+fn set_editor_text(editor: &mut Editor<'_>, text: &str, is_editable: bool) {
+    let end = editor.with_buffer_mut(|buffer| {
+        set_buffer_text(buffer, text);
+        let line = buffer.lines.len().saturating_sub(1);
+        let index = buffer.lines.last().map_or(0, |line| line.text().len());
+        Cursor::new(line, index)
+    });
+    editor.set_selection(Selection::None);
+    // The editor scrolls to its cursor, and a text that is not edited
+    // is shown from its start.
+    editor.set_cursor(if is_editable { end } else { Cursor::new(0, 0) });
+}
+
+/// What an editable text does when a key is pressed.
+enum EditCommand {
+    Action(Action),
+    Cut,
+    Copy,
+    Paste,
+    /// The key is consumed, but nothing is done: the command is not supported yet.
+    Nothing,
+}
+
+/// Returns the command of the standard shortcut that the key press matches.
+fn edit_command(input: &KeyboardInput, is_multiline: bool) -> Option<EditCommand> {
+    let shortcuts = standard_shortcuts();
+    let motion = |motion: Motion, select: bool| {
+        EditCommand::Action(Action::Motion {
+            motion: motion.into(),
+            select,
+        })
+    };
+    // The shortcut, whether it's only for a text with many lines, and its command.
+    // If shortcuts overlap, the first one is used.
+    let commands = [
+        (
+            &shortcuts.move_to_next_char,
+            false,
+            motion(Motion::Next, false),
+        ),
+        (
+            &shortcuts.move_to_previous_char,
+            false,
+            motion(Motion::Previous, false),
+        ),
+        (
+            &shortcuts.move_to_next_line,
+            true,
+            motion(Motion::Down, false),
+        ),
+        (
+            &shortcuts.move_to_previous_line,
+            true,
+            motion(Motion::Up, false),
+        ),
+        (
+            &shortcuts.move_to_next_page,
+            true,
+            motion(Motion::PageDown, false),
+        ),
+        (
+            &shortcuts.move_to_previous_page,
+            true,
+            motion(Motion::PageUp, false),
+        ),
+        (
+            &shortcuts.delete,
+            false,
+            EditCommand::Action(Action::Delete),
+        ),
+        (
+            &shortcuts.backspace,
+            false,
+            EditCommand::Action(Action::Backspace),
+        ),
+        (&shortcuts.cut, false, EditCommand::Cut),
+        (&shortcuts.copy, false, EditCommand::Copy),
+        (&shortcuts.paste, false, EditCommand::Paste),
+        (&shortcuts.undo, false, EditCommand::Nothing),
+        (&shortcuts.redo, false, EditCommand::Nothing),
+        (
+            &shortcuts.select_all,
+            false,
+            EditCommand::Action(Action::SelectAll),
+        ),
+        (
+            &shortcuts.deselect,
+            false,
+            EditCommand::Action(Action::ClearSelection),
+        ),
+        (
+            &shortcuts.move_to_next_word,
+            false,
+            motion(Motion::NextWord, false),
+        ),
+        (
+            &shortcuts.move_to_previous_word,
+            false,
+            motion(Motion::PreviousWord, false),
+        ),
+        (
+            &shortcuts.move_to_start_of_line,
+            false,
+            motion(Motion::Home, false),
+        ),
+        (
+            &shortcuts.move_to_end_of_line,
+            false,
+            motion(Motion::End, false),
+        ),
+        (
+            &shortcuts.move_to_start_of_paragraph,
+            true,
+            motion(Motion::ParagraphStart, false),
+        ),
+        (
+            &shortcuts.move_to_end_of_paragraph,
+            true,
+            motion(Motion::ParagraphEnd, false),
+        ),
+        (
+            &shortcuts.move_to_start_of_document,
+            true,
+            motion(Motion::BufferStart, false),
+        ),
+        (
+            &shortcuts.move_to_end_of_document,
+            true,
+            motion(Motion::BufferEnd, false),
+        ),
+        (
+            &shortcuts.select_next_char,
+            false,
+            motion(Motion::Next, true),
+        ),
+        (
+            &shortcuts.select_previous_char,
+            false,
+            motion(Motion::Previous, true),
+        ),
+        (
+            &shortcuts.select_next_line,
+            true,
+            motion(Motion::Down, true),
+        ),
+        (
+            &shortcuts.select_previous_line,
+            true,
+            motion(Motion::Up, true),
+        ),
+        (
+            &shortcuts.select_next_page,
+            true,
+            motion(Motion::PageDown, true),
+        ),
+        (
+            &shortcuts.select_previous_page,
+            true,
+            motion(Motion::PageUp, true),
+        ),
+        (
+            &shortcuts.select_next_word,
+            false,
+            motion(Motion::NextWord, true),
+        ),
+        (
+            &shortcuts.select_previous_word,
+            false,
+            motion(Motion::PreviousWord, true),
+        ),
+        (
+            &shortcuts.select_start_of_line,
+            false,
+            motion(Motion::Home, true),
+        ),
+        (
+            &shortcuts.select_end_of_line,
+            false,
+            motion(Motion::End, true),
+        ),
+        (
+            &shortcuts.select_start_of_paragraph,
+            true,
+            motion(Motion::ParagraphStart, true),
+        ),
+        (
+            &shortcuts.select_end_of_paragraph,
+            true,
+            motion(Motion::ParagraphEnd, true),
+        ),
+        (
+            &shortcuts.select_start_of_document,
+            true,
+            motion(Motion::BufferStart, true),
+        ),
+        (
+            &shortcuts.select_end_of_document,
+            true,
+            motion(Motion::BufferEnd, true),
+        ),
+        (
+            &shortcuts.delete_start_of_word,
+            false,
+            EditCommand::Action(Action::DeleteStartOfWord),
+        ),
+        (
+            &shortcuts.delete_end_of_word,
+            false,
+            EditCommand::Action(Action::DeleteEndOfWord),
+        ),
+        (
+            &shortcuts.insert_paragraph_separator,
+            true,
+            EditCommand::Action(Action::Enter),
+        ),
+    ];
+    let mut commands = commands.into_iter();
+    let (_, _, command) = commands.find(|(shortcut, is_multiline_only, _)| {
+        (is_multiline || !is_multiline_only) && input.matches(shortcut)
+    })?;
+    Some(command)
+}
+
+/// Returns the text that a key press adds to an edited text.
+fn typed_text(input: &KeyboardInput) -> Option<&str> {
+    let text = input.text.as_deref()?;
+    if let Key::Named(key) = &input.logical_key {
+        if [NamedKey::Tab, NamedKey::Enter, NamedKey::Escape].contains(key) {
+            return None;
+        }
+    }
+    // Ctrl with Alt is AltGr, which is used to type characters.
+    let modifiers = input.modifiers;
+    let is_control =
+        modifiers.contains(ModifiersState::CONTROL) && !modifiers.contains(ModifiersState::ALT);
+    if is_control || modifiers.contains(ModifiersState::SUPER) {
+        return None;
+    }
+    if text.is_empty() || text.chars().any(char::is_control) {
+        return None;
+    }
+    Some(text)
+}
+
 impl Debug for Text {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let Self {
             text,
+            is_editable,
+            is_multiline,
+            text_edited,
             mouse_events,
+            key_events,
             style,
             common,
+            is_focused: _,
             editor: _,
             image: _,
         } = self;
-        f.debug_struct("Text")
-            .field("text", text)
-            .field("mouse_events", mouse_events)
-            .field("style", style)
-            .field("common", common)
-            .finish()
+        // What is specific to an edited text is shown only if it's not the default.
+        let mut debug = f.debug_struct("Text");
+        debug.field("text", text);
+        if *is_editable {
+            debug.field("is_editable", is_editable);
+        }
+        if !*is_multiline {
+            debug.field("is_multiline", is_multiline);
+        }
+        if text_edited.receiver_count() > 0 {
+            debug.field("text_edited", text_edited);
+        }
+        debug.field("mouse_events", mouse_events);
+        let has_key_events = key_events.keyboard_input.receiver_count() > 0
+            || key_events.input_method_event.receiver_count() > 0
+            || key_events.is_focusable().is_some();
+        if has_key_events {
+            debug.field("key_events", key_events);
+        }
+        debug.field("style", style).field("common", common).finish()
     }
 }
 
@@ -176,22 +589,43 @@ impl Widget for Text {
     fn update(&mut self, new: &dyn Widget) -> Result<UpdateFlags, TypeMismatch> {
         let Self {
             text,
+            is_editable,
+            is_multiline,
+            text_edited,
             mouse_events,
+            key_events,
             style,
             common,
+            is_focused: _,
             editor: _,
             image: _,
         } = new.downcast_ref::<Self>().ok_or(TypeMismatch)?;
         let mut flags = UpdateFlags::default();
-        let text_flags = update_field(&mut self.text, text);
-        if text_flags.contains(UpdateFlags::data_modified) {
-            if let Some(editor) = &mut self.editor {
+        let editable_flags = update_field(&mut self.is_editable, is_editable);
+        let multiline_flags = update_field(&mut self.is_multiline, is_multiline);
+        let mut text_flags = update_field(&mut self.text, text);
+        if let Some(editor) = &mut self.editor {
+            if !multiline_flags.is_empty() {
+                let wrap = wrap(self.is_multiline);
+                editor.with_buffer_mut(|buffer| buffer.set_wrap(wrap));
+            }
+            // The editor can have another text even if the specified text is the same:
+            // the text edited by the user. And if it already has the new text,
+            // its cursor and selection are kept.
+            let text = sanitize(&self.text, self.is_multiline);
+            if editor.with_buffer(text_without_preedit) != *text {
                 // The text is shaped when it's measured.
-                editor.with_buffer_mut(|buffer| set_buffer_text(buffer, &self.text));
+                set_editor_text(editor, &text, self.is_editable);
+                text_flags |= UpdateFlags::data_modified;
             }
         }
-        flags |= text_flags;
+        if !editable_flags.is_empty() {
+            self.update_cursor_visibility();
+        }
+        flags |= editable_flags | multiline_flags | text_flags;
+        flags |= self.text_edited.update(text_edited);
         flags |= self.mouse_events.update(mouse_events);
+        flags |= self.key_events.update(key_events);
         flags |= self.style.update(style);
         flags |= self.common.update(common);
         Ok(flags)
@@ -200,8 +634,11 @@ impl Widget for Text {
     fn added(&mut self, _event: Event<'_, ()>) -> anyhow::Result<()> {
         // The metrics are replaced when the style is calculated.
         let mut buffer = Buffer::new_empty(metrics(&InheritedStyle::default()));
-        set_buffer_text(&mut buffer, &self.text);
+        buffer.set_wrap(wrap(self.is_multiline));
         let mut editor = Editor::new(buffer);
+        let text = sanitize(&self.text, self.is_multiline);
+        set_editor_text(&mut editor, &text, self.is_editable);
+        // The widget doesn't have the focus yet.
         editor.set_cursor_hidden(true);
         self.editor = Some(editor);
         Ok(())
@@ -230,6 +667,14 @@ impl Widget for Text {
     }
 
     fn as_widget_with_mouse_events_mut(&mut self) -> Option<&mut dyn WidgetWithMouseEvents> {
+        Some(self)
+    }
+
+    fn as_widget_with_key_events(&self) -> Option<&dyn WidgetWithKeyEvents> {
+        Some(self)
+    }
+
+    fn as_widget_with_key_events_mut(&mut self) -> Option<&mut dyn WidgetWithKeyEvents> {
         Some(self)
     }
 
@@ -268,6 +713,163 @@ impl WidgetWithMouseEvents for Text {
     }
 }
 
+impl WidgetWithKeyEvents for Text {
+    fn key_events(&self) -> &KeyEvents {
+        &self.key_events
+    }
+
+    fn key_events_mut(&mut self) -> &mut KeyEvents {
+        &mut self.key_events
+    }
+
+    /// Edits the text if it's editable.
+    ///
+    /// A press of a key is consumed if it's one of the standard shortcuts
+    /// of a text editor (even if it changes nothing) or it types a text.
+    /// The clipboard shortcuts work with the clipboard of `System`.
+    /// Tab, Escape without a selection to remove, and Enter in a text of a single line
+    /// are not consumed. All releases are consumed.
+    ///
+    /// Nothing is consumed if the text is not editable.
+    fn keyboard_input(&mut self, mut event: Event<'_, KeyboardInput>) -> anyhow::Result<bool> {
+        if !self.is_editable {
+            return Ok(false);
+        }
+        let editor = self
+            .editor
+            .as_mut()
+            .context("Text is not added to a tree")?;
+        let input = event.data().clone();
+        if !input.is_pressed() {
+            return Ok(true);
+        }
+        let old_text = editor.with_buffer(text_without_preedit);
+        let system = event.system();
+        match edit_command(&input, self.is_multiline) {
+            Some(EditCommand::Action(action)) => {
+                if action == Action::ClearSelection && !editor.has_selection() {
+                    return Ok(false);
+                }
+                editor.action(system.font_system_mut(), action);
+            }
+            Some(EditCommand::Cut) => {
+                if let Some(text) = editor.copy_selection() {
+                    if !text.is_empty() {
+                        system.set_clipboard_text(&text)?;
+                        editor.delete_selection();
+                    }
+                }
+            }
+            Some(EditCommand::Copy) => {
+                if let Some(text) = editor.copy_selection() {
+                    if !text.is_empty() {
+                        system.set_clipboard_text(&text)?;
+                    }
+                }
+            }
+            Some(EditCommand::Paste) => match system.clipboard_text() {
+                Ok(text) => {
+                    if !text.is_empty() {
+                        editor.insert_string(&sanitize(&text, self.is_multiline), None);
+                    }
+                }
+                Err(error) => warn!("failed to paste: {error:#}"),
+            },
+            Some(EditCommand::Nothing) => {}
+            None => {
+                let Some(text) = typed_text(&input) else {
+                    return Ok(false);
+                };
+                editor.insert_string(&sanitize(text, self.is_multiline), None);
+            }
+        }
+        self.report_edit(&old_text);
+        Ok(true)
+    }
+
+    /// Shows the text that the input method is composing (the preedit) at the cursor
+    /// and inserts the text that it commits. Consumes the event.
+    ///
+    /// Nothing is done if the text is not editable.
+    fn input_method_event(
+        &mut self,
+        mut event: Event<'_, InputMethodEvent>,
+    ) -> anyhow::Result<bool> {
+        if !self.is_editable {
+            return Ok(false);
+        }
+        let editor = self
+            .editor
+            .as_mut()
+            .context("Text is not added to a tree")?;
+        let old_text = editor.with_buffer(text_without_preedit);
+        match event.data().ime().clone() {
+            Ime::Enabled | Ime::Disabled => {}
+            Ime::Preedit(preedit, cursor) => {
+                let action = Action::SetPreedit {
+                    preedit: sanitize(&preedit, self.is_multiline).into_owned(),
+                    cursor,
+                    attrs: None,
+                };
+                editor.action(event.system().font_system_mut(), action);
+            }
+            Ime::Commit(text) => {
+                if !text.is_empty() {
+                    editor.insert_string(&sanitize(&text, self.is_multiline), None);
+                }
+            }
+        }
+        self.report_edit(&old_text);
+        Ok(true)
+    }
+
+    /// Shows the cursor of an editable text while it has the focus.
+    ///
+    /// The whole text is selected when the focus is received with the Tab key.
+    /// When the focus is lost, the selection is removed. When the focus
+    /// or the focus of the window is lost, the text that an input method
+    /// is composing becomes a part of the text.
+    fn focus_event(&mut self, mut event: Event<'_, FocusEvent>) -> anyhow::Result<()> {
+        match *event.data() {
+            FocusEvent::In(reason) => {
+                self.is_focused = true;
+                if reason == FocusReason::Tab && self.is_editable {
+                    if let Some(editor) = &mut self.editor {
+                        editor.action(event.system().font_system_mut(), Action::SelectAll);
+                        if !editor.has_selection() {
+                            // The cursor is not shown while there is a selection,
+                            // even if it's empty.
+                            editor.set_selection(Selection::None);
+                        }
+                    }
+                }
+            }
+            FocusEvent::Out => {
+                self.is_focused = false;
+                self.interrupt_preedit(event.system());
+                if let Some(editor) = &mut self.editor {
+                    editor.set_selection(Selection::None);
+                }
+            }
+            FocusEvent::WindowFocusChanged(is_window_focused) => {
+                if !is_window_focused {
+                    self.interrupt_preedit(event.system());
+                }
+            }
+        }
+        self.update_cursor_visibility();
+        Ok(())
+    }
+
+    fn is_focusable_by_default(&self) -> bool {
+        false
+    }
+
+    fn accepts_input_method(&self) -> bool {
+        self.is_editable
+    }
+}
+
 impl WidgetWithStyle for Text {
     fn style(&self) -> &Style {
         &self.style
@@ -289,14 +891,21 @@ impl WidgetWithSizeHint for Text {
     ) -> anyhow::Result<Size> {
         // The font size and the line height of `_style` are already applied
         // by `style_changed`.
-        let width = width.map(|width| width.max(PhysicalPixels::ZERO));
-        self.unrestricted_text_size(system.font_system_mut(), width)
+        let cursor_width = if self.is_editable {
+            CURSOR_WIDTH.ppx()
+        } else {
+            0.ppx()
+        };
+        let width = width.map(|width| (width - cursor_width).max(PhysicalPixels::ZERO));
+        let size = self.unrestricted_text_size(system.font_system_mut(), width)?;
+        // The cursor at the end of the longest line needs a place too.
+        Ok(Size::new(size.x() + cursor_width, size.y()))
     }
 }
 
 impl WidgetWithDraw for Text {
-    /// Draws the text wrapped at the width of the widget, with the text color
-    /// of the style. The text that doesn't fit into the size of the widget is not drawn.
+    /// Draws the text wrapped at the width of the widget (if it can have more than
+    /// one line), with the text color of the style, and its cursor and selection. The text that doesn't fit into the size of the widget is not drawn.
     ///
     /// The image of the text is stored and drawn again while the text, the size
     /// and the style stay the same.
@@ -338,9 +947,14 @@ impl WidgetWithDraw for Text {
                     && image.pixmap.height() == pixmap_height
             });
         if !is_image_valid {
-            editor.with_buffer_mut(|buffer| {
-                buffer.borrow_with(font_system).shape_until_scroll(false);
-            });
+            if self.is_editable {
+                // The cursor stays in the shown part of the text.
+                editor.shape_as_needed(font_system, false);
+            } else {
+                editor.with_buffer_mut(|buffer| {
+                    buffer.borrow_with(font_system).shape_until_scroll(false);
+                });
+            }
             let mut pixmap =
                 Pixmap::new(pixmap_width, pixmap_height).context("failed to create pixmap")?;
             editor.draw(
@@ -371,6 +985,15 @@ impl WidgetWithDraw for Text {
                 image.pixmap.as_ref(),
                 Transform::default(),
             );
+        }
+        if self.is_editable && self.is_focused {
+            if let Some((x, y)) = editor.cursor_position() {
+                // The area is below the line of the cursor: on Windows, the window
+                // of the input method covers the specified area.
+                let line_height = editor.with_buffer(|buffer| buffer.metrics().line_height);
+                let top_left = Point::new(x.ppx(), (y + line_height.ceil() as i32).ppx());
+                ctx.set_ime_cursor_area(Rect::from_pos_size(top_left, size));
+            }
         }
         Ok(())
     }

@@ -33,7 +33,7 @@ use {
     anyhow::{Context, bail},
     std::{
         any::type_name,
-        collections::{BTreeMap, BTreeSet, HashMap, btree_map, hash_map},
+        collections::{BTreeMap, BTreeSet, HashMap, HashSet, btree_map, hash_map},
         fmt::{self, Display, Write},
         mem,
     },
@@ -162,6 +162,9 @@ pub struct Tree {
     /// State of the keyboard focus in the windows that have focusable widgets
     /// or have received keyboard events.
     focus: HashMap<WidgetId, FocusState>,
+    /// The windows whose widgets have called `System::cancel_ime_preedit`
+    /// (see `take_ime_reset_request`).
+    ime_reset_requests: HashSet<WidgetId>,
     hooks: Hooks,
 }
 
@@ -218,6 +221,7 @@ impl Tree {
             layout_queue: LayoutQueue::default(),
             mouse: HashMap::new(),
             focus: HashMap::new(),
+            ime_reset_requests: HashSet::new(),
             hooks: Hooks::default(),
         };
         tree.insert_node(system, root_id, root, None, 0);

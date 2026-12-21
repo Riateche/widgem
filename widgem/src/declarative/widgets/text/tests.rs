@@ -5,7 +5,8 @@ use {
             app::App,
             draw::Painter,
             event::{Event, event_queue},
-            input::{MouseInputEvent, WidgetWithMouseEvents},
+            input::{self, KeyCode, MouseInputEvent, WidgetWithMouseEvents},
+            key::KeyPath,
             render_context::RenderContext,
             style::Theme,
             system::System,
@@ -17,8 +18,14 @@ use {
             widget::{TypeMismatch, UpdateFlags},
             widgets::{Image, Window},
         },
+        shortcut::{KeyCombinations, Modifiers, ShortcutKey},
         types::PpxSuffix,
     },
+    std::{
+        mem,
+        sync::{Arc, Mutex},
+    },
+    tracing_test::traced_test,
     winit::event::ElementState,
 };
 
@@ -154,8 +161,50 @@ fn mouse_events_are_registered_and_replaced_by_update() {
 }
 
 #[test]
-fn has_no_key_events() {
-    assert!(Text::new("a").as_widget_with_key_events().is_none());
+fn supports_focus_but_is_not_focusable_by_default() {
+    let text = Text::new("a");
+    let with_key_events = text.as_widget_with_key_events().unwrap();
+    assert!(!with_key_events.is_focusable());
+    assert!(!with_key_events.accepts_input_method());
+    assert!(with_key_events.key_event_delegate().is_none());
+    assert!(Text::new("a").with_focusable(true).is_focusable());
+    // An editable text is not focusable either: it's a delegate of another widget.
+    let text = Text::new("a").with_editable(true);
+    assert!(!text.is_focusable());
+    assert!(text.accepts_input_method());
+}
+
+#[test]
+fn editing_properties() {
+    let text = Text::new("a");
+    assert!(!text.is_editable());
+    assert!(text.is_multiline());
+    assert_eq!(text.selected_text(), None);
+    let text = text.with_editable(true).with_multiline(false);
+    assert!(text.is_editable());
+    assert!(!text.is_multiline());
+}
+
+#[test]
+fn update_overwrites_editing_properties() {
+    let mut text = Text::new("a");
+    let new = Text::new("a").with_editable(true).with_multiline(false);
+    let flags = text.update(&new).unwrap();
+    assert!(flags.contains(UpdateFlags::data_modified));
+    assert!(text.is_editable());
+    assert!(!text.is_multiline());
+    assert!(text.update(&new).unwrap().is_empty());
+}
+
+#[test]
+fn debug_shows_editing_properties_that_are_not_default() {
+    let text = Text::new("a").with_editable(true).with_multiline(false);
+    let debug = format!("{:?}", text.with_focusable(true));
+    assert_eq!(
+        debug,
+        "Text { text: \"a\", is_editable: true, is_multiline: false, mouse_events: [], \
+         key_events: [focusable=true], style: Style, common: WidgetCommon }"
+    );
 }
 
 #[test]
@@ -559,4 +608,738 @@ fn text_is_wrapped_at_width_of_widget() {
     assert!((height..new_height).any(|y| (0..new_width).any(|x| is_drawn(x, y))));
     assert!(!(0..100).any(|y| (new_width..200).any(|x| is_drawn(x, y))));
     assert_ne!(pixmap.data(), wide.data());
+}
+
+// Editing.
+
+/// The root widget of the editing tests. It renders a window with:
+///
+/// ```text
+/// .0.text  the edited `Text`, focusable, with `value`
+/// .0.z     another focusable `Text`
+/// ```
+///
+/// It handles `text_edited` of the edited text: it adds the new text to `edits`
+/// and stores it in `value` unless `rejects_edits`.
+#[derive(Debug, Clone)]
+struct Host {
+    value: String,
+    is_editable: bool,
+    is_multiline: bool,
+    rejects_edits: bool,
+    edits: Arc<Mutex<Vec<String>>>,
+    common: WidgetCommon,
+}
+
+impl Host {
+    fn new(value: &str) -> Self {
+        Self {
+            value: value.into(),
+            is_editable: true,
+            is_multiline: true,
+            rejects_edits: false,
+            edits: Arc::default(),
+            common: WidgetCommon::default(),
+        }
+    }
+
+    fn single_line(mut self) -> Self {
+        self.is_multiline = false;
+        self
+    }
+
+    fn text_edited(&mut self, event: Event<'_, String>) -> anyhow::Result<()> {
+        self.edits.lock().unwrap().push(event.data().clone());
+        if !self.rejects_edits {
+            self.value = event.into_data();
+        }
+        Ok(())
+    }
+}
+
+impl Render for Host {
+    fn render(&self, ctx: &mut RenderContext<'_>) -> anyhow::Result<RenderOutput> {
+        let text = Text::new(&self.value)
+            .with_editable(self.is_editable)
+            .with_multiline(self.is_multiline)
+            .with_focusable(true)
+            .on_text_edited(ctx, Self::text_edited);
+        let other = Text::new("other").with_focusable(true);
+        Ok(Window::new("window")
+            .with_child("text", text.arc())?
+            .with_child("z", other.arc())?
+            .arc()
+            .into())
+    }
+}
+
+impl Widget for Host {
+    fn update(&mut self, new: &dyn Widget) -> Result<UpdateFlags, TypeMismatch> {
+        let new = new.downcast_ref::<Self>().ok_or(TypeMismatch)?;
+        *self = new.clone();
+        Ok(UpdateFlags::data_modified)
+    }
+
+    fn clone_box(&self) -> WidgetBox {
+        self.clone().boxed()
+    }
+
+    fn common(&self) -> &WidgetCommon {
+        &self.common
+    }
+
+    fn common_mut(&mut self) -> &mut WidgetCommon {
+        &mut self.common
+    }
+}
+
+const EDITED: &str = ".0.text";
+
+fn key_path(path: &str) -> KeyPath {
+    path.parse().unwrap()
+}
+
+/// Returns a press of the first key combination of a shortcut on this platform.
+fn shortcut(shortcut: &KeyCombinations) -> KeyboardInput {
+    let combination = &shortcut.0[0];
+    let input = match &combination.key {
+        ShortcutKey::Logical(key) => KeyboardInput::named(*key, ElementState::Pressed),
+        ShortcutKey::Physical(key) => {
+            KeyboardInput::new(KeyCode::Char('?'), input::Action::Down).with_physical_key(*key)
+        }
+    };
+    let (ctrl_or_mac_cmd, meta_or_mac_ctrl) = if cfg!(target_os = "macos") {
+        (ModifiersState::SUPER, ModifiersState::CONTROL)
+    } else {
+        (ModifiersState::CONTROL, ModifiersState::SUPER)
+    };
+    let mut modifiers = ModifiersState::empty();
+    for (modifier, state) in [
+        (Modifiers::SHIFT, ModifiersState::SHIFT),
+        (Modifiers::ALT, ModifiersState::ALT),
+        (Modifiers::CTRL_OR_MAC_CMD, ctrl_or_mac_cmd),
+        (Modifiers::META_OR_MAC_CTRL, meta_or_mac_ctrl),
+    ] {
+        if combination.modifiers.contains(modifier) {
+            modifiers |= state;
+        }
+    }
+    input.with_modifiers(modifiers)
+}
+
+fn char_key(char: char) -> KeyboardInput {
+    KeyboardInput::new(KeyCode::Char(char), input::Action::Down)
+}
+
+fn ime(ime: Ime) -> InputMethodEvent {
+    InputMethodEvent::new(ime)
+}
+
+/// An application of a `Host`.
+struct Editing {
+    app: App,
+    edits: Arc<Mutex<Vec<String>>>,
+    window: WidgetId,
+}
+
+impl Editing {
+    fn new(host: Host) -> Self {
+        Self::with_fonts(host, true)
+    }
+
+    fn with_fonts(host: Host, has_fonts: bool) -> Self {
+        let edits = Arc::clone(&host.edits);
+        let mut builder = test_app_builder(host).with_theme(Theme::empty());
+        if has_fonts {
+            builder = builder.with_font(test_font_path());
+        }
+        let app = builder.build().unwrap();
+        let window = app.tree().find(&key_path(".0")).unwrap();
+        Self { app, edits, window }
+    }
+
+    fn widget(&self) -> &Text {
+        let id = self.app.tree().find(&key_path(EDITED)).unwrap();
+        let widget = self.app.tree().widget(id).unwrap();
+        widget.downcast_ref::<Text>().unwrap()
+    }
+
+    /// The text that the widget shows, without the text that is being composed.
+    fn text(&self) -> String {
+        let editor = self.widget().editor.as_ref().unwrap();
+        editor.with_buffer(text_without_preedit)
+    }
+
+    /// The text that the widget is rendered with.
+    fn specified_text(&self) -> String {
+        self.widget().text().into()
+    }
+
+    /// The text of the first line of the editor, with the text that is being composed.
+    fn first_line(&self) -> String {
+        let editor = self.widget().editor.as_ref().unwrap();
+        editor.with_buffer(|buffer| buffer.lines[0].text().to_string())
+    }
+
+    /// Line and index of the cursor.
+    fn cursor(&self) -> (usize, usize) {
+        let cursor = self.widget().editor.as_ref().unwrap().cursor();
+        (cursor.line, cursor.index)
+    }
+
+    fn selected(&self) -> Option<String> {
+        self.widget().selected_text()
+    }
+
+    /// The value of the host.
+    fn value(&self) -> String {
+        let root = self.app.tree().root();
+        let host = self.app.tree().widget(root).unwrap();
+        host.downcast_ref::<Host>().unwrap().value.clone()
+    }
+
+    /// The texts that `text_edited` was emitted with since the previous call.
+    fn edits(&self) -> Vec<String> {
+        mem::take(&mut *self.edits.lock().unwrap())
+    }
+
+    /// Sends a key to the edited text. Returns whether it's consumed.
+    fn press(&mut self, input: KeyboardInput) -> bool {
+        self.app.keyboard_input(&key_path(EDITED), input).unwrap()
+    }
+
+    /// Presses a standard shortcut, which must be consumed.
+    fn shortcut(&mut self, keys: &KeyCombinations) {
+        assert!(self.press(shortcut(keys)), "{keys:?}");
+    }
+
+    fn type_text(&mut self, text: &str) {
+        for char in text.chars() {
+            assert!(self.press(char_key(char)));
+        }
+    }
+
+    /// Sends an input method event to the focused widget of the window.
+    fn ime(&mut self, event: Ime) {
+        self.app
+            .window_input_method_event(self.window, ime(event))
+            .unwrap();
+    }
+
+    /// Sends a press of Tab to the focused widget of the window.
+    fn tab(&mut self) {
+        let tab = KeyboardInput::named(NamedKey::Tab, ElementState::Pressed);
+        self.app.window_keyboard_input(self.window, tab).unwrap();
+    }
+
+    fn focused(&self) -> String {
+        let focused = self.app.tree().focused_widget(self.window).unwrap();
+        self.app.tree().path_of(focused).unwrap().to_string()
+    }
+
+    /// Changes the host and renders it.
+    fn change_host(&mut self, change: impl FnOnce(&mut Host)) {
+        let root = self.app.tree().root();
+        let widget = self.app.tree_mut().widget_mut(root).unwrap();
+        change(widget.downcast_mut().unwrap());
+        let (tree, system) = self.app.tree_and_system_mut();
+        tree.expand(system, root).unwrap();
+        self.app.process_events().unwrap();
+    }
+
+    fn draw(&mut self) -> Pixmap {
+        let mut pixmap = Pixmap::new(200, 100).unwrap();
+        self.app.draw_window(self.window, &mut pixmap).unwrap();
+        pixmap
+    }
+}
+
+fn shortcuts() -> &'static crate::shortcut::StandardShortcuts {
+    standard_shortcuts()
+}
+
+#[test]
+fn text_that_is_not_editable_ignores_input() {
+    let mut host = Host::new("abc");
+    host.is_editable = false;
+    let mut editing = Editing::new(host);
+    assert!(!editing.press(char_key('x')));
+    assert!(!editing.press(shortcut(&shortcuts().backspace)));
+    assert!(!editing.press(shortcut(&shortcuts().select_all)));
+    let release = KeyboardInput::new(KeyCode::Char('x'), input::Action::Up);
+    assert!(!editing.press(release));
+    editing.ime(Ime::Commit("x".into()));
+    assert_eq!(editing.text(), "abc");
+    assert_eq!(editing.selected(), None);
+    assert_eq!(editing.edits(), [""; 0]);
+    assert!(!editing.app.tree().is_ime_allowed(editing.window));
+}
+
+#[test]
+fn typed_text_is_inserted_at_end_and_reported() {
+    let mut editing = Editing::new(Host::new("ab"));
+    assert_eq!(editing.cursor(), (0, 2));
+    editing.type_text("cd");
+    assert_eq!(editing.text(), "abcd");
+    assert_eq!(editing.value(), "abcd");
+    // The widget has the text that the host has rendered it with.
+    assert_eq!(editing.specified_text(), "abcd");
+    assert_eq!(editing.edits(), ["abc", "abcd"]);
+    assert_eq!(editing.cursor(), (0, 4));
+    assert!(editing.press(KeyboardInput::new(KeyCode::Space, input::Action::Down)));
+    assert_eq!(editing.text(), "abcd ");
+
+    // Releases are consumed and change nothing.
+    let release = KeyboardInput::new(KeyCode::Char('x'), input::Action::Up);
+    assert!(editing.press(release));
+    assert_eq!(editing.text(), "abcd ");
+    assert_eq!(editing.edits(), ["abcd "]);
+}
+
+#[test]
+fn text_can_be_edited_without_fonts() {
+    let mut editing = Editing::with_fonts(Host::new("ab"), false);
+    editing.type_text("c");
+    editing.shortcut(&shortcuts().move_to_previous_char);
+    editing.shortcut(&shortcuts().backspace);
+    editing.shortcut(&shortcuts().select_all);
+    assert_eq!(editing.text(), "ac");
+    assert_eq!(editing.selected().as_deref(), Some("ac"));
+}
+
+#[test]
+fn cursor_stays_in_place_when_host_specifies_edited_text() {
+    let mut editing = Editing::new(Host::new("ad"));
+    editing.shortcut(&shortcuts().move_to_previous_char);
+    assert_eq!(editing.cursor(), (0, 1));
+    // The host renders the text with the new value after each key.
+    editing.type_text("bc");
+    assert_eq!(editing.text(), "abcd");
+    assert_eq!(editing.value(), "abcd");
+    assert_eq!(editing.cursor(), (0, 3));
+    editing.shortcut(&shortcuts().move_to_next_char);
+    assert_eq!(editing.cursor(), (0, 4));
+    // Moving the cursor is not an edit.
+    assert_eq!(editing.edits(), ["abd", "abcd"]);
+}
+
+#[test]
+fn other_text_specified_by_host_replaces_text_and_moves_cursor_to_end() {
+    let mut editing = Editing::new(Host::new("abc"));
+    editing.shortcut(&shortcuts().select_previous_char);
+    assert_eq!(editing.selected().as_deref(), Some("c"));
+    editing.change_host(|host| host.value = "hello".into());
+    assert_eq!(editing.text(), "hello");
+    assert_eq!(editing.cursor(), (0, 5));
+    assert_eq!(editing.selected(), None);
+    assert_eq!(editing.edits(), [""; 0]);
+
+    // The same text keeps the cursor.
+    editing.shortcut(&shortcuts().move_to_previous_char);
+    editing.change_host(|host| host.value = "hello".into());
+    assert_eq!(editing.cursor(), (0, 4));
+}
+
+#[test]
+fn edit_rejected_by_host_is_reverted() {
+    let mut host = Host::new("abc");
+    host.rejects_edits = true;
+    let mut editing = Editing::new(host);
+    editing.shortcut(&shortcuts().move_to_previous_char);
+    editing.type_text("x");
+    assert_eq!(editing.edits(), ["abxc"]);
+    assert_eq!(editing.value(), "abc");
+    assert_eq!(editing.specified_text(), "abc");
+    assert_eq!(editing.text(), "abc");
+    assert_eq!(editing.first_line(), "abc");
+    assert_eq!(editing.cursor(), (0, 3));
+}
+
+#[test]
+fn backspace_and_delete() {
+    let mut editing = Editing::new(Host::new("abcd"));
+    editing.shortcut(&shortcuts().backspace);
+    assert_eq!(editing.text(), "abc");
+    // Nothing to delete after the cursor: the key is consumed anyway.
+    editing.shortcut(&shortcuts().delete);
+    assert_eq!(editing.text(), "abc");
+    editing.shortcut(&shortcuts().move_to_start_of_line);
+    assert_eq!(editing.cursor(), (0, 0));
+    editing.shortcut(&shortcuts().backspace);
+    assert_eq!(editing.text(), "abc");
+    editing.shortcut(&shortcuts().delete);
+    assert_eq!(editing.text(), "bc");
+    assert_eq!(editing.edits(), ["abc", "bc"]);
+    editing.shortcut(&shortcuts().move_to_end_of_line);
+    assert_eq!(editing.cursor(), (0, 2));
+}
+
+#[test]
+fn selection() {
+    let mut editing = Editing::new(Host::new("abcd"));
+    editing.shortcut(&shortcuts().select_previous_char);
+    editing.shortcut(&shortcuts().select_previous_char);
+    assert_eq!(editing.selected().as_deref(), Some("cd"));
+    editing.shortcut(&shortcuts().select_next_char);
+    assert_eq!(editing.selected().as_deref(), Some("d"));
+    // The typed text replaces the selection.
+    editing.type_text("x");
+    assert_eq!(editing.text(), "abcx");
+    assert_eq!(editing.selected(), None);
+
+    editing.shortcut(&shortcuts().select_start_of_line);
+    assert_eq!(editing.selected().as_deref(), Some("abcx"));
+    // Moving the cursor removes the selection.
+    editing.shortcut(&shortcuts().move_to_next_char);
+    assert_eq!(editing.selected(), None);
+    editing.shortcut(&shortcuts().move_to_start_of_line);
+    editing.shortcut(&shortcuts().select_end_of_line);
+    assert_eq!(editing.selected().as_deref(), Some("abcx"));
+
+    editing.shortcut(&shortcuts().deselect);
+    assert_eq!(editing.selected(), None);
+    // There is nothing to deselect now, so the key is not consumed.
+    assert!(!editing.press(shortcut(&shortcuts().deselect)));
+
+    editing.shortcut(&shortcuts().select_all);
+    assert_eq!(editing.selected().as_deref(), Some("abcx"));
+    editing.shortcut(&shortcuts().backspace);
+    assert_eq!(editing.text(), "");
+    assert_eq!(editing.edits(), ["abcx", ""]);
+}
+
+#[test]
+fn words() {
+    let mut editing = Editing::new(Host::new("one two three"));
+    editing.shortcut(&shortcuts().move_to_previous_word);
+    assert_eq!(editing.cursor(), (0, 8));
+    editing.shortcut(&shortcuts().select_previous_word);
+    assert_eq!(editing.selected().as_deref(), Some("two "));
+    editing.shortcut(&shortcuts().move_to_previous_word);
+    editing.shortcut(&shortcuts().move_to_next_word);
+    editing.shortcut(&shortcuts().select_next_word);
+    let selected = editing.selected().unwrap();
+    assert_eq!(selected.trim(), "two");
+    editing.shortcut(&shortcuts().deselect);
+
+    editing.shortcut(&shortcuts().move_to_end_of_line);
+    editing.shortcut(&shortcuts().delete_start_of_word);
+    assert_eq!(editing.text(), "one two ");
+    editing.shortcut(&shortcuts().move_to_start_of_line);
+    editing.shortcut(&shortcuts().delete_end_of_word);
+    assert_eq!(editing.text().trim(), "two");
+}
+
+#[test]
+fn lines_of_multiline_text() {
+    let mut editing = Editing::new(Host::new("ab"));
+    editing.shortcut(&shortcuts().insert_paragraph_separator);
+    editing.type_text("cd");
+    assert_eq!(editing.text(), "ab\ncd");
+    assert_eq!(editing.edits(), ["ab\n", "ab\nc", "ab\ncd"]);
+    assert_eq!(editing.cursor(), (1, 2));
+
+    editing.shortcut(&shortcuts().move_to_previous_line);
+    assert_eq!(editing.cursor(), (0, 2));
+    editing.shortcut(&shortcuts().move_to_next_line);
+    assert_eq!(editing.cursor(), (1, 2));
+    editing.shortcut(&shortcuts().move_to_start_of_document);
+    assert_eq!(editing.cursor(), (0, 0));
+    editing.shortcut(&shortcuts().select_end_of_document);
+    assert_eq!(editing.selected().as_deref(), Some("ab\ncd"));
+    editing.shortcut(&shortcuts().move_to_end_of_document);
+    assert_eq!(editing.cursor(), (1, 2));
+    editing.shortcut(&shortcuts().select_previous_line);
+    assert_eq!(editing.selected().as_deref(), Some("\ncd"));
+    editing.shortcut(&shortcuts().move_to_start_of_document);
+    editing.shortcut(&shortcuts().select_next_line);
+    assert_eq!(editing.selected().as_deref(), Some("ab\n"));
+    assert_eq!(editing.text(), "ab\ncd");
+}
+
+#[test]
+fn single_line_text_does_not_handle_keys_of_lines() {
+    let mut editing = Editing::new(Host::new("ab").single_line());
+    for keys in [
+        &shortcuts().insert_paragraph_separator,
+        &shortcuts().move_to_next_line,
+        &shortcuts().move_to_previous_line,
+        &shortcuts().select_next_line,
+        &shortcuts().select_previous_line,
+        &shortcuts().move_to_next_page,
+        &shortcuts().move_to_previous_page,
+    ] {
+        assert!(!editing.press(shortcut(keys)), "{keys:?}");
+    }
+    let enter = KeyboardInput::new(KeyCode::Enter, input::Action::Down);
+    assert!(!editing.press(enter));
+    assert_eq!(editing.text(), "ab");
+    assert_eq!(editing.cursor(), (0, 2));
+    assert_eq!(editing.selected(), None);
+    assert_eq!(editing.edits(), [""; 0]);
+}
+
+#[test]
+fn line_breaks_of_single_line_text_are_replaced_with_spaces() {
+    let mut editing = Editing::new(Host::new("a\nb").single_line());
+    // The specified text is not changed.
+    assert_eq!(editing.specified_text(), "a\nb");
+    assert_eq!(editing.text(), "a b");
+    assert_eq!(editing.first_line(), "a b");
+    // The value of the host is not an edit.
+    assert_eq!(editing.edits(), [""; 0]);
+
+    editing.app.system_mut().set_clipboard_text("c\nd").unwrap();
+    editing.shortcut(&shortcuts().paste);
+    assert_eq!(editing.text(), "a bc d");
+    editing.ime(Ime::Commit("e\nf".into()));
+    assert_eq!(editing.text(), "a bc de f");
+
+    // The text gets its line breaks back only with a new value.
+    editing.change_host(|host| host.is_multiline = true);
+    assert_eq!(editing.text(), "a bc de f");
+    editing.change_host(|host| host.value = "x\ny".into());
+    assert_eq!(editing.text(), "x\ny");
+    editing.change_host(|host| host.is_multiline = false);
+    assert_eq!(editing.text(), "x y");
+    assert_eq!(editing.first_line(), "x y");
+}
+
+#[test]
+fn keys_that_are_not_for_text_are_not_consumed() {
+    let mut editing = Editing::new(Host::new("ab"));
+    let tab = KeyboardInput::named(NamedKey::Tab, ElementState::Pressed);
+    assert!(!editing.press(tab.clone()));
+    assert!(!editing.press(tab.with_modifiers(ModifiersState::SHIFT)));
+    let escape = KeyboardInput::named(NamedKey::Escape, ElementState::Pressed);
+    assert!(!editing.press(escape));
+    let f5 = KeyboardInput::named(NamedKey::F5, ElementState::Pressed);
+    assert!(!editing.press(f5));
+    // A character with the modifiers of a command.
+    let command = ModifiersState::CONTROL | ModifiersState::SUPER;
+    assert!(!editing.press(char_key('q').with_modifiers(command)));
+    // A control character.
+    assert!(!editing.press(f5_with_text("\u{8}")));
+    assert_eq!(editing.text(), "ab");
+    assert_eq!(editing.edits(), [""; 0]);
+
+    // Ctrl with Alt is AltGr, and Shift is a part of typing.
+    let alt_gr = ModifiersState::CONTROL | ModifiersState::ALT;
+    assert!(editing.press(f5_with_text("@").with_modifiers(alt_gr)));
+    assert!(editing.press(char_key('Q').with_modifiers(ModifiersState::SHIFT)));
+    assert_eq!(editing.text(), "ab@Q");
+}
+
+/// A key that is not a part of any shortcut, with the text it produces.
+fn f5_with_text(text: &str) -> KeyboardInput {
+    KeyboardInput::named(NamedKey::F5, ElementState::Pressed).with_text(text)
+}
+
+#[test]
+fn undo_and_redo_are_consumed_and_do_nothing() {
+    let mut editing = Editing::new(Host::new("ab"));
+    editing.type_text("c");
+    editing.shortcut(&shortcuts().undo);
+    editing.shortcut(&shortcuts().redo);
+    assert_eq!(editing.text(), "abc");
+    assert_eq!(editing.edits(), ["abc"]);
+}
+
+#[traced_test]
+#[test]
+fn clipboard() {
+    let mut editing = Editing::new(Host::new("abcd"));
+    // Nothing is selected, so nothing is copied or cut.
+    editing.shortcut(&shortcuts().copy);
+    editing.shortcut(&shortcuts().cut);
+    assert!(editing.app.system_mut().clipboard_text().is_err());
+    assert_eq!(editing.text(), "abcd");
+    // Nothing to paste.
+    editing.shortcut(&shortcuts().paste);
+    assert!(logs_contain("failed to paste: the clipboard is empty"));
+    assert_eq!(editing.text(), "abcd");
+
+    editing.shortcut(&shortcuts().select_previous_char);
+    editing.shortcut(&shortcuts().select_previous_char);
+    editing.shortcut(&shortcuts().copy);
+    assert_eq!(editing.app.system_mut().clipboard_text().unwrap(), "cd");
+    assert_eq!(editing.text(), "abcd");
+    assert_eq!(editing.selected().as_deref(), Some("cd"));
+
+    editing.shortcut(&shortcuts().move_to_start_of_line);
+    editing.shortcut(&shortcuts().paste);
+    assert_eq!(editing.text(), "cdabcd");
+    assert_eq!(editing.cursor(), (0, 2));
+
+    editing.shortcut(&shortcuts().select_next_char);
+    editing.shortcut(&shortcuts().cut);
+    assert_eq!(editing.app.system_mut().clipboard_text().unwrap(), "a");
+    assert_eq!(editing.text(), "cdbcd");
+    // The pasted text replaces the selection.
+    editing.shortcut(&shortcuts().select_all);
+    editing.shortcut(&shortcuts().paste);
+    assert_eq!(editing.text(), "a");
+    assert_eq!(editing.edits(), ["cdabcd", "cdbcd", "a"]);
+
+    // A text of many lines is pasted as it is.
+    editing.app.system_mut().set_clipboard_text("x\ny").unwrap();
+    editing.shortcut(&shortcuts().paste);
+    assert_eq!(editing.text(), "ax\ny");
+}
+
+// Input method.
+
+#[test]
+fn composed_text_is_shown_but_is_not_a_part_of_text_until_committed() {
+    let mut editing = Editing::new(Host::new("ab"));
+    assert!(editing.app.tree().is_ime_allowed(editing.window));
+    editing.ime(Ime::Enabled);
+    editing.ime(Ime::Preedit("ka".into(), Some((2, 2))));
+    assert_eq!(editing.first_line(), "abka");
+    assert_eq!(editing.text(), "ab");
+    assert_eq!(editing.value(), "ab");
+    editing.ime(Ime::Preedit("kan".into(), None));
+    assert_eq!(editing.first_line(), "abkan");
+    assert_eq!(editing.edits(), [""; 0]);
+
+    editing.ime(Ime::Preedit(String::new(), None));
+    editing.ime(Ime::Commit("かん".into()));
+    assert_eq!(editing.first_line(), "abかん");
+    assert_eq!(editing.text(), "abかん");
+    assert_eq!(editing.value(), "abかん");
+    assert_eq!(editing.edits(), ["abかん"]);
+    editing.ime(Ime::Disabled);
+    assert_eq!(editing.text(), "abかん");
+    // The widget has not asked to reset the input method.
+    assert!(
+        !editing
+            .app
+            .tree_mut()
+            .take_ime_reset_request(editing.window)
+    );
+}
+
+#[test]
+fn input_method_event_is_consumed_by_editable_text() {
+    let mut editing = Editing::new(Host::new("ab"));
+    let id = editing.app.tree().find(&key_path(EDITED)).unwrap();
+    let (tree, system) = editing.app.tree_and_system_mut();
+    let event = ime(Ime::Commit("c".into()));
+    let (is_consumed, touched) = tree.input_method_event(system, id, event).unwrap();
+    assert!(is_consumed);
+    assert_eq!(touched, [id]);
+}
+
+#[test]
+fn composed_text_is_committed_when_focus_is_lost() {
+    let mut editing = Editing::new(Host::new("ab"));
+    assert_eq!(editing.focused(), EDITED);
+    editing.ime(Ime::Preedit("ka".into(), Some((2, 2))));
+    editing.tab();
+    assert_eq!(editing.focused(), ".0.z");
+    assert_eq!(editing.first_line(), "abka");
+    assert_eq!(editing.text(), "abka");
+    assert_eq!(editing.value(), "abka");
+    assert_eq!(editing.edits(), ["abka"]);
+    // The input method of the window must discard its text.
+    assert!(
+        editing
+            .app
+            .tree_mut()
+            .take_ime_reset_request(editing.window)
+    );
+    assert!(
+        !editing
+            .app
+            .tree_mut()
+            .take_ime_reset_request(editing.window)
+    );
+    // The other text is not editable.
+    assert!(!editing.app.tree().is_ime_allowed(editing.window));
+}
+
+#[test]
+fn composed_text_is_committed_when_window_loses_focus() {
+    let mut editing = Editing::new(Host::new("ab"));
+    let window = editing.window;
+    editing.app.window_focus_changed(window, true).unwrap();
+    editing.ime(Ime::Preedit("ka".into(), None));
+    assert_eq!(editing.edits(), [""; 0]);
+    editing.app.window_focus_changed(window, false).unwrap();
+    assert_eq!(editing.text(), "abka");
+    assert_eq!(editing.edits(), ["abka"]);
+    assert!(editing.app.tree_mut().take_ime_reset_request(window));
+    // The widget keeps the focus.
+    assert_eq!(editing.focused(), EDITED);
+    assert!(editing.widget().is_focused);
+}
+
+// Focus.
+
+#[test]
+fn text_is_selected_when_focused_with_tab_and_deselected_when_focus_is_lost() {
+    let mut editing = Editing::new(Host::new("abc"));
+    // The focus is received automatically at start.
+    assert!(editing.widget().is_focused);
+    assert_eq!(editing.selected(), None);
+    editing.shortcut(&shortcuts().select_previous_char);
+
+    editing.tab();
+    assert!(!editing.widget().is_focused);
+    assert_eq!(editing.selected(), None);
+    editing.tab();
+    assert_eq!(editing.focused(), EDITED);
+    assert!(editing.widget().is_focused);
+    assert_eq!(editing.selected().as_deref(), Some("abc"));
+    assert_eq!(editing.edits(), [""; 0]);
+}
+
+#[test]
+fn cursor_is_drawn_while_editable_text_has_focus() {
+    // There is nothing but the cursor to draw.
+    let mut host = Host::new("");
+    host.is_multiline = false;
+    let mut editing = Editing::new(host);
+    let focused_at_start = editing.draw();
+    // The other text has the focus.
+    editing.tab();
+    let other = editing.draw();
+    assert_ne!(focused_at_start.data(), other.data());
+    // An empty text has no selection to hide the cursor.
+    editing.tab();
+    assert_eq!(editing.draw().data(), focused_at_start.data());
+
+    editing.change_host(|host| host.is_editable = false);
+    assert_eq!(editing.draw().data(), other.data());
+    editing.change_host(|host| host.is_editable = true);
+    assert_ne!(editing.draw().data(), other.data());
+}
+
+#[test]
+fn input_method_area_is_below_cursor_of_focused_editable_text() {
+    let mut editing = Editing::new(Host::new("ab").single_line());
+    let window = editing.window;
+    // The window is not drawn yet.
+    assert_eq!(editing.app.tree().ime_cursor_area(window), None);
+    editing.draw();
+    let area = editing.app.tree().ime_cursor_area(window).unwrap();
+    let id = editing.app.tree().find(&key_path(EDITED)).unwrap();
+    let rect = editing.app.tree().rect_in_window(id).unwrap().unwrap();
+    // It's under the only line, where the text ends.
+    let line_height = area.top_left().y() - rect.top_left().y();
+    assert!((line_height - rect.size().y()).to_i32().abs() <= 1);
+    let text_width = area.top_left().x() - rect.top_left().x();
+    // The widget is wider by the width of the cursor and by the rounding.
+    assert!((text_width - rect.size().x()).to_i32().abs() <= 2);
+    assert_eq!(area.size(), rect.size());
+
+    editing.shortcut(&shortcuts().move_to_start_of_line);
+    editing.draw();
+    let area = editing.app.tree().ime_cursor_area(window).unwrap();
+    assert_eq!(area.top_left().x(), rect.top_left().x());
+
+    // The other text is not editable.
+    editing.tab();
+    editing.draw();
+    assert_eq!(editing.app.tree().ime_cursor_area(window), None);
 }
