@@ -876,6 +876,22 @@ impl Editing {
         self.mouse_release();
     }
 
+    /// Presses and releases the middle mouse button.
+    fn middle_click(&mut self) {
+        self.mouse_button(ElementState::Pressed, MouseButton::Middle);
+        self.mouse_button(ElementState::Released, MouseButton::Middle);
+    }
+
+    /// The text that is the primary selection, if there is one.
+    fn primary_selection(&mut self) -> Option<String> {
+        self.app.system_mut().primary_selection_text().ok()
+    }
+
+    fn set_primary_selection(&mut self, text: &str) {
+        let system = self.app.system_mut();
+        system.set_primary_selection_text(text).unwrap();
+    }
+
     fn mouse_grabber(&self) -> Option<String> {
         let grabber = self.app.tree().mouse_grabber(self.window)?;
         Some(self.app.tree().path_of(grabber).unwrap().to_string())
@@ -1643,4 +1659,168 @@ fn mouse_cannot_be_used_without_fonts() {
     // A release is consumed as usual.
     let release = mouse_input_event(ElementState::Released);
     assert!(text.mouse_input(Event::new(release, system)).unwrap());
+}
+
+// Primary selection.
+
+#[test]
+fn text_selected_with_mouse_becomes_primary_selection() {
+    let mut editing = Editing::new(Host::new("abcd"));
+    editing.move_mouse_to(0, 1);
+    editing.mouse_press();
+    assert_eq!(editing.primary_selection(), None);
+    editing.move_mouse_to(0, 3);
+    // It's updated when the button is released.
+    assert_eq!(editing.primary_selection(), None);
+    editing.mouse_release();
+    assert_eq!(editing.primary_selection().as_deref(), Some("bc"));
+
+    // Removing the selection keeps it.
+    editing.single_click();
+    assert_eq!(editing.selected(), None);
+    assert_eq!(editing.primary_selection().as_deref(), Some("bc"));
+
+    // A word selected with a double click.
+    editing.move_mouse_to(0, 1);
+    editing.single_click();
+    editing.mouse_press();
+    assert_eq!(editing.primary_selection().as_deref(), Some("abcd"));
+    editing.mouse_release();
+    // The clipboard is not used.
+    assert!(editing.app.system_mut().clipboard_text().is_err());
+}
+
+#[test]
+fn text_selected_with_shift_and_press_becomes_primary_selection() {
+    let mut editing = Editing::new(Host::new("abcd"));
+    let window = editing.window;
+    let shift = ModifiersState::SHIFT;
+    editing.app.modifiers_changed(window, shift).unwrap();
+    editing.move_mouse_to(0, 1);
+    editing.mouse_press();
+    assert_eq!(editing.primary_selection().as_deref(), Some("bcd"));
+    editing.mouse_release();
+}
+
+#[test]
+fn text_selected_with_keys_becomes_primary_selection() {
+    let mut editing = Editing::new(Host::new("abcd"));
+    editing.shortcut(&shortcuts().select_previous_char);
+    assert_eq!(editing.primary_selection().as_deref(), Some("d"));
+    editing.shortcut(&shortcuts().select_previous_char);
+    assert_eq!(editing.primary_selection().as_deref(), Some("cd"));
+    editing.shortcut(&shortcuts().move_to_start_of_line);
+    assert_eq!(editing.primary_selection().as_deref(), Some("cd"));
+    // The same text that is selected again replaces what another
+    // application has selected in the meantime.
+    editing.set_primary_selection("other");
+    editing.shortcut(&shortcuts().move_to_end_of_line);
+    editing.shortcut(&shortcuts().select_previous_word);
+    assert_eq!(editing.selected().as_deref(), Some("abcd"));
+    editing.shortcut(&shortcuts().deselect);
+    editing.shortcut(&shortcuts().select_all);
+    assert_eq!(editing.primary_selection().as_deref(), Some("abcd"));
+}
+
+#[test]
+fn middle_press_pastes_primary_selection_at_pointer() {
+    let mut editing = Editing::new(Host::new("abcd"));
+    editing.set_primary_selection("XY");
+    editing.move_mouse_to(0, 1);
+    editing.mouse_button(ElementState::Pressed, MouseButton::Middle);
+    assert_eq!(editing.text(), "aXYbcd");
+    assert_eq!(editing.value(), "aXYbcd");
+    assert_eq!(editing.edits(), ["aXYbcd"]);
+    assert_eq!(editing.cursor(), (0, 3));
+    assert_eq!(editing.mouse_grabber().as_deref(), Some(EDITED));
+    // The text is not selected with the middle button.
+    editing.move_mouse_to(0, 5);
+    editing.mouse_button(ElementState::Released, MouseButton::Middle);
+    assert_eq!(editing.selected(), None);
+    assert_eq!(editing.primary_selection().as_deref(), Some("XY"));
+
+    // The second press of two is not a double click: no word is selected.
+    editing.middle_click();
+    editing.move_mouse_to(0, 5);
+    editing.middle_click();
+    assert_eq!(editing.text(), "aXYbcXYXYd");
+    assert_eq!(editing.edits(), ["aXYbcXYd", "aXYbcXYXYd"]);
+}
+
+#[test]
+fn middle_press_pastes_text_selected_in_same_widget() {
+    let mut editing = Editing::new(Host::new("abcd"));
+    editing.move_mouse_to(0, 1);
+    editing.mouse_press();
+    editing.move_mouse_to(0, 3);
+    editing.mouse_release();
+    editing.move_mouse_to(0, 4);
+    editing.middle_click();
+    assert_eq!(editing.text(), "abcdbc");
+    assert_eq!(editing.selected(), None);
+}
+
+#[test]
+fn middle_press_with_shift_does_not_select() {
+    let mut editing = Editing::new(Host::new("abcd"));
+    let window = editing.window;
+    editing.set_primary_selection("X");
+    let shift = ModifiersState::SHIFT;
+    editing.app.modifiers_changed(window, shift).unwrap();
+    editing.move_mouse_to(0, 1);
+    editing.middle_click();
+    assert_eq!(editing.text(), "aXbcd");
+}
+
+#[test]
+fn line_breaks_of_primary_selection_are_replaced_in_single_line_text() {
+    let mut editing = Editing::new(Host::new("ab").single_line());
+    editing.set_primary_selection("x\ny");
+    editing.move_mouse_to(0, 1);
+    editing.middle_click();
+    assert_eq!(editing.text(), "ax yb");
+}
+
+#[traced_test]
+#[test]
+fn middle_press_without_primary_selection_moves_cursor() {
+    let mut editing = Editing::new(Host::new("abcd"));
+    editing.move_mouse_to(0, 1);
+    editing.middle_click();
+    assert!(logs_contain(
+        "failed to paste the primary selection: the primary selection is empty"
+    ));
+    assert_eq!(editing.text(), "abcd");
+    assert_eq!(editing.cursor(), (0, 1));
+    assert_eq!(editing.edits(), [""; 0]);
+}
+
+#[test]
+fn middle_press_on_composed_text_does_nothing() {
+    let mut editing = Editing::new(Host::new("ab"));
+    editing.set_primary_selection("X");
+    editing.ime(Ime::Preedit("ka".into(), Some((2, 2))));
+    editing.move_mouse_to(0, 3);
+    editing.middle_click();
+    assert_eq!(editing.first_line(), "abka");
+    assert_eq!(editing.text(), "ab");
+    assert_eq!(editing.edits(), [""; 0]);
+
+    // A press outside of it commits it and pastes.
+    editing.move_mouse_to(0, 0);
+    editing.middle_click();
+    assert_eq!(editing.text(), "Xabka");
+    assert_eq!(editing.edits(), ["abka", "Xabka"]);
+}
+
+#[test]
+fn text_that_is_not_editable_ignores_middle_press() {
+    let mut host = Host::new("abcd");
+    host.is_editable = false;
+    let mut editing = Editing::new(host);
+    editing.set_primary_selection("X");
+    editing.move_mouse_to(0, 1);
+    editing.middle_click();
+    assert_eq!(editing.text(), "abcd");
+    assert_eq!(editing.mouse_grabber(), None);
 }

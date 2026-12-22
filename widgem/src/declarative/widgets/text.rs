@@ -61,6 +61,11 @@ mod tests;
 /// the cursor at the pointer, and moving the pointer while the button is held
 /// selects the text (see `WidgetWithMouseEvents::mouse_input`).
 ///
+/// On the platforms that have the primary selection (see
+/// `System::supports_primary_selection`), the text selected by the user becomes
+/// the primary selection, and a press of the middle mouse button pastes
+/// the primary selection at the pointer.
+///
 /// The widget is not focusable unless `with_focusable(true)` is used. Normally
 /// another widget receives the focus and names the text as its key event delegate
 /// (see `WidgetWithKeyEvents::key_event_delegate`).
@@ -83,6 +88,9 @@ pub struct Text {
     /// Whether the text is being selected with the left mouse button that is held.
     /// It's the state of a persistent widget.
     is_selecting_with_mouse: bool,
+    /// The selected text as it was when the primary selection was updated last.
+    /// It's the state of a persistent widget.
+    published_selection: String,
     /// Shaped text. It exists only in a persistent widget: it's created by `added`.
     editor: Option<Editor<'static>>,
     /// Image of the text that was drawn last. It exists only in a persistent widget.
@@ -144,6 +152,7 @@ impl Text {
             common: WidgetCommon::default(),
             is_focused: false,
             is_selecting_with_mouse: false,
+            published_selection: String::new(),
             editor: None,
             image: None,
         }
@@ -238,13 +247,55 @@ impl Text {
         self.report_edit(&old_text);
     }
 
-    /// Handles a press of the left mouse button on an editable text: puts the cursor
-    /// at the pointer and starts selecting with the mouse.
-    fn left_button_pressed(
+    /// Makes the text selected by the user the primary selection, if the platform
+    /// has it and the selected text has changed.
+    ///
+    /// Removing the selection keeps the primary selection, so a text can be pasted
+    /// with the middle mouse button after the cursor is moved.
+    fn publish_selection(&mut self, system: &mut System) {
+        if !system.supports_primary_selection() {
+            return;
+        }
+        let selection = self.selected_text().unwrap_or_default();
+        if selection == self.published_selection {
+            return;
+        }
+        if !selection.is_empty() {
+            if let Err(error) = system.set_primary_selection_text(&selection) {
+                warn!("failed to set the primary selection: {error:#}");
+            }
+        }
+        self.published_selection = selection;
+    }
+
+    /// Inserts the primary selection at the cursor.
+    fn paste_primary_selection(&mut self, system: &mut System) {
+        let Some(editor) = &mut self.editor else {
+            return;
+        };
+        let old_text = editor.with_buffer(text_without_preedit);
+        match system.primary_selection_text() {
+            Ok(text) => {
+                if !text.is_empty() {
+                    editor.insert_string(&sanitize(&text, self.is_multiline), None);
+                }
+            }
+            Err(error) => warn!("failed to paste the primary selection: {error:#}"),
+        }
+        self.report_edit(&old_text);
+    }
+
+    /// Handles a press of a mouse button on an editable text: puts the cursor
+    /// at the pointer. Unless `is_single_click`, selects the text according to
+    /// the number of clicks and the Shift key.
+    ///
+    /// Returns `false` if the press does nothing: it's on the text
+    /// that an input method is composing.
+    fn press_at_pointer(
         &mut self,
         input: &MouseInputEvent,
         system: &mut System,
-    ) -> anyhow::Result<()> {
+    ) -> anyhow::Result<bool> {
         let editor = self
             .editor
             .as_mut()
@@ -258,7 +309,7 @@ impl Text {
         let x = input.pos().x().to_i32();
         let y = input.pos().y().to_i32();
         let Some(hit) = editor.with_buffer(|buffer| buffer.hit(x as f32, y as f32)) else {
-            return Ok(());
+            return Ok(false);
         };
         let is_in_preedit = hit.line == editor.cursor().line
             && editor
@@ -266,25 +317,32 @@ impl Text {
                 .is_some_and(|range| range.contains(&hit.index));
         if is_in_preedit {
             // The text that an input method is composing is left to the input method.
-            return Ok(());
+            return Ok(false);
         }
         self.interrupt_preedit(system);
         let Some(editor) = &mut self.editor else {
-            return Ok(());
+            return Ok(false);
         };
         editor.shape_as_needed(system.font_system_mut(), false);
-        let action = match input.num_clicks().saturating_sub(1) % 3 {
-            0 => Action::Click {
+        let action = if input.button() == MouseButton::Middle {
+            Action::Click {
                 x,
                 y,
-                select: input.modifiers().shift_key(),
-            },
-            1 => Action::DoubleClick { x, y },
-            _ => Action::TripleClick { x, y },
+                select: false,
+            }
+        } else {
+            match input.num_clicks().saturating_sub(1) % 3 {
+                0 => Action::Click {
+                    x,
+                    y,
+                    select: input.modifiers().shift_key(),
+                },
+                1 => Action::DoubleClick { x, y },
+                _ => Action::TripleClick { x, y },
+            }
         };
         editor.action(system.font_system_mut(), action);
-        self.is_selecting_with_mouse = true;
-        Ok(())
+        Ok(true)
     }
 
     /// Returns the size of the text when its height is not restricted.
@@ -610,6 +668,7 @@ impl Debug for Text {
             common,
             is_focused: _,
             is_selecting_with_mouse: _,
+            published_selection: _,
             editor: _,
             image: _,
         } = self;
@@ -656,6 +715,7 @@ impl Widget for Text {
             common,
             is_focused: _,
             is_selecting_with_mouse: _,
+            published_selection: _,
             editor: _,
             image: _,
         } = new.downcast_ref::<Self>().ok_or(TypeMismatch)?;
@@ -775,6 +835,11 @@ impl WidgetWithMouseEvents for Text {
     /// is pressed. With Shift, the text between the cursor and the pointer is selected.
     /// A double click selects the word at the pointer, a triple click selects the line.
     ///
+    /// On the platforms that have the primary selection, a press of the middle button
+    /// puts the cursor at the pointer and inserts the primary selection there,
+    /// and the text that is selected when the left button is pressed or released
+    /// becomes the primary selection.
+    ///
     /// The text that an input method is composing becomes a part of the text,
     /// unless the press is on it: such a press does nothing.
     ///
@@ -789,11 +854,24 @@ impl WidgetWithMouseEvents for Text {
             return Ok(false);
         }
         let input = event.data().clone();
-        if input.button() == MouseButton::Left {
-            match input.state() {
-                ElementState::Pressed => self.left_button_pressed(&input, event.system())?,
-                ElementState::Released => self.is_selecting_with_mouse = false,
+        let system = event.system();
+        match (input.button(), input.state()) {
+            (MouseButton::Left, ElementState::Pressed) => {
+                if self.press_at_pointer(&input, system)? {
+                    self.is_selecting_with_mouse = true;
+                }
+                self.publish_selection(system);
             }
+            (MouseButton::Left, ElementState::Released) => {
+                self.is_selecting_with_mouse = false;
+                self.publish_selection(system);
+            }
+            (MouseButton::Middle, ElementState::Pressed) => {
+                if system.supports_primary_selection() && self.press_at_pointer(&input, system)? {
+                    self.paste_primary_selection(system);
+                }
+            }
+            _ => {}
         }
         Ok(true)
     }
@@ -838,6 +916,8 @@ impl WidgetWithKeyEvents for Text {
     /// A press of a key is consumed if it's one of the standard shortcuts
     /// of a text editor (even if it changes nothing) or it types a text.
     /// The clipboard shortcuts work with the clipboard of `System`.
+    /// The text that is selected after the press becomes the primary selection
+    /// on the platforms that have it.
     /// Tab, Escape without a selection to remove, and Enter in a text of a single line
     /// are not consumed. All releases are consumed.
     ///
@@ -903,6 +983,7 @@ impl WidgetWithKeyEvents for Text {
             }
         }
         self.report_edit(&old_text);
+        self.publish_selection(system);
         Ok(true)
     }
 

@@ -115,8 +115,47 @@ fn clipboard_of_tests_is_not_shared() {
     first.set_clipboard_text("text").unwrap();
     assert!(second.clipboard_text().is_err());
     assert_eq!(first.clipboard_text().unwrap(), "text");
-    assert!(format!("{first:?}").contains(r#"clipboard: Memory(Some("text"))"#));
-    assert!(format!("{second:?}").contains("clipboard: Memory(None)"));
+    assert!(
+        format!("{first:?}")
+            .contains(r#"clipboard: Memory { text: Some("text"), primary_selection: None }"#)
+    );
+    assert!(
+        format!("{second:?}").contains("clipboard: Memory { text: None, primary_selection: None }")
+    );
+}
+
+#[test]
+fn primary_selection_is_empty_at_first() {
+    let mut system = System::new();
+    // The replacement of the clipboard that tests use has it on all platforms.
+    assert!(system.supports_primary_selection());
+    let error = system.primary_selection_text().unwrap_err();
+    assert_eq!(error.to_string(), "the primary selection is empty");
+}
+
+#[test]
+fn primary_selection_keeps_last_text() {
+    let mut system = System::new();
+    system.set_primary_selection_text("first").unwrap();
+    assert_eq!(system.primary_selection_text().unwrap(), "first");
+    assert_eq!(system.primary_selection_text().unwrap(), "first");
+    system.set_primary_selection_text("second\nline").unwrap();
+    assert_eq!(system.primary_selection_text().unwrap(), "second\nline");
+    assert!(
+        format!("{system:?}").contains(
+            r#"clipboard: Memory { text: None, primary_selection: Some("second\nline") }"#
+        )
+    );
+}
+
+#[test]
+fn primary_selection_and_clipboard_are_independent() {
+    let mut system = System::new();
+    system.set_primary_selection_text("selected").unwrap();
+    assert!(system.clipboard_text().is_err());
+    system.set_clipboard_text("copied").unwrap();
+    assert_eq!(system.primary_selection_text().unwrap(), "selected");
+    assert_eq!(system.clipboard_text().unwrap(), "copied");
 }
 
 #[test]

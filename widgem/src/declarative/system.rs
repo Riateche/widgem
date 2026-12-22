@@ -47,15 +47,22 @@ enum Clipboard {
     NotConnected,
     /// The clipboard of the OS.
     Os(arboard::Clipboard),
-    /// A replacement of the clipboard that holds the text itself. It's used in unit tests,
+    /// A replacement of the clipboard that holds the texts itself. It's used in unit tests,
     /// so they don't depend on the clipboard of the OS and don't change it.
-    Memory(Option<String>),
+    /// It has the primary selection on all platforms.
+    Memory {
+        text: Option<String>,
+        primary_selection: Option<String>,
+    },
 }
 
 impl Default for Clipboard {
     fn default() -> Self {
         if cfg!(test) {
-            Self::Memory(None)
+            Self::Memory {
+                text: None,
+                primary_selection: None,
+            }
         } else {
             Self::NotConnected
         }
@@ -75,7 +82,7 @@ impl Clipboard {
         }
         match self {
             Self::Os(clipboard) => Ok(Some(clipboard)),
-            Self::NotConnected | Self::Memory(_) => Ok(None),
+            Self::NotConnected | Self::Memory { .. } => Ok(None),
         }
     }
 }
@@ -85,7 +92,14 @@ impl Debug for Clipboard {
         match self {
             Self::NotConnected => f.write_str("NotConnected"),
             Self::Os(_) => f.write_str("Os"),
-            Self::Memory(text) => f.debug_tuple("Memory").field(text).finish(),
+            Self::Memory {
+                text,
+                primary_selection,
+            } => f
+                .debug_struct("Memory")
+                .field("text", text)
+                .field("primary_selection", primary_selection)
+                .finish(),
         }
     }
 }
@@ -201,8 +215,7 @@ impl System {
                 .context("failed to get text from the clipboard");
         }
         match &self.clipboard {
-            Clipboard::Memory(Some(text)) => Ok(text.clone()),
-            Clipboard::Memory(None) => bail!("the clipboard is empty"),
+            Clipboard::Memory { text, .. } => text.clone().context("the clipboard is empty"),
             Clipboard::NotConnected | Clipboard::Os(_) => {
                 bail!("the clipboard is not available")
             }
@@ -218,7 +231,64 @@ impl System {
                 .set_text(text)
                 .context("failed to put text into the clipboard");
         }
-        self.clipboard = Clipboard::Memory(Some(text.into()));
+        if let Clipboard::Memory { text: stored, .. } = &mut self.clipboard {
+            *stored = Some(text.into());
+        }
+        Ok(())
+    }
+
+    /// Returns whether the platform has the primary selection: the text
+    /// that is selected by the user and pasted with the middle mouse button.
+    /// X11 and Wayland have it.
+    pub fn supports_primary_selection(&self) -> bool {
+        match &self.clipboard {
+            Clipboard::Memory { .. } => true,
+            Clipboard::NotConnected | Clipboard::Os(_) => cfg!(all(
+                unix,
+                not(any(
+                    target_os = "macos",
+                    target_os = "android",
+                    target_os = "emscripten"
+                ))
+            )),
+        }
+    }
+
+    /// Returns the text that is the primary selection.
+    ///
+    /// Returns an error if there is no primary selection, its content is not a text,
+    /// the clipboard is not available or the platform doesn't have the primary selection
+    /// (see `supports_primary_selection`).
+    pub fn primary_selection_text(&mut self) -> anyhow::Result<String> {
+        if let Some(clipboard) = self.clipboard.os()? {
+            return os_primary_selection_text(clipboard);
+        }
+        match &self.clipboard {
+            Clipboard::Memory {
+                primary_selection, ..
+            } => primary_selection
+                .clone()
+                .context("the primary selection is empty"),
+            Clipboard::NotConnected | Clipboard::Os(_) => {
+                bail!("the clipboard is not available")
+            }
+        }
+    }
+
+    /// Makes a text the primary selection, replacing its content.
+    ///
+    /// Returns an error if the clipboard is not available or the platform
+    /// doesn't have the primary selection (see `supports_primary_selection`).
+    pub fn set_primary_selection_text(&mut self, text: &str) -> anyhow::Result<()> {
+        if let Some(clipboard) = self.clipboard.os()? {
+            return set_os_primary_selection_text(clipboard, text);
+        }
+        if let Clipboard::Memory {
+            primary_selection, ..
+        } = &mut self.clipboard
+        {
+            *primary_selection = Some(text.into());
+        }
         Ok(())
     }
 
@@ -278,4 +348,54 @@ impl System {
             .transpose()
             .context("failed to create a window")
     }
+}
+
+#[cfg(all(
+    unix,
+    not(any(target_os = "macos", target_os = "android", target_os = "emscripten"))
+))]
+fn os_primary_selection_text(clipboard: &mut arboard::Clipboard) -> anyhow::Result<String> {
+    use arboard::{GetExtLinux, LinuxClipboardKind};
+
+    clipboard
+        .get()
+        .clipboard(LinuxClipboardKind::Primary)
+        .text()
+        .context("failed to get text from the primary selection")
+}
+
+#[cfg(not(all(
+    unix,
+    not(any(target_os = "macos", target_os = "android", target_os = "emscripten"))
+)))]
+fn os_primary_selection_text(_clipboard: &mut arboard::Clipboard) -> anyhow::Result<String> {
+    bail!("the primary selection is not supported on this platform")
+}
+
+#[cfg(all(
+    unix,
+    not(any(target_os = "macos", target_os = "android", target_os = "emscripten"))
+))]
+fn set_os_primary_selection_text(
+    clipboard: &mut arboard::Clipboard,
+    text: &str,
+) -> anyhow::Result<()> {
+    use arboard::{LinuxClipboardKind, SetExtLinux};
+
+    clipboard
+        .set()
+        .clipboard(LinuxClipboardKind::Primary)
+        .text(text)
+        .context("failed to put text into the primary selection")
+}
+
+#[cfg(not(all(
+    unix,
+    not(any(target_os = "macos", target_os = "android", target_os = "emscripten"))
+)))]
+fn set_os_primary_selection_text(
+    _clipboard: &mut arboard::Clipboard,
+    _text: &str,
+) -> anyhow::Result<()> {
+    bail!("the primary selection is not supported on this platform")
 }
