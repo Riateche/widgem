@@ -1,10 +1,12 @@
 use {
     super::*,
-    crate::declarative::style::{
-        test_utils::{Chain, inline, items, sheets},
-        values::Length,
+    crate::{
+        declarative::style::{
+            test_utils::{Chain, inline, items, sheets},
+            values::Length,
+        },
+        types::LpxSuffix,
     },
-    crate::types::LpxSuffix,
 };
 
 /// Values of a property for a widget.

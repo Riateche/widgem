@@ -1,17 +1,19 @@
 use {
     super::*,
-    crate::declarative::{
-        app::App,
-        event::{Event, event_queue},
-        input::{FocusReason, MouseInputEvent},
-        render_context::RenderContext,
-        test_widgets::{
-            Proxy, UpdateForTests, mouse_input_event, rendered_children, test_app_with_font,
+    crate::{
+        declarative::{
+            app::App,
+            event::{Event, event_queue},
+            input::{FocusReason, MouseInputEvent},
+            render_context::RenderContext,
+            test_widgets::{
+                Proxy, UpdateForTests, mouse_input_event, rendered_children, test_app_with_font,
+            },
+            tree::WidgetId,
+            widgets::{Layout, Text, TextArea, TextInput},
         },
-        tree::WidgetId,
-        widgets::{Layout, Text, TextArea, TextInput},
+        types::PpxSuffix,
     },
-    crate::types::PpxSuffix,
     winit::event::ElementState,
 };
 

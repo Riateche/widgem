@@ -1,8 +1,8 @@
-use std::{path::Path, sync::Arc};
-
-use anyhow::Context as _;
-
-use crate::types::{PhysicalPixels, PpxSuffix, Size};
+use {
+    crate::types::{PhysicalPixels, PpxSuffix, Size},
+    anyhow::Context as _,
+    std::{path::Path, sync::Arc},
+};
 
 /// An immutable image that is cheap to clone.
 ///

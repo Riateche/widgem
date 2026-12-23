@@ -1,5 +1,7 @@
-use itertools::Itertools;
-use widgem::{MonitorExt, Widget};
+use {
+    itertools::Itertools,
+    widgem::{MonitorExt, Widget},
+};
 
 fn main() {
     widgem::run(|root| {

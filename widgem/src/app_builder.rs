@@ -1,10 +1,10 @@
-use std::{path::PathBuf, time::Duration};
-
-use winit::event_loop::EventLoop;
-
-use crate::{
-    event_loop::{self, UserEvent},
-    widgets::RootWidget,
+use {
+    crate::{
+        event_loop::{self, UserEvent},
+        widgets::RootWidget,
+    },
+    std::{path::PathBuf, time::Duration},
+    winit::event_loop::EventLoop,
 };
 
 pub struct AppBuilder {

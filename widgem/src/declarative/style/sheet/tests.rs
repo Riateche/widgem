@@ -1,13 +1,15 @@
 use {
     super::*,
-    crate::declarative::style::{
-        declaration::{Property, Value},
-        resource::StyleUrl,
-        selector::{Element, PseudoClasses},
-        test_utils::{Chain, items},
-        values::Length,
+    crate::{
+        declarative::style::{
+            declaration::{Property, Value},
+            resource::StyleUrl,
+            selector::{Element, PseudoClasses},
+            test_utils::{Chain, items},
+            values::Length,
+        },
+        types::LpxSuffix,
     },
-    crate::types::LpxSuffix,
     tracing_test::traced_test,
 };
 

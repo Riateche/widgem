@@ -1,6 +1,5 @@
 use {
     super::*,
-    crate::shortcut::standard_shortcuts,
     crate::{
         declarative::{
             event::{Event, event_queue},
@@ -9,6 +8,7 @@ use {
             widget::{UpdateFlags, Widget},
             widgets::{Button, Layout},
         },
+        shortcut::standard_shortcuts,
         types::{Point, PpxSuffix},
     },
     winit::{

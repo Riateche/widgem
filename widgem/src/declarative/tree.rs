@@ -12,24 +12,25 @@ mod mouse;
 mod style;
 
 pub use layout::{Geometry, SizeHints};
-
 use {
-    crate::declarative::{
-        event::{Event, EventQueueSender, QueuedCall, ReceiverFn},
-        key::{Key, KeyPath},
-        render_output::RenderOutput,
-        style::StyleComputer,
-        system::System,
-        tree::{
-            focus::FocusState,
-            layout::{LayoutQueue, NodeLayout},
-            mouse::MouseState,
-            style::RestyleQueue,
+    crate::{
+        declarative::{
+            event::{Event, EventQueueSender, QueuedCall, ReceiverFn},
+            key::{Key, KeyPath},
+            render_output::RenderOutput,
+            style::StyleComputer,
+            system::System,
+            tree::{
+                focus::FocusState,
+                layout::{LayoutQueue, NodeLayout},
+                mouse::MouseState,
+                style::RestyleQueue,
+            },
+            widget::{TypeMismatch, UpdateFlags, Widget, WidgetArc, WidgetBox},
+            widgets::{Text, Window},
         },
-        widget::{TypeMismatch, UpdateFlags, Widget, WidgetArc, WidgetBox},
-        widgets::{Text, Window},
+        types::{PhysicalPixels, Size},
     },
-    crate::types::{PhysicalPixels, Size},
     anyhow::{Context, bail},
     std::{
         any::type_name,

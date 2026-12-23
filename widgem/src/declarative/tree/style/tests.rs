@@ -1,26 +1,31 @@
 use {
     super::*,
-    crate::declarative::{
-        app::App,
-        event::Event,
-        input::{Action, KeyCode, KeyboardInput, MouseInputEvent, WidgetWithMouseEvents},
-        my_app::MyApp,
-        render_context::RenderContext,
-        render_output::RenderOutput,
-        style::{
-            ImageStyle, StyleComputer, TextStyle, Theme, WidgetWithBackground, WidgetWithItemStyle,
-            WidgetWithLayoutStyle, WidgetWithStyle,
-            sheet::StyleSheet,
-            values::{Background, BorderStyle, EmSuffix},
+    crate::{
+        declarative::{
+            app::App,
+            event::Event,
+            input::{Action, KeyCode, KeyboardInput, MouseInputEvent, WidgetWithMouseEvents},
+            my_app::MyApp,
+            render_context::RenderContext,
+            render_output::RenderOutput,
+            style::{
+                ImageStyle, StyleComputer, TextStyle, Theme, WidgetWithBackground,
+                WidgetWithItemStyle, WidgetWithLayoutStyle, WidgetWithStyle,
+                sheet::StyleSheet,
+                values::{Background, BorderStyle, EmSuffix},
+            },
+            test_widgets::{
+                Group, IdLog, LifecycleLog, Proxy, StyleTracked, emit_mouse_input, log_styles,
+                mouse_input_event, new_tree, test_app, test_app_builder, test_font_path,
+                test_pixmap,
+            },
+            widget::{
+                Render, TypeMismatch, UpdateFlags, Widget, WidgetArc, WidgetBox, WidgetCommon,
+            },
+            widgets::{Button, Image, Layout, Text, Window},
         },
-        test_widgets::{
-            Group, IdLog, LifecycleLog, Proxy, StyleTracked, emit_mouse_input, log_styles,
-            mouse_input_event, new_tree, test_app, test_app_builder, test_font_path, test_pixmap,
-        },
-        widget::{Render, TypeMismatch, UpdateFlags, Widget, WidgetArc, WidgetBox, WidgetCommon},
-        widgets::{Button, Image, Layout, Text, Window},
+        types::{LpxSuffix, PpxSuffix},
     },
-    crate::types::{LpxSuffix, PpxSuffix},
     std::ptr,
     tiny_skia::Color,
     tracing_test::traced_test,

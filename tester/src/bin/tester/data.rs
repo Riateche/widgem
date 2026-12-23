@@ -1,16 +1,17 @@
-use std::{
-    cmp::max,
-    collections::BTreeMap,
-    ops::Bound,
-    path::{Path, PathBuf},
-    process::{Command, Stdio},
+use {
+    anyhow::{Context as _, ensure},
+    std::{
+        cmp::max,
+        collections::BTreeMap,
+        ops::Bound,
+        path::{Path, PathBuf},
+        process::{Command, Stdio},
+    },
+    tiny_skia::PremultipliedColorU8,
+    uitest::IGNORED_PIXEL,
+    widgem::Pixmap,
+    widgem_tester::{QueryAllResponse, SingleSnapshotFile, discover_snapshots, test_snapshots_dir},
 };
-
-use anyhow::{Context as _, ensure};
-use tiny_skia::PremultipliedColorU8;
-use uitest::IGNORED_PIXEL;
-use widgem::Pixmap;
-use widgem_tester::{QueryAllResponse, SingleSnapshotFile, discover_snapshots, test_snapshots_dir};
 
 #[derive(Debug)]
 pub struct Position {

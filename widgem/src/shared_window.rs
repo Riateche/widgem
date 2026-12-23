@@ -1,3 +1,9 @@
+#[cfg(target_os = "macos")]
+use winit::platform::macos::WindowAttributesExtMacOS;
+#[cfg(windows)]
+use winit::platform::windows::WindowAttributesExtWindows;
+#[cfg(all(unix, not(target_vendor = "apple")))]
+use winit::platform::x11::WindowAttributesExtX11;
 use {
     crate::{
         App, MonitorExt, RawWidgetId, Widget, WidgetAddress, WidgetExt, WindowRectRequest,
@@ -41,13 +47,6 @@ use {
         },
     },
 };
-
-#[cfg(target_os = "macos")]
-use winit::platform::macos::WindowAttributesExtMacOS;
-#[cfg(windows)]
-use winit::platform::windows::WindowAttributesExtWindows;
-#[cfg(all(unix, not(target_vendor = "apple")))]
-use winit::platform::x11::WindowAttributesExtX11;
 
 // Extra size to avoid visual artifacts when resizing the window.
 // Must be > 0 to avoid panic on pixmap creation.

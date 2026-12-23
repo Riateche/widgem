@@ -1,9 +1,11 @@
 use {
     super::*,
     crate::{
-        declarative::style::values::EmSuffix,
-        declarative::test_widgets::test_pixmap,
-        declarative::widgets::{Button, Image, Layout, Text, TextInput, Window},
+        declarative::{
+            style::values::EmSuffix,
+            test_widgets::test_pixmap,
+            widgets::{Button, Image, Layout, Text, TextInput, Window},
+        },
         types::LpxSuffix,
     },
     tracing_test::traced_test,

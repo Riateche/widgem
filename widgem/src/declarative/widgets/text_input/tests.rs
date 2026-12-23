@@ -1,19 +1,22 @@
 use {
     super::*,
-    crate::declarative::{
-        app::App,
-        event::event_queue,
-        input::{Action, KeyCode, KeyboardInput},
-        key::{Key, KeyPath},
-        test_widgets::{
-            UpdateForTests, click_at, emit_mouse_input, log_events, log_renders, mouse_input_event,
-            rendered_children, shortcut_press, test_app_with_font,
+    crate::{
+        declarative::{
+            app::App,
+            event::event_queue,
+            input::{Action, KeyCode, KeyboardInput},
+            key::{Key, KeyPath},
+            test_widgets::{
+                UpdateForTests, click_at, emit_mouse_input, log_events, log_renders,
+                mouse_input_event, rendered_children, shortcut_press, test_app_with_font,
+            },
+            tree::WidgetId,
+            widget::{TypeMismatch, UpdateFlags, WidgetBox, WidgetCommon, update_field},
+            widgets::Window,
         },
-        tree::WidgetId,
-        widget::{TypeMismatch, UpdateFlags, WidgetBox, WidgetCommon, update_field},
-        widgets::Window,
+        shortcut::standard_shortcuts,
+        types::Point,
     },
-    crate::{shortcut::standard_shortcuts, types::Point},
     winit::{
         event::{DeviceId, ElementState, MouseButton},
         keyboard::NamedKey,

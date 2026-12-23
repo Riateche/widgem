@@ -1,37 +1,36 @@
-use std::{
-    cell::RefCell,
-    collections::HashMap,
-    mem,
-    rc::Rc,
-    time::{Duration, Instant},
-};
-
-use anyhow::{Context as _, anyhow};
-use cosmic_text::{FontSystem, SwashCache};
-use tracing::warn;
-use winit::{event_loop::EventLoopProxy, monitor::MonitorHandle};
-
-use crate::{
-    RawWidgetId, Widget, WidgetAddress, WidgetId,
-    app_builder::AppBuilder,
-    callback::{Callback, CallbackId, WidgetCallbackData},
-    event::{FocusReason, KeyboardInputEvent},
-    event_loop::{UserEvent, with_active_event_loop},
-    shared_window::{
-        ScrollToRectRequest, SetFocusRequest, SharedWindow, WindowId, WindowInfo, WindowRequest,
-    },
-    shortcut::{Shortcut, ShortcutId},
-    style::Style,
-    system::{LayoutState, SharedSystemDataInner, SystemConfig},
-    timer::{Timer, TimerId},
-    types::Rect,
-};
-
 #[cfg(all(
     unix,
     not(any(target_os = "macos", target_os = "android", target_os = "emscripten"))
 ))]
 use arboard::{GetExtLinux, LinuxClipboardKind, SetExtLinux};
+use {
+    crate::{
+        RawWidgetId, Widget, WidgetAddress, WidgetId,
+        app_builder::AppBuilder,
+        callback::{Callback, CallbackId, WidgetCallbackData},
+        event::{FocusReason, KeyboardInputEvent},
+        event_loop::{UserEvent, with_active_event_loop},
+        shared_window::{
+            ScrollToRectRequest, SetFocusRequest, SharedWindow, WindowId, WindowInfo, WindowRequest,
+        },
+        shortcut::{Shortcut, ShortcutId},
+        style::Style,
+        system::{LayoutState, SharedSystemDataInner, SystemConfig},
+        timer::{Timer, TimerId},
+        types::Rect,
+    },
+    anyhow::{Context as _, anyhow},
+    cosmic_text::{FontSystem, SwashCache},
+    std::{
+        cell::RefCell,
+        collections::HashMap,
+        mem,
+        rc::Rc,
+        time::{Duration, Instant},
+    },
+    tracing::warn,
+    winit::{event_loop::EventLoopProxy, monitor::MonitorHandle},
+};
 
 pub struct App {
     data: Rc<RefCell<SharedSystemDataInner>>,

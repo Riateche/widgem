@@ -1,8 +1,14 @@
 mod context;
 mod window;
 
-pub use {crate::context::Context, crate::window::Window};
+#[doc(hidden)]
+pub use ctor as __ctor;
 
+pub use {
+    crate::{context::Context, window::Window},
+    uitest::{Button, Key},
+    widgem_macros::test,
+};
 use {
     anyhow::{Context as _, bail},
     clap::Parser,
@@ -21,14 +27,6 @@ use {
     tracing::warn,
     tracing_subscriber::{EnvFilter, filter::LevelFilter},
     widgem::{App, AppBuilder},
-};
-
-#[doc(hidden)]
-pub use ctor as __ctor;
-
-pub use {
-    uitest::{Button, Key},
-    widgem_macros::test,
 };
 
 static REGISTRY: OnceLock<Mutex<Registry>> = OnceLock::new();

@@ -2,18 +2,20 @@
 //! and runs it in an event loop.
 
 use {
-    crate::declarative::{
-        event::{DEFAULT_EVENT_QUEUE_CAPACITY, EventQueueReceiver, EventQueueSender, event_queue},
-        event_loop,
-        input::{FocusReason, InputMethodEvent, KeyboardInput},
-        key::KeyPath,
-        style::{StyleSheet, Theme},
-        system::{DEFAULT_LOCALE, System},
-        tree::{Tree, WidgetId},
-        widget::{Widget, WidgetBox},
-        widgets::Window,
-    },
     crate::{
+        declarative::{
+            event::{
+                DEFAULT_EVENT_QUEUE_CAPACITY, EventQueueReceiver, EventQueueSender, event_queue,
+            },
+            event_loop,
+            input::{FocusReason, InputMethodEvent, KeyboardInput},
+            key::KeyPath,
+            style::{StyleSheet, Theme},
+            system::{DEFAULT_LOCALE, System},
+            tree::{Tree, WidgetId},
+            widget::{Widget, WidgetBox},
+            widgets::Window,
+        },
         text::use_first_font_as_default_family,
         types::{Point, Size},
     },

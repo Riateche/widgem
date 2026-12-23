@@ -1,30 +1,32 @@
 //! Widgets used in tests.
 
 use {
-    crate::declarative::{
-        app::{App, AppBuilder},
-        children::Children,
-        event::{Event, EventEmitter, EventQueueSender, QueuedCall, event_queue},
-        input::{
-            Action, KeyCode, KeyEvents, KeyboardInput, MouseInputEvent, WidgetWithKeyEvents,
-            WidgetWithMouseEvents,
+    crate::{
+        declarative::{
+            app::{App, AppBuilder},
+            children::Children,
+            event::{Event, EventEmitter, EventQueueSender, QueuedCall, event_queue},
+            input::{
+                Action, KeyCode, KeyEvents, KeyboardInput, MouseInputEvent, WidgetWithKeyEvents,
+                WidgetWithMouseEvents,
+            },
+            key::{Key, KeyPath},
+            property::Property,
+            render_context::RenderContext,
+            render_output::{RenderOutput, SINGLE_CHILD_KEY},
+            style::StyleChange,
+            system::System,
+            tree::{LifecycleAction, SizeHints, Tree, WidgetId},
+            widget::{
+                Render, TypeMismatch, UpdateFlags, Widget, WidgetArc, WidgetBox, WidgetCommon,
+                update_field,
+            },
+            widgets::{Layout, Text},
         },
-        key::{Key, KeyPath},
-        property::Property,
-        render_context::RenderContext,
-        render_output::{RenderOutput, SINGLE_CHILD_KEY},
-        style::StyleChange,
-        system::System,
-        tree::{LifecycleAction, SizeHints, Tree, WidgetId},
-        widget::{
-            Render, TypeMismatch, UpdateFlags, Widget, WidgetArc, WidgetBox, WidgetCommon,
-            update_field,
-        },
-        widgets::{Layout, Text},
+        pixmap::Pixmap,
+        shortcut::{KeyCombinations, Modifiers, ShortcutKey},
+        types::{PhysicalPixels, Point, Size},
     },
-    crate::pixmap::Pixmap,
-    crate::shortcut::{KeyCombinations, Modifiers, ShortcutKey},
-    crate::types::{PhysicalPixels, Point, Size},
     anyhow::{Context, bail},
     std::{
         collections::BTreeMap,

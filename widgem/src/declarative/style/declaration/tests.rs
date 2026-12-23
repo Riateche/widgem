@@ -1,7 +1,9 @@
 use {
     super::*,
-    crate::declarative::style::values::{EmSuffix, LinearGradient, RelativePoint},
-    crate::types::LpxSuffix,
+    crate::{
+        declarative::style::values::{EmSuffix, LinearGradient, RelativePoint},
+        types::LpxSuffix,
+    },
     tiny_skia::GradientStop,
     tracing_test::traced_test,
 };
