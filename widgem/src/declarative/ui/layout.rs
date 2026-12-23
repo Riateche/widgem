@@ -1,0 +1,961 @@
+//! Layout of the widgets of a tree.
+//!
+//! Each `Window` is the root of a separate layout. A widget that can contain other
+//! widgets arranges them in a grid (see `crate::declarative::layout`):
+//!
+//! - A widget contains the widgets it renders.
+//! - A widget that has content of its own (see `WidgetWithSizeHint`) doesn't contain
+//!   other widgets.
+//! - A hidden widget and a nested `Window` are not included.
+//! - A widget with `position: absolute` is not in the grid: it's placed
+//!   at its `left` and `top` with its preferred size.
+
+use {
+    crate::{
+        declarative::{
+            key::KeyPath,
+            layout::{
+                align::{absolute_rect, clip_rect, rects},
+                container::{Grid, item_hint},
+                grid::{Placement, place_items},
+                track::AxisHint,
+            },
+            style::{
+                ContainerStyle, ItemStyle,
+                computed::GridPlacement,
+                values::{GridAutoFlow, Position},
+            },
+            system::System,
+            tree::{Change, LayoutImpact, StyleUpdate, Tree, WidgetId},
+            widget::UpdateFlags,
+        },
+        types::{Axis, PhysicalPixels, Point, Rect, Size},
+    },
+    anyhow::bail,
+    std::{
+        cmp::Reverse,
+        collections::{BinaryHeap, HashMap},
+        fmt::{self, Write},
+        mem,
+        sync::Arc,
+    },
+    tracing::warn,
+};
+
+#[cfg(test)]
+mod tests;
+
+/// Size and position of a widget, in physical pixels.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Geometry {
+    pub size: Size,
+    /// Position of the top left corner of the widget relative to the top left corner
+    /// of its parent. Zero for a `Window`.
+    pub origin: Point,
+    /// The part of the widget that is shown in the window, in the same coordinates
+    /// as `origin`: what remains of the rect of the widget after it's cut off
+    /// by all its ancestors. An empty rect at zero position if no part is shown.
+    pub clip: Rect,
+}
+
+impl Geometry {
+    /// Position and size of the widget in the coordinates of its parent.
+    pub fn rect(&self) -> Rect {
+        Rect::from_pos_size(self.origin, self.size)
+    }
+
+    /// The part of the widget that is shown in the window, in the coordinates
+    /// of the widget. An empty rect at zero position if no part is shown.
+    pub fn visible_area(&self) -> Rect {
+        if self.clip.is_empty() {
+            Rect::default()
+        } else {
+            self.clip.translate(-self.origin)
+        }
+    }
+}
+
+/// Size hints of a widget, in physical pixels.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct SizeHints {
+    /// The size that the layout doesn't go below.
+    pub min: Size,
+    /// The size that is used when there is enough space.
+    pub preferred: Size,
+    /// Whether the widget takes extra horizontal space when it's available.
+    pub expanding_x: bool,
+    /// Whether the widget takes extra vertical space when it's available.
+    pub expanding_y: bool,
+}
+
+/// Number of widths for which the height hints of a widget are stored.
+const HEIGHT_HINT_COUNT: usize = 4;
+
+type Hook = Box<dyn FnMut(WidgetId) + Send>;
+type SizeHintHook = Box<dyn FnMut(WidgetId, Option<PhysicalPixels>) + Send>;
+
+/// Layout of all widgets of a tree.
+#[derive(Default)]
+pub(super) struct Layout {
+    /// Layout-related state of each widget of the tree.
+    entries: HashMap<WidgetId, LayoutEntry>,
+    /// Widgets whose layout may be out of date.
+    queue: LayoutQueue,
+    /// See `Ui::on_size_hint`.
+    on_size_hint: Option<SizeHintHook>,
+    /// See `Ui::on_layout`.
+    on_layout: Option<Hook>,
+}
+
+impl fmt::Debug for Layout {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Layout")
+            .field("entries", &self.entries)
+            .field("queue", &self.queue)
+            .field("on_size_hint", &self.on_size_hint.is_some())
+            .field("on_layout", &self.on_layout.is_some())
+            .finish()
+    }
+}
+
+/// What the layout borrows for the time of a calculation, besides its own state.
+pub(super) struct LayoutContext<'a> {
+    /// The widgets are only asked for the sizes of their content:
+    /// the tree is not changed.
+    pub tree: &'a mut Tree,
+    pub system: &'a mut System,
+}
+
+/// Layout-related state of a widget.
+#[derive(Debug, Default)]
+struct LayoutEntry {
+    /// Whether the widget can contain other widgets: it doesn't have content of its own
+    /// (see `WidgetWithSizeHint`).
+    is_container: bool,
+    /// Size of the window set by `Ui::set_window_size`. Only for a `Window`.
+    requested_size: Option<Size>,
+    /// Horizontal size hint.
+    width: Option<WidthHint>,
+    /// Vertical size hints for different widths. The oldest one is the first.
+    heights: Vec<(PhysicalPixels, AxisHint)>,
+    /// Whether a vertical size hint has been removed from `heights` to make room
+    /// for another one. Hints of other widgets can depend on a removed hint.
+    evicted: bool,
+    /// Items of the widget. Only for a widget that can contain other widgets.
+    grid: Option<Arc<GridItems>>,
+    /// Whether `grid` is out of date.
+    grid_dirty: bool,
+    /// Whether the widget is in `LayoutQueue::hints`.
+    hints_queued: bool,
+    /// Whether the widget is in `LayoutQueue::arrange`.
+    arrange_queued: bool,
+    geometry: Option<Geometry>,
+}
+
+/// Widgets whose layout may be out of date.
+#[derive(Debug, Default)]
+struct LayoutQueue {
+    /// Widgets whose size hints may be out of date. Can contain widgets
+    /// that no longer exist.
+    hints: Vec<WidgetId>,
+    /// Widgets that may have to arrange the widgets they contain again.
+    /// Can contain widgets that no longer exist.
+    arrange: Vec<WidgetId>,
+    /// Whether everything has to be calculated again.
+    invalid: bool,
+}
+
+impl LayoutQueue {
+    /// Requests the size hints of a widget to be calculated again.
+    /// `entry` is the state of that widget.
+    fn add_hints(&mut self, id: WidgetId, entry: &mut LayoutEntry) {
+        if !entry.hints_queued {
+            entry.hints_queued = true;
+            self.hints.push(id);
+        }
+    }
+
+    /// Requests a widget to arrange the widgets it contains again.
+    /// `entry` is the state of that widget.
+    fn add_arrange(&mut self, id: WidgetId, entry: &mut LayoutEntry) {
+        if !entry.arrange_queued {
+            entry.arrange_queued = true;
+            self.arrange.push(id);
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+struct WidthHint {
+    hint: AxisHint,
+    /// Size of the content of the widget when nothing restricts it.
+    /// Zero for a widget that can contain other widgets.
+    content: Size,
+}
+
+/// Widgets that a widget contains, in the order of the layout.
+#[derive(Debug)]
+struct GridItems {
+    /// Widgets in the grid.
+    items: Vec<WidgetId>,
+    /// Cells of `items`.
+    placement: Placement,
+    /// The largest width of the borders of `items`.
+    max_item_border: PhysicalPixels,
+    /// Widgets with `position: absolute`.
+    absolute: Vec<WidgetId>,
+}
+
+/// A size hint that is needed.
+#[derive(Debug, Clone, Copy)]
+enum Request {
+    /// Horizontal size hint of a widget.
+    Width(WidgetId),
+    /// Vertical size hint of a widget that has the specified width.
+    Height(WidgetId, PhysicalPixels),
+}
+
+/// Styles of a widget that the layout uses.
+struct LayoutStyles<'a> {
+    item: &'a ItemStyle,
+    /// `None` if the widget cannot contain other widgets.
+    container: Option<&'a ContainerStyle>,
+}
+
+fn format_rect(rect: Rect) -> String {
+    format!(
+        "{},{} {}x{}",
+        rect.left().to_i32(),
+        rect.top().to_i32(),
+        rect.size_x().to_i32(),
+        rect.size_y().to_i32()
+    )
+}
+
+/// Returns the styles of a widget that takes part in the layout:
+/// it exists, its style is calculated and it's not hidden.
+fn layout_styles(tree: &Tree, id: WidgetId) -> Option<LayoutStyles<'_>> {
+    if tree.inherited_style(id).ok()?.is_hidden {
+        return None;
+    }
+    Some(LayoutStyles {
+        item: tree.item_style(id).ok()?,
+        container: tree.container_style(id).ok(),
+    })
+}
+
+/// Collects the widgets that the specified widget contains.
+fn grid_items(tree: &Tree, id: WidgetId, flow: GridAutoFlow) -> GridItems {
+    let mut items = Vec::new();
+    let mut absolute = Vec::new();
+    let mut placements: Vec<GridPlacement> = Vec::new();
+    let mut max_item_border = PhysicalPixels::ZERO;
+    let children = tree.get(id).map(|node| node.children().values());
+    for child in children.into_iter().flatten().copied() {
+        if tree.is_window(child) {
+            // A window is the root of its own layout.
+            continue;
+        }
+        let Some(styles) = layout_styles(tree, child) else {
+            continue;
+        };
+        match styles.item.position {
+            Position::Static => {
+                items.push(child);
+                placements.push(styles.item.grid);
+                if let Some(container) = styles.container {
+                    max_item_border = max_item_border.max(container.border.width);
+                }
+            }
+            Position::Absolute => absolute.push(child),
+        }
+    }
+    GridItems {
+        items,
+        placement: place_items(flow, &placements),
+        max_item_border,
+        absolute,
+    }
+}
+
+/// Returns the size of the content of a widget that cannot contain other widgets.
+fn content_size(cx: &mut LayoutContext<'_>, id: WidgetId, width: Option<PhysicalPixels>) -> Size {
+    let Ok(style) = cx.tree.inherited_style(id).cloned() else {
+        return Size::default();
+    };
+    // The widget is not changed by this, so it's not accessed with `widget_mut`.
+    let Some(widget) = cx.tree.widget_mut_untracked(id) else {
+        return Size::default();
+    };
+    let Some(widget) = widget.as_widget_with_size_hint() else {
+        return Size::default();
+    };
+    match widget.size_hint(cx.system, &style, width) {
+        Ok(size) => size,
+        Err(error) => {
+            warn!(%id, "failed to calculate size hint: {error:#}");
+            Size::default()
+        }
+    }
+}
+
+impl Layout {
+    /// See `Ui::on_size_hint`.
+    pub(super) fn on_size_hint(
+        &mut self,
+        hook: impl FnMut(WidgetId, Option<PhysicalPixels>) + Send + 'static,
+    ) {
+        self.on_size_hint = Some(Box::new(hook));
+    }
+
+    /// See `Ui::on_layout`.
+    pub(super) fn on_layout(&mut self, hook: impl FnMut(WidgetId) + Send + 'static) {
+        self.on_layout = Some(Box::new(hook));
+    }
+
+    /// Brings the state of the widgets up to date with what has happened in the tree.
+    pub(super) fn apply_changes(&mut self, changes: &[Change]) {
+        for change in changes {
+            match change {
+                Change::Added {
+                    id, is_container, ..
+                } => {
+                    // The widget joins the layout when its style is calculated
+                    // (see `styles_updated`).
+                    let entry = LayoutEntry {
+                        is_container: *is_container,
+                        ..LayoutEntry::default()
+                    };
+                    self.entries.insert(*id, entry);
+                }
+                Change::Modified { id, flags } => {
+                    if let Some(entry) = self.entries.get_mut(id) {
+                        if flags.contains(UpdateFlags::data_modified) && !entry.is_container {
+                            // The size of the content could have changed.
+                            self.queue.add_hints(*id, entry);
+                        }
+                    }
+                }
+                Change::Removed { id, parent, .. } => {
+                    self.entries.remove(id);
+                    if let Some(parent) = parent {
+                        self.mark_items_dirty(*parent);
+                    }
+                }
+            }
+        }
+    }
+
+    /// Reacts to the results of a calculation of the styles (see `Tree::update_styles`).
+    pub(super) fn styles_updated(&mut self, tree: &Tree, checked: &[StyleUpdate]) {
+        for checked in checked {
+            let id = checked.id;
+            match checked.layout_impact {
+                LayoutImpact::None => {}
+                LayoutImpact::Content => self.mark_hints_dirty(id),
+                LayoutImpact::Structure => self.mark_structure_dirty(tree, id),
+            }
+            if checked.is_hidden {
+                // A hidden widget is not in the layout.
+                self.clear_geometry(id);
+            }
+        }
+    }
+
+    /// Returns the stored horizontal size hint of a widget, or `None` if it has to be
+    /// calculated. A widget that doesn't take part in the layout has an empty hint.
+    fn stored_width_hint(&self, tree: &Tree, id: WidgetId) -> Option<AxisHint> {
+        if layout_styles(tree, id).is_none() {
+            return Some(AxisHint::default());
+        }
+        let width = self.entries.get(&id)?.width?;
+        Some(width.hint)
+    }
+
+    /// Returns the stored vertical size hint of a widget for the specified width,
+    /// or `None` if it has to be calculated. A widget that doesn't take part
+    /// in the layout has an empty hint.
+    fn stored_height_hint(
+        &self,
+        tree: &Tree,
+        id: WidgetId,
+        width: PhysicalPixels,
+    ) -> Option<AxisHint> {
+        if layout_styles(tree, id).is_none() {
+            return Some(AxisHint::default());
+        }
+        let heights = &self.entries.get(&id)?.heights;
+        heights
+            .iter()
+            .find(|(hint_width, _)| *hint_width == width)
+            .map(|(_, hint)| *hint)
+    }
+
+    /// Returns the stored horizontal size hints of the widgets,
+    /// or requests for the hints that have to be calculated.
+    fn stored_width_hints(
+        &self,
+        tree: &Tree,
+        items: &[WidgetId],
+    ) -> Result<Vec<AxisHint>, Vec<Request>> {
+        let mut widths = Vec::with_capacity(items.len());
+        let mut missing = Vec::new();
+        for item in items {
+            match self.stored_width_hint(tree, *item) {
+                Some(hint) => widths.push(hint),
+                None => missing.push(Request::Width(*item)),
+            }
+        }
+        if missing.is_empty() {
+            Ok(widths)
+        } else {
+            Err(missing)
+        }
+    }
+
+    /// Calculates and stores the horizontal size hint of a widget.
+    ///
+    /// If hints of other widgets are needed first, nothing is done, and they are returned.
+    fn calculate_width_hint(&mut self, cx: &mut LayoutContext<'_>, id: WidgetId) -> Vec<Request> {
+        if self.stored_width_hint(cx.tree, id).is_some() {
+            return Vec::new();
+        }
+        let Some(styles) = layout_styles(cx.tree, id) else {
+            return Vec::new();
+        };
+        let (hint, content) = if let Some(container) = styles.container {
+            let Some(entry) = self.entries.get_mut(&id) else {
+                return Vec::new();
+            };
+            if entry.grid.is_none() {
+                entry.grid = Some(Arc::new(grid_items(cx.tree, id, container.flow)));
+            }
+            let Some(grid) = self.entries.get(&id).and_then(|entry| entry.grid.as_ref()) else {
+                return Vec::new();
+            };
+            let widths = match self.stored_width_hints(cx.tree, &grid.items) {
+                Ok(widths) => widths,
+                Err(missing) => return missing,
+            };
+            let grid = Grid {
+                style: container,
+                placement: &grid.placement,
+                max_item_border: grid.max_item_border,
+            };
+            (grid.hint(Axis::X, &widths), Size::default())
+        } else {
+            let content = content_size(cx, id, None);
+            let hint = AxisHint {
+                min: content.x(),
+                preferred: content.x(),
+                expanding: false,
+            };
+            (hint, content)
+        };
+        let Ok(item) = cx.tree.item_style(id) else {
+            return Vec::new();
+        };
+        let hint = item_hint(hint, item.width, item.min_width, item.size_policy_x);
+        if let Some(entry) = self.entries.get_mut(&id) {
+            entry.width = Some(WidthHint { hint, content });
+        }
+        if let Some(hook) = &mut self.on_size_hint {
+            hook(id, None);
+        }
+        Vec::new()
+    }
+
+    /// Calculates and stores the vertical size hint of a widget for the specified width.
+    ///
+    /// If other hints are needed first, nothing is done, and they are returned.
+    fn calculate_height_hint(
+        &mut self,
+        cx: &mut LayoutContext<'_>,
+        id: WidgetId,
+        width: PhysicalPixels,
+    ) -> Vec<Request> {
+        if self.stored_height_hint(cx.tree, id, width).is_some() {
+            return Vec::new();
+        }
+        let Some(styles) = layout_styles(cx.tree, id) else {
+            return Vec::new();
+        };
+        let Some(entry) = self.entries.get(&id) else {
+            return Vec::new();
+        };
+        let Some(width_hint) = entry.width else {
+            return vec![Request::Width(id)];
+        };
+        let hint = if let Some(container) = styles.container {
+            let Some(grid) = &entry.grid else {
+                return Vec::new();
+            };
+            let widths = match self.stored_width_hints(cx.tree, &grid.items) {
+                Ok(widths) => widths,
+                Err(missing) => return missing,
+            };
+            let items = &grid.items;
+            let grid = Grid {
+                style: container,
+                placement: &grid.placement,
+                max_item_border: grid.max_item_border,
+            };
+            let extents = grid.extents(Axis::X, width, &widths);
+            let mut heights = Vec::with_capacity(items.len());
+            let mut missing = Vec::new();
+            for (item, extent) in items.iter().zip(extents) {
+                match self.stored_height_hint(cx.tree, *item, extent.size) {
+                    Some(hint) => heights.push(hint),
+                    None => missing.push(Request::Height(*item, extent.size)),
+                }
+            }
+            if !missing.is_empty() {
+                return missing;
+            }
+            grid.hint(Axis::Y, &heights)
+        } else {
+            let content = width_hint.content;
+            let height = if width >= content.x() {
+                content.y()
+            } else {
+                // The content has to adapt to the width.
+                content_size(cx, id, Some(width)).y()
+            };
+            AxisHint {
+                min: height,
+                preferred: height,
+                expanding: false,
+            }
+        };
+        let Ok(item) = cx.tree.item_style(id) else {
+            return Vec::new();
+        };
+        let hint = item_hint(hint, item.height, item.min_height, item.size_policy_y);
+        if let Some(entry) = self.entries.get_mut(&id) {
+            let heights = &mut entry.heights;
+            if heights.len() >= HEIGHT_HINT_COUNT {
+                heights.remove(0);
+                entry.evicted = true;
+            }
+            heights.push((width, hint));
+        }
+        if let Some(hook) = &mut self.on_size_hint {
+            hook(id, Some(width));
+        }
+        Vec::new()
+    }
+
+    /// Calculates and stores the requested hint and all the hints it depends on.
+    fn ensure_hint(&mut self, cx: &mut LayoutContext<'_>, request: Request) {
+        // A hint depends on the hints of the widgets that the widget contains.
+        // The requests are kept in a stack, so the depth of the tree
+        // is not limited by the size of the call stack.
+        let mut stack = vec![request];
+        while let Some(request) = stack.last().copied() {
+            let missing = match request {
+                Request::Width(id) => self.calculate_width_hint(cx, id),
+                Request::Height(id, width) => self.calculate_height_hint(cx, id, width),
+            };
+            if missing.is_empty() {
+                stack.pop();
+            } else {
+                stack.extend(missing);
+            }
+        }
+    }
+
+    fn width_hint(&mut self, cx: &mut LayoutContext<'_>, id: WidgetId) -> AxisHint {
+        self.ensure_hint(cx, Request::Width(id));
+        self.stored_width_hint(cx.tree, id).unwrap_or_default()
+    }
+
+    fn height_hint(
+        &mut self,
+        cx: &mut LayoutContext<'_>,
+        id: WidgetId,
+        width: PhysicalPixels,
+    ) -> AxisHint {
+        self.ensure_hint(cx, Request::Height(id, width));
+        self.stored_height_hint(cx.tree, id, width)
+            .unwrap_or_default()
+    }
+
+    /// Returns the preferred size of a widget.
+    fn preferred_size(&mut self, cx: &mut LayoutContext<'_>, id: WidgetId) -> Size {
+        let width = self.width_hint(cx, id).preferred;
+        let height = self.height_hint(cx, id, width).preferred;
+        Size::new(width, height)
+    }
+
+    /// Requests the size hints of a widget to be calculated again.
+    fn mark_hints_dirty(&mut self, id: WidgetId) {
+        if let Some(entry) = self.entries.get_mut(&id) {
+            self.queue.add_hints(id, entry);
+        }
+    }
+
+    /// Requests a widget to arrange the widgets it contains again.
+    fn mark_arrange_dirty(&mut self, id: WidgetId) {
+        if let Some(entry) = self.entries.get_mut(&id) {
+            self.queue.add_arrange(id, entry);
+        }
+    }
+
+    /// Reports that the set of widgets that a widget contains, their cells
+    /// or the style of the widget as a container could have changed.
+    fn mark_items_dirty(&mut self, id: WidgetId) {
+        if let Some(entry) = self.entries.get_mut(&id) {
+            entry.grid_dirty = true;
+            self.queue.add_hints(id, entry);
+            self.queue.add_arrange(id, entry);
+        }
+    }
+
+    /// Reports that a widget could have changed in a way that affects both the widget
+    /// and the widget that contains it: it's shown or hidden, or its styles
+    /// that the layout uses have changed.
+    fn mark_structure_dirty(&mut self, tree: &Tree, id: WidgetId) {
+        self.mark_items_dirty(id);
+        let Some(node) = tree.get(id) else {
+            return;
+        };
+        if !node.is_window() {
+            if let Some(parent) = node.parent() {
+                self.mark_items_dirty(parent);
+            }
+        }
+    }
+
+    /// Removes the geometry of a widget that is no longer in the layout.
+    fn clear_geometry(&mut self, id: WidgetId) {
+        if let Some(entry) = self.entries.get_mut(&id) {
+            entry.geometry = None;
+        }
+    }
+
+    /// Sets the geometry of a widget. If the widget has to arrange the widgets
+    /// it contains again, it is added to the queue.
+    fn set_geometry(&mut self, id: WidgetId, rect: Rect, visible_area: Rect) {
+        let Some(entry) = self.entries.get_mut(&id) else {
+            return;
+        };
+        let geometry = Geometry {
+            size: rect.size(),
+            origin: rect.top_left(),
+            clip: clip_rect(rect, visible_area),
+        };
+        let old_geometry = entry.geometry.replace(geometry);
+        // Nothing changes inside a widget that is only moved, as long as
+        // the same part of it is shown.
+        let is_same_inside = old_geometry.is_some_and(|old| {
+            old.size == geometry.size && old.visible_area() == geometry.visible_area()
+        });
+        if !is_same_inside {
+            self.queue.add_arrange(id, entry);
+        }
+    }
+
+    /// Calculates the geometry of the widgets that the specified widget contains.
+    /// The geometry of the widget itself must be calculated already.
+    fn arrange_items(&mut self, cx: &mut LayoutContext<'_>, id: WidgetId) {
+        let Some(geometry) = self.geometry(id).copied() else {
+            return;
+        };
+        let is_container =
+            layout_styles(cx.tree, id).is_some_and(|styles| styles.container.is_some());
+        if !is_container {
+            return;
+        }
+        if let Some(hook) = &mut self.on_layout {
+            hook(id);
+        }
+        // The items are collected when the hint is calculated.
+        self.ensure_hint(cx, Request::Width(id));
+        let grid = self.entries.get(&id).and_then(|entry| entry.grid.as_ref());
+        let Some(grid) = grid.map(Arc::clone) else {
+            return;
+        };
+        let visible_area = geometry.visible_area();
+
+        // The hints are calculated before the style of the widget is borrowed.
+        let widths: Vec<AxisHint> = grid
+            .items
+            .iter()
+            .map(|item| self.width_hint(cx, *item))
+            .collect();
+        let Some(container) = cx.tree.container_style(id).ok() else {
+            return;
+        };
+        let solver = Grid {
+            style: container,
+            placement: &grid.placement,
+            max_item_border: grid.max_item_border,
+        };
+        let horizontal = solver.extents(Axis::X, geometry.size.x(), &widths);
+        let heights: Vec<AxisHint> = grid
+            .items
+            .iter()
+            .zip(&horizontal)
+            .map(|(item, extent)| self.height_hint(cx, *item, extent.size))
+            .collect();
+        let Some(container) = cx.tree.container_style(id).ok() else {
+            return;
+        };
+        let solver = Grid {
+            style: container,
+            placement: &grid.placement,
+            max_item_border: grid.max_item_border,
+        };
+        let vertical = solver.extents(Axis::Y, geometry.size.y(), &heights);
+        for (item, rect) in grid.items.iter().zip(rects(&horizontal, &vertical)) {
+            self.set_geometry(*item, rect, visible_area);
+        }
+
+        for item in &grid.absolute {
+            if layout_styles(cx.tree, *item).is_none() {
+                continue;
+            }
+            let size = self.preferred_size(cx, *item);
+            let Some(styles) = layout_styles(cx.tree, *item) else {
+                continue;
+            };
+            let rect = absolute_rect(styles.item.left, styles.item.top, size);
+            self.set_geometry(*item, rect, visible_area);
+        }
+    }
+
+    /// Calculates the geometry of a window.
+    fn arrange_window(&mut self, cx: &mut LayoutContext<'_>, window: WidgetId) {
+        if layout_styles(cx.tree, window).is_none() {
+            self.clear_geometry(window);
+            return;
+        }
+        let requested_size = self
+            .entries
+            .get(&window)
+            .and_then(|entry| entry.requested_size);
+        let size = match requested_size {
+            Some(size) => size,
+            None => self.preferred_size(cx, window),
+        };
+        let rect = Rect::from_pos_size(Point::default(), size);
+        // The window arranges the widgets it contains right after this,
+        // so it's not added to the queue.
+        if let Some(entry) = self.entries.get_mut(&window) {
+            entry.geometry = Some(Geometry {
+                size,
+                origin: Point::default(),
+                clip: clip_rect(rect, rect),
+            });
+        }
+    }
+
+    /// Removes everything that the layout has calculated if `invalidate`
+    /// has been called.
+    fn apply_invalidation(&mut self, tree: &Tree) {
+        if !mem::take(&mut self.queue.invalid) {
+            return;
+        }
+        self.queue.hints.clear();
+        self.queue.arrange.clear();
+        for entry in self.entries.values_mut() {
+            *entry = LayoutEntry {
+                is_container: entry.is_container,
+                requested_size: entry.requested_size,
+                ..LayoutEntry::default()
+            };
+        }
+        for window in tree.windows() {
+            self.mark_arrange_dirty(window);
+        }
+    }
+
+    /// Calculates the size hints of a widget from the queue again. If they have
+    /// changed, the widget that contains it is added to the queue.
+    fn refresh_hints(&mut self, cx: &mut LayoutContext<'_>, id: WidgetId) {
+        let Some(entry) = self.entries.get_mut(&id) else {
+            return;
+        };
+        entry.hints_queued = false;
+        let old_width = entry.width.take();
+        let old_heights = mem::take(&mut entry.heights);
+        let evicted = mem::take(&mut entry.evicted);
+        if mem::take(&mut entry.grid_dirty) {
+            entry.grid = None;
+        }
+        let Some(old_width) = old_width else {
+            // The hints have not been calculated, so nothing depends on them.
+            return;
+        };
+        if layout_styles(cx.tree, id).is_none() {
+            return;
+        }
+        // The hints for the same widths as before will most likely be needed again.
+        // A hint that was removed could have been used and could be different now.
+        let mut is_changed = evicted || self.width_hint(cx, id) != old_width.hint;
+        for (width, old_hint) in old_heights {
+            if self.height_hint(cx, id, width) != old_hint {
+                is_changed = true;
+            }
+        }
+        if !is_changed {
+            return;
+        }
+        let Some(node) = cx.tree.get(id) else {
+            return;
+        };
+        if node.is_window() {
+            // The preferred size of the window could have changed.
+            self.mark_arrange_dirty(id);
+        } else if let Some(parent) = node.parent() {
+            self.mark_hints_dirty(parent);
+            self.mark_arrange_dirty(parent);
+        }
+    }
+
+    /// Brings the stored size hints of all widgets up to date.
+    fn update_hints(&mut self, cx: &mut LayoutContext<'_>) {
+        self.apply_invalidation(cx.tree);
+        // A widget is processed before its ancestors: their hints depend on it.
+        let mut heap = BinaryHeap::new();
+        loop {
+            for id in mem::take(&mut self.queue.hints) {
+                if let Some(node) = cx.tree.get(id) {
+                    heap.push((node.depth(), id));
+                }
+            }
+            let Some((_, id)) = heap.pop() else {
+                break;
+            };
+            self.refresh_hints(cx, id);
+        }
+    }
+
+    /// See `Ui::update_layout`.
+    pub(super) fn update(&mut self, cx: &mut LayoutContext<'_>) {
+        self.update_hints(cx);
+        // A widget is processed after its ancestors: its geometry depends on them.
+        let mut heap = BinaryHeap::new();
+        loop {
+            for id in mem::take(&mut self.queue.arrange) {
+                if let Some(node) = cx.tree.get(id) {
+                    heap.push(Reverse((node.depth(), id)));
+                }
+            }
+            let Some(Reverse((_, id))) = heap.pop() else {
+                break;
+            };
+            let Some(entry) = self.entries.get_mut(&id) else {
+                continue;
+            };
+            entry.arrange_queued = false;
+            if cx.tree.is_window(id) {
+                self.arrange_window(cx, id);
+            }
+            self.arrange_items(cx, id);
+        }
+    }
+
+    /// See `Ui::invalidate_layout`.
+    pub(super) fn invalidate(&mut self) {
+        self.queue.invalid = true;
+    }
+
+    /// See `Ui::set_window_size`.
+    pub(super) fn set_window_size(
+        &mut self,
+        tree: &Tree,
+        id: WidgetId,
+        size: Option<Size>,
+    ) -> anyhow::Result<()> {
+        if !tree.node(id)?.is_window() {
+            bail!("widget {id} is not a Window");
+        }
+        if let Some(entry) = self.entries.get_mut(&id) {
+            entry.requested_size = size;
+            self.queue.add_arrange(id, entry);
+        }
+        Ok(())
+    }
+
+    /// Returns the size and the position of the widget calculated by `update`.
+    ///
+    /// Returns `None` if there is no such widget or it's not in the layout
+    /// (see `Ui::geometry`).
+    pub(super) fn geometry(&self, id: WidgetId) -> Option<&Geometry> {
+        self.entries.get(&id)?.geometry.as_ref()
+    }
+
+    /// Returns the position and the size of the widget in the coordinates of its window.
+    ///
+    /// Returns `None` if there is no such widget or it's not in the layout
+    /// (see `Ui::geometry`).
+    pub(super) fn rect_in_window(&self, tree: &Tree, id: WidgetId) -> Option<Rect> {
+        let geometry = self.geometry(id)?;
+        let mut origin = geometry.origin;
+        let mut node = tree.get(id)?;
+        while !node.is_window() {
+            let Some(parent) = node.parent().and_then(|parent| tree.get(parent)) else {
+                break;
+            };
+            node = parent;
+            if let Some(geometry) = self.geometry(node.id()) {
+                origin = origin + geometry.origin;
+            }
+        }
+        Some(Rect::from_pos_size(origin, geometry.size))
+    }
+
+    /// See `Ui::size_hint`.
+    pub(super) fn size_hint(
+        &mut self,
+        cx: &mut LayoutContext<'_>,
+        id: WidgetId,
+        width: Option<PhysicalPixels>,
+    ) -> anyhow::Result<SizeHints> {
+        cx.tree.node(id)?;
+        if layout_styles(cx.tree, id).is_none() {
+            bail!("widget {id} doesn't take part in the layout");
+        }
+        self.update_hints(cx);
+        let horizontal = self.width_hint(cx, id);
+        let width = width.unwrap_or(horizontal.preferred);
+        let vertical = self.height_hint(cx, id, width);
+        Ok(SizeHints {
+            min: Size::new(horizontal.min, vertical.min),
+            preferred: Size::new(horizontal.preferred, vertical.preferred),
+            expanding_x: horizontal.expanding,
+            expanding_y: vertical.expanding,
+        })
+    }
+
+    /// See `Ui::layout_dump`.
+    pub(super) fn dump(&self, tree: &Tree) -> String {
+        let mut output = String::new();
+        // Contains widgets with the paths of their parents.
+        let mut stack = vec![(tree.root(), KeyPath::root())];
+        while let Some((id, mut path)) = stack.pop() {
+            let Some(node) = tree.get(id) else {
+                continue;
+            };
+            if let Some(key) = node.key() {
+                path.push(key.clone());
+            }
+            if let Some(geometry) = self.geometry(id) {
+                let rect = geometry.rect();
+                // Writing to a `String` cannot fail.
+                let _ = write!(output, "{path} {}", format_rect(rect));
+                if geometry.clip.is_empty() {
+                    let _ = write!(output, " (not shown)");
+                } else if geometry.clip != rect {
+                    let _ = write!(output, " (shown: {})", format_rect(geometry.clip));
+                }
+                let _ = writeln!(output);
+            }
+            for child in node.children().values().rev() {
+                stack.push((*child, path.clone()));
+            }
+        }
+        output
+    }
+}

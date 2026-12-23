@@ -27,6 +27,7 @@ use {
             ui::{
                 dispatch::{InputContext, call_input_handler},
                 focus::Focus,
+                layout::Layout,
             },
         },
         types::{Point, Rect},
@@ -147,7 +148,7 @@ impl MouseState {
         let (target, pos) = match self.grabber {
             Some(grabber) => {
                 // Nothing is dispatched if the grabber is removed or hidden.
-                let Some(rect) = cx.tree.rect_in_window(grabber).ok().flatten() else {
+                let Some(rect) = cx.layout.rect_in_window(cx.tree, grabber) else {
                     return propagation;
                 };
                 (grabber, pos_in_window - rect.top_left())
@@ -156,10 +157,10 @@ impl MouseState {
         };
         // The work is driven by an explicit stack instead of recursion,
         // so the depth of the tree is not limited by the size of the call stack.
-        let mut stack = Vec::from_iter(mouse_frame(cx.tree, target, pos));
+        let mut stack = Vec::from_iter(mouse_frame(cx.tree, cx.layout, target, pos));
         while let Some(frame) = stack.last_mut() {
             if let Some((child, child_pos)) = frame.children.pop() {
-                stack.extend(mouse_frame(cx.tree, child, child_pos));
+                stack.extend(mouse_frame(cx.tree, cx.layout, child, child_pos));
                 continue;
             }
             let (id, pos) = (frame.id, frame.pos);
@@ -185,7 +186,7 @@ impl MouseState {
         pos_in_window: Point,
         event: Propagating,
     ) -> bool {
-        let Ok(Some(geometry)) = cx.tree.geometry(id) else {
+        let Some(geometry) = cx.layout.geometry(id) else {
             return false;
         };
         let size = geometry.size;
@@ -435,7 +436,7 @@ impl Mouse {
 ///
 /// Returns `None` if the widget cannot receive the event: it's disabled
 /// or it doesn't exist.
-fn mouse_frame(tree: &Tree, id: WidgetId, pos: Point) -> Option<Frame> {
+fn mouse_frame(tree: &Tree, layout: &Layout, id: WidgetId, pos: Point) -> Option<Frame> {
     let node = tree.get(id)?;
     if !tree.is_enabled(id).unwrap_or(false) {
         return None;
@@ -449,7 +450,7 @@ fn mouse_frame(tree: &Tree, id: WidgetId, pos: Point) -> Option<Frame> {
             // A nested `Window` is another OS window.
             continue;
         }
-        let Ok(Some(geometry)) = tree.geometry(*child) else {
+        let Some(geometry) = layout.geometry(*child) else {
             continue;
         };
         if geometry.rect().contains(pos) {

@@ -92,7 +92,7 @@ impl Styles {
 
 /// What the layout has to do after the styles of a widget are calculated.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum LayoutImpact {
+pub(in crate::declarative) enum LayoutImpact {
     /// The styles that the layout uses are the same.
     None,
     /// The size of the content of the widget could have changed.
@@ -100,6 +100,16 @@ enum LayoutImpact {
     /// The widget could have changed as an item of the layout or as a container,
     /// or it has been shown or hidden.
     Structure,
+}
+
+/// A widget that `Tree::update_styles` has checked: the widget itself or its style
+/// could have changed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::declarative) struct StyleUpdate {
+    pub id: WidgetId,
+    pub layout_impact: LayoutImpact,
+    /// Whether the style of the widget was calculated and the widget is hidden.
+    pub is_hidden: bool,
 }
 
 impl Styles {
@@ -145,21 +155,6 @@ fn keep_equal<T: PartialEq>(old: &Option<Arc<T>>, new: &mut Option<Arc<T>>) {
 }
 
 impl NodeStyle {
-    pub(super) fn inherited(&self) -> &Arc<InheritedStyle> {
-        &self.styles.inherited
-    }
-
-    /// Style of the widget as an item of the layout.
-    pub(super) fn item(&self) -> &Arc<ItemStyle> {
-        &self.styles.item
-    }
-
-    /// Style of the widget as a container. `None` if the widget cannot contain
-    /// other widgets.
-    pub(super) fn container(&self) -> Option<&Arc<ContainerStyle>> {
-        self.styles.container.as_ref()
-    }
-
     /// Pseudo-classes that the widget had for selectors.
     fn pseudoclasses(&self) -> PseudoClasses {
         effective_pseudoclasses(self.own_pseudoclasses, self.is_enabled)
@@ -439,9 +434,11 @@ impl Tree {
     /// A widget whose style is calculated for the first time or has become different
     /// is notified (see `Widget::style_changed`).
     ///
-    /// Returns the widgets that were checked: the widgets themselves or their styles
-    /// could have changed.
-    pub fn update_styles(&mut self, system: &mut System) -> Vec<WidgetId> {
+    /// Returns the widgets that were checked, with what the layout has to do about them.
+    pub(in crate::declarative) fn update_styles(
+        &mut self,
+        system: &mut System,
+    ) -> Vec<StyleUpdate> {
         let mut checked = Vec::new();
         let sheets_changed = system.take_style_sheets_changed();
         let candidates = mem::take(&mut self.restyle_queue.candidates);
@@ -483,7 +480,11 @@ impl Tree {
                     &mut shared,
                 ) else {
                     // The widget itself could have changed.
-                    checked.push(id);
+                    checked.push(StyleUpdate {
+                        id,
+                        layout_impact: LayoutImpact::None,
+                        is_hidden: false,
+                    });
                     continue;
                 };
                 if restyled.descend {
@@ -517,17 +518,12 @@ impl Tree {
                         warn!(%id, "`style_changed` handler failed: {error:#}");
                     }
                 }
-                match layout_impact {
-                    LayoutImpact::None => {}
-                    LayoutImpact::Content => self.mark_hints_dirty(id),
-                    LayoutImpact::Structure => self.mark_layout_structure_dirty(id),
-                }
-                if is_hidden {
-                    // A hidden widget is not in the layout.
-                    self.clear_geometry(id);
-                }
                 // The widget could have been enabled, disabled, shown or hidden.
-                checked.push(id);
+                checked.push(StyleUpdate {
+                    id,
+                    layout_impact,
+                    is_hidden,
+                });
             }
         }
         checked

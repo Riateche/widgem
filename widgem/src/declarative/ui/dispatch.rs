@@ -4,6 +4,7 @@ use {
     crate::declarative::{
         system::System,
         tree::{Change, Node, Tree, WidgetId},
+        ui::layout::Layout,
         widget::Widget,
     },
     std::collections::HashSet,
@@ -37,6 +38,7 @@ impl ImeResets {
 /// of what dispatches it.
 pub(super) struct InputContext<'a> {
     pub tree: &'a mut Tree,
+    pub layout: &'a Layout,
     pub system: &'a mut System,
     pub ime_resets: &'a mut ImeResets,
     /// The widgets that the event has been dispatched to. They could have changed,

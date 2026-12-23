@@ -8,16 +8,19 @@ use {
             key::Key,
             render_output::RenderOutput,
             system::System,
-            tree::{Change, LifecycleAction, SizeHints, Tree, WidgetId},
+            tree::{Change, LifecycleAction, Tree, WidgetId},
             ui::{
                 dispatch::{ImeResets, InputContext},
                 focus::Focus,
+                layout::{Layout, LayoutContext},
                 mouse::Mouse,
             },
             widget::WidgetBox,
+            widgets::Text,
         },
         types::{PhysicalPixels, Point, Rect, Size},
     },
+    anyhow::Context,
     std::{collections::BTreeMap, ops::Deref},
     tiny_skia::Pixmap,
     tracing::warn,
@@ -31,7 +34,10 @@ mod dispatch;
 mod draw;
 mod focus;
 mod keyboard;
+mod layout;
 mod mouse;
+
+pub use layout::{Geometry, SizeHints};
 
 /// The user interface: the persistent widget tree and the state of everything
 /// that works on it (styles, layout, mouse, keyboard focus).
@@ -41,6 +47,7 @@ mod mouse;
 #[derive(Debug)]
 pub struct Ui {
     tree: Tree,
+    layout: Layout,
     mouse: Mouse,
     focus: Focus,
     ime_resets: ImeResets,
@@ -51,6 +58,7 @@ impl Ui {
     pub fn new(system: &mut System, root: WidgetBox, event_sender: EventQueueSender) -> Self {
         let mut ui = Self {
             tree: Tree::new(system, root, event_sender),
+            layout: Layout::default(),
             mouse: Mouse::default(),
             focus: Focus::default(),
             ime_resets: ImeResets::default(),
@@ -65,6 +73,7 @@ impl Ui {
     /// It's done before anything that uses that data and after the tree is changed.
     fn apply_changes(&mut self, system: &mut System) {
         let changes = self.tree.take_changes();
+        self.layout.apply_changes(&changes);
         self.mouse.apply_changes(&changes);
         self.focus.apply_changes(&self.tree, &changes);
         self.ime_resets.apply_changes(&changes);
@@ -99,17 +108,22 @@ impl Ui {
         self.tree.on_lifecycle(hook);
     }
 
-    /// See `Tree::on_size_hint`.
+    /// Sets a function that is called with the id of a widget each time
+    /// a size hint of the widget is calculated: with `None` for the horizontal hint,
+    /// and with a width for the vertical hint of the widget that has this width.
+    /// It replaces the previous one. Intended for tests and debugging.
     pub fn on_size_hint(
         &mut self,
         hook: impl FnMut(WidgetId, Option<PhysicalPixels>) + Send + 'static,
     ) {
-        self.tree.on_size_hint(hook);
+        self.layout.on_size_hint(hook);
     }
 
-    /// See `Tree::on_layout`.
+    /// Sets a function that is called with the id of a widget each time
+    /// the widget arranges the widgets it contains. It replaces the previous one.
+    /// Intended for tests and debugging.
     pub fn on_layout(&mut self, hook: impl FnMut(WidgetId) + Send + 'static) {
-        self.tree.on_layout(hook);
+        self.layout.on_layout(hook);
     }
 
     /// See `Tree::handle_event`.
@@ -146,7 +160,14 @@ impl Ui {
         self.tree.widget_mut(id)
     }
 
-    /// See `Tree::unrestricted_text_size`.
+    /// Returns the size of the text of a `Text` widget when its height is not restricted.
+    ///
+    /// If `width` is specified, the text is wrapped at that width. Otherwise, its width
+    /// is not restricted either. The size depends on the style of the widget,
+    /// so the styles should be up to date (see `update_styles`).
+    ///
+    /// Returns an error if there is no such widget, if it's not a `Text`,
+    /// or if no fonts are loaded (see `AppBuilder`).
     pub fn unrestricted_text_size(
         &mut self,
         system: &mut System,
@@ -154,7 +175,15 @@ impl Ui {
         width: Option<PhysicalPixels>,
     ) -> anyhow::Result<Size> {
         self.apply_changes(system);
-        self.tree.unrestricted_text_size(system, id, width)
+        // The widget is not changed by this, so it's not accessed with `widget_mut`.
+        let widget = self
+            .tree
+            .widget_mut_untracked(id)
+            .with_context(|| format!("widget {id} not found"))?;
+        let text = widget
+            .downcast_mut::<Text>()
+            .with_context(|| format!("widget {id} is not a Text"))?;
+        text.unrestricted_text_size(system.font_system_mut(), width)
     }
 
     /// See `Tree::reconcile_rendered`.
@@ -218,28 +247,92 @@ impl Ui {
         self.apply_changes(system);
         // A widget could have been enabled, disabled, shown or hidden,
         // or it could have changed itself.
-        for id in self.tree.update_styles(system) {
-            self.focus.refresh_focusable(&self.tree, id);
+        let style_updates = self.tree.update_styles(system);
+        self.layout.styles_updated(&self.tree, &style_updates);
+        for checked in &style_updates {
+            self.focus.refresh_focusable(&self.tree, checked.id);
         }
     }
 
-    /// See `Tree::update_layout`.
+    /// Brings the sizes and the positions of all widgets up to date.
+    ///
+    /// Only what could have changed since the previous call is calculated:
+    ///
+    /// - The size hints of the widgets that were changed are calculated again.
+    ///   The hints of a widget that contains them are calculated again only
+    ///   if their hints have become different.
+    /// - A widget arranges the widgets it contains again if their hints have become
+    ///   different, if they were added, removed, shown or hidden, if their styles
+    ///   that the layout uses were changed, or if its own size or the part of it
+    ///   that is shown was changed.
+    ///
+    /// The layout depends on the styles, so the styles should be up to date
+    /// (see `update_styles`). A widget whose style is not calculated yet
+    /// is not included in the layout.
     pub fn update_layout(&mut self, system: &mut System) {
         self.apply_changes(system);
-        self.tree.update_layout(system);
+        let mut cx = LayoutContext {
+            tree: &mut self.tree,
+            system,
+        };
+        self.layout.update(&mut cx);
     }
 
-    /// See `Tree::invalidate_layout`.
+    /// Makes the next `update_layout` calculate everything again.
+    ///
+    /// This is needed after a change that the tree doesn't know about, e.g. when a font
+    /// is added to the application.
     pub fn invalidate_layout(&mut self) {
-        self.tree.invalidate_layout();
+        self.layout.invalidate();
     }
 
-    /// See `Tree::set_window_size`.
+    /// Sets the size of a `Window`. The layout doesn't change it: if the size
+    /// is too small, the content doesn't fit. `None` makes the window have its
+    /// preferred size, like a window whose size has never been set.
+    ///
+    /// The widgets are arranged in the new size by the next `update_layout`.
+    ///
+    /// Returns an error if there is no such widget or if it's not a `Window`.
     pub fn set_window_size(&mut self, id: WidgetId, size: Option<Size>) -> anyhow::Result<()> {
-        self.tree.set_window_size(id, size)
+        self.layout.set_window_size(&self.tree, id, size)
     }
 
-    /// See `Tree::size_hint`.
+    /// Returns the size and the position of the widget calculated by `update_layout`.
+    ///
+    /// Returns `None` if the widget is not in the layout: it's not in a window
+    /// or it's hidden.
+    pub fn geometry(&self, id: WidgetId) -> anyhow::Result<Option<&Geometry>> {
+        self.tree.node(id)?;
+        Ok(self.layout.geometry(id))
+    }
+
+    /// Returns the position and the size of the widget in the coordinates of its window.
+    ///
+    /// Returns `None` if the widget is not in the layout (see `geometry`).
+    pub fn rect_in_window(&self, id: WidgetId) -> anyhow::Result<Option<Rect>> {
+        self.tree.node(id)?;
+        Ok(self.layout.rect_in_window(&self.tree, id))
+    }
+
+    /// Returns a text representation of the layout for debugging and tests.
+    ///
+    /// Contains one line for each widget that has a geometry, in the order of `dump`:
+    /// the key path, the position in the parent and the size. If a part of the widget
+    /// is cut off, the line also contains the part that is shown.
+    pub fn layout_dump(&self) -> String {
+        self.layout.dump(&self.tree)
+    }
+
+    /// Returns the size hints of the widget.
+    ///
+    /// If `width` is specified, the vertical hints are for a widget of that width.
+    /// Otherwise, they are for a widget of the preferred width.
+    ///
+    /// The hints depend on the styles, so the styles should be up to date
+    /// (see `update_styles`).
+    ///
+    /// Returns an error if there is no such widget or if it doesn't take part
+    /// in the layout: its style is not calculated yet or it's hidden.
     pub fn size_hint(
         &mut self,
         system: &mut System,
@@ -247,7 +340,11 @@ impl Ui {
         width: Option<PhysicalPixels>,
     ) -> anyhow::Result<SizeHints> {
         self.apply_changes(system);
-        self.tree.size_hint(system, id, width)
+        let mut cx = LayoutContext {
+            tree: &mut self.tree,
+            system,
+        };
+        self.layout.size_hint(&mut cx, id, width)
     }
 
     /// Draws a `Window` and the widgets in it into `pixmap`, which has
@@ -273,7 +370,8 @@ impl Ui {
         pixmap: &mut Pixmap,
     ) -> anyhow::Result<()> {
         self.apply_changes(system);
-        let ime_cursor_area = draw::draw_window(&mut self.tree, system, window, pixmap)?;
+        let ime_cursor_area =
+            draw::draw_window(&mut self.tree, &self.layout, system, window, pixmap)?;
         self.focus.set_ime_cursor_area(window, ime_cursor_area);
         Ok(())
     }
@@ -299,6 +397,7 @@ impl Ui {
         let mut touched = Vec::new();
         let mut cx = InputContext {
             tree: &mut self.tree,
+            layout: &self.layout,
             system,
             ime_resets: &mut self.ime_resets,
             touched: &mut touched,
@@ -319,6 +418,7 @@ impl Ui {
         let mut touched = Vec::new();
         let mut cx = InputContext {
             tree: &mut self.tree,
+            layout: &self.layout,
             system,
             ime_resets: &mut self.ime_resets,
             touched: &mut touched,
@@ -352,6 +452,7 @@ impl Ui {
         let mut touched = Vec::new();
         let mut cx = InputContext {
             tree: &mut self.tree,
+            layout: &self.layout,
             system,
             ime_resets: &mut self.ime_resets,
             touched: &mut touched,
@@ -378,6 +479,7 @@ impl Ui {
         let mut touched = Vec::new();
         let mut cx = InputContext {
             tree: &mut self.tree,
+            layout: &self.layout,
             system,
             ime_resets: &mut self.ime_resets,
             touched: &mut touched,
@@ -403,6 +505,7 @@ impl Ui {
         let mut touched = Vec::new();
         let mut cx = InputContext {
             tree: &mut self.tree,
+            layout: &self.layout,
             system,
             ime_resets: &mut self.ime_resets,
             touched: &mut touched,
@@ -438,6 +541,7 @@ impl Ui {
         let mut touched = Vec::new();
         let mut cx = InputContext {
             tree: &mut self.tree,
+            layout: &self.layout,
             system,
             ime_resets: &mut self.ime_resets,
             touched: &mut touched,
@@ -466,6 +570,7 @@ impl Ui {
         let mut touched = Vec::new();
         let mut cx = InputContext {
             tree: &mut self.tree,
+            layout: &self.layout,
             system,
             ime_resets: &mut self.ime_resets,
             touched: &mut touched,
@@ -491,6 +596,7 @@ impl Ui {
         let mut touched = Vec::new();
         let mut cx = InputContext {
             tree: &mut self.tree,
+            layout: &self.layout,
             system,
             ime_resets: &mut self.ime_resets,
             touched: &mut touched,
@@ -516,6 +622,7 @@ impl Ui {
         let mut touched = Vec::new();
         let mut cx = InputContext {
             tree: &mut self.tree,
+            layout: &self.layout,
             system,
             ime_resets: &mut self.ime_resets,
             touched: &mut touched,
@@ -612,6 +719,7 @@ impl Ui {
         let mut touched = Vec::new();
         let mut cx = InputContext {
             tree: &mut self.tree,
+            layout: &self.layout,
             system,
             ime_resets: &mut self.ime_resets,
             touched: &mut touched,
@@ -637,6 +745,7 @@ impl Ui {
         let mut touched = Vec::new();
         let mut cx = InputContext {
             tree: &mut self.tree,
+            layout: &self.layout,
             system,
             ime_resets: &mut self.ime_resets,
             touched: &mut touched,

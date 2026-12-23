@@ -7,6 +7,7 @@ use {
             style::values::Background,
             system::System,
             tree::{Tree, WidgetId},
+            ui::layout::Layout,
         },
         types::{Point, PpxSuffix, Rect, Size},
     },
@@ -55,6 +56,7 @@ struct Pending {
 /// Returns an error if there is no such widget or if it's not a `Window`.
 pub(super) fn draw_window(
     tree: &mut Tree,
+    layout: &Layout,
     system: &mut System,
     window: WidgetId,
     pixmap: &mut Pixmap,
@@ -97,7 +99,7 @@ pub(super) fn draw_window(
             // It's drawn in its own OS window.
             continue;
         }
-        let Ok(Some(geometry)) = tree.geometry(pending.id) else {
+        let Some(geometry) = layout.geometry(pending.id) else {
             continue;
         };
         let geometry = *geometry;

@@ -16,8 +16,8 @@ use {
             render_output::{RenderOutput, SINGLE_CHILD_KEY},
             style::StyleChange,
             system::System,
-            tree::{LifecycleAction, SizeHints, WidgetId},
-            ui::Ui,
+            tree::{LifecycleAction, WidgetId},
+            ui::{SizeHints, Ui},
             widget::{
                 Render, TypeMismatch, UpdateFlags, Widget, WidgetArc, WidgetBox, WidgetCommon,
                 update_field,

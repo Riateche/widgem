@@ -5,25 +5,20 @@ mod tests;
 
 mod change;
 mod expand;
-mod layout;
 mod style;
 
+pub use change::Change;
+pub(in crate::declarative) use style::{StyleUpdate, LayoutImpact};
 use {
-    crate::{
-        declarative::{
-            event::{Event, EventQueueSender, QueuedCall},
-            key::{Key, KeyPath},
-            render_output::RenderOutput,
-            style::StyleComputer,
-            system::System,
-            tree::{
-                layout::{LayoutQueue, NodeLayout},
-                style::RestyleQueue,
-            },
-            widget::{TypeMismatch, UpdateFlags, Widget, WidgetArc, WidgetBox},
-            widgets::{Text, Window},
-        },
-        types::{PhysicalPixels, Size},
+    crate::declarative::{
+        event::{Event, EventQueueSender, QueuedCall},
+        key::{Key, KeyPath},
+        render_output::RenderOutput,
+        style::StyleComputer,
+        system::System,
+        tree::style::RestyleQueue,
+        widget::{TypeMismatch, UpdateFlags, Widget, WidgetArc, WidgetBox},
+        widgets::Window,
     },
     anyhow::{Context, bail},
     std::{
@@ -34,10 +29,6 @@ use {
         sync::OnceLock,
     },
     tracing::{debug, warn},
-};
-pub use {
-    change::Change,
-    layout::{Geometry, SizeHints},
 };
 
 /// Identifies a persistent widget in a `Tree`.
@@ -84,7 +75,6 @@ pub struct Node {
     is_container: bool,
     /// Result of the last style calculation. `None` if the widget is new.
     style: Option<style::NodeStyle>,
-    layout: NodeLayout,
     /// Whether the mouse pointer has entered the widget and not left it,
     /// so the widget has the `:hover` pseudo-class.
     is_hovered: bool,
@@ -168,8 +158,6 @@ pub struct Tree {
     windows: BTreeSet<WidgetId>,
     /// What has happened to the widgets since the last `take_changes`.
     changes: Vec<Change>,
-    /// Widgets whose layout may be out of date.
-    layout_queue: LayoutQueue,
     hooks: Hooks,
 }
 
@@ -184,19 +172,15 @@ pub enum LifecycleAction {
 
 type Hook = Box<dyn FnMut(WidgetId) + Send>;
 type LifecycleHook = Box<dyn FnMut(WidgetId, LifecycleAction) + Send>;
-type SizeHintHook = Box<dyn FnMut(WidgetId, Option<PhysicalPixels>) + Send>;
 
 /// Callbacks that report what the tree does.
-/// See `Tree::on_render`, `Tree::on_event`, `Tree::on_style`, `Tree::on_lifecycle`,
-/// `Tree::on_size_hint` and `Tree::on_layout`.
+/// See `Tree::on_render`, `Tree::on_event`, `Tree::on_style` and `Tree::on_lifecycle`.
 #[derive(Default)]
 struct Hooks {
     on_render: Option<Hook>,
     on_event: Option<Hook>,
     on_style: Option<Hook>,
     on_lifecycle: Option<LifecycleHook>,
-    on_size_hint: Option<SizeHintHook>,
-    on_layout: Option<Hook>,
 }
 
 impl fmt::Debug for Hooks {
@@ -206,8 +190,6 @@ impl fmt::Debug for Hooks {
             .field("on_event", &self.on_event.is_some())
             .field("on_style", &self.on_style.is_some())
             .field("on_lifecycle", &self.on_lifecycle.is_some())
-            .field("on_size_hint", &self.on_size_hint.is_some())
-            .field("on_layout", &self.on_layout.is_some())
             .finish()
     }
 }
@@ -224,7 +206,6 @@ impl Tree {
             restyle_queue: RestyleQueue::default(),
             windows: BTreeSet::new(),
             changes: Vec::new(),
-            layout_queue: LayoutQueue::default(),
             hooks: Hooks::default(),
         };
         tree.insert_node(system, root_id, root, None, 0);
@@ -263,24 +244,6 @@ impl Tree {
     /// so its addition is not reported.
     pub fn on_lifecycle(&mut self, hook: impl FnMut(WidgetId, LifecycleAction) + Send + 'static) {
         self.hooks.on_lifecycle = Some(Box::new(hook));
-    }
-
-    /// Sets a function that is called with the id of a widget each time
-    /// a size hint of the widget is calculated: with `None` for the horizontal hint,
-    /// and with a width for the vertical hint of the widget that has this width.
-    /// It replaces the previous one. Intended for tests and debugging.
-    pub fn on_size_hint(
-        &mut self,
-        hook: impl FnMut(WidgetId, Option<PhysicalPixels>) + Send + 'static,
-    ) {
-        self.hooks.on_size_hint = Some(Box::new(hook));
-    }
-
-    /// Sets a function that is called with the id of a widget each time
-    /// the widget arranges the widgets it contains. It replaces the previous one.
-    /// Intended for tests and debugging.
-    pub fn on_layout(&mut self, hook: impl FnMut(WidgetId) + Send + 'static) {
-        self.hooks.on_layout = Some(Box::new(hook));
     }
 
     /// Calls a pending event handler on its target widget.
@@ -339,10 +302,6 @@ impl Tree {
         });
         // The handler can change the pseudo-classes of the widget.
         self.restyle_queue.add(id);
-        if !node.is_container {
-            // The handler can change the content of the widget.
-            self.layout_queue.add_hints(id, &mut node.layout);
-        }
         Some(output)
     }
 
@@ -406,33 +365,18 @@ impl Tree {
             });
         }
         self.restyle_queue.add(id);
-        self.mark_hints_dirty(id);
         Ok(&mut self.node_mut(id)?.widget)
     }
 
-    /// Returns the size of the text of a `Text` widget when its height is not restricted.
-    ///
-    /// If `width` is specified, the text is wrapped at that width. Otherwise, its width
-    /// is not restricted either. The size depends on the style of the widget,
-    /// so the styles should be up to date (see `update_styles`).
-    ///
-    /// Returns an error if there is no such widget, if it's not a `Text`,
-    /// or if no fonts are loaded (see `AppBuilder`).
-    pub fn unrestricted_text_size(
-        &mut self,
-        system: &mut System,
-        id: WidgetId,
-        width: Option<PhysicalPixels>,
-    ) -> anyhow::Result<Size> {
-        let node = self
-            .nodes
-            .get_mut(&id)
-            .with_context(|| format!("widget {id} not found"))?;
-        let text = node
-            .widget
-            .downcast_mut::<Text>()
-            .with_context(|| format!("widget {id} is not a Text"))?;
-        text.unrestricted_text_size(system.font_system_mut(), width)
+    /// Returns all `Window` widgets of the tree, ordered by id.
+    pub fn windows(&self) -> impl Iterator<Item = WidgetId> + '_ {
+        self.windows.iter().copied()
+    }
+
+    /// Returns the window that contains the widget: the closest `Window` among
+    /// the widget and its ancestors. A widget without such a window is not shown.
+    pub fn window_of(&self, id: WidgetId) -> anyhow::Result<Option<WidgetId>> {
+        Ok(self.node(id)?.window)
     }
 
     pub fn parent(&self, id: WidgetId) -> anyhow::Result<Option<WidgetId>> {
@@ -581,7 +525,6 @@ impl Tree {
             .with_context(|| format!("widget {id} not found"))?;
         let parent = node.parent();
         if let Some((parent, key)) = &node.parent {
-            self.mark_child_removed(*parent);
             if let Some(parent_node) = self.nodes.get_mut(parent) {
                 parent_node.children.remove(key);
             }
@@ -740,7 +683,6 @@ impl Tree {
                 style_computer,
                 is_container,
                 style: None,
-                layout: NodeLayout::default(),
                 is_hovered: false,
                 is_focused: false,
                 window,
@@ -780,10 +722,6 @@ impl Tree {
                     self.restyle_queue.add(existing);
                 }
                 let data_modified = flags.contains(UpdateFlags::data_modified);
-                if data_modified && !node.is_container {
-                    // The size of the content could have changed.
-                    self.layout_queue.add_hints(existing, &mut node.layout);
-                }
                 let needs_expand = data_modified || !node.is_rendered;
                 Ok((existing, needs_expand))
             }
@@ -792,9 +730,6 @@ impl Tree {
                 let parent = old_node.parent.take();
                 let depth = old_node.depth;
                 let parent_id = parent.as_ref().map(|(parent, _)| *parent);
-                if let Some(parent) = parent_id {
-                    self.mark_child_removed(parent);
-                }
                 self.drop_subtree(system, old_node, parent_id);
                 let id = self.allocate_id();
                 self.insert_node(system, id, new.clone_box(), parent, depth);
@@ -807,9 +742,6 @@ impl Tree {
     fn delete_subtree(&mut self, system: &mut System, id: WidgetId) {
         if let Some(node) = self.nodes.remove(&id) {
             let parent = node.parent();
-            if let Some(parent) = parent {
-                self.mark_child_removed(parent);
-            }
             self.drop_subtree(system, node, parent);
         }
     }
