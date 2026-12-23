@@ -21,8 +21,7 @@ checksum = "366ffbaa4442f4684d91e2cd7c5ea7c4ed8add41959a31447066e279e432b618"
 [[package]]
 name = "accesskit"
 version = "0.25.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4e883d1d28c5fd5568c79ed2d2bd48d9f2fd3945c8974ed0f53690ceddb051be"
+source = "git+https://github.com/Riateche/accesskit.git?rev=4b964aed#4b964aedcecb26461f5b49b37614533adcedda74"
 dependencies = [
  "uuid",
 ]
@@ -44,8 +43,7 @@ dependencies = [
 [[package]]
 name = "accesskit_consumer"
 version = "0.39.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d3c24cf7f7bebc256ccf27aa3a1e41a3bac8c3ceb8f6a6a61ec987f9f0fca43d"
+source = "git+https://github.com/Riateche/accesskit.git?rev=4b964aed#4b964aedcecb26461f5b49b37614533adcedda74"
 dependencies = [
  "accesskit",
  "hashbrown 0.17.2",
@@ -68,8 +66,7 @@ dependencies = [
 [[package]]
 name = "accesskit_macos"
 version = "0.27.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1b39619ee890fc2143aea1eb3463c27a7bbf345c8d26d3e95ccb7493f1fa70e8"
+source = "git+https://github.com/Riateche/accesskit.git?rev=4b964aed#4b964aedcecb26461f5b49b37614533adcedda74"
 dependencies = [
  "accesskit",
  "accesskit_consumer",

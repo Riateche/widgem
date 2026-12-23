@@ -82,6 +82,10 @@ codegen-units = 16
 [patch.crates-io]
 # fixes problem with double mouse scroll events
 winit = { git = "https://github.com/Riateche/winit.git", rev = "b2c3c495" }
+# notifies VoiceOver when an element moves or changes its size
+accesskit = { git = "https://github.com/Riateche/accesskit.git", rev = "4b964aed" }
+accesskit_consumer = { git = "https://github.com/Riateche/accesskit.git", rev = "4b964aed" }
+accesskit_macos = { git = "https://github.com/Riateche/accesskit.git", rev = "4b964aed" }
 
 [workspace.lints.clippy]
 
