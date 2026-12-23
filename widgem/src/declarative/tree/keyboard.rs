@@ -114,7 +114,7 @@ impl Tree {
     /// Returns `None` and logs a warning if the widget names a delegate, but the path
     /// is empty, there is no widget at that path relative to the widget, or that widget
     /// doesn't have keyboard events.
-    pub(super) fn key_event_delegate(&self, id: WidgetId) -> Option<WidgetId> {
+    pub(in crate::declarative) fn key_event_delegate(&self, id: WidgetId) -> Option<WidgetId> {
         let node = self.nodes.get(&id)?;
         let path = node
             .widget
@@ -142,12 +142,18 @@ impl Tree {
         Some(delegate_node.id)
     }
 
+    /// Returns whether a widget of a `Window` has called `System::cancel_ime_preedit`
+    /// since the previous call. The input method of the OS window must be reset then.
+    pub fn take_ime_reset_request(&mut self, window: WidgetId) -> bool {
+        self.ime_reset_requests.remove(&window)
+    }
+
     /// Calls `handler` with the widget, which must have keyboard events,
     /// and returns its result. The widget is added to `touched`.
     ///
     /// If the handler fails, the error is logged and the default value is returned.
     /// `name` is the name of the callback for the log.
-    pub(super) fn call_key_handler<R: Default>(
+    pub(in crate::declarative) fn call_key_handler<R: Default>(
         &mut self,
         system: &mut System,
         id: WidgetId,

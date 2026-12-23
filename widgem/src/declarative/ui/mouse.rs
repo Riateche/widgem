@@ -24,7 +24,7 @@ use {
             },
             system::System,
             tree::{Change, Tree, WidgetId},
-            ui::dispatch::InputContext,
+            ui::{dispatch::InputContext, focus::Focus},
         },
         types::{Point, Rect},
     },
@@ -342,6 +342,7 @@ impl Mouse {
     pub(super) fn mouse_input(
         &mut self,
         cx: &mut InputContext<'_>,
+        focus: &mut Focus,
         window: WidgetId,
         device_id: DeviceId,
         state: ElementState,
@@ -358,7 +359,7 @@ impl Mouse {
                 state,
                 button,
                 num_clicks: mouse.num_clicks,
-                modifiers: cx.tree.modifiers(window),
+                modifiers: focus.modifiers(window),
             };
             let propagation = mouse.propagate(cx, window, pos, event);
             if had_grabber {
@@ -366,16 +367,14 @@ impl Mouse {
             } else if state == ElementState::Pressed {
                 mouse.grabber = propagation.consumer;
                 let pressed = propagation.consumer.or(propagation.first);
-                focus_target = pressed.and_then(|pressed| cx.tree.focusable_at_or_above(pressed));
+                focus_target =
+                    pressed.and_then(|pressed| focus.focusable_at_or_above(cx.tree, pressed));
             }
         } else {
             warn!(%window, "mouse input without a position of the pointer is ignored");
         }
         if let Some(focus_target) = focus_target {
-            let touched = cx
-                .tree
-                .set_focus(cx.system, focus_target, FocusReason::Mouse)?;
-            cx.touched.extend(touched);
+            focus.set_focus(cx, focus_target, FocusReason::Mouse)?;
         }
         Ok(())
     }
@@ -411,6 +410,7 @@ impl Mouse {
     pub(super) fn window_focus_changed(
         &mut self,
         cx: &mut InputContext<'_>,
+        focus: &mut Focus,
         window: WidgetId,
         is_focused: bool,
     ) -> anyhow::Result<()> {
@@ -418,8 +418,7 @@ impl Mouse {
         if !is_focused && state.grabber.take().is_some() {
             state.dispatch_leaves(cx);
         }
-        cx.tree
-            .set_window_focused(cx.system, window, is_focused, cx.touched)
+        focus.set_window_focused(cx, window, is_focused)
     }
 
     /// See `Ui::mouse_grabber`.

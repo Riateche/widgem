@@ -9,10 +9,10 @@ use {
             render_output::RenderOutput,
             system::System,
             tree::{Change, LifecycleAction, SizeHints, Tree, WidgetId},
-            ui::{dispatch::InputContext, mouse::Mouse},
+            ui::{dispatch::InputContext, focus::Focus, mouse::Mouse},
             widget::WidgetBox,
         },
-        types::{PhysicalPixels, Point, Size},
+        types::{PhysicalPixels, Point, Rect, Size},
     },
     std::{collections::BTreeMap, ops::Deref},
     tiny_skia::Pixmap,
@@ -25,6 +25,7 @@ use {
 
 mod dispatch;
 mod draw;
+mod focus;
 mod mouse;
 
 /// The user interface: the persistent widget tree and the state of everything
@@ -36,6 +37,7 @@ mod mouse;
 pub struct Ui {
     tree: Tree,
     mouse: Mouse,
+    focus: Focus,
 }
 
 impl Ui {
@@ -44,6 +46,7 @@ impl Ui {
         let mut ui = Self {
             tree: Tree::new(system, root, event_sender),
             mouse: Mouse::default(),
+            focus: Focus::default(),
         };
         ui.apply_changes(system);
         ui
@@ -56,6 +59,7 @@ impl Ui {
     fn apply_changes(&mut self, system: &mut System) {
         let changes = self.tree.take_changes();
         self.mouse.apply_changes(&changes);
+        self.focus.apply_changes(&self.tree, &changes);
         for change in &changes {
             match change {
                 Change::Added { .. } | Change::Modified { .. } => {}
@@ -204,7 +208,11 @@ impl Ui {
     /// See `Tree::update_styles`.
     pub fn update_styles(&mut self, system: &mut System) {
         self.apply_changes(system);
-        self.tree.update_styles(system);
+        // A widget could have been enabled, disabled, shown or hidden,
+        // or it could have changed itself.
+        for id in self.tree.update_styles(system) {
+            self.focus.refresh_focusable(&self.tree, id);
+        }
     }
 
     /// See `Tree::update_layout`.
@@ -258,7 +266,7 @@ impl Ui {
     ) -> anyhow::Result<()> {
         self.apply_changes(system);
         let ime_cursor_area = draw::draw_window(&mut self.tree, system, window, pixmap)?;
-        self.tree.set_ime_cursor_area(window, ime_cursor_area);
+        self.focus.set_ime_cursor_area(window, ime_cursor_area);
         Ok(())
     }
 
@@ -338,7 +346,7 @@ impl Ui {
             touched: &mut touched,
         };
         self.mouse
-            .mouse_input(&mut cx, window, device_id, state, button)?;
+            .mouse_input(&mut cx, &mut self.focus, window, device_id, state, button)?;
         Ok(touched)
     }
 
@@ -387,7 +395,7 @@ impl Ui {
             touched: &mut touched,
         };
         self.mouse
-            .window_focus_changed(&mut cx, window, is_focused)?;
+            .window_focus_changed(&mut cx, &mut self.focus, window, is_focused)?;
         Ok(touched)
     }
 
@@ -419,13 +427,37 @@ impl Ui {
         self.tree.input_method_event(system, id, event)
     }
 
-    /// See `Tree::update_focus`.
+    /// Brings the focus of all windows up to date with the tree and the styles,
+    /// which should be up to date:
+    ///
+    /// - If the focused widget of a window can no longer receive the focus
+    ///   (it's removed, disabled, hidden or made not focusable), it loses the focus.
+    /// - If a window has no focused widget, its first focusable widget
+    ///   receives the focus.
+    /// - If the key event delegates of a focused widget have changed,
+    ///   they are notified.
+    ///
+    /// Returns the widgets that have been notified of a focus change:
+    /// they must be brought up to date with `expand_many`.
     pub fn update_focus(&mut self, system: &mut System) -> Vec<WidgetId> {
         self.apply_changes(system);
-        self.tree.update_focus(system)
+        let mut touched = Vec::new();
+        let mut cx = InputContext {
+            tree: &mut self.tree,
+            system,
+            touched: &mut touched,
+        };
+        self.focus.update(&mut cx);
+        touched
     }
 
-    /// See `Tree::set_focus`.
+    /// Gives the focus of its window to the widget.
+    ///
+    /// Returns the widgets that have been notified of the focus change:
+    /// they must be brought up to date with `expand_many`.
+    ///
+    /// Returns an error if there is no such widget or it cannot receive the focus
+    /// (see `focusable_widgets`).
     pub fn set_focus(
         &mut self,
         system: &mut System,
@@ -433,16 +465,66 @@ impl Ui {
         reason: FocusReason,
     ) -> anyhow::Result<Vec<WidgetId>> {
         self.apply_changes(system);
-        self.tree.set_focus(system, id, reason)
+        let mut touched = Vec::new();
+        let mut cx = InputContext {
+            tree: &mut self.tree,
+            system,
+            touched: &mut touched,
+        };
+        self.focus.set_focus(&mut cx, id, reason)?;
+        Ok(touched)
     }
 
-    /// See `Tree::set_modifiers`.
+    /// Returns the widget of a `Window` that has the keyboard focus, if there is one.
+    pub fn focused_widget(&self, window: WidgetId) -> Option<WidgetId> {
+        self.focus.focused_widget(window)
+    }
+
+    /// Returns the widgets of a `Window` that can receive the focus, in the order
+    /// in which the Tab key goes through them: the order of the widgets in the tree.
+    ///
+    /// These are the widgets that are focusable (see `WidgetWithKeyEvents::is_focusable`)
+    /// and are not disabled or hidden, as of the last calculation of the styles.
+    /// The widgets of a nested `Window` belong to that window.
+    pub fn focusable_widgets(&self, window: WidgetId) -> impl Iterator<Item = WidgetId> + '_ {
+        self.focus.focusable_widgets(window)
+    }
+
+    /// Returns the modifier keys that are held down in a `Window`
+    /// (see `set_modifiers`).
+    pub fn modifiers(&self, window: WidgetId) -> ModifiersState {
+        self.focus.modifiers(window)
+    }
+
+    /// Returns whether a `Window` is the active window of the OS,
+    /// as reported to `window_focus_changed`.
+    pub fn is_window_focused(&self, window: WidgetId) -> bool {
+        self.focus.is_window_focused(window)
+    }
+
+    /// Returns whether the input method should be enabled in a `Window`: the focused widget
+    /// of the window or one of its key event delegates accepts its events
+    /// (see `WidgetWithKeyEvents::accepts_input_method`).
+    pub fn is_ime_allowed(&self, window: WidgetId) -> bool {
+        self.focus.is_ime_allowed(&self.tree, window)
+    }
+
+    /// Returns where the input method of a `Window` should show its window,
+    /// in the coordinates of the window: the area that a widget reported with
+    /// `DrawContext::set_ime_cursor_area` when the window was drawn last.
+    pub fn ime_cursor_area(&self, window: WidgetId) -> Option<Rect> {
+        self.focus.ime_cursor_area(window)
+    }
+
+    /// Stores the modifier keys that are held down in a `Window`.
+    ///
+    /// Returns an error if the widget is not a `Window`.
     pub fn set_modifiers(
         &mut self,
         window: WidgetId,
         modifiers: ModifiersState,
     ) -> anyhow::Result<()> {
-        self.tree.set_modifiers(window, modifiers)
+        self.focus.set_modifiers(&self.tree, window, modifiers)
     }
 
     /// See `Tree::take_ime_reset_request`.
@@ -450,12 +532,25 @@ impl Ui {
         self.tree.take_ime_reset_request(window)
     }
 
-    /// See `Tree::sync_native_ime`.
+    /// Brings the input methods of the OS windows up to date with the focus
+    /// (see `is_ime_allowed`, `take_ime_reset_request` and `ime_cursor_area`).
+    /// It must be called after the focus could have changed and after
+    /// a window is drawn.
     pub(crate) fn sync_native_ime(&mut self) {
-        self.tree.sync_native_ime();
+        self.focus.sync_native_ime(&mut self.tree);
     }
 
-    /// See `Tree::window_keyboard_input`.
+    /// Handles a key press or release in a `Window`.
+    ///
+    /// The event is dispatched to the focused widget of the window (see
+    /// `keyboard_input`). If nobody consumes it and it's a press of the Tab key,
+    /// the focus moves to the next focusable widget of the window, or to the previous one
+    /// if Shift is held down. The first widget follows the last one.
+    ///
+    /// Returns the widgets that have received an event: they must be brought
+    /// up to date with `expand_many`.
+    ///
+    /// Returns an error if the widget is not a `Window`.
     pub fn window_keyboard_input(
         &mut self,
         system: &mut System,
@@ -463,10 +558,23 @@ impl Ui {
         input: KeyboardInput,
     ) -> anyhow::Result<Vec<WidgetId>> {
         self.apply_changes(system);
-        self.tree.window_keyboard_input(system, window, input)
+        let mut touched = Vec::new();
+        let mut cx = InputContext {
+            tree: &mut self.tree,
+            system,
+            touched: &mut touched,
+        };
+        self.focus.window_keyboard_input(&mut cx, window, input)?;
+        Ok(touched)
     }
 
-    /// See `Tree::window_input_method_event`.
+    /// Handles an input method event in a `Window`: dispatches it to the focused widget
+    /// of the window (see `input_method_event`).
+    ///
+    /// Returns the widgets that have received the event: they must be brought
+    /// up to date with `expand_many`.
+    ///
+    /// Returns an error if the widget is not a `Window`.
     pub fn window_input_method_event(
         &mut self,
         system: &mut System,
@@ -474,7 +582,15 @@ impl Ui {
         event: InputMethodEvent,
     ) -> anyhow::Result<Vec<WidgetId>> {
         self.apply_changes(system);
-        self.tree.window_input_method_event(system, window, event)
+        let mut touched = Vec::new();
+        let mut cx = InputContext {
+            tree: &mut self.tree,
+            system,
+            touched: &mut touched,
+        };
+        self.focus
+            .window_input_method_event(&mut cx, window, event)?;
+        Ok(touched)
     }
 }
 

@@ -1,0 +1,437 @@
+//! Keyboard focus of the windows.
+//!
+//! Each `Window` has at most one focused widget: the widget that receives
+//! the keyboard events of the window first. See `WidgetWithKeyEvents`.
+
+use {
+    crate::{
+        declarative::{
+            event::Event,
+            input::{FocusEvent, FocusReason, InputMethodEvent, KeyboardInput},
+            key::KeyPath,
+            tree::{Change, Tree, WidgetId},
+            ui::dispatch::InputContext,
+            widgets::Window,
+        },
+        types::Rect,
+    },
+    anyhow::bail,
+    std::{
+        collections::{BTreeMap, HashMap, HashSet},
+        mem,
+        ops::Bound,
+    },
+    winit::keyboard::{Key, ModifiersState, NamedKey},
+};
+
+#[cfg(test)]
+mod tests;
+
+/// State of the keyboard focus in the windows.
+#[derive(Debug, Default)]
+pub(super) struct Focus {
+    /// The windows that have focusable widgets or have received keyboard events.
+    windows: HashMap<WidgetId, FocusState>,
+    /// The widgets that are in the lists of focusable widgets of their windows
+    /// (see `FocusState::focusable`). Their keys in the lists are their paths.
+    registered: HashSet<WidgetId>,
+}
+
+/// State of the keyboard focus in a `Window`.
+#[derive(Debug, Default)]
+struct FocusState {
+    /// The widgets of the window that can receive the focus, by their paths in the tree.
+    /// The order of the paths is the order of the widgets in the tree,
+    /// and it's the order in which the Tab key goes through them.
+    ///
+    /// The list is updated when a widget is added, changed or removed
+    /// (see `Focus::refresh_focusable`): it's never rebuilt from the tree.
+    focusable: BTreeMap<KeyPath, WidgetId>,
+    focused: Option<WidgetId>,
+    /// The focused widget followed by its key event delegate, the delegate
+    /// of the delegate, and so on: the widgets that have the `:focus` pseudo-class
+    /// and have received `FocusEvent::In`.
+    focused_delegates: Vec<WidgetId>,
+    /// The modifier keys that are held down in the window.
+    modifiers: ModifiersState,
+    /// Whether the window is the active window of the OS.
+    is_window_focused: bool,
+    /// Where the input method should show its window, in the coordinates of the window:
+    /// the area that was reported when the window was drawn last.
+    ime_cursor_area: Option<Rect>,
+}
+
+impl FocusState {
+    /// Makes the widgets that have the focus (see `focused_delegates`) match
+    /// `focused`: the widgets that are no longer among them are notified first,
+    /// then the new ones are, with `reason`.
+    fn apply_focus(&mut self, cx: &mut InputContext<'_>, reason: FocusReason) {
+        let mut chain = Vec::new();
+        let mut next = self.focused;
+        while let Some(id) = next {
+            chain.push(id);
+            next = cx.tree.key_event_delegate(id);
+        }
+        if chain == self.focused_delegates {
+            return;
+        }
+        let old_chain = mem::replace(&mut self.focused_delegates, chain);
+        for id in &old_chain {
+            if !self.focused_delegates.contains(id) {
+                set_widget_focused(cx, *id, false, FocusEvent::Out);
+            }
+        }
+        for id in &self.focused_delegates {
+            if !old_chain.contains(id) {
+                set_widget_focused(cx, *id, true, FocusEvent::In(reason));
+            }
+        }
+    }
+}
+
+/// Returns whether the widget can receive the focus now: it's focusable (see
+/// `WidgetWithKeyEvents::is_focusable`), it's in a window, it's not disabled or hidden,
+/// and neither are its ancestors.
+///
+/// A widget whose style is not calculated yet cannot: it's not known
+/// whether it's disabled or hidden.
+fn can_receive_focus(tree: &Tree, id: WidgetId) -> bool {
+    let Some(node) = tree.get(id) else {
+        return false;
+    };
+    let Some(widget) = node.widget().as_widget_with_key_events() else {
+        return false;
+    };
+    if !widget.is_focusable() || node.window().is_none() {
+        return false;
+    }
+    let is_enabled = tree.is_enabled(id).unwrap_or(false);
+    let is_shown = tree.inherited_style(id).is_ok_and(|style| !style.is_hidden);
+    is_enabled && is_shown
+}
+
+/// Sets whether the widget has the `:focus` pseudo-class and notifies it.
+/// Nothing is done if the widget no longer exists.
+fn set_widget_focused(
+    cx: &mut InputContext<'_>,
+    id: WidgetId,
+    is_focused: bool,
+    event: FocusEvent,
+) {
+    if cx.tree.set_focused(id, is_focused) {
+        send_focus_event(cx, id, event);
+    }
+}
+
+fn send_focus_event(cx: &mut InputContext<'_>, id: WidgetId, event: FocusEvent) {
+    cx.tree.call_key_handler(
+        cx.system,
+        id,
+        cx.touched,
+        "focus_event",
+        |widget, system, id| widget.focus_event(Event::new(event, system, id)),
+    );
+}
+
+impl Focus {
+    /// Brings the lists of focusable widgets up to date with what has happened in the tree.
+    pub(super) fn apply_changes(&mut self, tree: &Tree, changes: &[Change]) {
+        for change in changes {
+            match change {
+                Change::Added { .. } => {
+                    // The widget cannot receive the focus until its style is calculated.
+                }
+                Change::Modified { id, .. } => {
+                    // The widget could have become focusable or not focusable.
+                    self.refresh_focusable(tree, *id);
+                }
+                Change::Removed {
+                    id, window, path, ..
+                } => {
+                    if self.registered.remove(id) {
+                        let state = window.and_then(|window| self.windows.get_mut(&window));
+                        if let (Some(state), Some(path)) = (state, path) {
+                            state.focusable.remove(path);
+                        }
+                    }
+                    if *window == Some(*id) {
+                        self.windows.remove(id);
+                    }
+                }
+            }
+        }
+    }
+
+    /// Adds the widget to the list of focusable widgets of its window or removes it
+    /// from the list, if whether it can receive the focus has changed.
+    ///
+    /// It must be called whenever that could have changed: when the widget is modified
+    /// and when its style is calculated.
+    pub(super) fn refresh_focusable(&mut self, tree: &Tree, id: WidgetId) {
+        let Some(node) = tree.get(id) else {
+            return;
+        };
+        let can_receive_focus = can_receive_focus(tree, id);
+        if can_receive_focus == self.registered.contains(&id) {
+            return;
+        }
+        let Some(window) = node.window() else {
+            return;
+        };
+        // The list is ordered by path.
+        let Ok(path) = tree.path(id) else {
+            return;
+        };
+        let state = self.windows.entry(window).or_default();
+        if can_receive_focus {
+            state.focusable.insert(path.clone(), id);
+            self.registered.insert(id);
+        } else {
+            state.focusable.remove(path);
+            self.registered.remove(&id);
+        }
+    }
+
+    /// Returns the widget if it can receive the keyboard focus, or else its closest
+    /// ancestor in the same window that can.
+    pub(super) fn focusable_at_or_above(&self, tree: &Tree, id: WidgetId) -> Option<WidgetId> {
+        let mut node = tree.get(id)?;
+        let window = node.window()?;
+        loop {
+            if self.registered.contains(&node.id()) {
+                return Some(node.id());
+            }
+            if node.id() == window {
+                return None;
+            }
+            node = tree.get(node.parent()?)?;
+        }
+    }
+
+    /// Returns the state of the focus in a window, creating it if needed.
+    ///
+    /// Returns an error if the widget is not a `Window`.
+    fn state_mut(&mut self, tree: &Tree, window: WidgetId) -> anyhow::Result<&mut FocusState> {
+        if !tree.is_window(window) {
+            bail!("widget {window} is not a Window");
+        }
+        Ok(self.windows.entry(window).or_default())
+    }
+
+    /// See `Ui::update_focus`.
+    pub(super) fn update(&mut self, cx: &mut InputContext<'_>) {
+        for state in self.windows.values_mut() {
+            let is_focused_valid = state.focused.is_some_and(|focused| {
+                cx.tree.contains(focused) && self.registered.contains(&focused)
+            });
+            if !is_focused_valid {
+                state.focused = state.focusable.values().next().copied();
+            }
+            // The delegates could have changed even if the focused widget is the same.
+            state.apply_focus(cx, FocusReason::Auto);
+        }
+    }
+
+    /// See `Ui::set_focus`.
+    pub(super) fn set_focus(
+        &mut self,
+        cx: &mut InputContext<'_>,
+        id: WidgetId,
+        reason: FocusReason,
+    ) -> anyhow::Result<()> {
+        let node = cx.tree.node(id)?;
+        let Some(window) = node.window() else {
+            bail!("widget {id} cannot receive the focus");
+        };
+        if !self.registered.contains(&id) {
+            bail!("widget {id} cannot receive the focus");
+        }
+        let state = self.state_mut(cx.tree, window)?;
+        state.focused = Some(id);
+        state.apply_focus(cx, reason);
+        Ok(())
+    }
+
+    /// See `Ui::focused_widget`.
+    pub(super) fn focused_widget(&self, window: WidgetId) -> Option<WidgetId> {
+        self.windows.get(&window)?.focused
+    }
+
+    /// See `Ui::focusable_widgets`.
+    pub(super) fn focusable_widgets(
+        &self,
+        window: WidgetId,
+    ) -> impl Iterator<Item = WidgetId> + '_ {
+        let state = self.windows.get(&window);
+        state
+            .into_iter()
+            .flat_map(|state| state.focusable.values().copied())
+    }
+
+    /// See `Ui::modifiers`.
+    pub(super) fn modifiers(&self, window: WidgetId) -> ModifiersState {
+        let state = self.windows.get(&window);
+        state.map_or(ModifiersState::empty(), |state| state.modifiers)
+    }
+
+    /// See `Ui::set_modifiers`.
+    pub(super) fn set_modifiers(
+        &mut self,
+        tree: &Tree,
+        window: WidgetId,
+        modifiers: ModifiersState,
+    ) -> anyhow::Result<()> {
+        self.state_mut(tree, window)?.modifiers = modifiers;
+        Ok(())
+    }
+
+    /// See `Ui::is_window_focused`.
+    pub(super) fn is_window_focused(&self, window: WidgetId) -> bool {
+        let state = self.windows.get(&window);
+        state.is_some_and(|state| state.is_window_focused)
+    }
+
+    /// See `Ui::is_ime_allowed`.
+    pub(super) fn is_ime_allowed(&self, tree: &Tree, window: WidgetId) -> bool {
+        let Some(state) = self.windows.get(&window) else {
+            return false;
+        };
+        state.focused_delegates.iter().any(|id| {
+            let node = tree.get(*id);
+            let widget = node.and_then(|node| node.widget().as_widget_with_key_events());
+            widget.is_some_and(|widget| widget.accepts_input_method())
+        })
+    }
+
+    /// See `Ui::ime_cursor_area`.
+    pub(super) fn ime_cursor_area(&self, window: WidgetId) -> Option<Rect> {
+        self.windows.get(&window)?.ime_cursor_area
+    }
+
+    /// Stores where the input method should show its window (see `ime_cursor_area`):
+    /// what was reported when `window` was drawn. `None` if nothing was reported.
+    pub(super) fn set_ime_cursor_area(&mut self, window: WidgetId, area: Option<Rect>) {
+        if area.is_some() || self.windows.contains_key(&window) {
+            let state = self.windows.entry(window).or_default();
+            state.ime_cursor_area = area;
+        }
+    }
+
+    /// See `Ui::sync_native_ime`.
+    pub(super) fn sync_native_ime(&self, tree: &mut Tree) {
+        let windows: Vec<WidgetId> = tree.windows().collect();
+        for id in windows {
+            let is_allowed = self.is_ime_allowed(tree, id);
+            let reset = tree.take_ime_reset_request(id);
+            let cursor_area = self.ime_cursor_area(id);
+            // The widget is not changed by this, so it's not accessed with `widget_mut`.
+            let widget = tree.widget_mut_untracked(id);
+            let window = widget.and_then(|widget| widget.downcast_mut::<Window>());
+            if let Some(window) = window {
+                window.sync_ime(is_allowed, cursor_area, reset);
+            }
+        }
+    }
+
+    /// Stores whether a `Window` is the active window of the OS and notifies
+    /// its focused widget and the delegates of that widget.
+    /// The focused widget keeps the focus in an inactive window.
+    ///
+    /// The `Window` has the `:active` pseudo-class while it's active
+    /// (see `Window::is_active`).
+    pub(super) fn set_window_focused(
+        &mut self,
+        cx: &mut InputContext<'_>,
+        window: WidgetId,
+        is_window_focused: bool,
+    ) -> anyhow::Result<()> {
+        let state = self.state_mut(cx.tree, window)?;
+        if state.is_window_focused == is_window_focused {
+            return Ok(());
+        }
+        state.is_window_focused = is_window_focused;
+        let widget = cx.tree.widget_mut_untracked(window);
+        if let Some(widget) = widget.and_then(|widget| widget.downcast_mut::<Window>()) {
+            widget.set_active(is_window_focused);
+            // Its pseudo-classes have changed.
+            cx.tree.queue_restyle(window);
+        }
+        for id in &state.focused_delegates {
+            let event = FocusEvent::WindowFocusChanged(is_window_focused);
+            send_focus_event(cx, *id, event);
+        }
+        Ok(())
+    }
+
+    /// See `Ui::window_keyboard_input`.
+    pub(super) fn window_keyboard_input(
+        &mut self,
+        cx: &mut InputContext<'_>,
+        window: WidgetId,
+        input: KeyboardInput,
+    ) -> anyhow::Result<()> {
+        let state = self.state_mut(cx.tree, window)?;
+        if let Some(focused) = state.focused {
+            let (is_consumed, touched) =
+                cx.tree.keyboard_input(cx.system, focused, input.clone())?;
+            cx.touched.extend(touched);
+            if is_consumed {
+                return Ok(());
+            }
+        }
+        let Some(next) = next_focus_target(state, cx.tree, &input) else {
+            return Ok(());
+        };
+        state.focused = Some(next);
+        state.apply_focus(cx, FocusReason::Tab);
+        Ok(())
+    }
+
+    /// See `Ui::window_input_method_event`.
+    pub(super) fn window_input_method_event(
+        &mut self,
+        cx: &mut InputContext<'_>,
+        window: WidgetId,
+        event: InputMethodEvent,
+    ) -> anyhow::Result<()> {
+        let Some(focused) = self.state_mut(cx.tree, window)?.focused else {
+            return Ok(());
+        };
+        let (_, touched) = cx.tree.input_method_event(cx.system, focused, event)?;
+        cx.touched.extend(touched);
+        Ok(())
+    }
+}
+
+/// Returns the widget that receives the focus when the input is not consumed:
+/// the next or the previous focusable widget if it's a press of Tab or Shift+Tab.
+/// Returns `None` if the focus doesn't move.
+fn next_focus_target(state: &FocusState, tree: &Tree, input: &KeyboardInput) -> Option<WidgetId> {
+    if !input.is_pressed() || input.logical_key != Key::Named(NamedKey::Tab) {
+        return None;
+    }
+    let is_backward = if input.modifiers.is_empty() {
+        false
+    } else if input.modifiers == ModifiersState::SHIFT {
+        true
+    } else {
+        // It's a shortcut of something else.
+        return None;
+    };
+    // A focused widget is in the list, so its path is stored.
+    let current = state.focused.and_then(|focused| tree.path(focused).ok());
+    let list = &state.focusable;
+    let target = if is_backward {
+        let previous = current.and_then(|path| list.range(..path).next_back());
+        previous.or_else(|| list.iter().next_back())
+    } else {
+        let after =
+            current.and_then(|path| list.range((Bound::Excluded(path), Bound::Unbounded)).next());
+        after.or_else(|| list.iter().next())
+    };
+    let (_, target) = target?;
+    if Some(*target) == state.focused {
+        return None;
+    }
+    Some(*target)
+}

@@ -5,7 +5,6 @@ mod tests;
 
 mod change;
 mod expand;
-mod focus;
 mod keyboard;
 mod layout;
 mod style;
@@ -19,7 +18,6 @@ use {
             style::StyleComputer,
             system::System,
             tree::{
-                focus::FocusState,
                 layout::{LayoutQueue, NodeLayout},
                 style::RestyleQueue,
             },
@@ -94,9 +92,6 @@ pub struct Node {
     /// Whether the widget has the keyboard focus of its window or is a key event delegate
     /// of the widget that has it, so the widget has the `:focus` pseudo-class.
     is_focused: bool,
-    /// Whether the widget is in the list of focusable widgets of its window.
-    /// Its key in that list is `path`.
-    is_registered_focusable: bool,
     /// The closest `Window` among the widget and its ancestors.
     /// It never changes: a widget cannot be moved to another parent.
     window: Option<WidgetId>,
@@ -176,9 +171,6 @@ pub struct Tree {
     changes: Vec<Change>,
     /// Widgets whose layout may be out of date.
     layout_queue: LayoutQueue,
-    /// State of the keyboard focus in the windows that have focusable widgets
-    /// or have received keyboard events.
-    focus: HashMap<WidgetId, FocusState>,
     /// The windows whose widgets have called `System::cancel_ime_preedit`
     /// (see `take_ime_reset_request`).
     ime_reset_requests: HashSet<WidgetId>,
@@ -237,7 +229,6 @@ impl Tree {
             windows: BTreeSet::new(),
             changes: Vec::new(),
             layout_queue: LayoutQueue::default(),
-            focus: HashMap::new(),
             ime_reset_requests: HashSet::new(),
             hooks: Hooks::default(),
         };
@@ -789,7 +780,6 @@ impl Tree {
                 layout: NodeLayout::default(),
                 is_hovered: false,
                 is_focused: false,
-                is_registered_focusable: false,
                 window,
                 path: OnceLock::new(),
             },
@@ -832,8 +822,6 @@ impl Tree {
                     self.layout_queue.add_hints(existing, &mut node.layout);
                 }
                 let needs_expand = data_modified || !node.is_rendered;
-                // The widget could have become focusable or not focusable.
-                self.refresh_focusable(existing);
                 Ok((existing, needs_expand))
             }
             Err(TypeMismatch) => {
@@ -876,7 +864,6 @@ impl Tree {
             let children = mem::take(&mut node.children);
             children.into_values().rev().collect()
         };
-        self.forget_focusable(&node);
         let children = take_reversed_children(&mut node);
         // Contains nodes taken out of the tree with their successors that are still
         // in the tree, in reverse order, and with the parents to report for them.
@@ -885,14 +872,13 @@ impl Tree {
             if let Some(child) = children.pop() {
                 stack.push((node, children, parent));
                 if let Some(mut child_node) = self.nodes.remove(&child) {
-                    self.forget_focusable(&child_node);
                     let children = take_reversed_children(&mut child_node);
                     stack.push((child_node, children, None));
                 }
             } else {
                 let id = node.id;
                 if self.windows.remove(&id) {
-                    self.forget_focus_state(id);
+                    self.ime_reset_requests.remove(&id);
                 }
                 if let Some(hook) = &mut self.hooks.on_lifecycle {
                     hook(id, LifecycleAction::Removed);

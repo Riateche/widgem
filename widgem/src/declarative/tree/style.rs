@@ -160,16 +160,6 @@ impl NodeStyle {
         self.styles.container.as_ref()
     }
 
-    /// `false` if the widget or any of its ancestors is explicitly disabled.
-    pub(super) fn is_enabled(&self) -> bool {
-        self.is_enabled
-    }
-
-    /// Whether the widget is hidden by its style or by the style of an ancestor.
-    pub(super) fn is_hidden(&self) -> bool {
-        self.styles.inherited.is_hidden
-    }
-
     /// Pseudo-classes that the widget had for selectors.
     fn pseudoclasses(&self) -> PseudoClasses {
         effective_pseudoclasses(self.own_pseudoclasses, self.is_enabled)
@@ -448,7 +438,11 @@ impl Tree {
     ///
     /// A widget whose style is calculated for the first time or has become different
     /// is notified (see `Widget::style_changed`).
-    pub fn update_styles(&mut self, system: &mut System) {
+    ///
+    /// Returns the widgets that were checked: the widgets themselves or their styles
+    /// could have changed.
+    pub fn update_styles(&mut self, system: &mut System) -> Vec<WidgetId> {
+        let mut checked = Vec::new();
         let sheets_changed = system.take_style_sheets_changed();
         let candidates = mem::take(&mut self.restyle_queue.candidates);
         let mut starts: Vec<(usize, WidgetId)> = if sheets_changed {
@@ -489,7 +483,7 @@ impl Tree {
                     &mut shared,
                 ) else {
                     // The widget itself could have changed.
-                    self.refresh_focusable(id);
+                    checked.push(id);
                     continue;
                 };
                 if restyled.descend {
@@ -533,9 +527,10 @@ impl Tree {
                     self.clear_geometry(id);
                 }
                 // The widget could have been enabled, disabled, shown or hidden.
-                self.refresh_focusable(id);
+                checked.push(id);
             }
         }
+        checked
     }
 
     fn node_style(&self, id: WidgetId) -> anyhow::Result<&NodeStyle> {
@@ -587,6 +582,30 @@ impl Tree {
         node.is_hovered = is_hovered;
         self.restyle_queue.add(id);
         true
+    }
+
+    /// Returns whether the widget has the `:focus` pseudo-class: it has the keyboard focus
+    /// of its window, or it's a key event delegate of the widget that has it.
+    pub fn is_focused(&self, id: WidgetId) -> anyhow::Result<bool> {
+        Ok(self.node(id)?.is_focused)
+    }
+
+    /// Sets whether the widget has the `:focus` pseudo-class (see `is_focused`).
+    /// Returns `false` if there is no such widget.
+    ///
+    /// The style of the widget is not requested to be calculated again:
+    /// that's done when the widget is notified.
+    pub(in crate::declarative) fn set_focused(&mut self, id: WidgetId, is_focused: bool) -> bool {
+        let Some(node) = self.nodes.get_mut(&id) else {
+            return false;
+        };
+        node.is_focused = is_focused;
+        true
+    }
+
+    /// Requests the style of the widget to be calculated again by `update_styles`.
+    pub(in crate::declarative) fn queue_restyle(&mut self, id: WidgetId) {
+        self.restyle_queue.add(id);
     }
 
     /// Returns `false` if the widget or any of its ancestors is explicitly disabled.
