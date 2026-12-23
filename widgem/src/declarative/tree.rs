@@ -5,7 +5,6 @@ mod tests;
 
 mod change;
 mod expand;
-mod keyboard;
 mod layout;
 mod style;
 
@@ -29,7 +28,7 @@ use {
     anyhow::{Context, bail},
     std::{
         any::type_name,
-        collections::{BTreeMap, BTreeSet, HashMap, HashSet, btree_map, hash_map},
+        collections::{BTreeMap, BTreeSet, HashMap, btree_map, hash_map},
         fmt::{self, Display, Write},
         mem,
         sync::OnceLock,
@@ -171,9 +170,6 @@ pub struct Tree {
     changes: Vec<Change>,
     /// Widgets whose layout may be out of date.
     layout_queue: LayoutQueue,
-    /// The windows whose widgets have called `System::cancel_ime_preedit`
-    /// (see `take_ime_reset_request`).
-    ime_reset_requests: HashSet<WidgetId>,
     hooks: Hooks,
 }
 
@@ -229,7 +225,6 @@ impl Tree {
             windows: BTreeSet::new(),
             changes: Vec::new(),
             layout_queue: LayoutQueue::default(),
-            ime_reset_requests: HashSet::new(),
             hooks: Hooks::default(),
         };
         tree.insert_node(system, root_id, root, None, 0);
@@ -349,38 +344,6 @@ impl Tree {
             self.layout_queue.add_hints(id, &mut node.layout);
         }
         Some(output)
-    }
-
-    /// Calls `handler` with a widget that receives an input event and returns its output.
-    /// The widget is added to `touched`.
-    ///
-    /// `handler` returns `None` if the widget doesn't receive such events.
-    /// In that case, if there is no such widget, or if `handler` fails (which is logged
-    /// as a warning with `name`, the name of the event), the default value is returned.
-    pub(in crate::declarative) fn call_input_handler<R: Default>(
-        &mut self,
-        system: &mut System,
-        id: WidgetId,
-        touched: &mut Vec<WidgetId>,
-        name: &str,
-        handler: impl FnOnce(&mut dyn Widget, &mut System) -> Option<anyhow::Result<R>>,
-    ) -> R {
-        let Some(result) = self.call_handler(id, |widget| handler(widget, system)) else {
-            return R::default();
-        };
-        if system.take_ime_preedit_cancelled() {
-            if let Some(window) = self.nodes.get(&id).and_then(Node::window) {
-                self.ime_reset_requests.insert(window);
-            }
-        }
-        touched.push(id);
-        match result {
-            Ok(output) => output,
-            Err(error) => {
-                warn!(%id, "`{name}` handler failed: {error:#}");
-                R::default()
-            }
-        }
     }
 
     /// Returns what has happened to the widgets since the previous call,
@@ -877,9 +840,7 @@ impl Tree {
                 }
             } else {
                 let id = node.id;
-                if self.windows.remove(&id) {
-                    self.ime_reset_requests.remove(&id);
-                }
+                self.windows.remove(&id);
                 if let Some(hook) = &mut self.hooks.on_lifecycle {
                     hook(id, LifecycleAction::Removed);
                 }

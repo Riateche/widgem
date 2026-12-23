@@ -1,16 +1,78 @@
 //! What the dispatch of input events to widgets works with.
 
-use crate::declarative::{
-    system::System,
-    tree::{Tree, WidgetId},
+use {
+    crate::declarative::{
+        system::System,
+        tree::{Change, Node, Tree, WidgetId},
+        widget::Widget,
+    },
+    std::collections::HashSet,
+    tracing::warn,
 };
+
+/// The windows whose widgets have called `System::cancel_ime_preedit`:
+/// the input methods of their OS windows must be reset (see `ImeResets::take`).
+#[derive(Debug, Default)]
+pub(super) struct ImeResets(HashSet<WidgetId>);
+
+impl ImeResets {
+    /// Forgets the requests of the windows that no longer exist.
+    pub(super) fn apply_changes(&mut self, changes: &[Change]) {
+        for change in changes {
+            if let Change::Removed { id, window, .. } = change {
+                if *window == Some(*id) {
+                    self.0.remove(id);
+                }
+            }
+        }
+    }
+
+    /// See `Ui::take_ime_reset_request`.
+    pub(super) fn take(&mut self, window: WidgetId) -> bool {
+        self.0.remove(&window)
+    }
+}
 
 /// What is borrowed for the time of the dispatch of an input event, besides the state
 /// of what dispatches it.
 pub(super) struct InputContext<'a> {
     pub tree: &'a mut Tree,
     pub system: &'a mut System,
+    pub ime_resets: &'a mut ImeResets,
     /// The widgets that the event has been dispatched to. They could have changed,
     /// so they must be expanded (see `Tree::expand_many`).
     pub touched: &'a mut Vec<WidgetId>,
+}
+
+/// Calls `handler` with a widget that receives an input event and returns its output.
+/// The widget is added to the touched ones.
+///
+/// `handler` returns `None` if the widget doesn't receive such events.
+/// In that case, if there is no such widget, or if `handler` fails (which is logged
+/// as a warning with `name`, the name of the event), the default value is returned.
+pub(super) fn call_input_handler<R: Default>(
+    cx: &mut InputContext<'_>,
+    id: WidgetId,
+    name: &str,
+    handler: impl FnOnce(&mut dyn Widget, &mut System) -> Option<anyhow::Result<R>>,
+) -> R {
+    let result = cx
+        .tree
+        .call_handler(id, |widget| handler(widget, cx.system));
+    let Some(result) = result else {
+        return R::default();
+    };
+    if cx.system.take_ime_preedit_cancelled() {
+        if let Some(window) = cx.tree.get(id).and_then(Node::window) {
+            cx.ime_resets.0.insert(window);
+        }
+    }
+    cx.touched.push(id);
+    match result {
+        Ok(output) => output,
+        Err(error) => {
+            warn!(%id, "`{name}` handler failed: {error:#}");
+            R::default()
+        }
+    }
 }

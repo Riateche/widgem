@@ -9,7 +9,11 @@ use {
             render_output::RenderOutput,
             system::System,
             tree::{Change, LifecycleAction, SizeHints, Tree, WidgetId},
-            ui::{dispatch::InputContext, focus::Focus, mouse::Mouse},
+            ui::{
+                dispatch::{ImeResets, InputContext},
+                focus::Focus,
+                mouse::Mouse,
+            },
             widget::WidgetBox,
         },
         types::{PhysicalPixels, Point, Rect, Size},
@@ -26,6 +30,7 @@ use {
 mod dispatch;
 mod draw;
 mod focus;
+mod keyboard;
 mod mouse;
 
 /// The user interface: the persistent widget tree and the state of everything
@@ -38,6 +43,7 @@ pub struct Ui {
     tree: Tree,
     mouse: Mouse,
     focus: Focus,
+    ime_resets: ImeResets,
 }
 
 impl Ui {
@@ -47,6 +53,7 @@ impl Ui {
             tree: Tree::new(system, root, event_sender),
             mouse: Mouse::default(),
             focus: Focus::default(),
+            ime_resets: ImeResets::default(),
         };
         ui.apply_changes(system);
         ui
@@ -60,6 +67,7 @@ impl Ui {
         let changes = self.tree.take_changes();
         self.mouse.apply_changes(&changes);
         self.focus.apply_changes(&self.tree, &changes);
+        self.ime_resets.apply_changes(&changes);
         for change in &changes {
             match change {
                 Change::Added { .. } | Change::Modified { .. } => {}
@@ -292,6 +300,7 @@ impl Ui {
         let mut cx = InputContext {
             tree: &mut self.tree,
             system,
+            ime_resets: &mut self.ime_resets,
             touched: &mut touched,
         };
         self.mouse.cursor_moved(&mut cx, window, device_id, pos)?;
@@ -311,6 +320,7 @@ impl Ui {
         let mut cx = InputContext {
             tree: &mut self.tree,
             system,
+            ime_resets: &mut self.ime_resets,
             touched: &mut touched,
         };
         self.mouse.cursor_left(&mut cx, window)?;
@@ -343,6 +353,7 @@ impl Ui {
         let mut cx = InputContext {
             tree: &mut self.tree,
             system,
+            ime_resets: &mut self.ime_resets,
             touched: &mut touched,
         };
         self.mouse
@@ -368,6 +379,7 @@ impl Ui {
         let mut cx = InputContext {
             tree: &mut self.tree,
             system,
+            ime_resets: &mut self.ime_resets,
             touched: &mut touched,
         };
         self.mouse
@@ -392,6 +404,7 @@ impl Ui {
         let mut cx = InputContext {
             tree: &mut self.tree,
             system,
+            ime_resets: &mut self.ime_resets,
             touched: &mut touched,
         };
         self.mouse
@@ -405,7 +418,16 @@ impl Ui {
         self.mouse.grabber(window)
     }
 
-    /// See `Tree::keyboard_input`.
+    /// Dispatches a key press or release to the widget: calls its `keyboard_input` callback,
+    /// then emits its `keyboard_input` event. If the callback doesn't consume the event,
+    /// the same is done for the key event delegate of the widget, then for the delegate
+    /// of the delegate, and so on.
+    ///
+    /// Returns whether the event was consumed, and the widgets that have received it:
+    /// they must be brought up to date with `expand_many`.
+    /// An error of a callback is logged, and the event is considered not consumed by it.
+    ///
+    /// Returns an error if there is no such widget or it does not have keyboard events.
     pub fn keyboard_input(
         &mut self,
         system: &mut System,
@@ -413,10 +435,27 @@ impl Ui {
         input: KeyboardInput,
     ) -> anyhow::Result<(bool, Vec<WidgetId>)> {
         self.apply_changes(system);
-        self.tree.keyboard_input(system, id, input)
+        let mut touched = Vec::new();
+        let mut cx = InputContext {
+            tree: &mut self.tree,
+            system,
+            ime_resets: &mut self.ime_resets,
+            touched: &mut touched,
+        };
+        let is_consumed = keyboard::keyboard_input(&mut cx, id, input)?;
+        Ok((is_consumed, touched))
     }
 
-    /// See `Tree::input_method_event`.
+    /// Dispatches an input method event to the widget: calls its `input_method_event`
+    /// callback, then emits its `input_method_event` event. If the callback doesn't
+    /// consume the event, the same is done for its key event delegates
+    /// (see `keyboard_input`).
+    ///
+    /// Returns whether the event was consumed, and the widgets that have received it:
+    /// they must be brought up to date with `expand_many`.
+    /// An error of a callback is logged, and the event is considered not consumed by it.
+    ///
+    /// Returns an error if there is no such widget or it does not have keyboard events.
     pub fn input_method_event(
         &mut self,
         system: &mut System,
@@ -424,7 +463,15 @@ impl Ui {
         event: InputMethodEvent,
     ) -> anyhow::Result<(bool, Vec<WidgetId>)> {
         self.apply_changes(system);
-        self.tree.input_method_event(system, id, event)
+        let mut touched = Vec::new();
+        let mut cx = InputContext {
+            tree: &mut self.tree,
+            system,
+            ime_resets: &mut self.ime_resets,
+            touched: &mut touched,
+        };
+        let is_consumed = keyboard::input_method_event(&mut cx, id, event)?;
+        Ok((is_consumed, touched))
     }
 
     /// Brings the focus of all windows up to date with the tree and the styles,
@@ -445,6 +492,7 @@ impl Ui {
         let mut cx = InputContext {
             tree: &mut self.tree,
             system,
+            ime_resets: &mut self.ime_resets,
             touched: &mut touched,
         };
         self.focus.update(&mut cx);
@@ -469,6 +517,7 @@ impl Ui {
         let mut cx = InputContext {
             tree: &mut self.tree,
             system,
+            ime_resets: &mut self.ime_resets,
             touched: &mut touched,
         };
         self.focus.set_focus(&mut cx, id, reason)?;
@@ -527,9 +576,10 @@ impl Ui {
         self.focus.set_modifiers(&self.tree, window, modifiers)
     }
 
-    /// See `Tree::take_ime_reset_request`.
+    /// Returns whether a widget of a `Window` has called `System::cancel_ime_preedit`
+    /// since the previous call. The input method of the OS window must be reset then.
     pub fn take_ime_reset_request(&mut self, window: WidgetId) -> bool {
-        self.tree.take_ime_reset_request(window)
+        self.ime_resets.take(window)
     }
 
     /// Brings the input methods of the OS windows up to date with the focus
@@ -537,7 +587,8 @@ impl Ui {
     /// It must be called after the focus could have changed and after
     /// a window is drawn.
     pub(crate) fn sync_native_ime(&mut self) {
-        self.focus.sync_native_ime(&mut self.tree);
+        self.focus
+            .sync_native_ime(&mut self.tree, &mut self.ime_resets);
     }
 
     /// Handles a key press or release in a `Window`.
@@ -562,6 +613,7 @@ impl Ui {
         let mut cx = InputContext {
             tree: &mut self.tree,
             system,
+            ime_resets: &mut self.ime_resets,
             touched: &mut touched,
         };
         self.focus.window_keyboard_input(&mut cx, window, input)?;
@@ -586,6 +638,7 @@ impl Ui {
         let mut cx = InputContext {
             tree: &mut self.tree,
             system,
+            ime_resets: &mut self.ime_resets,
             touched: &mut touched,
         };
         self.focus

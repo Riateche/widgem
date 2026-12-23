@@ -10,7 +10,12 @@ use {
             input::{FocusEvent, FocusReason, InputMethodEvent, KeyboardInput},
             key::KeyPath,
             tree::{Change, Tree, WidgetId},
-            ui::dispatch::InputContext,
+            ui::{
+                dispatch::{ImeResets, InputContext},
+                keyboard::{
+                    call_key_handler, input_method_event, key_event_delegate, keyboard_input,
+                },
+            },
             widgets::Window,
         },
         types::Rect,
@@ -70,7 +75,7 @@ impl FocusState {
         let mut next = self.focused;
         while let Some(id) = next {
             chain.push(id);
-            next = cx.tree.key_event_delegate(id);
+            next = key_event_delegate(cx.tree, id);
         }
         if chain == self.focused_delegates {
             return;
@@ -124,13 +129,9 @@ fn set_widget_focused(
 }
 
 fn send_focus_event(cx: &mut InputContext<'_>, id: WidgetId, event: FocusEvent) {
-    cx.tree.call_key_handler(
-        cx.system,
-        id,
-        cx.touched,
-        "focus_event",
-        |widget, system, id| widget.focus_event(Event::new(event, system, id)),
-    );
+    call_key_handler(cx, id, "focus_event", |widget, system, id| {
+        widget.focus_event(Event::new(event, system, id))
+    });
 }
 
 impl Focus {
@@ -318,11 +319,11 @@ impl Focus {
     }
 
     /// See `Ui::sync_native_ime`.
-    pub(super) fn sync_native_ime(&self, tree: &mut Tree) {
+    pub(super) fn sync_native_ime(&self, tree: &mut Tree, ime_resets: &mut ImeResets) {
         let windows: Vec<WidgetId> = tree.windows().collect();
         for id in windows {
             let is_allowed = self.is_ime_allowed(tree, id);
-            let reset = tree.take_ime_reset_request(id);
+            let reset = ime_resets.take(id);
             let cursor_area = self.ime_cursor_area(id);
             // The widget is not changed by this, so it's not accessed with `widget_mut`.
             let widget = tree.widget_mut_untracked(id);
@@ -372,10 +373,7 @@ impl Focus {
     ) -> anyhow::Result<()> {
         let state = self.state_mut(cx.tree, window)?;
         if let Some(focused) = state.focused {
-            let (is_consumed, touched) =
-                cx.tree.keyboard_input(cx.system, focused, input.clone())?;
-            cx.touched.extend(touched);
-            if is_consumed {
+            if keyboard_input(cx, focused, input.clone())? {
                 return Ok(());
             }
         }
@@ -397,8 +395,7 @@ impl Focus {
         let Some(focused) = self.state_mut(cx.tree, window)?.focused else {
             return Ok(());
         };
-        let (_, touched) = cx.tree.input_method_event(cx.system, focused, event)?;
-        cx.touched.extend(touched);
+        input_method_event(cx, focused, event)?;
         Ok(())
     }
 }

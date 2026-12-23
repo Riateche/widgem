@@ -24,7 +24,10 @@ use {
             },
             system::System,
             tree::{Change, Tree, WidgetId},
-            ui::{dispatch::InputContext, focus::Focus},
+            ui::{
+                dispatch::{InputContext, call_input_handler},
+                focus::Focus,
+            },
         },
         types::{Point, Rect},
     },
@@ -468,8 +471,7 @@ fn call_mouse_handler<R: Default>(
     name: &str,
     handler: impl FnOnce(&mut dyn WidgetWithMouseEvents, &mut System) -> anyhow::Result<R>,
 ) -> R {
-    cx.tree
-        .call_input_handler(cx.system, id, cx.touched, name, |widget, system| {
-            Some(handler(widget.as_widget_with_mouse_events_mut()?, system))
-        })
+    call_input_handler(cx, id, name, |widget, system| {
+        Some(handler(widget.as_widget_with_mouse_events_mut()?, system))
+    })
 }
