@@ -7,12 +7,12 @@ use {
             style::values::Background,
             system::System,
             tree::{Tree, WidgetId},
-            ui::layout::Layout,
+            ui::{layout::Layout, style::Styles},
         },
         types::{Point, PpxSuffix, Rect, Size},
     },
     anyhow::bail,
-    std::{rc::Rc, sync::Arc},
+    std::rc::Rc,
     tiny_skia::{Color, Mask, Paint, Pixmap, Shader, Transform},
     tracing::warn,
 };
@@ -56,6 +56,7 @@ struct Pending {
 /// Returns an error if there is no such widget or if it's not a `Window`.
 pub(super) fn draw_window(
     tree: &mut Tree,
+    styles: &Styles,
     layout: &Layout,
     system: &mut System,
     window: WidgetId,
@@ -64,8 +65,8 @@ pub(super) fn draw_window(
     if !tree.node(window)?.is_window() {
         bail!("widget {window} is not a Window");
     }
-    let background = tree
-        .container_style(window)
+    let background = styles
+        .container(window)
         .ok()
         .and_then(|container| container.background.clone());
     pixmap.fill(WINDOW_BASE_COLOR);
@@ -104,7 +105,7 @@ pub(super) fn draw_window(
         };
         let geometry = *geometry;
         // A widget without a style is not in the layout.
-        let Ok(inherited) = tree.inherited_style(pending.id).map(Arc::clone) else {
+        let Ok(inherited) = styles.inherited(pending.id) else {
             continue;
         };
         if geometry.clip.is_empty() {
@@ -113,7 +114,7 @@ pub(super) fn draw_window(
         let origin = pending.parent_origin + geometry.origin;
 
         let mut painter = Painter::new(pixmap, origin, pending.mask.as_deref());
-        if let Ok(container) = tree.container_style(pending.id) {
+        if let Ok(container) = styles.container(pending.id) {
             let background = if pending.id == window && is_background_drawn {
                 None
             } else {
@@ -127,7 +128,7 @@ pub(super) fn draw_window(
         }
         let widget = tree.widget_mut_untracked(pending.id);
         if let Some(widget) = widget.and_then(|widget| widget.as_widget_with_draw()) {
-            let mut ctx = DrawContext::new(painter, system, &inherited, geometry.size);
+            let mut ctx = DrawContext::new(painter, system, inherited, geometry.size);
             if let Err(error) = widget.draw(&mut ctx) {
                 warn!(id = %pending.id, "failed to draw a widget: {error:#}");
             }

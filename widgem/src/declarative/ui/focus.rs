@@ -15,6 +15,7 @@ use {
                 keyboard::{
                     call_key_handler, input_method_event, key_event_delegate, keyboard_input,
                 },
+                style::Styles,
             },
             widgets::Window,
         },
@@ -100,7 +101,7 @@ impl FocusState {
 ///
 /// A widget whose style is not calculated yet cannot: it's not known
 /// whether it's disabled or hidden.
-fn can_receive_focus(tree: &Tree, id: WidgetId) -> bool {
+fn can_receive_focus(tree: &Tree, styles: &Styles, id: WidgetId) -> bool {
     let Some(node) = tree.get(id) else {
         return false;
     };
@@ -110,8 +111,8 @@ fn can_receive_focus(tree: &Tree, id: WidgetId) -> bool {
     if !widget.is_focusable() || node.window().is_none() {
         return false;
     }
-    let is_enabled = tree.is_enabled(id).unwrap_or(false);
-    let is_shown = tree.inherited_style(id).is_ok_and(|style| !style.is_hidden);
+    let is_enabled = styles.is_enabled(id).unwrap_or(false);
+    let is_shown = styles.inherited(id).is_ok_and(|style| !style.is_hidden);
     is_enabled && is_shown
 }
 
@@ -123,7 +124,7 @@ fn set_widget_focused(
     is_focused: bool,
     event: FocusEvent,
 ) {
-    if cx.tree.set_focused(id, is_focused) {
+    if cx.styles.set_focused(id, is_focused) {
         send_focus_event(cx, id, event);
     }
 }
@@ -136,7 +137,7 @@ fn send_focus_event(cx: &mut InputContext<'_>, id: WidgetId, event: FocusEvent) 
 
 impl Focus {
     /// Brings the lists of focusable widgets up to date with what has happened in the tree.
-    pub(super) fn apply_changes(&mut self, tree: &Tree, changes: &[Change]) {
+    pub(super) fn apply_changes(&mut self, tree: &Tree, styles: &Styles, changes: &[Change]) {
         for change in changes {
             match change {
                 Change::Added { .. } => {
@@ -144,7 +145,7 @@ impl Focus {
                 }
                 Change::Modified { id, .. } => {
                     // The widget could have become focusable or not focusable.
-                    self.refresh_focusable(tree, *id);
+                    self.refresh_focusable(tree, styles, *id);
                 }
                 Change::Removed {
                     id, window, path, ..
@@ -168,11 +169,11 @@ impl Focus {
     ///
     /// It must be called whenever that could have changed: when the widget is modified
     /// and when its style is calculated.
-    pub(super) fn refresh_focusable(&mut self, tree: &Tree, id: WidgetId) {
+    pub(super) fn refresh_focusable(&mut self, tree: &Tree, styles: &Styles, id: WidgetId) {
         let Some(node) = tree.get(id) else {
             return;
         };
-        let can_receive_focus = can_receive_focus(tree, id);
+        let can_receive_focus = can_receive_focus(tree, styles, id);
         if can_receive_focus == self.registered.contains(&id) {
             return;
         }
@@ -355,7 +356,7 @@ impl Focus {
         if let Some(widget) = widget.and_then(|widget| widget.downcast_mut::<Window>()) {
             widget.set_active(is_window_focused);
             // Its pseudo-classes have changed.
-            cx.tree.queue_restyle(window);
+            cx.styles.queue(window);
         }
         for id in &state.focused_delegates {
             let event = FocusEvent::WindowFocusChanged(is_window_focused);

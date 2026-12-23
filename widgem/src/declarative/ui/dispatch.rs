@@ -4,7 +4,7 @@ use {
     crate::declarative::{
         system::System,
         tree::{Change, Node, Tree, WidgetId},
-        ui::layout::Layout,
+        ui::{layout::Layout, style::Styles},
         widget::Widget,
     },
     std::collections::HashSet,
@@ -38,6 +38,7 @@ impl ImeResets {
 /// of what dispatches it.
 pub(super) struct InputContext<'a> {
     pub tree: &'a mut Tree,
+    pub styles: &'a mut Styles,
     pub layout: &'a Layout,
     pub system: &'a mut System,
     pub ime_resets: &'a mut ImeResets,

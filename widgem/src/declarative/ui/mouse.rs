@@ -28,6 +28,7 @@ use {
                 dispatch::{InputContext, call_input_handler},
                 focus::Focus,
                 layout::Layout,
+                style::Styles,
             },
         },
         types::{Point, Rect},
@@ -120,7 +121,7 @@ impl MouseState {
                 break;
             };
             let (_, id) = self.entered.remove(index);
-            if !cx.tree.set_hovered(id, false) {
+            if !cx.styles.set_hovered(id, false) {
                 continue;
             }
             let data = MouseLeaveEvent::new();
@@ -157,10 +158,10 @@ impl MouseState {
         };
         // The work is driven by an explicit stack instead of recursion,
         // so the depth of the tree is not limited by the size of the call stack.
-        let mut stack = Vec::from_iter(mouse_frame(cx.tree, cx.layout, target, pos));
+        let mut stack = Vec::from_iter(mouse_frame(cx.tree, cx.styles, cx.layout, target, pos));
         while let Some(frame) = stack.last_mut() {
             if let Some((child, child_pos)) = frame.children.pop() {
-                stack.extend(mouse_frame(cx.tree, cx.layout, child, child_pos));
+                stack.extend(mouse_frame(cx.tree, cx.styles, cx.layout, child, child_pos));
                 continue;
             }
             let (id, pos) = (frame.id, frame.pos);
@@ -231,7 +232,7 @@ impl MouseState {
                 if !self.entered.iter().any(|(_, entered)| *entered == id) {
                     let rect = Rect::from_pos_size(pos_in_window - pos, size);
                     self.entered.push((rect, id));
-                    cx.tree.set_hovered(id, true);
+                    cx.styles.set_hovered(id, true);
                     let data = MouseEnterEvent::new(device_id, pos);
                     call_mouse_handler(cx, id, "mouse_enter", |widget, system| {
                         let result = widget.mouse_enter(Event::new(data.clone(), system, id));
@@ -436,9 +437,15 @@ impl Mouse {
 ///
 /// Returns `None` if the widget cannot receive the event: it's disabled
 /// or it doesn't exist.
-fn mouse_frame(tree: &Tree, layout: &Layout, id: WidgetId, pos: Point) -> Option<Frame> {
+fn mouse_frame(
+    tree: &Tree,
+    styles: &Styles,
+    layout: &Layout,
+    id: WidgetId,
+    pos: Point,
+) -> Option<Frame> {
     let node = tree.get(id)?;
-    if !tree.is_enabled(id).unwrap_or(false) {
+    if !styles.is_enabled(id).unwrap_or(false) {
         return None;
     }
     let mut children = Vec::new();

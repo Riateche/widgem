@@ -5,6 +5,7 @@ use {
             app::App,
             event::Event,
             input::{Action, KeyCode, KeyboardInput, MouseInputEvent, WidgetWithMouseEvents},
+            key::KeyPath,
             my_app::MyApp,
             render_context::RenderContext,
             render_output::RenderOutput,

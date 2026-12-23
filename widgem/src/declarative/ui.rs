@@ -5,8 +5,9 @@ use {
         declarative::{
             event::{Event, EventQueueSender, QueuedCall, ReceiverFn},
             input::{FocusReason, InputMethodEvent, KeyboardInput},
-            key::Key,
+            key::{Key, KeyPath},
             render_output::RenderOutput,
+            style::{ComputedStyle, ContainerStyle, InheritedStyle, ItemStyle},
             system::System,
             tree::{Change, LifecycleAction, Tree, WidgetId},
             ui::{
@@ -14,6 +15,7 @@ use {
                 focus::Focus,
                 layout::{Layout, LayoutContext},
                 mouse::Mouse,
+                style::Styles,
             },
             widget::WidgetBox,
             widgets::Text,
@@ -21,7 +23,7 @@ use {
         types::{PhysicalPixels, Point, Rect, Size},
     },
     anyhow::Context,
-    std::{collections::BTreeMap, ops::Deref},
+    std::{collections::BTreeMap, ops::Deref, sync::Arc},
     tiny_skia::Pixmap,
     tracing::warn,
     winit::{
@@ -36,6 +38,7 @@ mod focus;
 mod keyboard;
 mod layout;
 mod mouse;
+mod style;
 
 pub use layout::{Geometry, SizeHints};
 
@@ -47,6 +50,7 @@ pub use layout::{Geometry, SizeHints};
 #[derive(Debug)]
 pub struct Ui {
     tree: Tree,
+    styles: Styles,
     layout: Layout,
     mouse: Mouse,
     focus: Focus,
@@ -58,6 +62,7 @@ impl Ui {
     pub fn new(system: &mut System, root: WidgetBox, event_sender: EventQueueSender) -> Self {
         let mut ui = Self {
             tree: Tree::new(system, root, event_sender),
+            styles: Styles::default(),
             layout: Layout::default(),
             mouse: Mouse::default(),
             focus: Focus::default(),
@@ -73,9 +78,10 @@ impl Ui {
     /// It's done before anything that uses that data and after the tree is changed.
     fn apply_changes(&mut self, system: &mut System) {
         let changes = self.tree.take_changes();
+        self.styles.apply_changes(&self.tree, &changes);
         self.layout.apply_changes(&changes);
         self.mouse.apply_changes(&changes);
-        self.focus.apply_changes(&self.tree, &changes);
+        self.focus.apply_changes(&self.tree, &self.styles, &changes);
         self.ime_resets.apply_changes(&changes);
         for change in &changes {
             match change {
@@ -98,9 +104,11 @@ impl Ui {
         self.tree.on_event(hook);
     }
 
-    /// See `Tree::on_style`.
+    /// Sets a function that is called with the id of a widget each time
+    /// its style is calculated. It replaces the previous one.
+    /// Intended for tests and debugging.
     pub fn on_style(&mut self, hook: impl FnMut(WidgetId) + Send + 'static) {
-        self.tree.on_style(hook);
+        self.styles.on_style(hook);
     }
 
     /// See `Tree::on_lifecycle`.
@@ -242,16 +250,96 @@ impl Ui {
         result
     }
 
-    /// See `Tree::update_styles`.
+    /// Brings the styles of all widgets up to date.
+    ///
+    /// This should be called after the tree is expanded, so that all widgets
+    /// that are going to be displayed exist.
+    ///
+    /// Only the styles that can be affected by what has happened since the previous call
+    /// are calculated: styles of new widgets, of widgets whose classes, inline style,
+    /// pseudo-classes or enabled state have changed, and of their descendants
+    /// if the change can affect them. After a stylesheet is added,
+    /// all styles are calculated again.
+    ///
+    /// A widget whose style is calculated for the first time or has become different
+    /// is notified (see `Widget::style_changed`).
     pub fn update_styles(&mut self, system: &mut System) {
         self.apply_changes(system);
         // A widget could have been enabled, disabled, shown or hidden,
         // or it could have changed itself.
-        let style_updates = self.tree.update_styles(system);
+        let style_updates = self.styles.update(&mut self.tree, system);
         self.layout.styles_updated(&self.tree, &style_updates);
         for checked in &style_updates {
-            self.focus.refresh_focusable(&self.tree, checked.id);
+            self.focus
+                .refresh_focusable(&self.tree, &self.styles, checked.id);
         }
+    }
+
+    /// Returns the style properties of the widget that propagate to its descendants.
+    ///
+    /// Returns an error if the style of the widget has not been calculated yet.
+    pub fn inherited_style(&self, id: WidgetId) -> anyhow::Result<&Arc<InheritedStyle>> {
+        self.tree.node(id)?;
+        self.styles.inherited(id)
+    }
+
+    /// Returns the style of the widget as an item of the layout.
+    ///
+    /// Returns an error if the style of the widget has not been calculated yet.
+    pub fn item_style(&self, id: WidgetId) -> anyhow::Result<&ItemStyle> {
+        self.tree.node(id)?;
+        self.styles.item(id)
+    }
+
+    /// Returns the style of the widget as a container of other widgets.
+    ///
+    /// Returns an error if the style of the widget has not been calculated yet
+    /// or if the widget cannot contain other widgets.
+    pub fn container_style(&self, id: WidgetId) -> anyhow::Result<&ContainerStyle> {
+        self.tree.node(id)?;
+        self.styles.container(id)
+    }
+
+    /// Returns the style of the widget that is specific to its type,
+    /// e.g. `TextStyle` for a `Text`.
+    ///
+    /// Returns an error if the style of the widget has not been calculated yet
+    /// or if the widget doesn't have a style of type `S`.
+    pub fn style<S: ComputedStyle>(&self, id: WidgetId) -> anyhow::Result<&S> {
+        self.tree.node(id)?;
+        self.styles.computed(id)
+    }
+
+    /// Returns the style of the widget at the specified path. See `style`.
+    pub fn style_at<S: ComputedStyle>(&self, path: &KeyPath) -> anyhow::Result<&S> {
+        let id = self
+            .tree
+            .find(path)
+            .with_context(|| format!("no widget at {path}"))?;
+        self.style(id)
+    }
+
+    /// Returns `false` if the widget or any of its ancestors is explicitly disabled.
+    /// A disabled widget has the `:disabled` pseudo-class.
+    ///
+    /// Returns an error if the style of the widget has not been calculated yet.
+    pub fn is_enabled(&self, id: WidgetId) -> anyhow::Result<bool> {
+        self.tree.node(id)?;
+        self.styles.is_enabled(id)
+    }
+
+    /// Returns whether the mouse pointer has entered the widget and not left it:
+    /// whether the widget has the `:hover` pseudo-class.
+    pub fn is_hovered(&self, id: WidgetId) -> anyhow::Result<bool> {
+        self.tree.node(id)?;
+        Ok(self.styles.is_hovered(id))
+    }
+
+    /// Returns whether the widget has the `:focus` pseudo-class: it has the keyboard focus
+    /// of its window, or it's a key event delegate of the widget that has it.
+    pub fn is_focused(&self, id: WidgetId) -> anyhow::Result<bool> {
+        self.tree.node(id)?;
+        Ok(self.styles.is_focused(id))
     }
 
     /// Brings the sizes and the positions of all widgets up to date.
@@ -273,6 +361,7 @@ impl Ui {
         self.apply_changes(system);
         let mut cx = LayoutContext {
             tree: &mut self.tree,
+            styles: &self.styles,
             system,
         };
         self.layout.update(&mut cx);
@@ -342,6 +431,7 @@ impl Ui {
         self.apply_changes(system);
         let mut cx = LayoutContext {
             tree: &mut self.tree,
+            styles: &self.styles,
             system,
         };
         self.layout.size_hint(&mut cx, id, width)
@@ -370,8 +460,14 @@ impl Ui {
         pixmap: &mut Pixmap,
     ) -> anyhow::Result<()> {
         self.apply_changes(system);
-        let ime_cursor_area =
-            draw::draw_window(&mut self.tree, &self.layout, system, window, pixmap)?;
+        let ime_cursor_area = draw::draw_window(
+            &mut self.tree,
+            &self.styles,
+            &self.layout,
+            system,
+            window,
+            pixmap,
+        )?;
         self.focus.set_ime_cursor_area(window, ime_cursor_area);
         Ok(())
     }
@@ -397,6 +493,7 @@ impl Ui {
         let mut touched = Vec::new();
         let mut cx = InputContext {
             tree: &mut self.tree,
+            styles: &mut self.styles,
             layout: &self.layout,
             system,
             ime_resets: &mut self.ime_resets,
@@ -418,6 +515,7 @@ impl Ui {
         let mut touched = Vec::new();
         let mut cx = InputContext {
             tree: &mut self.tree,
+            styles: &mut self.styles,
             layout: &self.layout,
             system,
             ime_resets: &mut self.ime_resets,
@@ -452,6 +550,7 @@ impl Ui {
         let mut touched = Vec::new();
         let mut cx = InputContext {
             tree: &mut self.tree,
+            styles: &mut self.styles,
             layout: &self.layout,
             system,
             ime_resets: &mut self.ime_resets,
@@ -479,6 +578,7 @@ impl Ui {
         let mut touched = Vec::new();
         let mut cx = InputContext {
             tree: &mut self.tree,
+            styles: &mut self.styles,
             layout: &self.layout,
             system,
             ime_resets: &mut self.ime_resets,
@@ -505,6 +605,7 @@ impl Ui {
         let mut touched = Vec::new();
         let mut cx = InputContext {
             tree: &mut self.tree,
+            styles: &mut self.styles,
             layout: &self.layout,
             system,
             ime_resets: &mut self.ime_resets,
@@ -541,6 +642,7 @@ impl Ui {
         let mut touched = Vec::new();
         let mut cx = InputContext {
             tree: &mut self.tree,
+            styles: &mut self.styles,
             layout: &self.layout,
             system,
             ime_resets: &mut self.ime_resets,
@@ -570,6 +672,7 @@ impl Ui {
         let mut touched = Vec::new();
         let mut cx = InputContext {
             tree: &mut self.tree,
+            styles: &mut self.styles,
             layout: &self.layout,
             system,
             ime_resets: &mut self.ime_resets,
@@ -596,6 +699,7 @@ impl Ui {
         let mut touched = Vec::new();
         let mut cx = InputContext {
             tree: &mut self.tree,
+            styles: &mut self.styles,
             layout: &self.layout,
             system,
             ime_resets: &mut self.ime_resets,
@@ -622,6 +726,7 @@ impl Ui {
         let mut touched = Vec::new();
         let mut cx = InputContext {
             tree: &mut self.tree,
+            styles: &mut self.styles,
             layout: &self.layout,
             system,
             ime_resets: &mut self.ime_resets,
@@ -719,6 +824,7 @@ impl Ui {
         let mut touched = Vec::new();
         let mut cx = InputContext {
             tree: &mut self.tree,
+            styles: &mut self.styles,
             layout: &self.layout,
             system,
             ime_resets: &mut self.ime_resets,
@@ -745,6 +851,7 @@ impl Ui {
         let mut touched = Vec::new();
         let mut cx = InputContext {
             tree: &mut self.tree,
+            styles: &mut self.styles,
             layout: &self.layout,
             system,
             ime_resets: &mut self.ime_resets,

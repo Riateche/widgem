@@ -5,18 +5,14 @@ mod tests;
 
 mod change;
 mod expand;
-mod style;
 
 pub use change::Change;
-pub(in crate::declarative) use style::{StyleUpdate, LayoutImpact};
 use {
     crate::declarative::{
         event::{Event, EventQueueSender, QueuedCall},
         key::{Key, KeyPath},
         render_output::RenderOutput,
-        style::StyleComputer,
         system::System,
-        tree::style::RestyleQueue,
         widget::{TypeMismatch, UpdateFlags, Widget, WidgetArc, WidgetBox},
         widgets::Window,
     },
@@ -65,22 +61,6 @@ pub struct Node {
     is_rendered: bool,
     /// Children of the widget, ordered by key: the widgets returned by its `render`.
     children: BTreeMap<Key, WidgetId>,
-    /// `Widget::tag` of the widget.
-    tag: &'static str,
-    /// `Widget::style_computer` of the widget.
-    style_computer: Option<StyleComputer>,
-    /// Whether the widget can contain other widgets (the widgets it renders),
-    /// so it has a `ContainerStyle`: it doesn't have content of its own
-    /// (see `WidgetWithSizeHint`).
-    is_container: bool,
-    /// Result of the last style calculation. `None` if the widget is new.
-    style: Option<style::NodeStyle>,
-    /// Whether the mouse pointer has entered the widget and not left it,
-    /// so the widget has the `:hover` pseudo-class.
-    is_hovered: bool,
-    /// Whether the widget has the keyboard focus of its window or is a key event delegate
-    /// of the widget that has it, so the widget has the `:focus` pseudo-class.
-    is_focused: bool,
     /// The closest `Window` among the widget and its ancestors.
     /// It never changes: a widget cannot be moved to another parent.
     window: Option<WidgetId>,
@@ -152,8 +132,6 @@ pub struct Tree {
     next_id: u64,
     /// Receives handler calls for events emitted by the widgets of this tree.
     event_sender: EventQueueSender,
-    /// Widgets whose styles may be out of date.
-    restyle_queue: RestyleQueue,
     /// All `Window` widgets of the tree.
     windows: BTreeSet<WidgetId>,
     /// What has happened to the widgets since the last `take_changes`.
@@ -174,12 +152,11 @@ type Hook = Box<dyn FnMut(WidgetId) + Send>;
 type LifecycleHook = Box<dyn FnMut(WidgetId, LifecycleAction) + Send>;
 
 /// Callbacks that report what the tree does.
-/// See `Tree::on_render`, `Tree::on_event`, `Tree::on_style` and `Tree::on_lifecycle`.
+/// See `Tree::on_render`, `Tree::on_event` and `Tree::on_lifecycle`.
 #[derive(Default)]
 struct Hooks {
     on_render: Option<Hook>,
     on_event: Option<Hook>,
-    on_style: Option<Hook>,
     on_lifecycle: Option<LifecycleHook>,
 }
 
@@ -188,7 +165,6 @@ impl fmt::Debug for Hooks {
         f.debug_struct("Hooks")
             .field("on_render", &self.on_render.is_some())
             .field("on_event", &self.on_event.is_some())
-            .field("on_style", &self.on_style.is_some())
             .field("on_lifecycle", &self.on_lifecycle.is_some())
             .finish()
     }
@@ -203,7 +179,6 @@ impl Tree {
             root: root_id,
             next_id: 1,
             event_sender,
-            restyle_queue: RestyleQueue::default(),
             windows: BTreeSet::new(),
             changes: Vec::new(),
             hooks: Hooks::default(),
@@ -227,13 +202,6 @@ impl Tree {
     /// Intended for tests and debugging.
     pub fn on_event(&mut self, hook: impl FnMut(WidgetId) + Send + 'static) {
         self.hooks.on_event = Some(Box::new(hook));
-    }
-
-    /// Sets a function that is called with the id of a widget each time
-    /// its style is calculated. It replaces the previous one.
-    /// Intended for tests and debugging.
-    pub fn on_style(&mut self, hook: impl FnMut(WidgetId) + Send + 'static) {
-        self.hooks.on_style = Some(Box::new(hook));
     }
 
     /// Sets a function that is called with the id of a widget and the action
@@ -300,8 +268,6 @@ impl Tree {
             id,
             flags: UpdateFlags::all(),
         });
-        // The handler can change the pseudo-classes of the widget.
-        self.restyle_queue.add(id);
         Some(output)
     }
 
@@ -364,7 +330,6 @@ impl Tree {
                 flags: UpdateFlags::all(),
             });
         }
-        self.restyle_queue.add(id);
         Ok(&mut self.node_mut(id)?.widget)
     }
 
@@ -645,8 +610,6 @@ impl Tree {
         parent: Option<(WidgetId, Key)>,
         depth: usize,
     ) {
-        let tag = widget.tag();
-        let style_computer = widget.style_computer();
         let is_container = widget.as_widget_with_size_hint().is_none();
         let window = if widget.is::<Window>() {
             self.windows.insert(id);
@@ -663,7 +626,6 @@ impl Tree {
         if let Err(error) = widget.added(Event::new((), system, id)) {
             warn!(%id, "`added` handler failed: {error:#}");
         }
-        self.restyle_queue.add(id);
         self.changes.push(Change::Added {
             id,
             parent: parent.as_ref().map(|(parent, _)| *parent),
@@ -679,12 +641,6 @@ impl Tree {
                 depth,
                 is_rendered: false,
                 children: BTreeMap::new(),
-                tag,
-                style_computer,
-                is_container,
-                style: None,
-                is_hovered: false,
-                is_focused: false,
                 window,
                 path: OnceLock::new(),
             },
@@ -718,9 +674,6 @@ impl Tree {
                     id: existing,
                     flags,
                 });
-                if flags.contains(UpdateFlags::style_modified) {
-                    self.restyle_queue.add(existing);
-                }
                 let data_modified = flags.contains(UpdateFlags::data_modified);
                 let needs_expand = data_modified || !node.is_rendered;
                 Ok((existing, needs_expand))
