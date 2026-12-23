@@ -1,0 +1,873 @@
+use {
+    super::*,
+    crate::{
+        declarative::{
+            accessibility::{Accessibility, WidgetWithAccessibility},
+            app::App,
+            children::Children,
+            input::{FocusEvent, FocusReason, KeyEvents, WidgetWithKeyEvents},
+            key::{Key, KeyPath},
+            render_context::RenderContext,
+            render_output::RenderOutput,
+            style::{Style, Theme, WidgetWithStyle},
+            test_widgets::{accessibility_changes, accessibility_tree, test_app_builder},
+            widget::{
+                Render, TypeMismatch, Widget, WidgetArc, WidgetBox, WidgetCommon, update_field,
+            },
+            widgets::{Layout, Window},
+        },
+        types::PpxSuffix,
+    },
+    tracing_test::traced_test,
+};
+
+/// Sizes of the widgets with these classes.
+const SIZES: &str = "
+    .a { width: 30px; height: 10px }
+    .b { width: 50px; height: 20px }
+";
+
+/// Path of the window that is the root widget.
+const ROOT: &str = "root";
+
+/// A widget that reports an accessibility node with a label, renders `content`
+/// and records what it's asked for.
+#[derive(Debug, Clone)]
+struct Item {
+    label: String,
+    content: Children,
+    /// Whether the widget reports nodes.
+    has_node: bool,
+    /// Number of the additional nodes: text runs of the size 5x10 at (0, 10 * index).
+    /// The text selection is from the character 1 of the first run
+    /// to the character 2 of the last run.
+    run_count: u32,
+    /// The child that is the key event delegate.
+    delegate: Option<Key>,
+    key_events: KeyEvents,
+    style: Style,
+    accessibility: Accessibility,
+    common: WidgetCommon,
+    /// How many times the nodes have been requested.
+    queries: u32,
+    /// The sizes that the nodes have been requested for.
+    sizes: Vec<Size>,
+    /// The requested actions.
+    requests: Vec<ActionRequest>,
+    /// The reasons of receiving the focus.
+    focus_reasons: Vec<FocusReason>,
+}
+
+impl Item {
+    fn new(label: &str) -> Self {
+        Self {
+            label: label.into(),
+            content: Children::new(),
+            has_node: true,
+            run_count: 0,
+            delegate: None,
+            key_events: KeyEvents::default(),
+            style: Style::default(),
+            accessibility: Accessibility::default(),
+            common: WidgetCommon::default(),
+            queries: 0,
+            sizes: Vec::new(),
+            requests: Vec::new(),
+            focus_reasons: Vec::new(),
+        }
+    }
+
+    fn with_child(mut self, key: &'static str, widget: WidgetArc) -> Self {
+        self.content.add(key, widget).unwrap();
+        self
+    }
+
+    fn without_node(mut self) -> Self {
+        self.has_node = false;
+        self
+    }
+
+    fn with_runs(mut self, run_count: u32) -> Self {
+        self.run_count = run_count;
+        self
+    }
+
+    fn with_delegate(mut self, key: &'static str) -> Self {
+        self.delegate = Some(key.into());
+        self
+    }
+}
+
+impl Render for Item {
+    fn render(&self, _ctx: &mut RenderContext<'_>) -> anyhow::Result<RenderOutput> {
+        Ok(self.content.clone().into())
+    }
+}
+
+impl Widget for Item {
+    fn update(
+        &mut self,
+        new: &dyn Widget,
+        _event: Event<'_, ()>,
+    ) -> Result<UpdateFlags, TypeMismatch> {
+        let Self {
+            label,
+            content,
+            has_node,
+            run_count,
+            delegate,
+            key_events,
+            style,
+            accessibility,
+            common,
+            queries: _,
+            sizes: _,
+            requests: _,
+            focus_reasons: _,
+        } = new.downcast_ref::<Self>().ok_or(TypeMismatch)?;
+        let mut flags = UpdateFlags::default();
+        flags |= update_field(&mut self.label, label);
+        flags |= self.content.update(content);
+        flags |= update_field(&mut self.has_node, has_node);
+        flags |= update_field(&mut self.run_count, run_count);
+        flags |= update_field(&mut self.delegate, delegate);
+        flags |= self.key_events.update(key_events);
+        flags |= self.style.update(style);
+        flags |= self.accessibility.update(accessibility);
+        flags |= self.common.update(common);
+        Ok(flags)
+    }
+
+    fn clone_box(&self) -> WidgetBox {
+        self.clone().boxed()
+    }
+
+    fn as_widget_with_key_events(&self) -> Option<&dyn WidgetWithKeyEvents> {
+        Some(self)
+    }
+
+    fn as_widget_with_key_events_mut(&mut self) -> Option<&mut dyn WidgetWithKeyEvents> {
+        Some(self)
+    }
+
+    fn as_widget_with_style(&self) -> Option<&dyn WidgetWithStyle> {
+        Some(self)
+    }
+
+    fn as_widget_with_accessibility(&self) -> Option<&dyn WidgetWithAccessibility> {
+        Some(self)
+    }
+
+    fn as_widget_with_accessibility_mut(&mut self) -> Option<&mut dyn WidgetWithAccessibility> {
+        Some(self)
+    }
+
+    fn common(&self) -> &WidgetCommon {
+        &self.common
+    }
+
+    fn common_mut(&mut self) -> &mut WidgetCommon {
+        &mut self.common
+    }
+}
+
+impl WidgetWithKeyEvents for Item {
+    fn key_events(&self) -> &KeyEvents {
+        &self.key_events
+    }
+
+    fn key_events_mut(&mut self) -> &mut KeyEvents {
+        &mut self.key_events
+    }
+
+    fn focus_event(&mut self, event: Event<'_, FocusEvent>) -> anyhow::Result<()> {
+        if let FocusEvent::In(reason) = event.data() {
+            self.focus_reasons.push(*reason);
+        }
+        Ok(())
+    }
+
+    fn is_focusable_by_default(&self) -> bool {
+        false
+    }
+
+    fn key_event_delegate(&self) -> Option<KeyPath> {
+        let delegate = self.delegate.clone()?;
+        Some(KeyPath::root().child(delegate))
+    }
+}
+
+impl WidgetWithStyle for Item {
+    fn style(&self) -> &Style {
+        &self.style
+    }
+
+    fn style_mut(&mut self) -> &mut Style {
+        &mut self.style
+    }
+}
+
+impl WidgetWithAccessibility for Item {
+    fn accessibility(&self) -> &Accessibility {
+        &self.accessibility
+    }
+
+    fn accessibility_mut(&mut self) -> &mut Accessibility {
+        &mut self.accessibility
+    }
+
+    fn accessibility_nodes(
+        &mut self,
+        event: Event<'_, AccessibilityQuery>,
+    ) -> anyhow::Result<Option<AccessibilityNodes>> {
+        self.queries += 1;
+        self.sizes.push(event.data().size);
+        if !self.has_node {
+            return Ok(None);
+        }
+        let mut node = Node::new(Role::Group);
+        node.set_label(self.label.as_str());
+        node.add_action(Action::Click);
+        let mut nodes = AccessibilityNodes::new(node);
+        for index in 0..self.run_count {
+            let mut run = Node::new(Role::TextRun);
+            let top = f64::from(index) * 10.0;
+            run.set_bounds(accesskit::Rect {
+                x0: 0.0,
+                y0: top,
+                x1: 5.0,
+                y1: top + 10.0,
+            });
+            nodes = nodes.with_child(NodeKey(index), run)?;
+        }
+        if let Some(last) = self.run_count.checked_sub(1) {
+            nodes = nodes.with_text_selection(TextSelection {
+                anchor: TextPosition {
+                    node: NodeKey(0),
+                    character_index: 1,
+                },
+                focus: TextPosition {
+                    node: NodeKey(last),
+                    character_index: 2,
+                },
+            });
+        }
+        Ok(Some(nodes))
+    }
+
+    /// Records the request. A click adds `!` to the label.
+    fn action_request(&mut self, event: Event<'_, ActionRequest>) -> anyhow::Result<()> {
+        let request = event.into_data();
+        if request.action == Action::Click {
+            self.label.push('!');
+        }
+        self.requests.push(request);
+        Ok(())
+    }
+}
+
+/// Creates an application without a theme, with `SIZES` and the specified stylesheet.
+fn app(root: impl Widget, css: &str) -> App {
+    test_app_builder(root)
+        .with_theme(Theme::empty())
+        .with_css(SIZES)
+        .unwrap()
+        .with_css(css)
+        .unwrap()
+        .build()
+        .unwrap()
+}
+
+fn window(children: Vec<(&'static str, WidgetArc)>) -> Window {
+    let mut window = Window::new("window");
+    for (key, child) in children {
+        window = window.with_child(key, child).unwrap();
+    }
+    window
+}
+
+fn layout(children: Vec<(&'static str, WidgetArc)>) -> Layout {
+    let mut layout = Layout::new();
+    for (key, child) in children {
+        layout = layout.with_child(key, child).unwrap();
+    }
+    layout
+}
+
+fn path(path: &str) -> KeyPath {
+    path.parse().unwrap()
+}
+
+fn id(app: &App, path: &str) -> WidgetId {
+    app.ui().find(&path.parse().unwrap()).unwrap()
+}
+
+fn item<'a>(app: &'a App, path: &str) -> &'a Item {
+    let widget = app.ui().widget(id(app, path)).unwrap();
+    widget.downcast_ref().unwrap()
+}
+
+/// Requests the accessibility tree of the window at `path` and returns it.
+fn tree(app: &mut App, window: &str) -> String {
+    accessibility_tree(app, &path(window))
+}
+
+/// Returns what has changed in the accessibility tree of the window at `path`.
+fn changes(app: &mut App, window: &str) -> String {
+    accessibility_changes(app, &path(window))
+}
+
+/// Changes the `Item` at `path` and brings the application up to date.
+fn change(app: &mut App, path: &str, change: impl FnOnce(&mut Item)) {
+    let id = id(app, path);
+    let widget = app.ui_mut().widget_mut(id).unwrap();
+    change(widget.downcast_mut().unwrap());
+    let (ui, system) = app.ui_and_system_mut();
+    ui.expand(system, id).unwrap();
+    app.process_events().unwrap();
+}
+
+/// A request of an action for the primary node of the widget at `path`.
+fn request(app: &App, path: &str, action: Action) -> accesskit::ActionRequest {
+    accesskit::ActionRequest {
+        action,
+        target_tree: TreeId::ROOT,
+        target_node: primary_node_id(id(app, path)),
+        data: None,
+    }
+}
+
+/// The id of the additional node with this number (see `accessibility_dump`).
+fn additional_node(number: u64) -> NodeId {
+    NodeId(ADDITIONAL_NODE_BIT | number)
+}
+
+/// A window with the items `a` and `g.b`, where `g` is a `Layout`.
+fn two_items() -> Window {
+    let b = Item::new("B").with_class("b").arc();
+    window(vec![
+        ("a", Item::new("A").with_class("a").arc()),
+        ("g", layout(vec![("b", b)]).arc()),
+    ])
+}
+
+const TWO_ITEMS_TREE: &str = "\
+    tree root=root\n\
+    root: Window label=\"window\" bounds=0,0 50x30 children=[.a, .g.b]\n\
+    .a: Group label=\"A\" bounds=0,0 30x10 actions=[Click]\n\
+    .g.b: Group label=\"B\" bounds=0,10 50x20 actions=[Click]\n\
+    focus=root\n";
+
+// Activation.
+
+#[test]
+fn nothing_is_collected_until_the_tree_is_requested() {
+    let mut app = app(two_items(), "");
+    change(&mut app, ".a", |item| item.label = "A2".into());
+    assert!(!app.ui().is_accessibility_active(id(&app, ROOT)));
+    assert_eq!(changes(&mut app, ROOT), "");
+    assert_eq!(item(&app, ".a").queries, 0);
+    assert_eq!(item(&app, ".g.b").queries, 0);
+}
+
+#[test]
+fn requested_tree_is_returned_as_a_whole() {
+    let mut app = app(two_items(), "");
+    assert_eq!(tree(&mut app, ROOT), TWO_ITEMS_TREE);
+    assert!(app.ui().is_accessibility_active(id(&app, ROOT)));
+    assert_eq!(item(&app, ".a").queries, 1);
+    assert_eq!(item(&app, ".a").sizes, [Size::new(30.ppx(), 10.ppx())]);
+}
+
+#[test]
+fn nothing_is_returned_when_nothing_has_changed() {
+    let mut app = app(two_items(), "");
+    tree(&mut app, ROOT);
+    assert_eq!(changes(&mut app, ROOT), "");
+    app.process_events().unwrap();
+    assert_eq!(changes(&mut app, ROOT), "");
+    assert_eq!(item(&app, ".a").queries, 1);
+}
+
+#[test]
+fn deactivation_forgets_the_tree() {
+    let mut app = app(two_items(), "");
+    tree(&mut app, ROOT);
+    let root = id(&app, ROOT);
+    app.set_accessibility_active(root, false).unwrap();
+    assert!(!app.ui().is_accessibility_active(root));
+    change(&mut app, ".a", |item| item.label = "A2".into());
+    assert_eq!(changes(&mut app, ROOT), "");
+    assert_eq!(item(&app, ".a").queries, 1);
+
+    // The tree that is requested again is returned as a whole.
+    assert_eq!(
+        tree(&mut app, ROOT),
+        TWO_ITEMS_TREE.replace("label=\"A\"", "label=\"A2\"")
+    );
+    // The same is done for a tree that is already requested.
+    assert_eq!(
+        tree(&mut app, ROOT),
+        TWO_ITEMS_TREE.replace("label=\"A\"", "label=\"A2\"")
+    );
+}
+
+#[test]
+fn only_a_window_has_a_tree() {
+    let mut app = app(two_items(), "");
+    let a = id(&app, ".a");
+    assert!(app.set_accessibility_active(a, true).is_err());
+    assert!(!app.ui().is_accessibility_active(a));
+    assert!(app.accessibility_update(a).is_none());
+}
+
+#[test]
+fn tree_of_a_removed_window_is_forgotten() {
+    let inner = window(vec![("b", Item::new("B").arc())]);
+    let mut app = app(
+        window(vec![(
+            "p",
+            Item::new("P").with_child("n", inner.arc()).arc(),
+        )]),
+        "",
+    );
+    tree(&mut app, ".p.n");
+    let inner = id(&app, ".p.n");
+    change(&mut app, ".p", |item| item.content = Children::new());
+    assert!(!app.ui().is_accessibility_active(inner));
+}
+
+// Structure.
+
+#[test]
+fn widget_without_a_node_is_skipped() {
+    let c = Item::new("C").with_class("a").arc();
+    let p = Item::new("P").without_node().with_child("c", c);
+    let mut app = app(window(vec![("p", p.arc())]), "");
+    assert_eq!(
+        tree(&mut app, ROOT),
+        "tree root=root\n\
+         root: Window label=\"window\" bounds=0,0 30x10 children=[.p.c]\n\
+         .p.c: Group label=\"C\" bounds=0,0 30x10 actions=[Click]\n\
+         focus=root\n"
+    );
+
+    // The node of the widget inside it is the same, so it's not returned again.
+    change(&mut app, ".p", |item| item.has_node = true);
+    assert_eq!(
+        changes(&mut app, ROOT),
+        "root: Window label=\"window\" bounds=0,0 30x10 children=[.p]\n\
+         .p: Group label=\"P\" bounds=0,0 30x10 actions=[Click] children=[.p.c]\n\
+         focus=root\n"
+    );
+    assert_eq!(item(&app, ".p.c").queries, 1);
+}
+
+#[test]
+fn widget_with_accessibility_turned_off_is_not_asked() {
+    let c = Item::new("C").with_class("a").arc();
+    let p = Item::new("P")
+        .with_accessibility_enabled(false)
+        .with_child("c", c);
+    let mut app = app(window(vec![("p", p.arc())]), "");
+    assert_eq!(
+        tree(&mut app, ROOT),
+        "tree root=root\n\
+         root: Window label=\"window\" bounds=0,0 30x10 children=[.p.c]\n\
+         .p.c: Group label=\"C\" bounds=0,0 30x10 actions=[Click]\n\
+         focus=root\n"
+    );
+    assert_eq!(item(&app, ".p").queries, 0);
+}
+
+#[test]
+fn window_without_a_node_has_an_empty_root() {
+    let a = Item::new("A").with_class("a").arc();
+    let window = window(vec![("a", a)]).with_accessibility_enabled(false);
+    let mut app = app(window, "");
+    assert_eq!(
+        tree(&mut app, ROOT),
+        "tree root=root\n\
+         root: Window bounds=0,0 30x10 children=[.a]\n\
+         .a: Group label=\"A\" bounds=0,0 30x10 actions=[Click]\n\
+         focus=root\n"
+    );
+}
+
+#[test]
+fn nested_window_has_its_own_tree() {
+    let inner = window(vec![("b", Item::new("B").with_class("b").arc())]);
+    let outer = window(vec![
+        ("a", Item::new("A").with_class("a").arc()),
+        ("n", inner.arc()),
+    ]);
+    let mut app = app(outer, "");
+    assert_eq!(
+        tree(&mut app, ROOT),
+        "tree root=root\n\
+         root: Window label=\"window\" bounds=0,0 30x10 children=[.a]\n\
+         .a: Group label=\"A\" bounds=0,0 30x10 actions=[Click]\n\
+         focus=root\n"
+    );
+    assert_eq!(item(&app, ".n.b").queries, 0);
+    assert_eq!(
+        tree(&mut app, ".n"),
+        "tree root=.n\n\
+         .n: Window label=\"window\" bounds=0,0 50x20 children=[.n.b]\n\
+         .n.b: Group label=\"B\" bounds=0,0 50x20 actions=[Click]\n\
+         focus=.n\n"
+    );
+
+    change(&mut app, ".n.b", |item| item.label = "B2".into());
+    assert_eq!(changes(&mut app, ROOT), "");
+    assert_eq!(
+        changes(&mut app, ".n"),
+        ".n.b: Group label=\"B2\" bounds=0,0 50x20 actions=[Click]\n\
+         focus=.n\n"
+    );
+}
+
+// Changes.
+
+#[test]
+fn only_changed_nodes_are_returned() {
+    let mut app = app(two_items(), "");
+    tree(&mut app, ROOT);
+    change(&mut app, ".g.b", |item| item.label = "B2".into());
+    assert_eq!(
+        changes(&mut app, ROOT),
+        ".g.b: Group label=\"B2\" bounds=0,10 50x20 actions=[Click]\n\
+         focus=root\n"
+    );
+    assert_eq!(item(&app, ".a").queries, 1);
+    assert_eq!(item(&app, ".g.b").queries, 2);
+    assert_eq!(changes(&mut app, ROOT), "");
+}
+
+#[test]
+fn added_and_removed_widgets_change_the_children() {
+    let mut app = app(window(vec![("p", Item::new("P").arc())]), "");
+    tree(&mut app, ROOT);
+    change(&mut app, ".p", |item| {
+        let x = Item::new("X").with_class("a").arc();
+        item.content.add("x", x).unwrap();
+    });
+    assert_eq!(
+        changes(&mut app, ROOT),
+        "root: Window label=\"window\" bounds=0,0 30x10 children=[.p]\n\
+         .p: Group label=\"P\" bounds=0,0 30x10 actions=[Click] children=[.p.x]\n\
+         .p.x: Group label=\"X\" bounds=0,0 30x10 actions=[Click]\n\
+         focus=root\n"
+    );
+
+    change(&mut app, ".p", |item| item.content = Children::new());
+    assert_eq!(
+        changes(&mut app, ROOT),
+        "root: Window label=\"window\" bounds=0,0 0x0 children=[.p]\n\
+         .p: Group label=\"P\" bounds=0,0 0x0 actions=[Click]\n\
+         focus=root\n"
+    );
+}
+
+#[test]
+fn turning_accessibility_off_removes_the_node() {
+    let mut app = app(two_items(), "");
+    tree(&mut app, ROOT);
+    change(&mut app, ".a", |item| item.accessibility.set_enabled(false));
+    assert_eq!(
+        changes(&mut app, ROOT),
+        "root: Window label=\"window\" bounds=0,0 50x30 children=[.g.b]\n\
+         focus=root\n"
+    );
+}
+
+#[test]
+fn disabled_widget_has_a_disabled_node() {
+    let a = Item::new("A").with_class("a").with_enabled(false).arc();
+    let mut app = app(window(vec![("a", a)]), "");
+    assert_eq!(
+        tree(&mut app, ROOT),
+        "tree root=root\n\
+         root: Window label=\"window\" bounds=0,0 30x10 children=[.a]\n\
+         .a: Group label=\"A\" bounds=0,0 30x10 disabled actions=[Click]\n\
+         focus=root\n"
+    );
+}
+
+#[test]
+fn hidden_widget_has_no_node() {
+    let mut app = app(two_items(), "");
+    tree(&mut app, ROOT);
+    app.system_mut().add_css(".a { display: none }").unwrap();
+    app.process_events().unwrap();
+    assert_eq!(
+        changes(&mut app, ROOT),
+        "root: Window label=\"window\" bounds=0,0 50x20 children=[.g.b]\n\
+         .g.b: Group label=\"B\" bounds=0,0 50x20 actions=[Click]\n\
+         focus=root\n"
+    );
+}
+
+#[test]
+fn bounds_follow_the_layout() {
+    let mut app = app(two_items(), "");
+    tree(&mut app, ROOT);
+    let root = id(&app, ROOT);
+    app.resized(root, Some(Size::new(80.ppx(), 60.ppx())))
+        .unwrap();
+    let changes = changes(&mut app, ROOT);
+    assert!(
+        changes.starts_with("root: Window label=\"window\" bounds=0,0 80x60 children="),
+        "{changes}"
+    );
+    // The widget is asked again for its new size.
+    let a = item(&app, ".a");
+    assert_eq!(a.queries, a.sizes.len() as u32);
+    assert_eq!(a.sizes.first(), Some(&Size::new(30.ppx(), 10.ppx())));
+}
+
+// Additional nodes.
+
+#[test]
+fn additional_nodes_are_the_first_children() {
+    let c = Item::new("C").with_class("a").arc();
+    let a = Item::new("A").with_runs(2).with_child("c", c);
+    let b = Item::new("B").with_class("b").arc();
+    let mut app = app(window(vec![("b", b), ("p", a.arc())]), "");
+    assert_eq!(
+        tree(&mut app, ROOT),
+        "tree root=root\n\
+         root: Window label=\"window\" bounds=0,0 50x30 children=[.b, .p]\n\
+         .b: Group label=\"B\" bounds=0,0 50x20 actions=[Click]\n\
+         .p: Group label=\"A\" bounds=0,20 30x10 actions=[Click] selection=+1:1..+2:2 \
+         children=[+1, +2, .p.c]\n\
+         +1: TextRun bounds=0,20 5x10\n\
+         +2: TextRun bounds=0,30 5x10\n\
+         .p.c: Group label=\"C\" bounds=0,20 30x10 actions=[Click]\n\
+         focus=root\n"
+    );
+
+    // The nodes keep their ids while the widget reports them.
+    change(&mut app, ".p", |item| item.run_count = 3);
+    assert_eq!(
+        changes(&mut app, ROOT),
+        ".p: Group label=\"A\" bounds=0,20 30x10 actions=[Click] selection=+1:1..+3:2 \
+         children=[+1, +2, +3, .p.c]\n\
+         +3: TextRun bounds=0,40 5x10\n\
+         focus=root\n"
+    );
+    change(&mut app, ".p", |item| item.run_count = 1);
+    assert_eq!(
+        changes(&mut app, ROOT),
+        ".p: Group label=\"A\" bounds=0,20 30x10 actions=[Click] selection=+1:1..+1:2 \
+         children=[+1, .p.c]\n\
+         focus=root\n"
+    );
+}
+
+// Focus.
+
+/// A window with the focusable items `a` and `b`, and a focusable item `p` without a node
+/// whose key event delegate is its child `c`.
+fn focusable_items() -> Window {
+    let c = Item::new("C").arc();
+    let p = Item::new("P")
+        .without_node()
+        .with_focusable(true)
+        .with_delegate("c")
+        .with_child("c", c);
+    window(vec![
+        ("a", Item::new("A").with_focusable(true).arc()),
+        ("b", Item::new("B").with_focusable(true).arc()),
+        ("p", p.arc()),
+    ])
+}
+
+#[test]
+fn focused_node_follows_the_keyboard_focus() {
+    let mut app = app(focusable_items(), "");
+    assert_eq!(
+        tree(&mut app, ROOT),
+        "tree root=root\n\
+         root: Window label=\"window\" bounds=0,0 0x0 children=[.a, .b, .p.c]\n\
+         .a: Group label=\"A\" bounds=0,0 0x0 actions=[Focus, Click]\n\
+         .b: Group label=\"B\" bounds=0,0 0x0 actions=[Focus, Click]\n\
+         .p.c: Group label=\"C\" bounds=0,0 0x0 actions=[Focus, Click]\n\
+         focus=.a\n"
+    );
+
+    app.set_focus(id(&app, ".b"), FocusReason::Mouse).unwrap();
+    assert_eq!(changes(&mut app, ROOT), "focus=.b\n");
+    // The node of the first of the widgets that have the focus.
+    app.set_focus(id(&app, ".p"), FocusReason::Mouse).unwrap();
+    assert_eq!(changes(&mut app, ROOT), "focus=.p.c\n");
+    assert_eq!(changes(&mut app, ROOT), "");
+}
+
+#[test]
+fn focus_action_gives_the_keyboard_focus() {
+    let mut app = app(focusable_items(), "");
+    tree(&mut app, ROOT);
+    let action = request(&app, ".b", Action::Focus);
+    app.accessibility_action(id(&app, ROOT), action).unwrap();
+    assert_eq!(
+        app.ui().focused_widget(id(&app, ROOT)),
+        Some(id(&app, ".b"))
+    );
+    assert_eq!(item(&app, ".b").focus_reasons, [FocusReason::Accessibility]);
+    // The widget doesn't receive the request.
+    assert_eq!(item(&app, ".b").requests, []);
+    assert_eq!(changes(&mut app, ROOT), "focus=.b\n");
+
+    // The widget that a key event delegate works for receives the focus.
+    let action = request(&app, ".p.c", Action::Focus);
+    app.accessibility_action(id(&app, ROOT), action).unwrap();
+    assert_eq!(
+        app.ui().focused_widget(id(&app, ROOT)),
+        Some(id(&app, ".p"))
+    );
+}
+
+#[traced_test]
+#[test]
+fn focus_action_for_a_widget_that_cannot_receive_focus_is_ignored() {
+    let mut app = app(two_items(), "");
+    tree(&mut app, ROOT);
+    let action = request(&app, ".a", Action::Focus);
+    app.accessibility_action(id(&app, ROOT), action).unwrap();
+    assert_eq!(app.ui().focused_widget(id(&app, ROOT)), None);
+    assert!(logs_contain(
+        "focus is requested for a widget that cannot receive it"
+    ));
+}
+
+// Actions.
+
+#[test]
+fn action_is_passed_to_the_widget() {
+    let mut app = app(two_items(), "");
+    tree(&mut app, ROOT);
+    let action = request(&app, ".g.b", Action::Click);
+    app.accessibility_action(id(&app, ROOT), action).unwrap();
+    assert_eq!(
+        item(&app, ".g.b").requests,
+        [ActionRequest {
+            action: Action::Click,
+            target: None,
+            data: None,
+        }]
+    );
+    assert_eq!(item(&app, ".a").requests, []);
+    // The widget has changed, so it's asked for its nodes again.
+    assert_eq!(
+        changes(&mut app, ROOT),
+        ".g.b: Group label=\"B!\" bounds=0,10 50x20 actions=[Click]\n\
+         focus=root\n"
+    );
+}
+
+#[test]
+fn action_data_is_passed_to_the_widget() {
+    let mut app = app(two_items(), "");
+    tree(&mut app, ROOT);
+    let data = accesskit::ActionData::Value("text".into());
+    let mut action = request(&app, ".a", Action::SetValue);
+    action.data = Some(data.clone());
+    app.accessibility_action(id(&app, ROOT), action).unwrap();
+    assert_eq!(
+        item(&app, ".a").requests,
+        [ActionRequest {
+            action: Action::SetValue,
+            target: None,
+            data: Some(ActionData::Other(data)),
+        }]
+    );
+}
+
+#[test]
+fn action_for_an_additional_node_names_the_node() {
+    let a = Item::new("A").with_runs(2).arc();
+    let b = Item::new("B").with_runs(1).arc();
+    let mut app = app(window(vec![("a", a), ("b", b)]), "");
+    tree(&mut app, ROOT);
+    let root = id(&app, ROOT);
+    let mut action = request(&app, ".a", Action::SetTextSelection);
+    action.target_node = additional_node(2);
+    let position = |node, character_index| accesskit::TextPosition {
+        node,
+        character_index,
+    };
+    action.data = Some(accesskit::ActionData::SetTextSelection(
+        accesskit::TextSelection {
+            anchor: position(additional_node(2), 4),
+            focus: position(additional_node(1), 3),
+        },
+    ));
+    app.accessibility_action(root, action.clone()).unwrap();
+    assert_eq!(
+        item(&app, ".a").requests,
+        [ActionRequest {
+            action: Action::SetTextSelection,
+            target: Some(NodeKey(1)),
+            data: Some(ActionData::SetTextSelection(TextSelection {
+                anchor: TextPosition {
+                    node: NodeKey(1),
+                    character_index: 4,
+                },
+                focus: TextPosition {
+                    node: NodeKey(0),
+                    character_index: 3,
+                },
+            })),
+        }]
+    );
+
+    // A selection with a node of another widget is not passed on.
+    action.data = Some(accesskit::ActionData::SetTextSelection(
+        accesskit::TextSelection {
+            anchor: position(additional_node(1), 0),
+            focus: position(additional_node(3), 0),
+        },
+    ));
+    app.accessibility_action(root, action).unwrap();
+    assert_eq!(item(&app, ".a").requests.len(), 1);
+    assert_eq!(item(&app, ".b").requests, []);
+}
+
+#[traced_test]
+#[test]
+fn action_that_cannot_be_fulfilled_is_ignored() {
+    let a = Item::new("A").arc();
+    let b = Item::new("B").with_enabled(false).arc();
+    let c = Item::new("C").without_node().arc();
+    let mut app = app(window(vec![("a", a), ("b", b), ("c", c)]), "");
+    let root = id(&app, ROOT);
+
+    // The tree is not requested.
+    let action = request(&app, ".a", Action::Click);
+    app.accessibility_action(root, action.clone()).unwrap();
+    assert!(logs_contain("window without an accessibility tree"));
+    tree(&mut app, ROOT);
+
+    // The widget is disabled.
+    let disabled = request(&app, ".b", Action::Click);
+    app.accessibility_action(root, disabled).unwrap();
+    assert!(logs_contain("accessibility action for a disabled widget"));
+    assert_eq!(item(&app, ".b").requests, []);
+
+    // The widget has no node, and there is no such node at all.
+    let without_node = request(&app, ".c", Action::Click);
+    app.accessibility_action(root, without_node).unwrap();
+    let mut unknown = action.clone();
+    unknown.target_node = NodeId(1000);
+    app.accessibility_action(root, unknown).unwrap();
+    let mut unknown = action.clone();
+    unknown.target_node = additional_node(1000);
+    app.accessibility_action(root, unknown).unwrap();
+    assert!(logs_contain("accessibility action for an unknown node"));
+    assert_eq!(item(&app, ".c").requests, []);
+
+    // The window is not a window.
+    assert!(app.accessibility_action(id(&app, ".a"), action).is_err());
+    assert_eq!(item(&app, ".a").requests, []);
+}

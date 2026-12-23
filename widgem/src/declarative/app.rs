@@ -487,6 +487,37 @@ impl App {
         self.handle_events_and_update(touched)
     }
 
+    /// Sets whether the accessibility tree of a `Window` is requested
+    /// (see `Ui::set_accessibility_active`).
+    pub fn set_accessibility_active(
+        &mut self,
+        window: WidgetId,
+        is_active: bool,
+    ) -> anyhow::Result<()> {
+        self.ui.set_accessibility_active(window, is_active)
+    }
+
+    /// Returns what has changed in the accessibility tree of a `Window`
+    /// (see `Ui::accessibility_update`). The application should be up to date
+    /// (see `process_events`).
+    pub fn accessibility_update(&mut self, window: WidgetId) -> Option<accesskit::TreeUpdate> {
+        self.ui.accessibility_update(&mut self.system, window)
+    }
+
+    /// Handles an action that an assistive technology has requested for a node
+    /// of the accessibility tree of a `Window` (see `Ui::accessibility_action`)
+    /// and processes all events.
+    pub fn accessibility_action(
+        &mut self,
+        window: WidgetId,
+        request: accesskit::ActionRequest,
+    ) -> anyhow::Result<()> {
+        let touched = self
+            .ui
+            .accessibility_action(&mut self.system, window, request)?;
+        self.handle_events_and_update(touched)
+    }
+
     /// Calls the handlers of all pending events, including the events emitted by the handlers,
     /// and the callbacks of the timers whose time has come (see `System::now`),
     /// then brings the tree up to date with the widgets that have handled an event

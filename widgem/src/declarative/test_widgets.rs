@@ -293,6 +293,111 @@ pub fn test_app_with_font(root: impl Widget) -> App {
         .unwrap()
 }
 
+/// Requests the accessibility tree of the `Window` at `path`
+/// and returns it as a text (see `accessibility_dump`).
+pub fn accessibility_tree(app: &mut App, path: &KeyPath) -> String {
+    let window = app.ui().find(path).unwrap();
+    app.set_accessibility_active(window, true).unwrap();
+    accessibility_changes(app, path)
+}
+
+/// Returns what has changed in the accessibility tree of the `Window` at `path`
+/// as a text (see `accessibility_dump`). Returns an empty text if nothing has changed.
+pub fn accessibility_changes(app: &mut App, path: &KeyPath) -> String {
+    let window = app.ui().find(path).unwrap();
+    match app.accessibility_update(window) {
+        Some(update) => accessibility_dump(app.ui(), &update),
+        None => String::new(),
+    }
+}
+
+/// Returns a text representation of an update of an accessibility tree
+/// (see `Ui::accessibility_update`).
+///
+/// Contains one line for each node of the update: its name, its role,
+/// and the properties it has, in this order: the label, the value, the bounds
+/// (the position and the size), whether it's disabled, the actions (only `Focus`,
+/// `Click`, `SetValue` and `SetTextSelection` are shown), the text selection
+/// (the anchor and the focus) and the children. The name of the primary node
+/// of a widget is the path of the widget. The name of an additional node
+/// is `+` and its number. The first line names the root if the update
+/// is the whole tree, and the last line names the focused node.
+pub fn accessibility_dump(ui: &Ui, update: &accesskit::TreeUpdate) -> String {
+    use std::fmt::Write;
+
+    const ADDITIONAL_NODE_BIT: u64 = 1 << 63;
+    let name = |id: accesskit::NodeId| {
+        if id.0 & ADDITIONAL_NODE_BIT != 0 {
+            return format!("+{}", id.0 & !ADDITIONAL_NODE_BIT);
+        }
+        match ui.path_of(WidgetId::from_u64(id.0)) {
+            Ok(path) => path.to_string(),
+            Err(_) => format!("#{}", id.0),
+        }
+    };
+    let names = |ids: &[accesskit::NodeId]| {
+        let names: Vec<String> = ids.iter().map(|id| name(*id)).collect();
+        names.join(", ")
+    };
+    let mut output = String::new();
+    // Writing to a `String` cannot fail.
+    if let Some(tree) = &update.tree {
+        let _ = writeln!(output, "tree root={}", name(tree.root));
+    }
+    for (id, node) in &update.nodes {
+        let _ = write!(output, "{}: {:?}", name(*id), node.role());
+        if let Some(label) = node.label() {
+            let _ = write!(output, " label={label:?}");
+        }
+        if let Some(value) = node.value() {
+            let _ = write!(output, " value={value:?}");
+        }
+        if let Some(bounds) = node.bounds() {
+            let _ = write!(
+                output,
+                " bounds={},{} {}x{}",
+                bounds.x0,
+                bounds.y0,
+                bounds.x1 - bounds.x0,
+                bounds.y1 - bounds.y0
+            );
+        }
+        if node.is_disabled() {
+            let _ = write!(output, " disabled");
+        }
+        let actions = [
+            accesskit::Action::Focus,
+            accesskit::Action::Click,
+            accesskit::Action::SetValue,
+            accesskit::Action::SetTextSelection,
+        ];
+        let actions: Vec<String> = actions
+            .iter()
+            .filter(|action| node.supports_action(**action))
+            .map(|action| format!("{action:?}"))
+            .collect();
+        if !actions.is_empty() {
+            let _ = write!(output, " actions=[{}]", actions.join(", "));
+        }
+        if let Some(selection) = node.text_selection() {
+            let _ = write!(
+                output,
+                " selection={}:{}..{}:{}",
+                name(selection.anchor.node),
+                selection.anchor.character_index,
+                name(selection.focus.node),
+                selection.focus.character_index
+            );
+        }
+        if !node.children().is_empty() {
+            let _ = write!(output, " children=[{}]", names(node.children()));
+        }
+        let _ = writeln!(output);
+    }
+    let _ = writeln!(output, "focus={}", name(update.focus));
+    output
+}
+
 /// Creates a new 1x1 image. Each call returns a pixmap that is not equal to the others.
 pub fn test_pixmap() -> Pixmap {
     tiny_skia::Pixmap::new(1, 1).unwrap().into()

@@ -39,6 +39,10 @@ struct ExtensionTraitWithState {
     /// Whether `Widget` also has such a method for a mutable reference,
     /// with the `_mut` suffix.
     has_cast_method_mut: bool,
+    /// Whether the trait has functions that the widget must provide, so it cannot be
+    /// implemented for the widget automatically: the trait must be listed
+    /// in the `#[extensions(..)]` attribute.
+    is_always_manual: bool,
 }
 
 const EXTENSION_TRAITS_WITH_STATE: &[ExtensionTraitWithState] = &[
@@ -49,6 +53,7 @@ const EXTENSION_TRAITS_WITH_STATE: &[ExtensionTraitWithState] = &[
         accessor: "mouse_events",
         cast_method: "as_widget_with_mouse_events",
         has_cast_method_mut: true,
+        is_always_manual: false,
     },
     ExtensionTraitWithState {
         state_type: "KeyEvents",
@@ -57,6 +62,7 @@ const EXTENSION_TRAITS_WITH_STATE: &[ExtensionTraitWithState] = &[
         accessor: "key_events",
         cast_method: "as_widget_with_key_events",
         has_cast_method_mut: true,
+        is_always_manual: false,
     },
     ExtensionTraitWithState {
         state_type: "Style",
@@ -65,6 +71,16 @@ const EXTENSION_TRAITS_WITH_STATE: &[ExtensionTraitWithState] = &[
         accessor: "style",
         cast_method: "as_widget_with_style",
         has_cast_method_mut: false,
+        is_always_manual: false,
+    },
+    ExtensionTraitWithState {
+        state_type: "Accessibility",
+        module: "accessibility",
+        trait_name: "WidgetWithAccessibility",
+        accessor: "accessibility",
+        cast_method: "as_widget_with_accessibility",
+        has_cast_method_mut: true,
+        is_always_manual: true,
     },
 ];
 
@@ -350,6 +366,16 @@ pub fn expand(input: TokenStream) -> Result<TokenStream> {
                     .manual_with_state
                     .iter()
                     .any(|manual| manual.trait_name == extension.trait_name);
+                if !is_manual && extension.is_always_manual {
+                    return Err(Error::new_spanned(
+                        ident,
+                        format!(
+                            "a `{}` field requires `#[extensions({})]`: \
+                             the widget implements the trait by hand",
+                            extension.state_type, extension.trait_name
+                        ),
+                    ));
+                }
                 if !is_manual {
                     extension_impls.push(quote! {
                         impl #impl_generics #root::#module::#trait_name
@@ -766,7 +792,7 @@ fn parse_field(field: &Field) -> Result<WidgetField> {
                 "cannot determine the kind of the field: \
                  annotate it with `#[required]` or `#[hidden]`, \
                  or use `Property<T>`, `EventEmitter<E>`, `MouseEvents`, \
-                 `KeyEvents`, `Style` or `WidgetCommon` as its type",
+                 `KeyEvents`, `Style`, `Accessibility` or `WidgetCommon` as its type",
             ));
         }
     };

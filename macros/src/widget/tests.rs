@@ -989,6 +989,65 @@ fn extensions_attribute_with_trait_with_state() {
 }
 
 #[test]
+fn accessibility_field() {
+    let code = text(
+        expand(quote! {
+            #[extensions(WidgetWithAccessibility)]
+            struct Sample {
+                accessibility: Accessibility,
+                common: WidgetCommon,
+            }
+        })
+        .unwrap(),
+    );
+    // The trait has required functions, so it's always implemented by hand.
+    assert!(!code.contains("WidgetWithAccessibility for"), "{code}");
+    assert!(
+        code.contains(
+            "fn as_widget_with_accessibility ( & self ) -> :: core :: option :: Option < \
+             & dyn :: widgem :: declarative :: accessibility :: WidgetWithAccessibility > { \
+             :: core :: option :: Option :: Some ( self ) }"
+        ),
+        "{code}"
+    );
+    assert!(
+        code.contains(
+            "fn as_widget_with_accessibility_mut ( & mut self ) -> :: core :: option :: \
+             Option < & mut dyn :: widgem :: declarative :: accessibility :: \
+             WidgetWithAccessibility > { :: core :: option :: Option :: Some ( self ) }"
+        ),
+        "{code}"
+    );
+    assert!(
+        code.contains("flags |= self . accessibility . update ( __new_accessibility ) ;"),
+        "{code}"
+    );
+}
+
+#[test]
+fn accessibility_field_requires_manual_implementation() {
+    assert_eq!(
+        error(quote! {
+            struct Sample {
+                accessibility: Accessibility,
+                common: WidgetCommon,
+            }
+        }),
+        "a `Accessibility` field requires `#[extensions(WidgetWithAccessibility)]`: \
+         the widget implements the trait by hand"
+    );
+    assert_eq!(
+        error(quote! {
+            #[extensions(WidgetWithAccessibility)]
+            struct Sample {
+                common: WidgetCommon,
+            }
+        }),
+        "extension `WidgetWithAccessibility` requires a field of type `Accessibility`"
+    );
+}
+
+#[test]
 fn extensions_are_not_generated_by_default() {
     let code = text(
         expand(quote! {
@@ -1001,6 +1060,7 @@ fn extensions_are_not_generated_by_default() {
     );
     assert!(!code.contains("as_widget_with_size_hint"), "{code}");
     assert!(!code.contains("as_widget_with_draw"), "{code}");
+    assert!(!code.contains("as_widget_with_accessibility"), "{code}");
 }
 
 #[test]
@@ -1052,7 +1112,8 @@ fn extensions_attribute_errors() {
             }
         }),
         "unknown extension `WidgetWithFocus` (supported: `WidgetWithSizeHint`, \
-         `WidgetWithDraw`, `WidgetWithMouseEvents`, `WidgetWithKeyEvents`, `WidgetWithStyle`)"
+         `WidgetWithDraw`, `WidgetWithMouseEvents`, `WidgetWithKeyEvents`, `WidgetWithStyle`, \
+         `WidgetWithAccessibility`)"
     );
     for input in [
         quote! {

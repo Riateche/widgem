@@ -1,0 +1,268 @@
+//! What the widgets report to assistive technologies (e.g. screen readers)
+//! through accesskit.
+//!
+//! See `WidgetWithAccessibility`.
+
+use {
+    crate::{
+        declarative::{
+            event::Event,
+            widget::{UpdateFlags, Widget},
+        },
+        types::Size,
+    },
+    std::fmt::{self, Debug},
+};
+
+#[cfg(test)]
+mod tests;
+
+/// Accessibility options of a widget: the state required for
+/// the `WidgetWithAccessibility` extension trait.
+///
+/// Widgets that are visible to assistive technologies store this in a field
+/// and implement `WidgetWithAccessibility`.
+#[derive(Clone)]
+pub struct Accessibility {
+    is_enabled: bool,
+}
+
+impl Accessibility {
+    /// Sets whether the widget reports its accessibility nodes.
+    /// See `WidgetWithAccessibility::with_accessibility_enabled`.
+    pub fn set_enabled(&mut self, enabled: bool) {
+        self.is_enabled = enabled;
+    }
+
+    /// Whether the widget reports its accessibility nodes.
+    pub fn is_enabled(&self) -> bool {
+        self.is_enabled
+    }
+
+    /// Replaces the content with the content of `new`.
+    /// Returns `UpdateFlags::accessibility_modified` if the content was modified.
+    ///
+    /// To be called from `Widget::update`, which must include the result in its own result.
+    pub fn update(&mut self, new: &Self) -> UpdateFlags {
+        if self.is_enabled == new.is_enabled {
+            return UpdateFlags::empty();
+        }
+        self.is_enabled = new.is_enabled;
+        UpdateFlags::accessibility_modified
+    }
+}
+
+impl Default for Accessibility {
+    /// The widget reports its accessibility nodes.
+    fn default() -> Self {
+        Self { is_enabled: true }
+    }
+}
+
+/// Shows only what is not the default.
+impl Debug for Accessibility {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if self.is_enabled {
+            f.write_str("Accessibility")
+        } else {
+            f.write_str("Accessibility(disabled)")
+        }
+    }
+}
+
+/// Data of the request for the accessibility nodes of a widget
+/// (see `WidgetWithAccessibility::accessibility_nodes`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AccessibilityQuery {
+    /// Size of the widget, as calculated by the layout.
+    pub size: Size,
+}
+
+/// Identifies an additional accessibility node of a widget among the nodes of that widget
+/// (see `AccessibilityNodes::with_child`). The widget chooses the keys.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct NodeKey(pub u32);
+
+/// A position in the text of a widget.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TextPosition {
+    /// The text run (a node with `accesskit::Role::TextRun`) that contains the position.
+    pub node: NodeKey,
+    /// Index of a character of the text run, as its `character_lengths` define them.
+    /// It can be the number of the characters: the position after the last one.
+    pub character_index: usize,
+}
+
+/// The selected part of the text of a widget.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TextSelection {
+    /// Where the selection starts: the end of it that doesn't move
+    /// when the selection is extended.
+    pub anchor: TextPosition,
+    /// The other end of the selection: where the cursor is. It's the same as `anchor`
+    /// if nothing is selected.
+    pub focus: TextPosition,
+}
+
+/// Accessibility nodes of a widget: what an assistive technology knows about it.
+///
+/// A widget has one *primary* node. It converts into this type:
+/// `Ok(Some(node.into()))`. A widget can also have additional nodes, which are
+/// children of the primary node, e.g. the text runs of a text.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AccessibilityNodes {
+    primary: accesskit::Node,
+    children: Vec<(NodeKey, accesskit::Node)>,
+    text_selection: Option<TextSelection>,
+}
+
+impl AccessibilityNodes {
+    /// Creates the nodes of a widget that has only the primary node.
+    pub fn new(primary: accesskit::Node) -> Self {
+        Self {
+            primary,
+            children: Vec::new(),
+            text_selection: None,
+        }
+    }
+
+    /// Adds a node that is a child of the primary node. The additional nodes
+    /// precede the nodes of the widgets inside this widget, in the order
+    /// in which they are added.
+    ///
+    /// The bounds of the node, if it has them, must be in the coordinates of the widget.
+    ///
+    /// Returns an error if the widget already has an additional node with this key.
+    pub fn with_child(mut self, key: NodeKey, node: accesskit::Node) -> anyhow::Result<Self> {
+        if self.children.iter().any(|(existing, _)| *existing == key) {
+            anyhow::bail!("duplicate key of an additional accessibility node: {key:?}");
+        }
+        self.children.push((key, node));
+        Ok(self)
+    }
+
+    /// Sets the selected part of the text of the widget, which is reported
+    /// as the text selection of the primary node.
+    pub fn with_text_selection(mut self, selection: TextSelection) -> Self {
+        self.text_selection = Some(selection);
+        self
+    }
+
+    pub fn primary(&self) -> &accesskit::Node {
+        &self.primary
+    }
+
+    /// The additional nodes, in the order in which they were added.
+    pub fn children(&self) -> &[(NodeKey, accesskit::Node)] {
+        &self.children
+    }
+
+    pub fn text_selection(&self) -> Option<TextSelection> {
+        self.text_selection
+    }
+}
+
+impl From<accesskit::Node> for AccessibilityNodes {
+    fn from(primary: accesskit::Node) -> Self {
+        Self::new(primary)
+    }
+}
+
+/// Data of the `action_request` event: an assistive technology asks a widget
+/// to do something (see `WidgetWithAccessibility::action_request`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct ActionRequest {
+    pub action: accesskit::Action,
+    /// The additional node of the widget that the action is requested for.
+    /// `None` if it's the primary node.
+    pub target: Option<NodeKey>,
+    pub data: Option<ActionData>,
+}
+
+/// Data of an action requested by an assistive technology.
+#[derive(Debug, Clone, PartialEq)]
+pub enum ActionData {
+    /// Data of `accesskit::Action::SetTextSelection`: the nodes are the additional nodes
+    /// of the widget that receives the request.
+    SetTextSelection(TextSelection),
+    /// Data of any other action.
+    Other(accesskit::ActionData),
+}
+
+/// Widget extension trait for widgets that are visible to assistive technologies.
+///
+/// The widget describes itself with accesskit nodes (see `accessibility_nodes`),
+/// and handles the actions that an assistive technology requests (see `action_request`).
+/// A widget that doesn't implement the trait is not visible to assistive technologies,
+/// but the widgets inside it can be.
+///
+/// The widget stores the state required for this trait (`Accessibility`) in a field.
+/// `Widget::as_widget_with_accessibility` and `Widget::as_widget_with_accessibility_mut`
+/// of the widget must return `Some(self)`, and `Widget::update` must update the field
+/// with `Accessibility::update`. `#[derive(Widget)]` does this for a field of type
+/// `Accessibility` if the struct has the `#[extensions(WidgetWithAccessibility)]`
+/// attribute; the trait itself is always implemented by hand.
+pub trait WidgetWithAccessibility: Widget {
+    /// Returns the state required for this trait.
+    fn accessibility(&self) -> &Accessibility;
+
+    /// Returns the state required for this trait.
+    fn accessibility_mut(&mut self) -> &mut Accessibility;
+
+    /// Returns the accessibility nodes of the widget. `Ok(None)` means
+    /// that the widget is not visible to assistive technologies.
+    ///
+    /// The nodes may only depend on the data of the widget and on the data of the event
+    /// (the size of the widget). They are requested again when the widget is modified
+    /// (like `render`) and when its size or its style changes. They are not requested
+    /// at all while no assistive technology is in use, for a widget that is not shown,
+    /// and for a widget that has turned them off (see `with_accessibility_enabled`).
+    ///
+    /// The widget must not change itself in a way that affects anything but the result:
+    /// the rest of the system doesn't learn about it.
+    ///
+    /// The widget doesn't report its position, its style, the widgets inside it or
+    /// its focus: the system sets the following properties of the primary node.
+    ///
+    /// - The children: the additional nodes of the widget, then the primary nodes
+    ///   of the closest widgets inside it that have them.
+    /// - The bounds: the position and the size of the widget in its window.
+    /// - Whether it's disabled.
+    /// - `accesskit::Action::Focus`, if the widget can receive the keyboard focus
+    ///   or is a key event delegate of a widget that can
+    ///   (see `WidgetWithKeyEvents::key_event_delegate`).
+    /// - The text selection (see `AccessibilityNodes::with_text_selection`).
+    ///
+    /// If an error is returned, it is logged as a warning, and the widget
+    /// has no nodes.
+    fn accessibility_nodes(
+        &mut self,
+        event: Event<'_, AccessibilityQuery>,
+    ) -> anyhow::Result<Option<AccessibilityNodes>>;
+
+    /// Called when an assistive technology requests an action for a node of the widget.
+    ///
+    /// Only the actions that the node declares (`accesskit::Node::add_action`)
+    /// are expected. `accesskit::Action::Focus` is not passed to the widget:
+    /// the system gives the keyboard focus to the widget
+    /// (see `FocusReason::Accessibility`). A disabled widget doesn't receive requests.
+    ///
+    /// The widget must return an error if it doesn't support the action, or if
+    /// the data of the request is not what the action requires, instead of ignoring
+    /// the request. The error is logged as a warning.
+    fn action_request(&mut self, event: Event<'_, ActionRequest>) -> anyhow::Result<()>;
+
+    /// Sets whether the widget reports its accessibility nodes. It does by default.
+    ///
+    /// A widget that doesn't report them is not visible to assistive technologies,
+    /// as if `accessibility_nodes` returned `Ok(None)`. The widgets inside it
+    /// are not affected. It's meant for a widget that is already described
+    /// by the widget that renders it, e.g. the text of a button.
+    fn with_accessibility_enabled(mut self, enabled: bool) -> Self
+    where
+        Self: Sized,
+    {
+        self.accessibility_mut().set_enabled(enabled);
+        self
+    }
+}

@@ -34,6 +34,17 @@ use {
 pub struct WidgetId(u64);
 
 impl WidgetId {
+    /// The number that identifies the widget outside of the tree,
+    /// e.g. in the id of its accessibility node.
+    pub(crate) fn as_u64(self) -> u64 {
+        self.0
+    }
+
+    /// The opposite of `as_u64`. The result may not be an id of an existing widget.
+    pub(crate) fn from_u64(value: u64) -> Self {
+        Self(value)
+    }
+
     #[cfg(test)]
     pub(crate) fn for_tests(value: u64) -> Self {
         Self(value)

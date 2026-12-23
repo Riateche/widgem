@@ -1,6 +1,10 @@
 use {
     crate::{
         declarative::{
+            accessibility::{
+                Accessibility, AccessibilityNodes, AccessibilityQuery, ActionData, ActionRequest,
+                TextSelection, WidgetWithAccessibility,
+            },
             draw::{DrawContext, WidgetWithDraw},
             event::{Event, EventEmitter, Handler},
             input::{
@@ -44,6 +48,7 @@ use {
     },
 };
 
+mod accessibility;
 #[cfg(test)]
 mod tests;
 
@@ -75,6 +80,9 @@ mod tests;
 /// The cursor is shown while the widget is editable and has the focus. It blinks,
 /// starting again from the phase in which it's visible whenever the user does something
 /// with the text.
+///
+/// Assistive technologies see the widget as a label, or as a text input
+/// if it's editable (see `WidgetWithAccessibility::accessibility_nodes`).
 #[derive(Clone)]
 pub struct Text {
     text: String,
@@ -85,6 +93,7 @@ pub struct Text {
     mouse_events: MouseEvents,
     key_events: KeyEvents,
     style: Style,
+    accessibility: Accessibility,
     common: WidgetCommon,
     /// Whether the widget has the keyboard focus or is a key event delegate
     /// of the widget that has it.
@@ -159,6 +168,7 @@ impl Text {
             mouse_events: MouseEvents::default(),
             key_events: KeyEvents::default(),
             style: Style::default(),
+            accessibility: Accessibility::default(),
             common: WidgetCommon::default(),
             is_focused: false,
             is_selecting_with_mouse: false,
@@ -414,6 +424,48 @@ impl Text {
                 width.map(|width| width.to_i32() as f32),
             )
         }))
+    }
+}
+
+/// Lays the text out in an area of the specified size, which must not be empty:
+/// the lines are wrapped at its width (if the text can have more than one line),
+/// and the lines that are shown in it are shaped. The text of an editable text
+/// is scrolled so that its cursor is shown.
+fn shape_for_size(
+    editor: &mut Editor<'_>,
+    font_system: &mut FontSystem,
+    size: Size,
+    is_editable: bool,
+) {
+    set_buffer_size(editor, font_system, size);
+    shape_shown_lines(editor, font_system, is_editable);
+}
+
+/// Sets the size of the area that the text is laid out in.
+fn set_buffer_size(editor: &mut Editor<'_>, font_system: &mut FontSystem, size: Size) {
+    let buffer_size = (
+        Some(size.x().to_i32() as f32),
+        Some(size.y().to_i32() as f32),
+    );
+    editor.with_buffer_mut(|buffer| {
+        // Changing the size sets the redraw flag of the buffer.
+        if buffer.size() != buffer_size {
+            buffer
+                .borrow_with(font_system)
+                .set_size(buffer_size.0, buffer_size.1);
+        }
+    });
+}
+
+/// Shapes the lines that are shown in the area of the text.
+fn shape_shown_lines(editor: &mut Editor<'_>, font_system: &mut FontSystem, is_editable: bool) {
+    if is_editable {
+        // The cursor stays in the shown part of the text.
+        editor.shape_as_needed(font_system, false);
+    } else {
+        editor.with_buffer_mut(|buffer| {
+            buffer.borrow_with(font_system).shape_until_scroll(false);
+        });
     }
 }
 
@@ -708,6 +760,7 @@ impl Debug for Text {
             mouse_events,
             key_events,
             style,
+            accessibility,
             common,
             is_focused: _,
             is_selecting_with_mouse: _,
@@ -736,7 +789,11 @@ impl Debug for Text {
         if has_key_events {
             debug.field("key_events", key_events);
         }
-        debug.field("style", style).field("common", common).finish()
+        debug.field("style", style);
+        if !accessibility.is_enabled() {
+            debug.field("accessibility", accessibility);
+        }
+        debug.field("common", common).finish()
     }
 }
 
@@ -761,6 +818,7 @@ impl Widget for Text {
             mouse_events,
             key_events,
             style,
+            accessibility,
             common,
             is_focused: _,
             is_selecting_with_mouse: _,
@@ -797,6 +855,7 @@ impl Widget for Text {
         flags |= self.mouse_events.update(mouse_events);
         flags |= self.key_events.update(key_events);
         flags |= self.style.update(style);
+        flags |= self.accessibility.update(accessibility);
         flags |= self.common.update(common);
         Ok(flags)
     }
@@ -857,6 +916,14 @@ impl Widget for Text {
     }
 
     fn as_widget_with_draw(&mut self) -> Option<&mut dyn WidgetWithDraw> {
+        Some(self)
+    }
+
+    fn as_widget_with_accessibility(&self) -> Option<&dyn WidgetWithAccessibility> {
+        Some(self)
+    }
+
+    fn as_widget_with_accessibility_mut(&mut self) -> Option<&mut dyn WidgetWithAccessibility> {
         Some(self)
     }
 
@@ -1146,6 +1213,154 @@ impl WidgetWithStyle for Text {
 
 impl WidgetWithItemStyle for Text {}
 
+impl WidgetWithAccessibility for Text {
+    fn accessibility(&self) -> &Accessibility {
+        &self.accessibility
+    }
+
+    fn accessibility_mut(&mut self) -> &mut Accessibility {
+        &mut self.accessibility
+    }
+
+    /// Returns a node with the text as its value: a label, or a text input
+    /// (of a single line or of many lines) if the text is editable. An editable text
+    /// can be replaced and selected by an assistive technology.
+    ///
+    /// The lines of the text as they are displayed in the widget are text runs:
+    /// additional nodes with the positions of the characters and the words.
+    /// The selection and the cursor of an editable text are reported
+    /// as the text selection. Only the lines that are shown have text runs,
+    /// and there are none if the application has no fonts.
+    ///
+    /// Returns no nodes if this is not a persistent widget.
+    fn accessibility_nodes(
+        &mut self,
+        mut event: Event<'_, AccessibilityQuery>,
+    ) -> anyhow::Result<Option<AccessibilityNodes>> {
+        let Some(editor) = &mut self.editor else {
+            return Ok(None);
+        };
+        let role = if !self.is_editable {
+            accesskit::Role::Label
+        } else if self.is_multiline {
+            accesskit::Role::MultilineTextInput
+        } else {
+            accesskit::Role::TextInput
+        };
+        let mut node = accesskit::Node::new(role);
+        node.set_value(editor.with_buffer(text_without_preedit));
+        if self.is_editable {
+            node.add_action(accesskit::Action::SetValue);
+            node.add_action(accesskit::Action::SetTextSelection);
+        }
+        let mut nodes = AccessibilityNodes::new(node);
+        let size = event.data().size;
+        let font_system = event.system().font_system_mut();
+        if font_system.db().is_empty() || size.x() <= 0.ppx() || size.y() <= 0.ppx() {
+            return Ok(Some(nodes));
+        }
+        shape_for_size(editor, font_system, size, self.is_editable);
+        let width = size.x().to_i32() as f32;
+        let runs = editor.with_buffer(|buffer| accessibility::text_runs(buffer, width));
+        if self.is_editable {
+            let cursor = editor.cursor();
+            let anchor = match editor.selection() {
+                Selection::None => cursor,
+                Selection::Normal(anchor) => anchor,
+                Selection::Line(_) | Selection::Word(_) => {
+                    // The cursor is at one of the ends of the selected lines or words.
+                    match editor.selection_bounds() {
+                        Some((start, end)) => {
+                            if start == cursor {
+                                end
+                            } else {
+                                start
+                            }
+                        }
+                        None => cursor,
+                    }
+                }
+            };
+            // The line of the cursor is shown. The other end of the selection may not be.
+            if let Some(focus) = accessibility::position_of(&runs, cursor) {
+                let anchor = accessibility::position_of(&runs, anchor).unwrap_or(focus);
+                nodes = nodes.with_text_selection(TextSelection { anchor, focus });
+            }
+        }
+        for (index, run) in runs.into_iter().enumerate() {
+            nodes = nodes.with_child(accessibility::run_key(index), run.node)?;
+        }
+        Ok(Some(nodes))
+    }
+
+    /// Handles the actions of an editable text.
+    ///
+    /// - `SetValue` replaces the text as if the user has typed the new one:
+    ///   `text_edited` is emitted if the text has changed.
+    /// - `SetTextSelection` selects the text between two positions in the text runs
+    ///   and puts the cursor at the second one.
+    ///
+    /// Returns an error if the text is not editable, if it's another action,
+    /// if the data of the action is not what the action requires,
+    /// or if the application has no fonts.
+    fn action_request(&mut self, mut event: Event<'_, ActionRequest>) -> anyhow::Result<()> {
+        if !self.is_editable {
+            bail!(
+                "unsupported action of a text that is not editable: {:?}",
+                event.data().action
+            );
+        }
+        let editor = self
+            .editor
+            .as_mut()
+            .context("Text is not added to a tree")?;
+        let request = event.data().clone();
+        let system = event.system();
+        if system.font_system_mut().db().is_empty() {
+            bail!("no fonts are loaded");
+        }
+        match (request.action, request.data) {
+            (accesskit::Action::SetValue, Some(ActionData::Other(data))) => {
+                let text = match data {
+                    accesskit::ActionData::Value(text) => text.into_string(),
+                    accesskit::ActionData::NumericValue(value) => value.to_string(),
+                    _ => bail!("unexpected data of SetValue: {data:?}"),
+                };
+                let old_text = editor.with_buffer(text_without_preedit);
+                let text = sanitize(&text, self.is_multiline);
+                if old_text != *text {
+                    set_editor_text(editor, &text, true);
+                }
+                self.report_edit(&old_text);
+            }
+            (accesskit::Action::SetTextSelection, Some(ActionData::SetTextSelection(data))) => {
+                // The positions refer to the text runs as they were reported.
+                shape_shown_lines(editor, system.font_system_mut(), true);
+                let width = editor.with_buffer(|buffer| buffer.size().0.unwrap_or(0.0));
+                let runs = editor.with_buffer(|buffer| accessibility::text_runs(buffer, width));
+                let anchor = accessibility::cursor_at(&runs, data.anchor);
+                let focus = accessibility::cursor_at(&runs, data.focus);
+                let (Some(anchor), Some(focus)) = (anchor, focus) else {
+                    bail!("no text run for the requested selection: {data:?}");
+                };
+                editor.set_selection(if anchor == focus {
+                    Selection::None
+                } else {
+                    Selection::Normal(anchor)
+                });
+                editor.set_cursor(focus);
+                self.publish_selection(system);
+            }
+            (accesskit::Action::SetValue | accesskit::Action::SetTextSelection, data) => {
+                bail!("unexpected data of {:?}: {data:?}", request.action);
+            }
+            (action, _) => bail!("unsupported action of an editable text: {action:?}"),
+        }
+        self.restart_blink(system);
+        Ok(())
+    }
+}
+
 impl WidgetWithSizeHint for Text {
     fn size_hint(
         &mut self,
@@ -1190,18 +1405,7 @@ impl WidgetWithDraw for Text {
         if font_system.db().is_empty() {
             return Ok(());
         }
-        let buffer_size = (
-            Some(size.x().to_i32() as f32),
-            Some(size.y().to_i32() as f32),
-        );
-        editor.with_buffer_mut(|buffer| {
-            // Changing the size sets the redraw flag of the buffer.
-            if buffer.size() != buffer_size {
-                buffer
-                    .borrow_with(font_system)
-                    .set_size(buffer_size.0, buffer_size.1);
-            }
-        });
+        set_buffer_size(editor, font_system, size);
         let pixmap_width = size.x().to_i32() as u32;
         let pixmap_height = size.y().to_i32() as u32;
         let is_image_valid = !editor.redraw()
@@ -1211,14 +1415,7 @@ impl WidgetWithDraw for Text {
                     && image.pixmap.height() == pixmap_height
             });
         if !is_image_valid {
-            if self.is_editable {
-                // The cursor stays in the shown part of the text.
-                editor.shape_as_needed(font_system, false);
-            } else {
-                editor.with_buffer_mut(|buffer| {
-                    buffer.borrow_with(font_system).shape_until_scroll(false);
-                });
-            }
+            shape_shown_lines(editor, font_system, self.is_editable);
             let mut pixmap =
                 Pixmap::new(pixmap_width, pixmap_height).context("failed to create pixmap")?;
             editor.draw(

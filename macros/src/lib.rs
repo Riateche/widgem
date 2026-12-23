@@ -60,6 +60,8 @@ pub fn test(_attr: TokenStream, item: TokenStream) -> TokenStream {
 /// e.g. `#[extensions(WidgetWithMouseEvents)]`. Then the trait is implemented
 /// for the widget by hand, which allows to override its provided functions,
 /// and everything else is still generated.
+/// `WidgetWithAccessibility` has functions that the widget must provide,
+/// so it's always listed and implemented by hand.
 ///
 /// # Fields
 ///
@@ -94,6 +96,12 @@ pub fn test(_attr: TokenStream, item: TokenStream) -> TokenStream {
 ///   The traits that set other CSS properties (`WidgetWithItemStyle`,
 ///   `WidgetWithBackground`, `WidgetWithLayoutStyle`) are implemented by hand
 ///   for the widgets that support these properties.
+/// - **State required for `WidgetWithAccessibility`**: a field of type `Accessibility`.
+///   The struct must also have `#[extensions(WidgetWithAccessibility)]`, and the trait
+///   is implemented by hand. `Widget::as_widget_with_accessibility` and
+///   `Widget::as_widget_with_accessibility_mut` return the widget. `update` replaces
+///   the field; a change is reported as `UpdateFlags::accessibility_modified`.
+///   A widget cannot have more than one such field.
 /// - **State required for the `Widget` trait**: a field of type `WidgetCommon`.
 ///   Every widget must have exactly one. `Widget::common` and `Widget::common_mut`
 ///   return the field. `update` replaces it; a change is reported

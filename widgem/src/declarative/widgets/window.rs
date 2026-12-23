@@ -1,6 +1,10 @@
 use {
     crate::{
         declarative::{
+            accessibility::{
+                Accessibility, AccessibilityNodes, AccessibilityQuery, ActionRequest,
+                WidgetWithAccessibility,
+            },
             children::Children,
             event::{Event, EventEmitter, Handler},
             input::{MouseEvents, WidgetWithMouseEvents},
@@ -18,6 +22,7 @@ use {
         },
         types::{Rect, Size},
     },
+    anyhow::bail,
     std::sync::Arc,
     tracing::info,
     winit::{
@@ -76,6 +81,7 @@ pub struct Window {
     close_requested: EventEmitter<()>,
     mouse_events: MouseEvents,
     style: Style,
+    accessibility: Accessibility,
     common: WidgetCommon,
     /// Number of physical pixels in a logical pixel in this window.
     /// It's a state of a persistent widget: it's set by `added`.
@@ -93,6 +99,7 @@ impl Window {
             close_requested: EventEmitter::default(),
             mouse_events: MouseEvents::default(),
             style: Style::default(),
+            accessibility: Accessibility::default(),
             common: WidgetCommon::default(),
             scale: 1.0,
             is_active: false,
@@ -206,6 +213,10 @@ impl Window {
     /// Creates the OS window with the inner size `size`, if it doesn't exist.
     /// Nothing is created if the application is not running in an event loop.
     ///
+    /// The window is created hidden: the accessibility adapter of a window
+    /// must be created before the window is shown for the first time. The event loop
+    /// shows the window after that.
+    ///
     /// Returns `true` if the scale of the widget has been replaced by the scale
     /// factor of the new window: it was not what `added` had expected.
     pub(crate) fn init_native(&mut self, system: &mut System, size: Size) -> anyhow::Result<bool> {
@@ -214,7 +225,8 @@ impl Window {
         }
         let attributes = WindowAttributes::default()
             .with_title(self.title.clone())
-            .with_inner_size(PhysicalSize::<u32>::from(size));
+            .with_inner_size(PhysicalSize::<u32>::from(size))
+            .with_visible(false);
         let window = match system.create_window(attributes) {
             Ok(Some(window)) => window,
             Ok(None) => return Ok(false),
@@ -274,6 +286,7 @@ impl Widget for Window {
             close_requested,
             mouse_events,
             style,
+            accessibility,
             common,
             scale: _,
             is_active: _,
@@ -291,6 +304,7 @@ impl Widget for Window {
         flags |= self.close_requested.update(close_requested);
         flags |= self.mouse_events.update(mouse_events);
         flags |= self.style.update(style);
+        flags |= self.accessibility.update(accessibility);
         flags |= self.common.update(common);
         Ok(flags)
     }
@@ -333,6 +347,14 @@ impl Widget for Window {
         Some(self)
     }
 
+    fn as_widget_with_accessibility(&self) -> Option<&dyn WidgetWithAccessibility> {
+        Some(self)
+    }
+
+    fn as_widget_with_accessibility_mut(&mut self) -> Option<&mut dyn WidgetWithAccessibility> {
+        Some(self)
+    }
+
     fn common(&self) -> &WidgetCommon {
         &self.common
     }
@@ -349,6 +371,32 @@ impl WidgetWithMouseEvents for Window {
 
     fn mouse_events_mut(&mut self) -> &mut MouseEvents {
         &mut self.mouse_events
+    }
+}
+
+impl WidgetWithAccessibility for Window {
+    fn accessibility(&self) -> &Accessibility {
+        &self.accessibility
+    }
+
+    fn accessibility_mut(&mut self) -> &mut Accessibility {
+        &mut self.accessibility
+    }
+
+    /// Returns a node with the role of a window and the title as its label.
+    /// It's the root of the accessibility tree of the window.
+    fn accessibility_nodes(
+        &mut self,
+        _event: Event<'_, AccessibilityQuery>,
+    ) -> anyhow::Result<Option<AccessibilityNodes>> {
+        let mut node = accesskit::Node::new(accesskit::Role::Window);
+        node.set_label(self.title.as_str());
+        Ok(Some(node.into()))
+    }
+
+    /// Returns an error: the node has no actions.
+    fn action_request(&mut self, event: Event<'_, ActionRequest>) -> anyhow::Result<()> {
+        bail!("unsupported action of a window: {:?}", event.data().action)
     }
 }
 

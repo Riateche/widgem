@@ -259,6 +259,19 @@ impl Focus {
         self.windows.get(&window)?.focused
     }
 
+    /// Returns the focused widget of a window followed by its key event delegates
+    /// (see `FocusState::focused_delegates`).
+    pub(super) fn focused_delegates(&self, window: WidgetId) -> &[WidgetId] {
+        let state = self.windows.get(&window);
+        state.map_or(&[], |state| &state.focused_delegates)
+    }
+
+    /// Returns whether the widget can receive the keyboard focus now
+    /// (see `Ui::focusable_widgets`).
+    pub(super) fn can_receive_focus(&self, id: WidgetId) -> bool {
+        self.registered.contains(&id)
+    }
+
     /// See `Ui::focusable_widgets`.
     pub(super) fn focusable_widgets(
         &self,

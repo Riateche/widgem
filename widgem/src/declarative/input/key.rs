@@ -220,6 +220,9 @@ pub enum FocusReason {
     Tab,
     /// The system has chosen the widget because no widget of the window had the focus.
     Auto,
+    /// An assistive technology has requested the focus for the widget
+    /// (see `WidgetWithAccessibility`).
+    Accessibility,
 }
 
 /// A change of the keyboard focus that affects a widget.

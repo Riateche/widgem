@@ -7,8 +7,9 @@ use {
             key::{Key, KeyPath},
             style::{PseudoClasses, WidgetWithStyle},
             test_widgets::{
-                UpdateForTests, advance_time, click_at, log_events, log_renders, mouse_button,
-                move_mouse_to, rendered_children, test_app, test_pixmap, window_of,
+                UpdateForTests, accessibility_changes, accessibility_tree, advance_time, click_at,
+                log_events, log_renders, mouse_button, move_mouse_to, rendered_children, test_app,
+                test_pixmap, window_of,
             },
             tree::WidgetId,
             widget::{TypeMismatch, UpdateFlags, WidgetBox, WidgetCommon, update_field},
@@ -17,6 +18,7 @@ use {
         types::{Point, PpxSuffix},
     },
     std::{sync::LazyLock, time::Duration},
+    tracing_test::traced_test,
     winit::event::DeviceId,
 };
 
@@ -372,11 +374,11 @@ fn tree_shape() {
                 ".0.button Button { text: \"OK\", icon: Specified(Some(Pixmap(Pixmap { data: \"...\", width: 1, height: 1 }))), ",
                 "auto_repeat: Unspecified(false), trigger_on_press: Unspecified(false), ",
                 "mouse_leave_sensitive: Unspecified(true), ",
-                "triggered: EventEmitter { receivers: 1 }, mouse_events: [], key_events: [], style: Style, is_active: false, ",
+                "triggered: EventEmitter { receivers: 1 }, mouse_events: [], key_events: [], style: Style, accessibility: Accessibility, is_active: false, ",
                 "is_pressed_by_mouse: false, was_pressed_but_moved_out: false, repeat_timer: None, common: WidgetCommon }",
             ),
             ".0.button.icon Image { pixmap: Pixmap(Pixmap { data: \"...\", width: 1, height: 1 }), mouse_events: [], style: Style, common: WidgetCommon }",
-            ".0.button.text Text { text: \"OK\", mouse_events: [], style: Style, common: WidgetCommon }",
+            ".0.button.text Text { text: \"OK\", mouse_events: [], style: Style, accessibility: Accessibility(disabled), common: WidgetCommon }",
         ]
     );
 }
@@ -848,4 +850,94 @@ fn active_state_survives_rendering_of_parent() {
     press(&mut app);
     assert_eq!(triggered_count(&app), 1);
     assert!(is_button_active(&app));
+}
+
+// Accessibility.
+
+/// Requests an accessibility action for the node of the button.
+fn accessibility_action(
+    app: &mut App,
+    action: accesskit::Action,
+    data: Option<accesskit::ActionData>,
+) {
+    let request = accesskit::ActionRequest {
+        action,
+        target_tree: accesskit::TreeId::ROOT,
+        target_node: accesskit::NodeId(id(app, BUTTON).as_u64()),
+        data,
+    };
+    let window = window_of(app, &path(BUTTON));
+    app.accessibility_action(window, request).unwrap();
+}
+
+#[test]
+fn button_is_one_accessibility_node() {
+    let mut app = test_app(Host::default()).unwrap();
+    let tree = accessibility_tree(&mut app, &path(".0"));
+    let lines: Vec<&str> = tree.lines().collect();
+    let [root, window, button, focus] = lines.as_slice() else {
+        panic!("{tree}");
+    };
+    assert_eq!(*root, "tree root=.0");
+    assert!(
+        window.starts_with(".0: Window label=\"test\"") && window.ends_with("children=[.0.button]"),
+        "{window}"
+    );
+    // The text and the icon have no nodes.
+    assert!(
+        button.starts_with(".0.button: Button label=\"OK\" bounds=")
+            && button.ends_with(" actions=[Focus, Click]"),
+        "{button}"
+    );
+    assert_eq!(*focus, "focus=.0.button");
+}
+
+#[test]
+fn accessibility_node_follows_text_and_enabled_state() {
+    let mut app = test_app(Host::default()).unwrap();
+    accessibility_tree(&mut app, &path(".0"));
+    let root = app.ui().root();
+    let host = app.ui_mut().widget_mut(root).unwrap();
+    host.downcast_mut::<Host>().unwrap().disabled = true;
+    let (ui, system) = app.ui_and_system_mut();
+    ui.expand(system, root).unwrap();
+    app.process_events().unwrap();
+    let changes = accessibility_changes(&mut app, &path(".0"));
+    assert!(
+        changes.contains(".0.button: Button label=\"OK\"") && changes.contains(" disabled "),
+        "{changes}"
+    );
+}
+
+#[test]
+fn accessibility_click_triggers() {
+    let mut app = test_app(Host::default()).unwrap();
+    accessibility_tree(&mut app, &path(".0"));
+    accessibility_action(&mut app, accesskit::Action::Click, None);
+    assert_eq!(triggered_count(&app), 1);
+}
+
+#[traced_test]
+#[test]
+fn accessibility_action_that_is_not_a_click_is_rejected() {
+    let mut app = test_app(Host::default()).unwrap();
+    accessibility_tree(&mut app, &path(".0"));
+    accessibility_action(&mut app, accesskit::Action::Expand, None);
+    assert!(logs_contain("unsupported action of a button: Expand"));
+    let data = accesskit::ActionData::Value("text".into());
+    accessibility_action(&mut app, accesskit::Action::Click, Some(data));
+    assert!(logs_contain("unexpected data of Click"));
+    assert_eq!(triggered_count(&app), 0);
+}
+
+#[test]
+fn accessibility_click_does_not_trigger_disabled_button() {
+    let host = Host {
+        disabled: true,
+        ..Host::default()
+    };
+    let mut app = test_app(host).unwrap();
+    accessibility_tree(&mut app, &path(".0"));
+    accessibility_action(&mut app, accesskit::Action::Click, None);
+    assert_eq!(triggered_count(&app), 0);
 }

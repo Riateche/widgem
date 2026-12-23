@@ -1,6 +1,10 @@
 use {
     crate::{
         declarative::{
+            accessibility::{
+                Accessibility, AccessibilityNodes, AccessibilityQuery, ActionRequest,
+                WidgetWithAccessibility,
+            },
             event::{Event, EventEmitter},
             input::{
                 Action, KeyCode, KeyEvents, KeyboardInput, MouseEvents, MouseInputEvent,
@@ -17,6 +21,7 @@ use {
         },
         pixmap::Pixmap,
     },
+    anyhow::bail,
     std::time::Duration,
     winit::event::{ElementState, MouseButton},
 };
@@ -33,8 +38,11 @@ mod tests;
 /// is held down, the button has the `:active` pseudo-class.
 ///
 /// The button consumes all mouse button events and mouse movements over it.
+///
+/// Assistive technologies see it as a button with the text as its label
+/// and can trigger it.
 #[derive(Debug, Clone, Widget)]
-#[extensions(WidgetWithMouseEvents, WidgetWithKeyEvents)]
+#[extensions(WidgetWithMouseEvents, WidgetWithKeyEvents, WidgetWithAccessibility)]
 pub struct Button {
     #[required]
     text: String,
@@ -62,6 +70,7 @@ pub struct Button {
     mouse_events: MouseEvents,
     key_events: KeyEvents,
     style: Style,
+    accessibility: Accessibility,
     #[hidden]
     #[pseudoclass(active)]
     is_active: bool,
@@ -135,7 +144,9 @@ impl Render for Button {
         if let Some(icon) = self.icon() {
             output = output.with_child("icon", Image::new(icon.clone()).arc())?;
         }
-        output.with_child("text", Text::new(&self.text).arc())
+        // The button reports the text itself.
+        let text = Text::new(&self.text).with_accessibility_enabled(false);
+        output.with_child("text", text.arc())
     }
 }
 
@@ -198,6 +209,42 @@ impl WidgetWithMouseEvents for Button {
             self.set_pressed(false, true, event.system());
         }
         Ok(true)
+    }
+}
+
+impl WidgetWithAccessibility for Button {
+    fn accessibility(&self) -> &Accessibility {
+        &self.accessibility
+    }
+
+    fn accessibility_mut(&mut self) -> &mut Accessibility {
+        &mut self.accessibility
+    }
+
+    /// Returns a node with the role of a button and the text as its label.
+    fn accessibility_nodes(
+        &mut self,
+        _event: Event<'_, AccessibilityQuery>,
+    ) -> anyhow::Result<Option<AccessibilityNodes>> {
+        let mut node = accesskit::Node::new(accesskit::Role::Button);
+        node.set_label(self.text.as_str());
+        node.add_action(accesskit::Action::Click);
+        Ok(Some(node.into()))
+    }
+
+    /// Emits `triggered` when a click is requested.
+    ///
+    /// Returns an error if it's another action or if the request has data.
+    fn action_request(&mut self, event: Event<'_, ActionRequest>) -> anyhow::Result<()> {
+        let request = event.data();
+        if request.action != accesskit::Action::Click {
+            bail!("unsupported action of a button: {:?}", request.action);
+        }
+        if let Some(data) = &request.data {
+            bail!("unexpected data of Click: {data:?}");
+        }
+        self.triggered.emit(());
+        Ok(())
     }
 }
 

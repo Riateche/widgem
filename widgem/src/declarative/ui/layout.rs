@@ -102,6 +102,9 @@ pub(super) struct Layout {
     entries: HashMap<WidgetId, LayoutEntry>,
     /// Widgets whose layout may be out of date.
     queue: LayoutQueue,
+    /// Whether the geometry of a widget has changed since the last
+    /// `take_geometry_changed`.
+    geometry_changed: bool,
     /// See `Ui::on_size_hint`.
     on_size_hint: Option<SizeHintHook>,
     /// See `Ui::on_layout`.
@@ -113,6 +116,7 @@ impl fmt::Debug for Layout {
         f.debug_struct("Layout")
             .field("entries", &self.entries)
             .field("queue", &self.queue)
+            .field("geometry_changed", &self.geometry_changed)
             .field("on_size_hint", &self.on_size_hint.is_some())
             .field("on_layout", &self.on_layout.is_some())
             .finish()
@@ -627,7 +631,9 @@ impl Layout {
     /// Removes the geometry of a widget that is no longer in the layout.
     fn clear_geometry(&mut self, id: WidgetId) {
         if let Some(entry) = self.entries.get_mut(&id) {
-            entry.geometry = None;
+            if entry.geometry.take().is_some() {
+                self.geometry_changed = true;
+            }
         }
     }
 
@@ -643,6 +649,9 @@ impl Layout {
             clip: clip_rect(rect, visible_area),
         };
         let old_geometry = entry.geometry.replace(geometry);
+        if old_geometry != Some(geometry) {
+            self.geometry_changed = true;
+        }
         // Nothing changes inside a widget that is only moved, as long as
         // the same part of it is shown.
         let is_same_inside = old_geometry.is_some_and(|old| {
@@ -724,11 +733,14 @@ impl Layout {
         // The window arranges the widgets it contains right after this,
         // so it's not added to the queue.
         if let Some(entry) = self.entries.get_mut(&window) {
-            entry.geometry = Some(Geometry {
+            let geometry = Geometry {
                 size,
                 origin: Point::default(),
                 clip: clip_rect(rect, rect),
-            });
+            };
+            if entry.geometry.replace(geometry) != Some(geometry) {
+                self.geometry_changed = true;
+            }
         }
     }
 
@@ -740,6 +752,8 @@ impl Layout {
         }
         self.queue.hints.clear();
         self.queue.arrange.clear();
+        // The geometry of a widget that leaves the layout is not calculated again.
+        self.geometry_changed = true;
         for entry in self.entries.values_mut() {
             *entry = LayoutEntry {
                 is_container: entry.is_container,
@@ -858,6 +872,12 @@ impl Layout {
             self.queue.add_arrange(id, entry);
         }
         Ok(())
+    }
+
+    /// Returns whether the size or the position of a widget has changed, or a widget
+    /// has joined or left the layout, since the previous call.
+    pub(super) fn take_geometry_changed(&mut self) -> bool {
+        mem::take(&mut self.geometry_changed)
     }
 
     /// Returns the size and the position of the widget calculated by `update`.

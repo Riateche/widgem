@@ -2,6 +2,7 @@
 
 use {
     crate::declarative::{
+        accessibility::WidgetWithAccessibility,
         draw::WidgetWithDraw,
         event::Event,
         input::{WidgetWithKeyEvents, WidgetWithMouseEvents},
@@ -91,6 +92,9 @@ bitflags! {
         /// (`Style` or `WidgetCommon`) is not the same as before,
         /// so the styles must be calculated again.
         const style_modified = 1 << 1;
+        /// Something that only affects how the widget is presented to assistive
+        /// technologies (`Accessibility`) is not the same as before.
+        const accessibility_modified = 1 << 2;
     }
 }
 
@@ -126,8 +130,8 @@ pub trait Render {
 ///
 /// Every widget has a field of type `WidgetCommon`: the state required for this trait.
 /// *Widget extension traits* (`WidgetWithStyle`, `WidgetWithMouseEvents`,
-/// `WidgetWithKeyEvents`, `WidgetWithSizeHint`, `WidgetWithDraw`) add optional
-/// functionality to a widget.
+/// `WidgetWithKeyEvents`, `WidgetWithSizeHint`, `WidgetWithDraw`,
+/// `WidgetWithAccessibility`) add optional functionality to a widget.
 /// Each of them has a method of `Widget` (`as_widget_with_style` etc.) that gives
 /// the system access to the implementation. Most of them have their own required state
 /// that the widget stores in a field.
@@ -292,6 +296,23 @@ pub trait Widget: Render + Any + Debug + Send + Sync {
     /// `#[derive(Widget)]` returns the widget if the struct has
     /// the `#[extensions(WidgetWithDraw)]` attribute.
     fn as_widget_with_draw(&mut self) -> Option<&mut dyn WidgetWithDraw> {
+        None
+    }
+
+    /// Returns this widget as an implementation of the `WidgetWithAccessibility`
+    /// extension trait.
+    ///
+    /// Must return `Some(self)` if the widget implements the trait and `None` otherwise.
+    /// Only widgets that are visible to assistive technologies implement it.
+    fn as_widget_with_accessibility(&self) -> Option<&dyn WidgetWithAccessibility> {
+        None
+    }
+
+    /// Returns this widget as an implementation of the `WidgetWithAccessibility`
+    /// extension trait.
+    ///
+    /// Must return `Some(self)` if the widget implements the trait and `None` otherwise.
+    fn as_widget_with_accessibility_mut(&mut self) -> Option<&mut dyn WidgetWithAccessibility> {
         None
     }
 

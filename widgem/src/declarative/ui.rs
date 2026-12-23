@@ -11,7 +11,8 @@ use {
             system::System,
             tree::{Change, LifecycleAction, Tree, WidgetId},
             ui::{
-                dispatch::{ImeResets, InputContext},
+                accessibility::{AccessibilityTrees, ResolvedAction, UpdateContext},
+                dispatch::{ImeResets, InputContext, call_input_handler},
                 focus::Focus,
                 layout::{Layout, LayoutContext},
                 mouse::Mouse,
@@ -22,7 +23,7 @@ use {
         },
         types::{PhysicalPixels, Point, Rect, Size},
     },
-    anyhow::Context,
+    anyhow::{Context, bail},
     std::{collections::BTreeMap, ops::Deref, sync::Arc},
     tiny_skia::Pixmap,
     tracing::warn,
@@ -32,6 +33,7 @@ use {
     },
 };
 
+mod accessibility;
 mod dispatch;
 mod draw;
 mod focus;
@@ -55,6 +57,7 @@ pub struct Ui {
     mouse: Mouse,
     focus: Focus,
     ime_resets: ImeResets,
+    accessibility: AccessibilityTrees,
 }
 
 impl Ui {
@@ -67,6 +70,7 @@ impl Ui {
             mouse: Mouse::default(),
             focus: Focus::default(),
             ime_resets: ImeResets::default(),
+            accessibility: AccessibilityTrees::default(),
         };
         ui.apply_changes(system);
         ui
@@ -83,6 +87,7 @@ impl Ui {
         self.mouse.apply_changes(&changes);
         self.focus.apply_changes(&self.tree, &self.styles, &changes);
         self.ime_resets.apply_changes(&changes);
+        self.accessibility.apply_changes(&self.tree, &changes);
         for change in &changes {
             match change {
                 Change::Added { .. } | Change::Modified { .. } => {}
@@ -269,6 +274,8 @@ impl Ui {
         // or it could have changed itself.
         let style_updates = self.styles.update(&mut self.tree, system);
         self.layout.styles_updated(&self.tree, &style_updates);
+        self.accessibility
+            .styles_updated(&self.tree, &style_updates);
         for checked in &style_updates {
             self.focus
                 .refresh_focusable(&self.tree, &self.styles, checked.id);
@@ -365,6 +372,9 @@ impl Ui {
             system,
         };
         self.layout.update(&mut cx);
+        if self.layout.take_geometry_changed() {
+            self.accessibility.geometry_changed();
+        }
     }
 
     /// Makes the next `update_layout` calculate everything again.
@@ -859,6 +869,125 @@ impl Ui {
         };
         self.focus
             .window_input_method_event(&mut cx, window, event)?;
+        Ok(touched)
+    }
+
+    /// Sets whether the accessibility tree of a `Window` is requested: whether
+    /// an assistive technology works with the window.
+    ///
+    /// While it's not requested, the widgets of the window are not asked
+    /// for their accessibility nodes (see `WidgetWithAccessibility`), and nothing
+    /// is stored about them. When it's requested (even if it already is),
+    /// the next `accessibility_update` returns the whole tree.
+    ///
+    /// Returns an error if the widget is not a `Window`.
+    pub fn set_accessibility_active(
+        &mut self,
+        window: WidgetId,
+        is_active: bool,
+    ) -> anyhow::Result<()> {
+        if !self.tree.is_window(window) {
+            bail!("widget {window} is not a Window");
+        }
+        self.accessibility.set_active(window, is_active);
+        Ok(())
+    }
+
+    /// Returns whether the accessibility tree of a `Window` is requested
+    /// (see `set_accessibility_active`).
+    pub fn is_accessibility_active(&self, window: WidgetId) -> bool {
+        self.accessibility.is_active(window)
+    }
+
+    /// Returns what has changed in the accessibility tree of a `Window` since
+    /// the previous call: the nodes that are new or different, and the node
+    /// that has the focus. The first update after the tree is requested contains
+    /// the whole tree.
+    ///
+    /// The tree consists of the nodes that the widgets of the window report
+    /// (see `WidgetWithAccessibility::accessibility_nodes`), with the properties
+    /// that the system adds to them. The id of the primary node of a widget
+    /// is the number of the id of the widget. The root of the tree is the node
+    /// of the `Window`. A node of a widget is a child of the node of its closest
+    /// ancestor that has one. The widgets of a `Window` inside the window
+    /// are in the tree of that window.
+    ///
+    /// The widgets are asked for their nodes only when they could have changed.
+    /// The styles and the layout should be up to date.
+    ///
+    /// Returns `None` if nothing has changed or if the tree is not requested
+    /// (see `set_accessibility_active`).
+    pub fn accessibility_update(
+        &mut self,
+        system: &mut System,
+        window: WidgetId,
+    ) -> Option<accesskit::TreeUpdate> {
+        self.apply_changes(system);
+        let mut cx = UpdateContext {
+            tree: &mut self.tree,
+            styles: &self.styles,
+            layout: &self.layout,
+            focus: &self.focus,
+            system,
+        };
+        self.accessibility.take_update(&mut cx, window)
+    }
+
+    /// Handles an action that an assistive technology has requested for a node
+    /// of the accessibility tree of a `Window`.
+    ///
+    /// `accesskit::Action::Focus` gives the keyboard focus to the widget of the node,
+    /// or to the widget that it's a key event delegate of. Any other action is passed
+    /// to the widget (see `WidgetWithAccessibility::action_request`).
+    ///
+    /// A request that cannot be fulfilled is ignored and logged as a warning:
+    /// the tree is not requested, there is no such node, or its widget is disabled
+    /// or cannot receive the focus.
+    ///
+    /// Returns the widgets that have received an event: they must be brought
+    /// up to date with `expand_many`.
+    ///
+    /// Returns an error if the widget is not a `Window`.
+    pub fn accessibility_action(
+        &mut self,
+        system: &mut System,
+        window: WidgetId,
+        request: accesskit::ActionRequest,
+    ) -> anyhow::Result<Vec<WidgetId>> {
+        if !self.tree.is_window(window) {
+            bail!("widget {window} is not a Window");
+        }
+        self.apply_changes(system);
+        let mut touched = Vec::new();
+        let Some(action) = self.accessibility.resolve_action(window, request) else {
+            return Ok(touched);
+        };
+        let mut cx = InputContext {
+            tree: &mut self.tree,
+            styles: &mut self.styles,
+            layout: &self.layout,
+            system,
+            ime_resets: &mut self.ime_resets,
+            touched: &mut touched,
+        };
+        match action {
+            ResolvedAction::Focus(id) => {
+                let reason = FocusReason::Accessibility;
+                if let Err(error) = self.focus.set_focus(&mut cx, id, reason) {
+                    warn!("failed to handle an accessibility action: {error:#}");
+                }
+            }
+            ResolvedAction::Widget(id, request) => {
+                if !cx.styles.is_enabled(id).unwrap_or(false) {
+                    warn!(%id, "accessibility action for a disabled widget");
+                    return Ok(touched);
+                }
+                call_input_handler(&mut cx, id, "action_request", |widget, system| {
+                    let widget = widget.as_widget_with_accessibility_mut()?;
+                    Some(widget.action_request(Event::new(request, system, id)))
+                });
+            }
+        }
         Ok(touched)
     }
 }

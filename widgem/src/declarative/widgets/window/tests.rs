@@ -5,15 +5,18 @@ use {
             app::App,
             event::{Event, event_queue},
             input::{FocusReason, MouseInputEvent},
+            key::KeyPath,
             render_context::RenderContext,
             test_widgets::{
-                Proxy, UpdateForTests, mouse_input_event, rendered_children, test_app_with_font,
+                Proxy, UpdateForTests, accessibility_changes, accessibility_tree,
+                mouse_input_event, rendered_children, test_app_with_font,
             },
             tree::WidgetId,
             widgets::{Layout, Text, TextArea, TextInput},
         },
         types::PpxSuffix,
     },
+    tracing_test::traced_test,
     winit::event::ElementState,
 };
 
@@ -393,4 +396,62 @@ fn native_window_is_not_created_without_event_loop() {
     assert!(window.needs_native());
     // Nothing happens.
     window.request_native_size(size);
+}
+
+// Accessibility.
+
+#[test]
+fn accessibility_node_is_window_with_title() {
+    let window = Window::new("Settings").with_style("width: 40px; height: 30px");
+    let mut app = test_app_with_font(window);
+    let root: KeyPath = "root".parse().unwrap();
+    assert_eq!(
+        accessibility_tree(&mut app, &root),
+        "tree root=root\n\
+         root: Window label=\"Settings\" bounds=0,0 40x30\n\
+         focus=root\n"
+    );
+
+    // The node follows the title.
+    let id = app.ui().root();
+    let window = app.ui_mut().widget_mut(id).unwrap();
+    let new = Window::new("Other").with_style("width: 40px; height: 30px");
+    window.update_for_tests(&new).unwrap();
+    app.process_events().unwrap();
+    assert_eq!(
+        accessibility_changes(&mut app, &root),
+        "root: Window label=\"Other\" bounds=0,0 40x30\n\
+         focus=root\n"
+    );
+}
+
+#[test]
+fn accessibility_can_be_turned_off() {
+    let window = Window::new("title");
+    assert!(window.accessibility().is_enabled());
+    let mut window = window.with_accessibility_enabled(false);
+    assert!(!window.accessibility().is_enabled());
+    assert_eq!(
+        window.update_for_tests(&Window::new("title")),
+        Ok(UpdateFlags::accessibility_modified)
+    );
+    assert!(window.accessibility().is_enabled());
+    assert!(window.as_widget_with_accessibility().is_some());
+    assert!(window.as_widget_with_accessibility_mut().is_some());
+}
+
+#[traced_test]
+#[test]
+fn accessibility_action_is_rejected() {
+    let mut app = test_app_with_font(Window::new("title"));
+    let root = app.ui().root();
+    accessibility_tree(&mut app, &"root".parse().unwrap());
+    let request = accesskit::ActionRequest {
+        action: accesskit::Action::Click,
+        target_tree: accesskit::TreeId::ROOT,
+        target_node: accesskit::NodeId(root.as_u64()),
+        data: None,
+    };
+    app.accessibility_action(root, request).unwrap();
+    assert!(logs_contain("unsupported action of a window: Click"));
 }

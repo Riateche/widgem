@@ -690,7 +690,7 @@ fn derived_update_reports_change_of_style_as_style_modification() {
 
     assert_eq!(
         widget.update_for_tests(&Styled::new("other")),
-        Ok(UpdateFlags::all())
+        Ok(UpdateFlags::data_modified | UpdateFlags::style_modified)
     );
     assert!(
         !widget

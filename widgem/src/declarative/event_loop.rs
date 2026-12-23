@@ -11,8 +11,12 @@ use {
         },
         types::{PhysicalPixels, Point},
     },
+    accesskit_winit::Adapter,
     scoped_tls::scoped_thread_local,
-    std::collections::{HashMap, hash_map},
+    std::{
+        collections::{HashMap, hash_map},
+        panic::{AssertUnwindSafe, catch_unwind},
+    },
     tracing::warn,
     winit::{
         application::ApplicationHandler,
@@ -27,6 +31,15 @@ use {
 pub(crate) enum UserEvent {
     /// An event handler call has been added to the event queue of the application.
     Wake,
+    /// An assistive technology has requested something from a window.
+    Accesskit(accesskit_winit::Event),
+}
+
+/// The accessibility adapters of the windows send their events with this.
+impl From<accesskit_winit::Event> for UserEvent {
+    fn from(event: accesskit_winit::Event) -> Self {
+        Self::Accesskit(event)
+    }
 }
 
 scoped_thread_local!(static ACTIVE_EVENT_LOOP: ActiveEventLoop);
@@ -50,6 +63,9 @@ struct Handler {
     /// Surfaces of the OS windows that have been drawn on. A surface keeps
     /// its window open.
     surfaces: HashMap<WindowId, WindowSurface>,
+    /// What connects the OS windows to the assistive technologies. `None` for a window
+    /// whose adapter has failed: such a window has no accessibility.
+    accesskit_adapters: HashMap<WindowId, Option<Adapter>>,
     /// Whether something has happened since the styles, the layout and the windows
     /// were brought up to date.
     needs_update: bool,
@@ -100,6 +116,9 @@ impl Handler {
         // The windows of the removed widgets are closed by this.
         self.surfaces
             .retain(|id, _| app.window_by_winit_id(*id).is_some());
+        self.accesskit_adapters
+            .retain(|id, _| app.window_by_winit_id(*id).is_some());
+        sync_accessibility(app, &mut self.accesskit_adapters, &self.proxy, event_loop);
         // Anything could have changed.
         app.request_redraw();
         if self.exit_status.is_none() {
@@ -108,6 +127,32 @@ impl Handler {
                 event_loop.exit();
             }
         }
+    }
+
+    /// Handles a request of an assistive technology.
+    fn handle_accesskit_event(&mut self, event: accesskit_winit::Event) {
+        let Some(app) = &mut self.app else {
+            return;
+        };
+        let Some(window) = app.window_by_winit_id(event.window_id) else {
+            return;
+        };
+        let result = match event.window_event {
+            // The tree is passed to the adapter by the update that follows.
+            accesskit_winit::WindowEvent::InitialTreeRequested => {
+                app.set_accessibility_active(window, true)
+            }
+            accesskit_winit::WindowEvent::ActionRequested(request) => {
+                app.accessibility_action(window, request)
+            }
+            accesskit_winit::WindowEvent::AccessibilityDeactivated => {
+                app.set_accessibility_active(window, false)
+            }
+        };
+        if let Err(error) = result {
+            warn!("failed to handle accessibility event: {error:#}");
+        }
+        self.needs_update = true;
     }
 
     /// Draws the widgets of a window on its OS window.
@@ -136,12 +181,15 @@ impl ApplicationHandler<UserEvent> for Handler {
         })
     }
 
-    fn user_event(&mut self, _event_loop: &ActiveEventLoop, event: UserEvent) {
+    fn user_event(&mut self, event_loop: &ActiveEventLoop, event: UserEvent) {
         match event {
             // The call is already in the event queue of the application (see
             // `event_queue_with_waker`). It's handled by `update` along with the calls
             // added by other events.
             UserEvent::Wake => self.needs_update = true,
+            UserEvent::Accesskit(event) => {
+                ACTIVE_EVENT_LOOP.set(event_loop, || self.handle_accesskit_event(event));
+            }
         }
     }
 
@@ -161,6 +209,11 @@ impl ApplicationHandler<UserEvent> for Handler {
                 }
                 return;
             };
+            if let Some(Some(adapter)) = self.accesskit_adapters.get_mut(&window_id) {
+                if let Some(native_window) = app.native_window(window) {
+                    adapter.process_event(&native_window, &event);
+                }
+            }
             let result = match event {
                 WindowEvent::RedrawRequested => {
                     if let Err(error) = self.draw(window_id, window) {
@@ -257,8 +310,55 @@ impl ApplicationHandler<UserEvent> for Handler {
         // so the windows are closed properly.
         ACTIVE_EVENT_LOOP.set(event_loop, || {
             self.surfaces.clear();
+            self.accesskit_adapters.clear();
             self.app = None;
         })
+    }
+}
+
+/// Connects the OS windows to the assistive technologies: creates the accessibility
+/// adapters of the new windows and shows these windows, then passes the changes
+/// of the accessibility trees to the adapters.
+///
+/// A window is created hidden (see `Window::init_native`), because its adapter
+/// must be created before the window is shown for the first time.
+fn sync_accessibility(
+    app: &mut App,
+    adapters: &mut HashMap<WindowId, Option<Adapter>>,
+    proxy: &EventLoopProxy<UserEvent>,
+    event_loop: &ActiveEventLoop,
+) {
+    let windows: Vec<WidgetId> = app.ui().windows().collect();
+    for window in windows {
+        let Some(native_window) = app.native_window(window) else {
+            continue;
+        };
+        let adapter = match adapters.entry(native_window.id()) {
+            hash_map::Entry::Occupied(entry) => entry.into_mut(),
+            hash_map::Entry::Vacant(entry) => {
+                let adapter =
+                    Adapter::with_event_loop_proxy(event_loop, &native_window, proxy.clone());
+                native_window.set_visible(true);
+                entry.insert(Some(adapter))
+            }
+        };
+        let Some(active_adapter) = adapter else {
+            continue;
+        };
+        // Nothing is returned for a window that no assistive technology works with.
+        let Some(update) = app.accessibility_update(window) else {
+            continue;
+        };
+        let result = catch_unwind(AssertUnwindSafe(|| {
+            active_adapter.update_if_active(|| update);
+        }));
+        if result.is_err() {
+            warn!(%window, "accesskit panicked, disabling the accessibility of the window");
+            *adapter = None;
+            if let Err(error) = app.set_accessibility_active(window, false) {
+                warn!("failed to deactivate accessibility: {error:#}");
+            }
+        }
     }
 }
 
@@ -270,6 +370,7 @@ pub(crate) fn run(builder: AppBuilder) -> anyhow::Result<i32> {
         proxy: event_loop.create_proxy(),
         app: None,
         surfaces: HashMap::new(),
+        accesskit_adapters: HashMap::new(),
         needs_update: false,
         exit_status: None,
         error: None,
