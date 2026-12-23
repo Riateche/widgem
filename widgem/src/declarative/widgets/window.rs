@@ -136,7 +136,7 @@ impl Window {
     /// the keyboard input. The widget has the `:active` pseudo-class while the window is active.
     ///
     /// It's `false` for a widget that is not in a tree and until the OS reports
-    /// that the window is active (see `Tree::window_focus_changed`).
+    /// that the window is active (see `Ui::window_focus_changed`).
     pub fn is_active(&self) -> bool {
         self.is_active
     }

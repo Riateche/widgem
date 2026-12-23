@@ -9,6 +9,7 @@ use {
             render_output::RenderOutput,
             system::System,
             tree::{Change, LifecycleAction, SizeHints, Tree, WidgetId},
+            ui::{dispatch::InputContext, mouse::Mouse},
             widget::WidgetBox,
         },
         types::{PhysicalPixels, Point, Size},
@@ -22,7 +23,9 @@ use {
     },
 };
 
+mod dispatch;
 mod draw;
+mod mouse;
 
 /// The user interface: the persistent widget tree and the state of everything
 /// that works on it (styles, layout, mouse, keyboard focus).
@@ -32,6 +35,7 @@ mod draw;
 #[derive(Debug)]
 pub struct Ui {
     tree: Tree,
+    mouse: Mouse,
 }
 
 impl Ui {
@@ -39,6 +43,7 @@ impl Ui {
     pub fn new(system: &mut System, root: WidgetBox, event_sender: EventQueueSender) -> Self {
         let mut ui = Self {
             tree: Tree::new(system, root, event_sender),
+            mouse: Mouse::default(),
         };
         ui.apply_changes(system);
         ui
@@ -49,12 +54,14 @@ impl Ui {
     ///
     /// It's done before anything that uses that data and after the tree is changed.
     fn apply_changes(&mut self, system: &mut System) {
-        for change in self.tree.take_changes() {
+        let changes = self.tree.take_changes();
+        self.mouse.apply_changes(&changes);
+        for change in &changes {
             match change {
                 Change::Added { .. } | Change::Modified { .. } => {}
                 Change::Removed { id, .. } => {
                     // Including the timers created by the `removed` handler.
-                    system.timers_mut().remove_widget(id);
+                    system.timers_mut().remove_widget(*id);
                 }
             }
         }
@@ -255,7 +262,16 @@ impl Ui {
         Ok(())
     }
 
-    /// See `Tree::cursor_moved`.
+    /// Handles a movement of the mouse pointer to `pos` in the `Window` with id `window`:
+    /// dispatches `mouse_leave` to the widgets that the pointer has left,
+    /// then `mouse_move` (and `mouse_enter`) to the widgets under the pointer
+    /// or to the mouse grabber.
+    ///
+    /// Like the other functions that dispatch mouse events, returns the widgets
+    /// that the event was dispatched to. They could have changed, so they must be expanded
+    /// (see `expand_many`). The layout should be up to date.
+    ///
+    /// Returns an error if `window` is not a `Window` of the tree.
     pub fn cursor_moved(
         &mut self,
         system: &mut System,
@@ -264,20 +280,48 @@ impl Ui {
         pos: Point,
     ) -> anyhow::Result<Vec<WidgetId>> {
         self.apply_changes(system);
-        self.tree.cursor_moved(system, window, device_id, pos)
+        let mut touched = Vec::new();
+        let mut cx = InputContext {
+            tree: &mut self.tree,
+            system,
+            touched: &mut touched,
+        };
+        self.mouse.cursor_moved(&mut cx, window, device_id, pos)?;
+        Ok(touched)
     }
 
-    /// See `Tree::cursor_left`.
+    /// Handles the mouse pointer leaving a `Window`: dispatches `mouse_leave`
+    /// to the widgets that the pointer has entered, except the mouse grabber.
+    /// See `cursor_moved`.
     pub fn cursor_left(
         &mut self,
         system: &mut System,
         window: WidgetId,
     ) -> anyhow::Result<Vec<WidgetId>> {
         self.apply_changes(system);
-        self.tree.cursor_left(system, window)
+        let mut touched = Vec::new();
+        let mut cx = InputContext {
+            tree: &mut self.tree,
+            system,
+            touched: &mut touched,
+        };
+        self.mouse.cursor_left(&mut cx, window)?;
+        Ok(touched)
     }
 
-    /// See `Tree::mouse_input`.
+    /// Handles a press or a release of a mouse button in a `Window`: dispatches
+    /// `mouse_input` to the widgets under the pointer or to the mouse grabber.
+    /// The widget that consumes a press becomes the mouse grabber. The grab ends
+    /// when all buttons are released. See `cursor_moved`.
+    ///
+    /// A press also moves the keyboard focus of the window, unless there is a mouse
+    /// grabber: the widget that consumes the press receives the focus,
+    /// or else the topmost widget under the pointer does (the widget
+    /// that the press is offered to first). If that widget cannot
+    /// receive the focus, its closest ancestor that can receives it. The focus
+    /// doesn't change if there is no such widget.
+    ///
+    /// Nothing is dispatched if the position of the pointer is not known.
     pub fn mouse_input(
         &mut self,
         system: &mut System,
@@ -287,11 +331,22 @@ impl Ui {
         button: MouseButton,
     ) -> anyhow::Result<Vec<WidgetId>> {
         self.apply_changes(system);
-        self.tree
-            .mouse_input(system, window, device_id, state, button)
+        let mut touched = Vec::new();
+        let mut cx = InputContext {
+            tree: &mut self.tree,
+            system,
+            touched: &mut touched,
+        };
+        self.mouse
+            .mouse_input(&mut cx, window, device_id, state, button)?;
+        Ok(touched)
     }
 
-    /// See `Tree::mouse_wheel`.
+    /// Handles scrolling with the mouse wheel or a touchpad in a `Window`: dispatches
+    /// `mouse_scroll` to the widgets under the pointer or to the mouse grabber.
+    /// See `cursor_moved`.
+    ///
+    /// Nothing is dispatched if the position of the pointer is not known.
     pub fn mouse_wheel(
         &mut self,
         system: &mut System,
@@ -301,11 +356,23 @@ impl Ui {
         touch_phase: TouchPhase,
     ) -> anyhow::Result<Vec<WidgetId>> {
         self.apply_changes(system);
-        self.tree
-            .mouse_wheel(system, window, device_id, delta, touch_phase)
+        let mut touched = Vec::new();
+        let mut cx = InputContext {
+            tree: &mut self.tree,
+            system,
+            touched: &mut touched,
+        };
+        self.mouse
+            .mouse_wheel(&mut cx, window, device_id, delta, touch_phase)?;
+        Ok(touched)
     }
 
-    /// See `Tree::window_focus_changed`.
+    /// Handles a `Window` getting or losing the input focus. When the focus is lost,
+    /// the mouse grab ends, and `mouse_leave` is dispatched to the widgets
+    /// that the pointer has left in the meantime. See `cursor_moved`.
+    ///
+    /// The widget of the window that has the keyboard focus keeps it and is notified
+    /// (see `FocusEvent::WindowFocusChanged`).
     pub fn window_focus_changed(
         &mut self,
         system: &mut System,
@@ -313,7 +380,21 @@ impl Ui {
         is_focused: bool,
     ) -> anyhow::Result<Vec<WidgetId>> {
         self.apply_changes(system);
-        self.tree.window_focus_changed(system, window, is_focused)
+        let mut touched = Vec::new();
+        let mut cx = InputContext {
+            tree: &mut self.tree,
+            system,
+            touched: &mut touched,
+        };
+        self.mouse
+            .window_focus_changed(&mut cx, window, is_focused)?;
+        Ok(touched)
+    }
+
+    /// Returns the widget that receives all mouse events of a `Window`
+    /// until all mouse buttons are released, if there is one.
+    pub fn mouse_grabber(&self, window: WidgetId) -> Option<WidgetId> {
+        self.mouse.grabber(window)
     }
 
     /// See `Tree::keyboard_input`.

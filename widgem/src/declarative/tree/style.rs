@@ -572,6 +572,23 @@ impl Tree {
             .with_context(|| format!("widget {id} cannot contain other widgets"))
     }
 
+    /// Returns whether the mouse pointer has entered the widget and not left it:
+    /// whether the widget has the `:hover` pseudo-class.
+    pub fn is_hovered(&self, id: WidgetId) -> anyhow::Result<bool> {
+        Ok(self.node(id)?.is_hovered)
+    }
+
+    /// Sets whether the widget has the `:hover` pseudo-class (see `is_hovered`).
+    /// Returns `false` if there is no such widget.
+    pub(in crate::declarative) fn set_hovered(&mut self, id: WidgetId, is_hovered: bool) -> bool {
+        let Some(node) = self.nodes.get_mut(&id) else {
+            return false;
+        };
+        node.is_hovered = is_hovered;
+        self.restyle_queue.add(id);
+        true
+    }
+
     /// Returns `false` if the widget or any of its ancestors is explicitly disabled.
     /// A disabled widget has the `:disabled` pseudo-class.
     ///

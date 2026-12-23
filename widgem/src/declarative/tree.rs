@@ -8,7 +8,6 @@ mod expand;
 mod focus;
 mod keyboard;
 mod layout;
-mod mouse;
 mod style;
 
 use {
@@ -22,7 +21,6 @@ use {
             tree::{
                 focus::FocusState,
                 layout::{LayoutQueue, NodeLayout},
-                mouse::MouseState,
                 style::RestyleQueue,
             },
             widget::{TypeMismatch, UpdateFlags, Widget, WidgetArc, WidgetBox},
@@ -178,8 +176,6 @@ pub struct Tree {
     changes: Vec<Change>,
     /// Widgets whose layout may be out of date.
     layout_queue: LayoutQueue,
-    /// State of the mouse in the windows that have received mouse events.
-    mouse: HashMap<WidgetId, MouseState>,
     /// State of the keyboard focus in the windows that have focusable widgets
     /// or have received keyboard events.
     focus: HashMap<WidgetId, FocusState>,
@@ -241,7 +237,6 @@ impl Tree {
             windows: BTreeSet::new(),
             changes: Vec::new(),
             layout_queue: LayoutQueue::default(),
-            mouse: HashMap::new(),
             focus: HashMap::new(),
             ime_reset_requests: HashSet::new(),
             hooks: Hooks::default(),
@@ -371,7 +366,7 @@ impl Tree {
     /// `handler` returns `None` if the widget doesn't receive such events.
     /// In that case, if there is no such widget, or if `handler` fails (which is logged
     /// as a warning with `name`, the name of the event), the default value is returned.
-    fn call_input_handler<R: Default>(
+    pub(in crate::declarative) fn call_input_handler<R: Default>(
         &mut self,
         system: &mut System,
         id: WidgetId,
@@ -897,7 +892,6 @@ impl Tree {
             } else {
                 let id = node.id;
                 if self.windows.remove(&id) {
-                    self.forget_mouse_state(id);
                     self.forget_focus_state(id);
                 }
                 if let Some(hook) = &mut self.hooks.on_lifecycle {

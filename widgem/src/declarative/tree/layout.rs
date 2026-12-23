@@ -107,13 +107,6 @@ pub(super) struct NodeLayout {
     geometry: Option<Geometry>,
 }
 
-impl NodeLayout {
-    /// Size and position of the widget. `None` if the widget is not in the layout.
-    pub(super) fn geometry(&self) -> Option<Geometry> {
-        self.geometry
-    }
-}
-
 /// Widgets whose layout may be out of date.
 #[derive(Debug, Default)]
 pub(super) struct LayoutQueue {

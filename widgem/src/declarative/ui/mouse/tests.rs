@@ -961,11 +961,11 @@ fn state_of_removed_window_is_forgotten() {
     fixture.move_to(10, 60);
     fixture.press();
     let window = fixture.window;
-    assert!(fixture.app.ui().mouse.contains_key(&window));
-    let (tree, system) = fixture.app.ui_and_system_mut();
-    tree.remove_subtree(system, window).unwrap();
-    assert!(tree.mouse.is_empty());
-    assert_eq!(tree.mouse_grabber(window), None);
+    assert!(fixture.app.ui().mouse.windows.contains_key(&window));
+    let (ui, system) = fixture.app.ui_and_system_mut();
+    ui.remove_subtree(system, window).unwrap();
+    assert!(ui.mouse.windows.is_empty());
+    assert_eq!(ui.mouse_grabber(window), None);
 }
 
 // Focus.

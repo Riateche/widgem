@@ -116,6 +116,22 @@ impl Tree {
         }
     }
 
+    /// Returns the widget if it can receive the keyboard focus, or else its closest
+    /// ancestor in the same window that can.
+    pub(in crate::declarative) fn focusable_at_or_above(&self, id: WidgetId) -> Option<WidgetId> {
+        let mut node = self.nodes.get(&id)?;
+        let window = node.window?;
+        loop {
+            if node.is_registered_focusable {
+                return Some(node.id);
+            }
+            if node.id == window {
+                return None;
+            }
+            node = self.nodes.get(&node.parent()?)?;
+        }
+    }
+
     /// Removes the state of the focus in a window that no longer exists.
     pub(super) fn forget_focus_state(&mut self, window: WidgetId) {
         self.focus.remove(&window);
@@ -376,7 +392,7 @@ impl Tree {
     ///
     /// The `Window` has the `:active` pseudo-class while it's active
     /// (see `Window::is_active`).
-    pub(super) fn set_window_focused(
+    pub(in crate::declarative) fn set_window_focused(
         &mut self,
         system: &mut System,
         window: WidgetId,
