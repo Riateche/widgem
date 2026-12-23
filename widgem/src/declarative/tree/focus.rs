@@ -366,6 +366,9 @@ impl Tree {
     /// Stores whether a `Window` is the active window of the OS and notifies
     /// its focused widget and the delegates of that widget.
     /// The focused widget keeps the focus in an inactive window.
+    ///
+    /// The `Window` has the `:active` pseudo-class while it's active
+    /// (see `Window::is_active`).
     pub(super) fn set_window_focused(
         &mut self,
         system: &mut System,
@@ -378,7 +381,14 @@ impl Tree {
             return Ok(());
         }
         state.is_window_focused = is_window_focused;
-        for id in state.focused_delegates.clone() {
+        let delegates = state.focused_delegates.clone();
+        let widget = self.nodes.get_mut(&window);
+        if let Some(widget) = widget.and_then(|node| node.widget.downcast_mut::<Window>()) {
+            widget.set_active(is_window_focused);
+            // Its pseudo-classes have changed.
+            self.restyle_queue.add(window);
+        }
+        for id in delegates {
             let event = FocusEvent::WindowFocusChanged(is_window_focused);
             self.send_focus_event(system, id, event, touched);
         }

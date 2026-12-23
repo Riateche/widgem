@@ -7,7 +7,9 @@ use {
             key::Key,
             render_context::RenderContext,
             render_output::RenderOutput,
-            style::{Style, WidgetWithBackground, WidgetWithLayoutStyle, WidgetWithStyle},
+            style::{
+                PseudoClasses, Style, WidgetWithBackground, WidgetWithLayoutStyle, WidgetWithStyle,
+            },
             system::System,
             widget::{
                 Render, TypeMismatch, UpdateFlags, Widget, WidgetArc, WidgetBox, WidgetCommon,
@@ -64,6 +66,9 @@ impl Clone for NativeWindow {
 /// is removed from the tree. The close button of the window only emits
 /// the `close_requested` event: to close the window, the widget that renders
 /// it must handle the event and stop rendering it.
+///
+/// The widget has the `:active` pseudo-class while its OS window is the active window
+/// of the OS: the one that receives the keyboard input.
 #[derive(Debug, Clone)]
 pub struct Window {
     title: String,
@@ -75,6 +80,9 @@ pub struct Window {
     /// Number of physical pixels in a logical pixel in this window.
     /// It's a state of a persistent widget: it's set by `added`.
     scale: f32,
+    /// Whether the OS window is the active window of the OS.
+    /// It's a state of a persistent widget.
+    is_active: bool,
     /// It's a state of a persistent widget.
     native: NativeWindow,
 }
@@ -89,6 +97,7 @@ impl Window {
             style: Style::default(),
             common: WidgetCommon::default(),
             scale: 1.0,
+            is_active: false,
             native: NativeWindow::default(),
         }
     }
@@ -121,6 +130,19 @@ impl Window {
 
     pub(crate) fn set_scale(&mut self, scale: f32) {
         self.scale = scale;
+    }
+
+    /// Whether the OS window is the active window of the OS: the one that receives
+    /// the keyboard input. The widget has the `:active` pseudo-class while the window is active.
+    ///
+    /// It's `false` for a widget that is not in a tree and until the OS reports
+    /// that the window is active (see `Tree::window_focus_changed`).
+    pub fn is_active(&self) -> bool {
+        self.is_active
+    }
+
+    pub(crate) fn set_active(&mut self, is_active: bool) {
+        self.is_active = is_active;
     }
 
     /// Returns the id of the OS window, if it exists.
@@ -256,6 +278,7 @@ impl Widget for Window {
             style,
             common,
             scale: _,
+            is_active: _,
             native: _,
         } = new.downcast_ref::<Self>().ok_or(TypeMismatch)?;
         let mut flags = UpdateFlags::default();
@@ -290,6 +313,14 @@ impl Widget for Window {
 
     fn clone_box(&self) -> WidgetBox {
         self.clone().boxed()
+    }
+
+    fn pseudoclasses(&self) -> PseudoClasses {
+        if self.is_active {
+            PseudoClasses::ACTIVE
+        } else {
+            PseudoClasses::empty()
+        }
     }
 
     fn as_widget_with_mouse_events(&self) -> Option<&dyn WidgetWithMouseEvents> {

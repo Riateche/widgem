@@ -1,12 +1,15 @@
 use {
     super::*,
     crate::declarative::{
+        app::App,
         event::{Event, event_queue},
-        input::MouseInputEvent,
+        input::{FocusReason, MouseInputEvent},
         render_context::RenderContext,
-        test_widgets::{UpdateForTests, mouse_input_event, rendered_children},
+        test_widgets::{
+            Proxy, UpdateForTests, mouse_input_event, rendered_children, test_app_with_font,
+        },
         tree::WidgetId,
-        widgets::{Layout, Text},
+        widgets::{Layout, Text, TextArea, TextInput},
     },
     crate::types::PpxSuffix,
     winit::event::ElementState,
@@ -259,6 +262,116 @@ fn update_keeps_scale() {
         Ok(UpdateFlags::empty())
     );
     assert_eq!(window.scale(), 2.0);
+}
+
+// Active window.
+
+#[test]
+fn update_keeps_active_state() {
+    let mut window = Window::new("title");
+    assert!(!window.is_active());
+    assert_eq!(window.pseudoclasses(), PseudoClasses::empty());
+    window.set_active(true);
+    assert_eq!(
+        window.update_for_tests(&Window::new("title")),
+        Ok(UpdateFlags::empty())
+    );
+    assert!(window.is_active());
+    assert_eq!(window.pseudoclasses(), PseudoClasses::ACTIVE);
+}
+
+/// An application with the default theme and two windows:
+///
+/// ```text
+/// .0.first         Window
+/// .0.first.input   TextInput
+/// .0.first.notes   TextArea
+/// .0.second        Window
+/// .0.second.input  TextInput
+/// ```
+fn two_windows() -> App {
+    let first = Window::new("first")
+        .with_child("input", TextInput::new().arc())
+        .unwrap()
+        .with_child("notes", TextArea::new().arc())
+        .unwrap();
+    let second = Window::new("second")
+        .with_child("input", TextInput::new().arc())
+        .unwrap();
+    let windows = Layout::new()
+        .with_child("first", first.arc())
+        .unwrap()
+        .with_child("second", second.arc())
+        .unwrap();
+    test_app_with_font(Proxy::new(windows.arc()))
+}
+
+fn id(app: &App, at: &str) -> WidgetId {
+    app.tree().find(&at.parse().unwrap()).unwrap()
+}
+
+fn is_active(app: &App, at: &str) -> bool {
+    let window = app.tree().widget_at::<Window>(&at.parse().unwrap());
+    window.unwrap().is_active()
+}
+
+fn border_color(app: &App, at: &str) -> tiny_skia::Color {
+    app.tree()
+        .container_style(id(app, at))
+        .unwrap()
+        .border
+        .color
+}
+
+#[test]
+fn window_is_active_while_os_window_is_active() {
+    let mut app = two_windows();
+    let (first, second) = (id(&app, ".0.first"), id(&app, ".0.second"));
+    assert!(!is_active(&app, ".0.first"));
+    assert!(!is_active(&app, ".0.second"));
+
+    app.window_focus_changed(first, true).unwrap();
+    assert!(is_active(&app, ".0.first"));
+    assert!(!is_active(&app, ".0.second"));
+
+    app.window_focus_changed(first, false).unwrap();
+    app.window_focus_changed(second, true).unwrap();
+    assert!(!is_active(&app, ".0.first"));
+    assert!(is_active(&app, ".0.second"));
+}
+
+#[test]
+fn theme_marks_focused_text_input_only_in_active_window() {
+    let mut app = two_windows();
+    let (first, second) = (id(&app, ".0.first"), id(&app, ".0.second"));
+    // The first focusable widget of each window has the focus from the start.
+    assert!(app.tree().is_focused(id(&app, ".0.first.input")).unwrap());
+    assert!(app.tree().is_focused(id(&app, ".0.second.input")).unwrap());
+    let normal = border_color(&app, ".0.first.notes");
+    assert_eq!(border_color(&app, ".0.first.input"), normal);
+    assert_eq!(border_color(&app, ".0.second.input"), normal);
+
+    app.window_focus_changed(first, true).unwrap();
+    let focused = border_color(&app, ".0.first.input");
+    assert_ne!(focused, normal);
+    assert_eq!(border_color(&app, ".0.first.notes"), normal);
+    assert_eq!(border_color(&app, ".0.second.input"), normal);
+
+    // The widget keeps the focus in the inactive window, but it's not marked.
+    app.window_focus_changed(first, false).unwrap();
+    app.window_focus_changed(second, true).unwrap();
+    assert!(app.tree().is_focused(id(&app, ".0.first.input")).unwrap());
+    assert_eq!(border_color(&app, ".0.first.input"), normal);
+    assert_eq!(border_color(&app, ".0.second.input"), focused);
+
+    // The same applies to a text area.
+    let area = id(&app, ".0.first.notes");
+    app.set_focus(area, FocusReason::Tab).unwrap();
+    assert_eq!(border_color(&app, ".0.first.notes"), normal);
+    app.window_focus_changed(second, false).unwrap();
+    app.window_focus_changed(first, true).unwrap();
+    assert_eq!(border_color(&app, ".0.first.notes"), focused);
+    assert_eq!(border_color(&app, ".0.first.input"), normal);
 }
 
 #[test]

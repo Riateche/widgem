@@ -68,7 +68,7 @@ TextArea:min {
     padding: 0px 1px;
     width: 2em;
 }
-TextInput:focus,
-TextArea:focus {
+Window:active TextInput:focus,
+Window:active TextArea:focus {
     border-color: #6464ff;
 }
