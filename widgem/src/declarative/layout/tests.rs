@@ -43,19 +43,19 @@ fn layout(children: Vec<(&'static str, WidgetArc)>) -> Layout {
 }
 
 fn id(app: &App, path: &str) -> WidgetId {
-    app.tree().find(&path.parse().unwrap()).unwrap()
+    app.ui().find(&path.parse().unwrap()).unwrap()
 }
 
 /// Returns the width of the widget at `path`.
 fn width(app: &App, path: &str) -> i32 {
-    let geometry = app.tree().geometry(id(app, path)).unwrap().unwrap();
+    let geometry = app.ui().geometry(id(app, path)).unwrap().unwrap();
     geometry.size.x().to_i32()
 }
 
 /// Returns the minimal and the preferred size of the widget at `path`.
 fn hints(app: &mut App, path: &str) -> ((i32, i32), (i32, i32)) {
     let id = id(app, path);
-    let (tree, system) = app.tree_and_system_mut();
+    let (tree, system) = app.ui_and_system_mut();
     let hints = tree.size_hint(system, id, None).unwrap();
     (
         (hints.min.x().to_i32(), hints.min.y().to_i32()),
@@ -65,7 +65,7 @@ fn hints(app: &mut App, path: &str) -> ((i32, i32), (i32, i32)) {
 
 /// Sets the size of the root window and updates the layout.
 fn resize(app: &mut App, width: i32, height: i32) {
-    let root = app.tree().root();
+    let root = app.ui().root();
     let size = Size::new(width.ppx(), height.ppx());
     app.resized(root, Some(size)).unwrap();
 }
@@ -76,7 +76,7 @@ fn text_uses_font_of_theme() {
     let text = width(&app, ".t");
     assert!(text > 20, "{text}");
     assert_eq!(
-        app.tree().layout_dump(),
+        app.ui().layout_dump(),
         format!(
             "\
             root 0,0 {text}x{LINE}\n\
@@ -92,7 +92,7 @@ fn button_with_text() {
     // The text is surrounded by a padding of 4 and a border of 1.
     let button = format!("{}x{}", text + 10, LINE + 10);
     assert_eq!(
-        app.tree().layout_dump(),
+        app.ui().layout_dump(),
         format!(
             "\
             root 0,0 {button}\n\
@@ -116,7 +116,7 @@ fn button_with_icon_and_text() {
     // The icon and the text are separated by a gap of 4.
     let button = format!("{}x{}", text + 30, LINE + 10);
     assert_eq!(
-        app.tree().layout_dump(),
+        app.ui().layout_dump(),
         format!(
             "\
             root 0,0 {button}\n\
@@ -134,7 +134,7 @@ fn button_keeps_its_size_in_larger_window() {
     resize(&mut app, 200, 100);
     let button = format!("{}x{}", text + 10, LINE + 10);
     assert_eq!(
-        app.tree().layout_dump(),
+        app.ui().layout_dump(),
         format!(
             "\
             root 0,0 200x100\n\
@@ -157,7 +157,7 @@ fn content_of_stretched_button_is_centered() {
     let x = 5 + (190 - text) / 2;
     let y = 5 + (90 - LINE) / 2;
     assert_eq!(
-        app.tree().layout_dump(),
+        app.ui().layout_dump(),
         format!(
             "\
             root 0,0 200x100\n\
@@ -174,7 +174,7 @@ fn button_shrinks_to_its_minimal_size() {
     resize(&mut app, text + 4, LINE + 2);
     let button = format!("{}x{}", text + 4, LINE + 2);
     assert_eq!(
-        app.tree().layout_dump(),
+        app.ui().layout_dump(),
         format!(
             "\
             root 0,0 {button}\n\
@@ -190,7 +190,7 @@ fn text_input() {
     // The width is 10em, and the font size is 13px. The text is surrounded
     // by a padding of 3 and a border of 1. An empty text has the width of the cursor.
     assert_eq!(
-        app.tree().layout_dump(),
+        app.ui().layout_dump(),
         format!(
             "\
             root 0,0 130x{height}\n\
@@ -215,7 +215,7 @@ fn text_input_with_long_value_keeps_its_width() {
     // The text is not wrapped. It doesn't fit, so there is no space for the padding
     // and the border, and the part of the text outside the input is cut off.
     assert_eq!(
-        app.tree().layout_dump(),
+        app.ui().layout_dump(),
         format!(
             "\
             root 0,0 130x{height}\n\
@@ -233,7 +233,7 @@ fn text_input_follows_font_size() {
         "TextInput { font-size: 20px; line-height: 30px }",
     );
     assert_eq!(
-        app.tree().layout_dump(),
+        app.ui().layout_dump(),
         "\
         root 0,0 200x38\n\
         .i 0,0 200x38\n\
@@ -275,7 +275,7 @@ fn form() {
     let field_x = label + 7;
     let form_size = format!("{}x137", field_x + 130);
     assert_eq!(
-        app.tree().layout_dump(),
+        app.ui().layout_dump(),
         format!(
             "\
             root 0,0 {window_width}x157\n\
@@ -315,7 +315,7 @@ fn form_shrinks_gaps_and_inputs() {
     // The input is wider than its content needs, so its horizontal padding
     // is not reduced.
     assert_eq!(
-        app.tree().layout_dump(),
+        app.ui().layout_dump(),
         format!(
             "\
             root 0,0 {form_size}\n\
@@ -344,7 +344,7 @@ fn row_with_collapsed_borders() {
     let app = app(window(vec![("r", row)]), css);
     // The borders of adjacent cells are in the same place.
     assert_eq!(
-        app.tree().layout_dump(),
+        app.ui().layout_dump(),
         "\
         root 0,0 86x20\n\
         .r 0,0 86x20\n\
@@ -364,7 +364,7 @@ fn row_with_collapsed_borders() {
         &separate,
     );
     assert_eq!(
-        app.tree().layout_dump(),
+        app.ui().layout_dump(),
         "\
         root 0,0 60x20\n\
         .r 0,0 60x20\n\
@@ -389,7 +389,7 @@ fn container_that_ignores_its_border() {
     ";
     let app = app(frame("frame"), css);
     assert_eq!(
-        app.tree().layout_dump(),
+        app.ui().layout_dump(),
         "\
         root 0,0 40x30\n\
         .f 0,0 40x30\n\
@@ -397,7 +397,7 @@ fn container_that_ignores_its_border() {
     );
     let app = self::app(frame("ignoring"), css);
     assert_eq!(
-        app.tree().layout_dump(),
+        app.ui().layout_dump(),
         "\
         root 0,0 36x26\n\
         .f 0,0 36x26\n\

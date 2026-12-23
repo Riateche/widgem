@@ -55,11 +55,11 @@ fn path(path: &str) -> KeyPath {
 }
 
 fn host(app: &App) -> &Host {
-    app.tree().widget_at::<Host>(&path("root")).unwrap()
+    app.ui().widget_at::<Host>(&path("root")).unwrap()
 }
 
 fn value<'a>(app: &'a App, at: &str) -> &'a str {
-    app.tree().widget_at::<TextArea>(&path(at)).unwrap().value()
+    app.ui().widget_at::<TextArea>(&path(at)).unwrap().value()
 }
 
 /// Sends a key press to the widget at the path. Returns whether it's consumed.
@@ -119,7 +119,7 @@ fn renders_editable_multiline_text() {
 #[test]
 fn tree_shape() {
     let app = test_app_with_font(Host::new());
-    let dump = app.tree().dump();
+    let dump = app.ui().dump();
     let paths: Vec<_> = dump
         .lines()
         .map(|line| line.split(" {").next().unwrap())
@@ -146,7 +146,7 @@ fn enter_starts_new_line() {
     assert_eq!(value(&app, NOTES), "ab\nc");
     assert_eq!(host(&app).notes, "ab\nc");
     assert_eq!(host(&app).edits, ["a", "ab", "ab\n", "ab\nc"]);
-    let text = app.tree().widget_at::<Text>(&path(".0.notes.text"));
+    let text = app.ui().widget_at::<Text>(&path(".0.notes.text"));
     assert_eq!(text.unwrap().text(), "ab\nc");
 }
 
@@ -178,13 +178,13 @@ fn unspecified_value_is_kept_by_area() {
 #[test]
 fn tab_moves_focus_to_next_widget() {
     let mut app = test_app_with_font(Host::new());
-    let window = app.tree().find(&path(".0")).unwrap();
+    let window = app.ui().find(&path(".0")).unwrap();
     let focused = |app: &App| {
-        let focused = app.tree().focused_widget(window).unwrap();
-        app.tree().path_of(focused).unwrap().to_string()
+        let focused = app.ui().focused_widget(window).unwrap();
+        app.ui().path_of(focused).unwrap().to_string()
     };
     assert_eq!(focused(&app), NOTES);
-    assert!(app.tree().is_ime_allowed(window));
+    assert!(app.ui().is_ime_allowed(window));
     let tab = KeyboardInput::named(NamedKey::Tab, ElementState::Pressed);
     assert!(!press(&mut app, NOTES, tab.clone()));
     app.window_keyboard_input(window, tab).unwrap();

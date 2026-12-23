@@ -258,7 +258,7 @@ impl Fixture {
     }
 
     fn id(&self, at: &str) -> WidgetId {
-        self.app.tree().find(&path(at)).unwrap()
+        self.app.ui().find(&path(at)).unwrap()
     }
 
     /// Dispatches a key event to the widget at the path and processes the events.
@@ -344,7 +344,7 @@ fn event_of_delegate_belongs_to_delegate() {
     let mut fixture = Fixture::new(Scene::chain());
     fixture.press(HOST);
     for at in [HOST, INNER, LEAF] {
-        let probe = fixture.app.tree().widget_at::<Probe>(&path(at)).unwrap();
+        let probe = fixture.app.ui().widget_at::<Probe>(&path(at)).unwrap();
         assert_eq!(probe.handled_as, Some(fixture.id(at)), "{at}");
     }
 }
@@ -396,7 +396,7 @@ fn consumed_event_is_not_passed_to_delegate() {
 fn widgets_that_received_event_are_returned_and_rendered() {
     let mut fixture = Fixture::new(Scene::chain().consuming("inner"));
     let [host, inner] = [HOST, INNER].map(|at| fixture.id(at));
-    let (tree, system) = fixture.app.tree_and_system_mut();
+    let (tree, system) = fixture.app.ui_and_system_mut();
     let (is_consumed, touched) = tree
         .keyboard_input(system, host, key(Action::Down))
         .unwrap();
@@ -405,7 +405,7 @@ fn widgets_that_received_event_are_returned_and_rendered() {
     fixture.app.process_events().unwrap();
     fixture.log.take();
 
-    let renders = log_renders(fixture.app.tree_mut());
+    let renders = log_renders(fixture.app.ui_mut());
     fixture.press(HOST);
     // The handlers of the scene are called first, then everything is rendered once.
     let root = fixture.id("root");
@@ -445,7 +445,7 @@ fn delegate_can_be_on_any_nested_level() {
         ..Scene::default()
     });
     let [host, leaf] = [HOST, LEAF].map(|at| fixture.id(at));
-    let (tree, system) = fixture.app.tree_and_system_mut();
+    let (tree, system) = fixture.app.ui_and_system_mut();
     let (is_consumed, touched) = tree
         .keyboard_input(system, host, key(Action::Down))
         .unwrap();
@@ -527,7 +527,7 @@ fn delegate_without_key_events_is_ignored_with_warning() {
 fn dispatch_to_unknown_widget_or_widget_without_key_events_is_an_error() {
     let mut fixture = Fixture::new(Scene::chain());
     let label = fixture.id(LABEL);
-    let (tree, system) = fixture.app.tree_and_system_mut();
+    let (tree, system) = fixture.app.ui_and_system_mut();
     let error = tree
         .keyboard_input(system, label, key(Action::Down))
         .unwrap_err();

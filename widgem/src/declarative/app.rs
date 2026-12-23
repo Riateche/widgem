@@ -12,7 +12,8 @@ use {
             key::KeyPath,
             style::{StyleSheet, Theme},
             system::{DEFAULT_LOCALE, System},
-            tree::{Tree, WidgetId},
+            tree::WidgetId,
+            ui::Ui,
             widget::{Widget, WidgetBox},
             widgets::Window,
         },
@@ -35,7 +36,7 @@ mod tests;
 /// An application: the root widget and everything rendered from it.
 #[derive(Debug)]
 pub struct App {
-    tree: Tree,
+    ui: Ui,
     /// Global state of the application, including the stylesheets and the fonts.
     system: System,
     /// Pending event handler calls for the widgets of the tree.
@@ -169,17 +170,17 @@ impl AppBuilder {
         for sheet in self.style_sheets {
             system.add_style_sheet(sheet);
         }
-        let tree = Tree::new(&mut system, self.root, sender);
+        let ui = Ui::new(&mut system, self.root, sender);
         // The widgets are removed properly if an error is returned below.
         let mut app = App {
-            tree,
+            ui,
             system,
             event_receiver,
             had_windows: false,
             exit_after_last_window_closes: self.exit_after_last_window_closes,
         };
-        let root = app.tree.root();
-        app.tree.expand(&mut app.system, root)?;
+        let root = app.ui.root();
+        app.ui.expand(&mut app.system, root)?;
         app.update_all()?;
         Ok(app)
     }
@@ -214,12 +215,12 @@ impl App {
         }
     }
 
-    pub fn tree(&self) -> &Tree {
-        &self.tree
+    pub fn ui(&self) -> &Ui {
+        &self.ui
     }
 
-    pub fn tree_mut(&mut self) -> &mut Tree {
-        &mut self.tree
+    pub fn ui_mut(&mut self) -> &mut Ui {
+        &mut self.ui
     }
 
     /// Global state of the application.
@@ -232,48 +233,48 @@ impl App {
         &mut self.system
     }
 
-    /// The widget tree together with the global state that its methods require.
-    pub fn tree_and_system_mut(&mut self) -> (&mut Tree, &mut System) {
-        (&mut self.tree, &mut self.system)
+    /// The user interface together with the global state that its methods require.
+    pub fn ui_and_system_mut(&mut self) -> (&mut Ui, &mut System) {
+        (&mut self.ui, &mut self.system)
     }
 
-    /// Brings the styles of all widgets up to date (see `Tree::update_styles`).
+    /// Brings the styles of all widgets up to date (see `Ui::update_styles`).
     pub fn update_styles(&mut self) {
-        self.tree.update_styles(&mut self.system);
+        self.ui.update_styles(&mut self.system);
     }
 
     /// Brings the sizes and the positions of all widgets up to date
-    /// (see `Tree::update_layout`). The styles should be up to date.
+    /// (see `Ui::update_layout`). The styles should be up to date.
     pub fn update_layout(&mut self) {
-        self.tree.update_layout(&mut self.system);
+        self.ui.update_layout(&mut self.system);
     }
 
-    /// Sets the size of a `Window` and updates the layout (see `Tree::set_window_size`).
+    /// Sets the size of a `Window` and updates the layout (see `Ui::set_window_size`).
     pub fn resized(&mut self, id: WidgetId, size: Option<Size>) -> anyhow::Result<()> {
-        self.tree.set_window_size(id, size)?;
+        self.ui.set_window_size(id, size)?;
         self.update_layout();
         Ok(())
     }
 
-    /// Draws a `Window` and the widgets in it into `pixmap` (see `Tree::draw_window`).
+    /// Draws a `Window` and the widgets in it into `pixmap` (see `Ui::draw_window`).
     /// The styles and the layout should be up to date.
     pub fn draw_window(
         &mut self,
         id: WidgetId,
         pixmap: &mut tiny_skia::Pixmap,
     ) -> anyhow::Result<()> {
-        self.tree.draw_window(&mut self.system, id, pixmap)?;
+        self.ui.draw_window(&mut self.system, id, pixmap)?;
         // The widgets tell where the input method should be shown when they are drawn.
         self.sync_native_ime();
         Ok(())
     }
 
     /// Brings the input methods of the OS windows up to date with the focus
-    /// of the `Window` widgets (see `Tree::sync_native_ime`). Nothing is done
+    /// of the `Window` widgets (see `Ui::sync_native_ime`). Nothing is done
     /// if the application is not running in an event loop: there are no OS windows.
     fn sync_native_ime(&mut self) {
         if self.system.has_event_loop() {
-            self.tree.sync_native_ime();
+            self.ui.sync_native_ime();
         }
     }
 
@@ -287,7 +288,7 @@ impl App {
         if self.system.fixed_scale().is_some() {
             return Ok(());
         }
-        if let Some(window) = self.tree.widget_mut(id)?.downcast_mut::<Window>() {
+        if let Some(window) = self.ui.widget_mut(id)?.downcast_mut::<Window>() {
             window.set_scale(scale);
         }
         self.update_styles();
@@ -305,7 +306,7 @@ impl App {
     }
 
     fn window(&self, id: WidgetId) -> anyhow::Result<&Window> {
-        self.tree
+        self.ui
             .widget(id)?
             .downcast_ref::<Window>()
             .with_context(|| format!("widget {id} is not a Window"))
@@ -313,7 +314,7 @@ impl App {
 
     /// Returns the `Window` that has the OS window with this id.
     pub(crate) fn window_by_winit_id(&self, id: winit::window::WindowId) -> Option<WidgetId> {
-        self.tree.windows().find(|window| {
+        self.ui.windows().find(|window| {
             self.window(*window)
                 .is_ok_and(|window| window.winit_id() == Some(id))
         })
@@ -326,7 +327,7 @@ impl App {
 
     /// Requests all OS windows to be drawn again.
     pub(crate) fn request_redraw(&self) {
-        for id in self.tree.windows() {
+        for id in self.ui.windows() {
             if let Ok(window) = self.window(id) {
                 window.request_redraw();
             }
@@ -341,7 +342,7 @@ impl App {
         if let Some(status) = self.system.exit_status() {
             return Some(status);
         }
-        let all_closed = self.had_windows && self.tree.windows().next().is_none();
+        let all_closed = self.had_windows && self.ui.windows().next().is_none();
         if self.exit_after_last_window_closes && all_closed {
             return Some(0);
         }
@@ -349,7 +350,7 @@ impl App {
     }
 
     /// Dispatches a movement of the mouse pointer to `pos` in a `Window`
-    /// (see `Tree::cursor_moved`) and processes all events.
+    /// (see `Ui::cursor_moved`) and processes all events.
     ///
     /// Like the other functions that dispatch mouse events, returns an error
     /// if there is no such widget or if it's not a `Window`.
@@ -360,20 +361,20 @@ impl App {
         pos: Point,
     ) -> anyhow::Result<()> {
         let touched = self
-            .tree
+            .ui
             .cursor_moved(&mut self.system, window, device_id, pos)?;
         self.expand_and_process_events(touched)
     }
 
-    /// Dispatches the mouse pointer leaving a `Window` (see `Tree::cursor_left`)
+    /// Dispatches the mouse pointer leaving a `Window` (see `Ui::cursor_left`)
     /// and processes all events.
     pub fn cursor_left(&mut self, window: WidgetId) -> anyhow::Result<()> {
-        let touched = self.tree.cursor_left(&mut self.system, window)?;
+        let touched = self.ui.cursor_left(&mut self.system, window)?;
         self.expand_and_process_events(touched)
     }
 
     /// Dispatches a press or a release of a mouse button in a `Window`
-    /// (see `Tree::mouse_input`) and processes all events.
+    /// (see `Ui::mouse_input`) and processes all events.
     pub fn mouse_input(
         &mut self,
         window: WidgetId,
@@ -382,13 +383,13 @@ impl App {
         button: MouseButton,
     ) -> anyhow::Result<()> {
         let touched = self
-            .tree
+            .ui
             .mouse_input(&mut self.system, window, device_id, state, button)?;
         self.expand_and_process_events(touched)
     }
 
     /// Dispatches scrolling with the mouse wheel or a touchpad in a `Window`
-    /// (see `Tree::mouse_wheel`) and processes all events.
+    /// (see `Ui::mouse_wheel`) and processes all events.
     pub fn mouse_wheel(
         &mut self,
         window: WidgetId,
@@ -397,20 +398,20 @@ impl App {
         touch_phase: TouchPhase,
     ) -> anyhow::Result<()> {
         let touched =
-            self.tree
+            self.ui
                 .mouse_wheel(&mut self.system, window, device_id, delta, touch_phase)?;
         self.expand_and_process_events(touched)
     }
 
     /// Handles a `Window` getting or losing the input focus
-    /// (see `Tree::window_focus_changed`) and processes all events.
+    /// (see `Ui::window_focus_changed`) and processes all events.
     pub fn window_focus_changed(
         &mut self,
         window: WidgetId,
         is_focused: bool,
     ) -> anyhow::Result<()> {
         let touched = self
-            .tree
+            .ui
             .window_focus_changed(&mut self.system, window, is_focused)?;
         self.expand_and_process_events(touched)
     }
@@ -418,7 +419,7 @@ impl App {
     /// Brings the tree up to date with the widgets that have received an input event,
     /// then processes all events.
     fn expand_and_process_events(&mut self, touched: Vec<WidgetId>) -> anyhow::Result<()> {
-        let result = self.tree.expand_many(&mut self.system, touched);
+        let result = self.ui.expand_many(&mut self.system, touched);
         self.process_events()?;
         result
     }
@@ -434,15 +435,15 @@ impl App {
     /// or it does not have keyboard events.
     pub fn keyboard_input(&mut self, path: &KeyPath, input: KeyboardInput) -> anyhow::Result<bool> {
         let id = self.find(path)?;
-        if self.tree.widget(id)?.as_widget_with_key_events().is_none() {
+        if self.ui.widget(id)?.as_widget_with_key_events().is_none() {
             bail!("widget at {path} does not have keyboard events");
         }
-        let (is_consumed, touched) = self.tree.keyboard_input(&mut self.system, id, input)?;
+        let (is_consumed, touched) = self.ui.keyboard_input(&mut self.system, id, input)?;
         self.handle_events_and_update(touched)?;
         Ok(is_consumed)
     }
 
-    /// Handles a key press or release in a `Window` (see `Tree::window_keyboard_input`)
+    /// Handles a key press or release in a `Window` (see `Ui::window_keyboard_input`)
     /// and processes all events: the focused widget of the window receives the input,
     /// and an unconsumed Tab moves the focus.
     pub fn window_keyboard_input(
@@ -451,38 +452,38 @@ impl App {
         input: KeyboardInput,
     ) -> anyhow::Result<()> {
         let touched = self
-            .tree
+            .ui
             .window_keyboard_input(&mut self.system, window, input)?;
         self.handle_events_and_update(touched)
     }
 
     /// Handles an input method event in a `Window`
-    /// (see `Tree::window_input_method_event`) and processes all events.
+    /// (see `Ui::window_input_method_event`) and processes all events.
     pub fn window_input_method_event(
         &mut self,
         window: WidgetId,
         event: InputMethodEvent,
     ) -> anyhow::Result<()> {
         let touched = self
-            .tree
+            .ui
             .window_input_method_event(&mut self.system, window, event)?;
         self.handle_events_and_update(touched)
     }
 
     /// Stores the modifier keys that are held down in a `Window`
-    /// (see `Tree::set_modifiers`).
+    /// (see `Ui::set_modifiers`).
     pub fn modifiers_changed(
         &mut self,
         window: WidgetId,
         modifiers: ModifiersState,
     ) -> anyhow::Result<()> {
-        self.tree.set_modifiers(window, modifiers)
+        self.ui.set_modifiers(window, modifiers)
     }
 
-    /// Gives the keyboard focus of its window to the widget (see `Tree::set_focus`)
+    /// Gives the keyboard focus of its window to the widget (see `Ui::set_focus`)
     /// and processes all events.
     pub fn set_focus(&mut self, id: WidgetId, reason: FocusReason) -> anyhow::Result<()> {
-        let touched = self.tree.set_focus(&mut self.system, id, reason)?;
+        let touched = self.ui.set_focus(&mut self.system, id, reason)?;
         self.handle_events_and_update(touched)
     }
 
@@ -522,7 +523,7 @@ impl App {
         self.system.timers_mut().start_pass();
         let mut changed = Vec::new();
         while let Some((id, callback)) = self.system.timers_mut().pop_ready(now) {
-            changed.extend(self.tree.handle_timer(&mut self.system, id, &*callback));
+            changed.extend(self.ui.handle_timer(&mut self.system, id, &*callback));
         }
         self.handle_events_and_expand_changed(changed)
     }
@@ -539,12 +540,12 @@ impl App {
     ) -> anyhow::Result<()> {
         loop {
             while let Some(call) = self.event_receiver.pop() {
-                changed.extend(self.tree.handle_event(&mut self.system, call));
+                changed.extend(self.ui.handle_event(&mut self.system, call));
             }
             if changed.is_empty() {
                 return Ok(());
             }
-            self.tree
+            self.ui
                 .expand_many(&mut self.system, mem::take(&mut changed))?;
         }
     }
@@ -559,7 +560,7 @@ impl App {
         loop {
             self.update_styles();
             // The styles tell which widgets can be focused.
-            let touched = self.tree.update_focus(&mut self.system);
+            let touched = self.ui.update_focus(&mut self.system);
             if touched.is_empty() {
                 break;
             }
@@ -571,7 +572,7 @@ impl App {
         self.update_layout();
         self.update_windows();
         self.sync_native_ime();
-        if self.tree.windows().next().is_some() {
+        if self.ui.windows().next().is_some() {
             self.had_windows = true;
         }
         result
@@ -585,7 +586,7 @@ impl App {
             return;
         }
         let new_windows: Vec<WidgetId> = self
-            .tree
+            .ui
             .windows()
             .filter(|id| self.window(*id).is_ok_and(Window::needs_native))
             .collect();
@@ -614,12 +615,12 @@ impl App {
 
     /// Size of a window calculated by the layout.
     fn window_size(&self, id: WidgetId) -> Option<Size> {
-        Some(self.tree.geometry(id).ok()??.size)
+        Some(self.ui.geometry(id).ok()??.size)
     }
 
     fn init_native_window(&mut self, id: WidgetId, size: Size) -> anyhow::Result<bool> {
         let window = self
-            .tree
+            .ui
             .widget_mut(id)?
             .downcast_mut::<Window>()
             .with_context(|| format!("widget {id} is not a Window"))?;
@@ -627,7 +628,7 @@ impl App {
     }
 
     fn find(&self, path: &KeyPath) -> anyhow::Result<WidgetId> {
-        self.tree
+        self.ui
             .find(path)
             .with_context(|| format!("no widget at {path}"))
     }
@@ -637,6 +638,6 @@ impl App {
 /// the successors of a widget before the widget itself, so the root widget is the last.
 impl Drop for App {
     fn drop(&mut self) {
-        self.tree.clear(&mut self.system);
+        self.ui.clear(&mut self.system);
     }
 }

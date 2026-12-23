@@ -816,7 +816,7 @@ fn clear_removes_all_widgets_root_last() {
         .unwrap();
     log.take();
 
-    let TestTree { tree, system } = &mut tree;
+    let TestTree { ui: tree, system } = &mut tree;
     tree.clear(system);
     assert_eq!(log.take(), ["removed a", "removed root"]);
     assert!(tree.is_empty());

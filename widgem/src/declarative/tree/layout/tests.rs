@@ -58,7 +58,7 @@ fn window(children: Vec<(&'static str, WidgetArc)>) -> Window {
 }
 
 fn id(app: &App, path: &str) -> WidgetId {
-    app.tree().find(&path.parse().unwrap()).unwrap()
+    app.ui().find(&path.parse().unwrap()).unwrap()
 }
 
 fn rect(x: i32, y: i32, width: i32, height: i32) -> Rect {
@@ -77,7 +77,7 @@ fn resize(app: &mut App, path: &str, width: i32, height: i32) {
 
 fn hints(app: &mut App, path: &str, width: Option<i32>) -> SizeHints {
     let id = id(app, path);
-    let (tree, system) = app.tree_and_system_mut();
+    let (tree, system) = app.ui_and_system_mut();
     tree.size_hint(system, id, width.map(|width| width.ppx()))
         .unwrap()
 }
@@ -108,39 +108,33 @@ fn window_has_preferred_size_until_its_size_is_set() {
         root 0,0 50x30\n\
         .a 0,0 30x10\n\
         .b 0,10 50x20\n";
-    assert_eq!(app.tree().layout_dump(), preferred);
+    assert_eq!(app.ui().layout_dump(), preferred);
 
     // The content keeps its size.
     resize(&mut app, "root", 100, 80);
     assert_eq!(
-        app.tree().layout_dump(),
+        app.ui().layout_dump(),
         "\
         root 0,0 100x80\n\
         .a 0,0 30x10\n\
         .b 0,10 50x20\n"
     );
 
-    let root = app.tree().root();
+    let root = app.ui().root();
     app.resized(root, None).unwrap();
-    assert_eq!(app.tree().layout_dump(), preferred);
+    assert_eq!(app.ui().layout_dump(), preferred);
 }
 
 #[test]
 fn size_of_window_is_stored_until_layout_is_updated() {
     let mut app = app(window(vec![("a", sized("a"))]), "");
-    let root = app.tree().root();
-    app.tree_mut()
+    let root = app.ui().root();
+    app.ui_mut()
         .set_window_size(root, Some(size(70, 60)))
         .unwrap();
-    assert_eq!(
-        app.tree().geometry(root).unwrap().unwrap().size,
-        size(30, 10)
-    );
+    assert_eq!(app.ui().geometry(root).unwrap().unwrap().size, size(30, 10));
     app.update_layout();
-    assert_eq!(
-        app.tree().geometry(root).unwrap().unwrap().size,
-        size(70, 60)
-    );
+    assert_eq!(app.ui().geometry(root).unwrap().unwrap().size, size(70, 60));
 }
 
 #[test]
@@ -156,7 +150,7 @@ fn nested_window_has_its_own_layout() {
     let nested = window(vec![("b", sized("b"))]).arc();
     let mut app = app(window(vec![("a", sized("a")), ("n", nested)]), "");
     assert_eq!(
-        app.tree().layout_dump(),
+        app.ui().layout_dump(),
         "\
         root 0,0 30x10\n\
         .a 0,0 30x10\n\
@@ -169,14 +163,14 @@ fn nested_window_has_its_own_layout() {
         id(&app, ".n"),
         id(&app, ".n.b"),
     );
-    assert_eq!(app.tree().windows().collect::<Vec<_>>(), [root, n]);
-    assert_eq!(app.tree().window_of(root).unwrap(), Some(root));
-    assert_eq!(app.tree().window_of(a).unwrap(), Some(root));
-    assert_eq!(app.tree().window_of(n).unwrap(), Some(n));
-    assert_eq!(app.tree().window_of(b).unwrap(), Some(n));
+    assert_eq!(app.ui().windows().collect::<Vec<_>>(), [root, n]);
+    assert_eq!(app.ui().window_of(root).unwrap(), Some(root));
+    assert_eq!(app.ui().window_of(a).unwrap(), Some(root));
+    assert_eq!(app.ui().window_of(n).unwrap(), Some(n));
+    assert_eq!(app.ui().window_of(b).unwrap(), Some(n));
     // The position is relative to the closest window.
     assert_eq!(
-        app.tree().rect_in_window(b).unwrap(),
+        app.ui().rect_in_window(b).unwrap(),
         Some(rect(0, 0, 50, 20))
     );
     // The outer window doesn't include the nested one.
@@ -184,7 +178,7 @@ fn nested_window_has_its_own_layout() {
 
     resize(&mut app, ".n", 10, 15);
     assert_eq!(
-        app.tree().layout_dump(),
+        app.ui().layout_dump(),
         "\
         root 0,0 30x10\n\
         .a 0,0 30x10\n\
@@ -198,17 +192,17 @@ fn widgets_outside_windows_are_not_arranged() {
     let inner = window(vec![("b", sized("b"))]).arc();
     let mut app = app(layout(vec![("a", sized("a")), ("w", inner)]), "");
     assert_eq!(
-        app.tree().layout_dump(),
+        app.ui().layout_dump(),
         "\
         .w 0,0 50x20\n\
         .w.b 0,0 50x20\n"
     );
     let (root, a) = (id(&app, "root"), id(&app, ".a"));
-    assert_eq!(app.tree().window_of(root).unwrap(), None);
-    assert_eq!(app.tree().window_of(a).unwrap(), None);
-    assert_eq!(app.tree().geometry(root).unwrap(), None);
-    assert_eq!(app.tree().geometry(a).unwrap(), None);
-    assert_eq!(app.tree().rect_in_window(a).unwrap(), None);
+    assert_eq!(app.ui().window_of(root).unwrap(), None);
+    assert_eq!(app.ui().window_of(a).unwrap(), None);
+    assert_eq!(app.ui().geometry(root).unwrap(), None);
+    assert_eq!(app.ui().geometry(a).unwrap(), None);
+    assert_eq!(app.ui().rect_in_window(a).unwrap(), None);
     // They still have size hints.
     assert_eq!(hints(&mut app, ".a", None), fixed_hints(30, 10));
     assert_eq!(hints(&mut app, "root", None), fixed_hints(30, 10));
@@ -249,7 +243,7 @@ fn expanding_widget_takes_extra_space() {
         ".b { size-policy-x: expanding; size-policy-y: expanding }",
     );
     assert_eq!(
-        app.tree().layout_dump(),
+        app.ui().layout_dump(),
         "\
         root 0,0 50x30\n\
         .a 0,0 30x10\n\
@@ -257,7 +251,7 @@ fn expanding_widget_takes_extra_space() {
     );
     resize(&mut app, "root", 100, 80);
     assert_eq!(
-        app.tree().layout_dump(),
+        app.ui().layout_dump(),
         "\
         root 0,0 100x80\n\
         .a 0,0 30x10\n\
@@ -272,7 +266,7 @@ fn column_flow_places_widgets_side_by_side() {
         "Window { grid-auto-flow: column }",
     );
     assert_eq!(
-        app.tree().layout_dump(),
+        app.ui().layout_dump(),
         "\
         root 0,0 80x20\n\
         .a 0,0 30x10\n\
@@ -287,7 +281,7 @@ fn padding_gap_and_border_take_space() {
         "Window { padding: 5px; gap: 2px; border: 1px solid black }",
     );
     assert_eq!(
-        app.tree().layout_dump(),
+        app.ui().layout_dump(),
         "\
         root 0,0 62x44\n\
         .a 6,6 30x10\n\
@@ -307,7 +301,7 @@ fn widgets_are_placed_in_grid_cells() {
         ".b { grid-column-start: 2 }",
     );
     assert_eq!(
-        app.tree().layout_dump(),
+        app.ui().layout_dump(),
         "\
         root 0,0 80x40\n\
         .a 0,0 30x10\n\
@@ -343,7 +337,7 @@ fn widgets_shrink_to_their_minimal_sizes() {
     );
     resize(&mut app, "root", 40, 22);
     assert_eq!(
-        app.tree().layout_dump(),
+        app.ui().layout_dump(),
         "\
         root 0,0 40x22\n\
         .a 0,0 30x10\n\
@@ -356,7 +350,7 @@ fn widgets_that_do_not_fit_are_cut_off() {
     let mut app = app(window(vec![("a", sized("a")), ("b", sized("b"))]), "");
     resize(&mut app, "root", 20, 15);
     assert_eq!(
-        app.tree().layout_dump(),
+        app.ui().layout_dump(),
         "\
         root 0,0 20x15\n\
         .a 0,0 30x10 (shown: 0,0 20x10)\n\
@@ -377,7 +371,7 @@ fn clip_takes_all_ancestors_into_account() {
     // 15x10 of the outer widget is shown, so only the first 10 rows
     // of its content can be shown.
     assert_eq!(
-        app.tree().layout_dump(),
+        app.ui().layout_dump(),
         "\
         root 0,0 25x15\n\
         .o 10,5 50x30 (shown: 10,5 15x10)\n\
@@ -387,7 +381,7 @@ fn clip_takes_all_ancestors_into_account() {
     );
     let y = id(&app, ".o.y");
     assert_eq!(
-        app.tree().geometry(y).unwrap(),
+        app.ui().geometry(y).unwrap(),
         Some(&Geometry {
             size: size(50, 20),
             origin: Point::new(0.ppx(), 10.ppx()),
@@ -395,7 +389,7 @@ fn clip_takes_all_ancestors_into_account() {
         })
     );
     assert_eq!(
-        app.tree().rect_in_window(y).unwrap(),
+        app.ui().rect_in_window(y).unwrap(),
         Some(rect(10, 15, 50, 20))
     );
 }
@@ -407,7 +401,7 @@ fn absolute_widget_is_not_in_the_grid() {
         ".b { position: absolute; left: 7px; top: 3px }",
     );
     assert_eq!(
-        app.tree().layout_dump(),
+        app.ui().layout_dump(),
         "\
         root 0,0 30x10\n\
         .a 0,0 30x10\n\
@@ -422,7 +416,7 @@ fn zoom_scales_sizes() {
         "Window { zoom: 2; padding: 1px }",
     );
     assert_eq!(
-        app.tree().layout_dump(),
+        app.ui().layout_dump(),
         "\
         root 0,0 104x64\n\
         .a 2,2 60x20\n\
@@ -436,7 +430,7 @@ fn zoom_scales_sizes() {
 fn composite_contains_the_widget_it_renders() {
     let mut app = app(window(vec![("p", Proxy::new(sized("a")).arc())]), "");
     assert_eq!(
-        app.tree().layout_dump(),
+        app.ui().layout_dump(),
         "\
         root 0,0 30x10\n\
         .p 0,0 30x10\n\
@@ -445,7 +439,7 @@ fn composite_contains_the_widget_it_renders() {
     // Nothing is expanding.
     resize(&mut app, "root", 100, 50);
     assert_eq!(
-        app.tree().layout_dump(),
+        app.ui().layout_dump(),
         "\
         root 0,0 100x50\n\
         .p 0,0 30x10\n\
@@ -467,7 +461,7 @@ fn expanding_widget_makes_its_ancestors_expanding() {
     }
     resize(&mut app, "root", 100, 50);
     assert_eq!(
-        app.tree().layout_dump(),
+        app.ui().layout_dump(),
         "\
         root 0,0 100x50\n\
         .p 0,0 100x10\n\
@@ -490,7 +484,7 @@ fn fixed_policy_of_container_overrides_expanding_content() {
     assert!(!hints(&mut app, "root", None).expanding_x);
     resize(&mut app, "root", 100, 50);
     assert_eq!(
-        app.tree().layout_dump(),
+        app.ui().layout_dump(),
         "\
         root 0,0 100x50\n\
         .p 0,0 30x10\n\
@@ -507,7 +501,7 @@ fn container_arranges_all_widgets_it_renders() {
         "Window { padding: 1px }",
     );
     assert_eq!(
-        app.tree().layout_dump(),
+        app.ui().layout_dump(),
         "\
         root 0,0 52x62\n\
         .v 1,1 50x40\n\
@@ -519,11 +513,11 @@ fn container_arranges_all_widgets_it_renders() {
     );
     let (v, c) = (id(&app, ".v"), id(&app, ".v.n.c"));
     assert_eq!(
-        app.tree().rect_in_window(v).unwrap(),
+        app.ui().rect_in_window(v).unwrap(),
         Some(rect(1, 1, 50, 40))
     );
     assert_eq!(
-        app.tree().rect_in_window(c).unwrap(),
+        app.ui().rect_in_window(c).unwrap(),
         Some(rect(1, 31, 30, 10))
     );
     assert_eq!(hints(&mut app, ".v", None), fixed_hints(50, 40));
@@ -536,7 +530,7 @@ fn widget_that_renders_nothing_has_no_size() {
         "",
     );
     assert_eq!(
-        app.tree().layout_dump(),
+        app.ui().layout_dump(),
         "\
         root 0,0 30x10\n\
         .a 0,0 30x10\n\
@@ -553,7 +547,7 @@ fn hidden_widget_is_not_arranged() {
         "",
     );
     assert_eq!(
-        app.tree().layout_dump(),
+        app.ui().layout_dump(),
         "\
         root 0,0 50x40\n\
         .a 0,0 30x10\n\
@@ -564,16 +558,16 @@ fn hidden_widget_is_not_arranged() {
 
     add_css(&mut app, ".outer { display: none }");
     assert_eq!(
-        app.tree().layout_dump(),
+        app.ui().layout_dump(),
         "\
         root 0,0 30x20\n\
         .a 0,0 30x10\n\
         .z 0,10 30x10\n"
     );
     let (o, x) = (id(&app, ".o"), id(&app, ".o.x"));
-    assert_eq!(app.tree().geometry(o).unwrap(), None);
-    assert_eq!(app.tree().geometry(x).unwrap(), None);
-    let (tree, system) = app.tree_and_system_mut();
+    assert_eq!(app.ui().geometry(o).unwrap(), None);
+    assert_eq!(app.ui().geometry(x).unwrap(), None);
+    let (tree, system) = app.ui_and_system_mut();
     for id in [o, x] {
         let error = tree.size_hint(system, id, None).unwrap_err();
         assert_eq!(
@@ -586,7 +580,7 @@ fn hidden_widget_is_not_arranged() {
 #[test]
 fn hidden_window_is_not_arranged() {
     let app = app(window(vec![("a", sized("a"))]), "Window { display: none }");
-    assert_eq!(app.tree().layout_dump(), "");
+    assert_eq!(app.ui().layout_dump(), "");
 }
 
 #[test]
@@ -597,7 +591,7 @@ fn image_has_the_size_of_its_pixmap() {
         "Window { zoom: 2 }",
     );
     assert_eq!(
-        app.tree().layout_dump(),
+        app.ui().layout_dump(),
         "\
         root 0,0 14x18\n\
         .i 0,0 14x18\n"
@@ -614,13 +608,10 @@ fn text_has_the_size_of_its_content() {
     assert!(hints.preferred.x() > 100.ppx(), "{hints:?}");
     assert!(!hints.expanding_x && !hints.expanding_y);
     let t = id(&app, ".t");
+    assert_eq!(app.ui().geometry(t).unwrap().unwrap().size, hints.preferred);
+    let root = app.ui().root();
     assert_eq!(
-        app.tree().geometry(t).unwrap().unwrap().size,
-        hints.preferred
-    );
-    let root = app.tree().root();
-    assert_eq!(
-        app.tree().geometry(root).unwrap().unwrap().size,
+        app.ui().geometry(root).unwrap().unwrap().size,
         hints.preferred
     );
 }
@@ -635,10 +626,7 @@ fn text_is_wrapped_when_its_width_is_smaller() {
     assert!(hints.preferred.y() >= 32.ppx(), "{hints:?}");
     assert_eq!(hints.min.y(), hints.preferred.y());
     let t = id(&app, ".t");
-    assert_eq!(
-        app.tree().geometry(t).unwrap().unwrap().size,
-        hints.preferred
-    );
+    assert_eq!(app.ui().geometry(t).unwrap().unwrap().size, hints.preferred);
 }
 
 #[test]
@@ -666,7 +654,7 @@ fn text_is_wrapped_when_it_shrinks_to_its_minimal_width() {
 
     resize(&mut app, "root", 40, 500);
     let t = id(&app, ".t");
-    let size = app.tree().geometry(t).unwrap().unwrap().size;
+    let size = app.ui().geometry(t).unwrap().unwrap().size;
     assert_eq!(size.x(), 40.ppx());
     assert!(size.y() > height, "{size:?} {height:?}");
 }
@@ -765,7 +753,7 @@ fn layout_follows_the_tree() {
     let content = window(vec![("a", sized("a"))]).arc();
     let mut app = app(Proxy::new(content), "");
     assert_eq!(
-        app.tree().layout_dump(),
+        app.ui().layout_dump(),
         "\
         .0 0,0 30x10\n\
         .0.a 0,0 30x10\n"
@@ -774,7 +762,7 @@ fn layout_follows_the_tree() {
     resize(&mut app, ".0", 40, 40);
 
     let content = self::window(vec![("b", sized("b")), ("c", sized("a"))]).arc();
-    let (tree, system) = app.tree_and_system_mut();
+    let (tree, system) = app.ui_and_system_mut();
     let root = tree.root();
     let proxy = tree.widget_mut(root).unwrap();
     proxy.downcast_mut::<Proxy>().unwrap().content = content;
@@ -784,7 +772,7 @@ fn layout_follows_the_tree() {
     // The window is the same widget, so it keeps its size.
     assert_eq!(id(&app, ".0"), window);
     assert_eq!(
-        app.tree().layout_dump(),
+        app.ui().layout_dump(),
         "\
         .0 0,0 40x40\n\
         .0.b 0,0 50x20 (shown: 0,0 40x20)\n\
@@ -834,11 +822,11 @@ fn deep_tree_does_not_overflow_stack() {
 /// Starts recording the size hints calculated by the application
 /// and the widgets that arrange the widgets they contain.
 fn logs(app: &mut App) -> (SizeHintLog, IdLog) {
-    (log_size_hints(app.tree_mut()), log_layouts(app.tree_mut()))
+    (log_size_hints(app.ui_mut()), log_layouts(app.ui_mut()))
 }
 
 fn path(app: &App, id: WidgetId) -> String {
-    app.tree().path_of(id).unwrap().to_string()
+    app.ui().path_of(id).unwrap().to_string()
 }
 
 /// Returns the paths of the widgets whose size hints were calculated,
@@ -847,7 +835,7 @@ fn hint_paths(app: &App, log: &SizeHintLog) -> Vec<String> {
     let mut paths: Vec<KeyPath> = log
         .take()
         .into_iter()
-        .map(|(id, _)| app.tree().path_of(id).unwrap())
+        .map(|(id, _)| app.ui().path_of(id).unwrap())
         .collect();
     paths.sort();
     paths.dedup();
@@ -869,7 +857,7 @@ fn set_content(app: &mut App, content: WidgetArc) {
 /// Makes the root widget of the application (a `Proxy`) render another widget
 /// and updates the styles.
 fn render_content(app: &mut App, content: WidgetArc) {
-    let (tree, system) = app.tree_and_system_mut();
+    let (tree, system) = app.ui_and_system_mut();
     let root = tree.root();
     let proxy = tree.widget_mut(root).unwrap();
     proxy.downcast_mut::<Proxy>().unwrap().content = content;
@@ -879,7 +867,7 @@ fn render_content(app: &mut App, content: WidgetArc) {
 
 /// Returns all widgets of the tree.
 fn all_ids(app: &App) -> Vec<WidgetId> {
-    let tree = app.tree();
+    let tree = app.ui();
     let mut ids = Vec::new();
     let mut stack = vec![tree.root()];
     while let Some(id) = stack.pop() {
@@ -891,9 +879,9 @@ fn all_ids(app: &App) -> Vec<WidgetId> {
 
 /// Returns the layout and the size hints of all widgets.
 fn layout_state(app: &mut App) -> (String, Vec<(WidgetId, Option<SizeHints>)>) {
-    let dump = app.tree().layout_dump();
+    let dump = app.ui().layout_dump();
     let ids = all_ids(app);
-    let (tree, system) = app.tree_and_system_mut();
+    let (tree, system) = app.ui_and_system_mut();
     let hints = ids
         .into_iter()
         .map(|id| (id, tree.size_hint(system, id, None).ok()))
@@ -905,7 +893,7 @@ fn layout_state(app: &mut App) -> (String, Vec<(WidgetId, Option<SizeHints>)>) {
 #[track_caller]
 fn assert_same_as_full_layout(app: &mut App, context: &str) {
     let incremental = layout_state(app);
-    app.tree_mut().invalidate_layout();
+    app.ui_mut().invalidate_layout();
     app.update_layout();
     let full = layout_state(app);
     assert_eq!(incremental.0, full.0, "{context}");
@@ -932,7 +920,7 @@ fn style_change_that_only_affects_painting_calculates_nothing() {
         window(vec![("a", sized("a")), ("t", Text::new("Hello").arc())]),
         "Window { border: 1px solid black }",
     );
-    let dump = app.tree().layout_dump();
+    let dump = app.ui().layout_dump();
     let (hints, layouts) = logs(&mut app);
     add_css(
         &mut app,
@@ -943,24 +931,24 @@ fn style_change_that_only_affects_painting_calculates_nothing() {
     );
     let t = id(&app, ".t");
     assert_eq!(
-        app.tree().inherited_style(t).unwrap().color,
+        app.ui().inherited_style(t).unwrap().color,
         tiny_skia::Color::from_rgba8(0, 128, 0, 255)
     );
     assert_eq!(hints.take(), []);
     assert_eq!(layouts.take(), []);
-    assert_eq!(app.tree().layout_dump(), dump);
+    assert_eq!(app.ui().layout_dump(), dump);
 }
 
 #[test]
 fn text_change_with_the_same_size_stops_at_the_text() {
     let content = |text: &str| window(vec![("t", Text::new(text).arc()), ("a", sized("a"))]).arc();
     let mut app = app(Proxy::new(content("Hello")), "Text { width: 50px }");
-    let dump = app.tree().layout_dump();
+    let dump = app.ui().layout_dump();
     let (hints, layouts) = logs(&mut app);
     set_content(&mut app, content("World"));
     assert_eq!(hint_paths(&app, &hints), [".0.t"]);
     assert_eq!(layout_paths(&app, &layouts), [""; 0]);
-    assert_eq!(app.tree().layout_dump(), dump);
+    assert_eq!(app.ui().layout_dump(), dump);
 }
 
 #[test]
@@ -1028,7 +1016,7 @@ fn moved_widget_does_not_arrange_its_content() {
     let mut app = app(window(vec![("a", sized("a")), ("o", outer)]), "");
     let x = id(&app, ".o.x");
     assert_eq!(
-        app.tree().rect_in_window(x).unwrap(),
+        app.ui().rect_in_window(x).unwrap(),
         Some(rect(0, 10, 50, 20))
     );
     let (hint_log, layouts) = logs(&mut app);
@@ -1037,7 +1025,7 @@ fn moved_widget_does_not_arrange_its_content() {
     // The widget that has another size is a container without content.
     assert_eq!(layout_paths(&app, &layouts), ["root", ".a"]);
     assert_eq!(
-        app.tree().rect_in_window(x).unwrap(),
+        app.ui().rect_in_window(x).unwrap(),
         Some(rect(0, 40, 50, 20))
     );
     assert_same_as_full_layout(&mut app, "");
@@ -1056,7 +1044,7 @@ fn widget_that_becomes_cut_off_updates_its_content() {
 
     resize(&mut app, "root", 20, 10);
     assert_eq!(
-        app.tree().layout_dump(),
+        app.ui().layout_dump(),
         "\
         root 0,0 20x10\n\
         .o 0,0 50x20 (shown: 0,0 20x10)\n\
@@ -1069,10 +1057,7 @@ fn widget_that_becomes_cut_off_updates_its_content() {
     );
 
     resize(&mut app, "root", 200, 100);
-    assert_eq!(
-        app.tree().layout_dump(),
-        format!("root 0,0 200x100\n{full}")
-    );
+    assert_eq!(app.ui().layout_dump(), format!("root 0,0 200x100\n{full}"));
     assert_eq!(
         layout_paths(&app, &layouts),
         ["root", ".o", ".o.m", ".o.m.x"]
@@ -1080,10 +1065,7 @@ fn widget_that_becomes_cut_off_updates_its_content() {
 
     // Everything is still shown.
     resize(&mut app, "root", 300, 100);
-    assert_eq!(
-        app.tree().layout_dump(),
-        format!("root 0,0 300x100\n{full}")
-    );
+    assert_eq!(app.ui().layout_dump(), format!("root 0,0 300x100\n{full}"));
     assert_eq!(layout_paths(&app, &layouts), ["root"]);
 }
 
@@ -1100,11 +1082,11 @@ fn hidden_widget_is_arranged_again_when_it_is_shown() {
         .0.o 0,10 50x20\n\
         .0.o.x 0,0 50x20\n\
         .0.z 0,30 30x10\n";
-    assert_eq!(app.tree().layout_dump(), shown);
+    assert_eq!(app.ui().layout_dump(), shown);
 
     set_content(&mut app, content("hidden"));
     assert_eq!(
-        app.tree().layout_dump(),
+        app.ui().layout_dump(),
         "\
         .0 0,0 30x20\n\
         .0.a 0,0 30x10\n\
@@ -1113,7 +1095,7 @@ fn hidden_widget_is_arranged_again_when_it_is_shown() {
     assert_same_as_full_layout(&mut app, "hidden");
 
     set_content(&mut app, content("shown"));
-    assert_eq!(app.tree().layout_dump(), shown);
+    assert_eq!(app.ui().layout_dump(), shown);
     assert_same_as_full_layout(&mut app, "shown");
 }
 
@@ -1127,7 +1109,7 @@ fn added_and_removed_widgets_update_the_layout() {
         window(vec![("a", sized("a")), ("b", sized("b"))]).arc(),
     );
     assert_eq!(
-        app.tree().layout_dump(),
+        app.ui().layout_dump(),
         "\
         .0 0,0 50x30\n\
         .0.a 0,0 30x10\n\
@@ -1137,7 +1119,7 @@ fn added_and_removed_widgets_update_the_layout() {
 
     set_content(&mut app, window(vec![("b", sized("b"))]).arc());
     assert_eq!(
-        app.tree().layout_dump(),
+        app.ui().layout_dump(),
         "\
         .0 0,0 50x20\n\
         .0.b 0,0 50x20\n"
@@ -1151,7 +1133,7 @@ fn added_and_removed_widgets_update_the_layout() {
     };
     set_content(&mut app, vec(&["x", "y"]));
     assert_eq!(
-        app.tree().layout_dump(),
+        app.ui().layout_dump(),
         "\
         .0 0,0 50x40\n\
         .0.b 0,0 50x20\n\
@@ -1161,7 +1143,7 @@ fn added_and_removed_widgets_update_the_layout() {
     );
     set_content(&mut app, vec(&["y"]));
     assert_eq!(
-        app.tree().layout_dump(),
+        app.ui().layout_dump(),
         "\
         .0 0,0 50x30\n\
         .0.b 0,0 50x20\n\
@@ -1182,12 +1164,12 @@ fn size_hint_is_up_to_date_before_layout_is_updated() {
     // The geometry is not updated yet.
     let window = id(&app, ".0");
     assert_eq!(
-        app.tree().geometry(window).unwrap().unwrap().size,
+        app.ui().geometry(window).unwrap().unwrap().size,
         size(30, 10)
     );
     app.update_layout();
     assert_eq!(
-        app.tree().geometry(window).unwrap().unwrap().size,
+        app.ui().geometry(window).unwrap().unwrap().size,
         size(50, 20)
     );
 }
@@ -1200,7 +1182,7 @@ fn access_to_widget_updates_its_hints() {
     );
     let (hint_log, layouts) = logs(&mut app);
     let t = id(&app, ".t");
-    app.tree_mut().widget_mut(t).unwrap();
+    app.ui_mut().widget_mut(t).unwrap();
     app.update_layout();
     assert_eq!(hint_paths(&app, &hint_log), [".t"]);
     assert_eq!(layouts.take(), []);
@@ -1211,19 +1193,16 @@ fn invalidated_layout_is_calculated_again() {
     let outer = layout(vec![("x", sized("b"))]).arc();
     let mut app = app(window(vec![("a", sized("a")), ("o", outer)]), "");
     resize(&mut app, "root", 70, 60);
-    let dump = app.tree().layout_dump();
+    let dump = app.ui().layout_dump();
     let (hint_log, layouts) = logs(&mut app);
-    app.tree_mut().invalidate_layout();
+    app.ui_mut().invalidate_layout();
     app.update_layout();
     assert_eq!(hint_paths(&app, &hint_log), ["root", ".a", ".o", ".o.x"]);
     assert_eq!(layout_paths(&app, &layouts), ["root", ".a", ".o", ".o.x"]);
-    assert_eq!(app.tree().layout_dump(), dump);
+    assert_eq!(app.ui().layout_dump(), dump);
     // The size of the window is kept.
-    let root = app.tree().root();
-    assert_eq!(
-        app.tree().geometry(root).unwrap().unwrap().size,
-        size(70, 60)
-    );
+    let root = app.ui().root();
+    assert_eq!(app.ui().geometry(root).unwrap().unwrap().size, size(70, 60));
 }
 
 #[test]
@@ -1376,7 +1355,7 @@ fn incremental_layout_is_the_same_as_full_layout() {
     for (name, step) in steps {
         step(&mut app);
         assert_same_as_full_layout(&mut app, name);
-        dumps.push(app.tree().layout_dump());
+        dumps.push(app.ui().layout_dump());
     }
     // The steps really change the layout.
     dumps.dedup();
@@ -1401,12 +1380,12 @@ fn scaled_app(root: impl Widget, scale: f32, css: &str) -> App {
 
 fn geometry_size(app: &App, path: &str) -> Size {
     let id = id(app, path);
-    app.tree().geometry(id).unwrap().unwrap().size
+    app.ui().geometry(id).unwrap().unwrap().size
 }
 
 fn window_scale(app: &App, path: &str) -> f32 {
     let path = path.parse().unwrap();
-    app.tree().widget_at::<Window>(&path).unwrap().scale()
+    app.ui().widget_at::<Window>(&path).unwrap().scale()
 }
 
 #[test]
@@ -1414,13 +1393,13 @@ fn sizes_are_multiplied_by_scale_of_window() {
     let app = scaled_app(window(vec![("a", sized("a")), ("b", sized("b"))]), 2.0, "");
     assert_eq!(window_scale(&app, "root"), 2.0);
     assert_eq!(
-        app.tree().layout_dump(),
+        app.ui().layout_dump(),
         "\
         root 0,0 100x60\n\
         .a 0,0 60x20\n\
         .b 0,20 100x40\n"
     );
-    let style = app.tree().inherited_style(id(&app, ".a")).unwrap();
+    let style = app.ui().inherited_style(id(&app, ".a")).unwrap();
     assert_eq!(style.scale, 2.0);
     assert_eq!(style.zoom, 1.0);
 }
@@ -1437,11 +1416,11 @@ fn changing_scale_of_window_updates_layout() {
     let mut app = app(window(vec![("a", sized("a")), ("b", sized("b"))]), "");
     assert_eq!(geometry_size(&app, "root"), size(50, 30));
 
-    let root = app.tree().root();
+    let root = app.ui().root();
     app.scale_factor_changed(root, 2.0).unwrap();
     assert_eq!(window_scale(&app, "root"), 2.0);
     assert_eq!(
-        app.tree().layout_dump(),
+        app.ui().layout_dump(),
         "\
         root 0,0 100x60\n\
         .a 0,0 60x20\n\
@@ -1461,7 +1440,7 @@ fn text_is_measured_again_when_scale_changes() {
     let old_size = geometry_size(&app, ".text");
     assert_eq!(old_size.y(), 12.ppx());
 
-    let root = app.tree().root();
+    let root = app.ui().root();
     app.scale_factor_changed(root, 2.0).unwrap();
     let new_size = geometry_size(&app, ".text");
     assert_eq!(new_size.y(), 24.ppx());
@@ -1475,7 +1454,7 @@ fn nested_window_has_its_own_scale() {
         window(vec![("a", sized("a")), ("nested", nested.arc())]),
         "",
     );
-    let root = app.tree().root();
+    let root = app.ui().root();
     app.scale_factor_changed(root, 2.0).unwrap();
     // The scale of a window doesn't propagate into another window.
     assert_eq!(geometry_size(&app, ".a"), size(60, 20));
@@ -1495,7 +1474,7 @@ fn zoom_and_scale_are_multiplied() {
         2.0,
         ".a { zoom: 3 }",
     );
-    let style = app.tree().inherited_style(id(&app, ".a")).unwrap();
+    let style = app.ui().inherited_style(id(&app, ".a")).unwrap();
     assert_eq!(style.total_scale(), 6.0);
     assert_eq!(geometry_size(&app, ".a"), size(180, 60));
     assert_eq!(geometry_size(&app, ".b"), size(100, 40));
@@ -1504,7 +1483,7 @@ fn zoom_and_scale_are_multiplied() {
 #[test]
 fn fixed_scale_cannot_be_changed() {
     let mut app = scaled_app(window(vec![("a", sized("a"))]), 2.0, "");
-    let root = app.tree().root();
+    let root = app.ui().root();
     app.scale_factor_changed(root, 3.0).unwrap();
     assert_eq!(window_scale(&app, "root"), 2.0);
     assert_eq!(geometry_size(&app, "root"), size(60, 20));

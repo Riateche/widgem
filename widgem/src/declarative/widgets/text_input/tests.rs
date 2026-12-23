@@ -102,22 +102,22 @@ fn path(path: &str) -> KeyPath {
 }
 
 fn id(app: &App, at: &str) -> WidgetId {
-    app.tree().find(&path(at)).unwrap()
+    app.ui().find(&path(at)).unwrap()
 }
 
 fn host(app: &App) -> &Host {
-    app.tree().widget_at::<Host>(&path("root")).unwrap()
+    app.ui().widget_at::<Host>(&path("root")).unwrap()
 }
 
 fn host_mut(app: &mut App) -> &mut Host {
-    let root = app.tree().root();
-    let widget = app.tree_mut().widget_mut(root).unwrap();
+    let root = app.ui().root();
+    let widget = app.ui_mut().widget_mut(root).unwrap();
     widget.downcast_mut().unwrap()
 }
 
 /// Value of the text input.
 fn value(app: &App) -> &str {
-    app.tree()
+    app.ui()
         .widget_at::<TextInput>(&path(".0"))
         .unwrap()
         .value()
@@ -125,10 +125,7 @@ fn value(app: &App) -> &str {
 
 /// Text displayed by the text input.
 fn displayed(app: &App) -> &str {
-    app.tree()
-        .widget_at::<Text>(&path(".0.text"))
-        .unwrap()
-        .text()
+    app.ui().widget_at::<Text>(&path(".0.text")).unwrap().text()
 }
 
 fn press(app: &mut App, key: KeyCode) {
@@ -258,7 +255,7 @@ fn renders_editable_single_line_text() {
 fn tree_shape() {
     let app = test_app_with_font(Host::controlled("abc"));
     let paths: Vec<_> = app
-        .tree()
+        .ui()
         .dump()
         .lines()
         .map(|line| line.split(" {").next().unwrap().to_owned())
@@ -295,7 +292,7 @@ fn backspace_removes_last_character() {
 #[test]
 fn input_that_does_not_change_value_emits_nothing() {
     let mut app = test_app_with_font(Host::default());
-    let events = log_events(app.tree_mut());
+    let events = log_events(app.ui_mut());
     press(&mut app, KeyCode::Backspace);
     press(&mut app, KeyCode::Enter);
     let release = KeyboardInput::new(KeyCode::Char('a'), Action::Up);
@@ -309,7 +306,7 @@ fn input_that_does_not_change_value_emits_nothing() {
 #[test]
 fn mouse_input_is_ignored() {
     let mut app = test_app_with_font(Host::default());
-    let events = log_events(app.tree_mut());
+    let events = log_events(app.ui_mut());
     let click = mouse_input_event(ElementState::Pressed);
     emit_mouse_input(&mut app, &path(".0.text"), click).unwrap();
     assert_eq!(events.take(), []);
@@ -319,8 +316,8 @@ fn mouse_input_is_ignored() {
 fn unspecified_value_survives_render_of_parent() {
     let mut app = test_app_with_font(Host::default());
     type_text(&mut app, "ab");
-    let root = app.tree().root();
-    let (tree, system) = app.tree_and_system_mut();
+    let root = app.ui().root();
+    let (tree, system) = app.ui_and_system_mut();
     tree.expand(system, root).unwrap();
     assert_eq!(value(&app), "ab");
     assert_eq!(displayed(&app), "ab");
@@ -331,9 +328,9 @@ fn typing_without_handler_updates_unspecified_value() {
     let mut app = test_app_with_font(TextInput::new());
     let key = KeyboardInput::new(KeyCode::Char('a'), Action::Down);
     app.keyboard_input(&path("root"), key).unwrap();
-    let input = app.tree().widget_at::<TextInput>(&path("root")).unwrap();
+    let input = app.ui().widget_at::<TextInput>(&path("root")).unwrap();
     assert_eq!(input.value(), "a");
-    let text = app.tree().widget_at::<Text>(&path(".text")).unwrap();
+    let text = app.ui().widget_at::<Text>(&path(".text")).unwrap();
     assert_eq!(text.text(), "a");
 }
 
@@ -343,8 +340,8 @@ fn typing_without_handler_updates_unspecified_value() {
 fn specified_value_follows_handler() {
     let mut app = test_app_with_font(Host::controlled("ab"));
     let (host_id, input) = (id(&app, "root"), id(&app, ".0"));
-    let events = log_events(app.tree_mut());
-    let renders = log_renders(app.tree_mut());
+    let events = log_events(app.ui_mut());
+    let renders = log_renders(app.ui_mut());
 
     type_text(&mut app, "c");
     // The text handles the key itself; the input handles the event of the text,
@@ -379,18 +376,18 @@ fn specified_value_stays_if_handler_does_not_change_it() {
 fn value_specified_by_parent_replaces_typed_value() {
     let mut app = test_app_with_font(Host::default());
     type_text(&mut app, "typed");
-    let root = app.tree().root();
+    let root = app.ui().root();
     let host = host_mut(&mut app);
     host.controlled = true;
     host.name = "given".into();
-    let (tree, system) = app.tree_and_system_mut();
+    let (tree, system) = app.ui_and_system_mut();
     tree.expand(system, root).unwrap();
     assert_eq!(value(&app), "given");
     assert_eq!(displayed(&app), "given");
 
     // Without a specified value the input starts from the default again.
     host_mut(&mut app).controlled = false;
-    let (tree, system) = app.tree_and_system_mut();
+    let (tree, system) = app.ui_and_system_mut();
     tree.expand(system, root).unwrap();
     assert_eq!(value(&app), "");
     assert_eq!(displayed(&app), "");
@@ -441,15 +438,12 @@ impl Render for TwoInputs {
 /// Paths of the widgets that have the `:focus` pseudo-class.
 fn with_focus(app: &App) -> Vec<&'static str> {
     let paths = [".0", ".0.a", ".0.a.text", ".0.b", ".0.b.text"];
-    let is_focused = |at: &&str| app.tree().is_focused(id(app, at)).unwrap();
+    let is_focused = |at: &&str| app.ui().is_focused(id(app, at)).unwrap();
     paths.into_iter().filter(is_focused).collect()
 }
 
 fn input_value<'a>(app: &'a App, at: &str) -> &'a str {
-    app.tree()
-        .widget_at::<TextInput>(&path(at))
-        .unwrap()
-        .value()
+    app.ui().widget_at::<TextInput>(&path(at)).unwrap().value()
 }
 
 #[test]
@@ -457,9 +451,9 @@ fn input_is_focused_with_its_text_by_click_and_tab() {
     let mut app = test_app_with_font(TwoInputs::new());
     let window = id(&app, ".0");
     // The first input is focused at start. The text is its delegate.
-    assert_eq!(app.tree().focusable_widgets(window).count(), 2);
+    assert_eq!(app.ui().focusable_widgets(window).count(), 2);
     assert_eq!(with_focus(&app), [".0.a", ".0.a.text"]);
-    assert!(app.tree().is_ime_allowed(window));
+    assert!(app.ui().is_ime_allowed(window));
 
     // A click on the text of an input focuses the input.
     click_at(&mut app, &path(".0.b.text"));
@@ -483,12 +477,12 @@ fn disabled_input_cannot_be_focused_or_edited_by_window_input() {
     let input = TextInput::new().with_enabled(false);
     let window = Window::new("window").with_child("a", input.arc()).unwrap();
     let mut app = test_app_with_font(window);
-    let root = app.tree().root();
-    assert_eq!(app.tree().focused_widget(root), None);
+    let root = app.ui().root();
+    assert_eq!(app.ui().focused_widget(root), None);
     let key = KeyboardInput::new(KeyCode::Char('x'), Action::Down);
     app.window_keyboard_input(root, key).unwrap();
     assert_eq!(input_value(&app, ".a"), "");
-    assert!(!app.tree().is_ime_allowed(root));
+    assert!(!app.ui().is_ime_allowed(root));
 }
 
 #[test]
@@ -498,29 +492,29 @@ fn press_on_text_puts_cursor_at_pointer_and_pointer_enters_input() {
         .unwrap();
     let mut app = test_app_with_font(window);
     let (input, text) = (path(".input"), path(".input.text"));
-    let input_id = app.tree().find(&input).unwrap();
-    assert_eq!(app.tree().focused_widget(app.tree().root()), Some(input_id));
+    let input_id = app.ui().find(&input).unwrap();
+    assert_eq!(app.ui().focused_widget(app.ui().root()), Some(input_id));
     for char in "abc".chars() {
         let key = KeyboardInput::new(KeyCode::Char(char), Action::Down);
         assert!(app.keyboard_input(&input, key).unwrap());
     }
 
     // The pointer is at the start of the text.
-    let text_id = app.tree().find(&text).unwrap();
-    let rect = app.tree().rect_in_window(text_id).unwrap().unwrap();
+    let text_id = app.ui().find(&text).unwrap();
+    let rect = app.ui().rect_in_window(text_id).unwrap().unwrap();
     let pos = Point::new(rect.left(), rect.top() + rect.size_y() / 2);
-    let window = app.tree().root();
+    let window = app.ui().root();
     app.cursor_moved(window, DeviceId::dummy(), pos).unwrap();
     // The text doesn't consume the movement.
-    assert!(app.tree().is_hovered(input_id).unwrap());
+    assert!(app.ui().is_hovered(input_id).unwrap());
     for state in [ElementState::Pressed, ElementState::Released] {
         app.mouse_input(window, DeviceId::dummy(), state, MouseButton::Left)
             .unwrap();
     }
-    assert_eq!(app.tree().focused_widget(window), Some(input_id));
+    assert_eq!(app.ui().focused_widget(window), Some(input_id));
     let key = KeyboardInput::new(KeyCode::Char('x'), Action::Down);
     assert!(app.keyboard_input(&input, key).unwrap());
-    let input_widget = app.tree().widget(input_id).unwrap();
+    let input_widget = app.ui().widget(input_id).unwrap();
     assert_eq!(
         input_widget.downcast_ref::<TextInput>().unwrap().value(),
         "xabc"

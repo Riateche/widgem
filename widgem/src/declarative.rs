@@ -14,6 +14,7 @@ mod surface;
 pub mod system;
 pub mod timer;
 pub mod tree;
+pub mod ui;
 pub mod widget;
 pub mod widgets;
 

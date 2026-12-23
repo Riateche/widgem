@@ -309,20 +309,16 @@ fn two_windows() -> App {
 }
 
 fn id(app: &App, at: &str) -> WidgetId {
-    app.tree().find(&at.parse().unwrap()).unwrap()
+    app.ui().find(&at.parse().unwrap()).unwrap()
 }
 
 fn is_active(app: &App, at: &str) -> bool {
-    let window = app.tree().widget_at::<Window>(&at.parse().unwrap());
+    let window = app.ui().widget_at::<Window>(&at.parse().unwrap());
     window.unwrap().is_active()
 }
 
 fn border_color(app: &App, at: &str) -> tiny_skia::Color {
-    app.tree()
-        .container_style(id(app, at))
-        .unwrap()
-        .border
-        .color
+    app.ui().container_style(id(app, at)).unwrap().border.color
 }
 
 #[test]
@@ -347,8 +343,8 @@ fn theme_marks_focused_text_input_only_in_active_window() {
     let mut app = two_windows();
     let (first, second) = (id(&app, ".0.first"), id(&app, ".0.second"));
     // The first focusable widget of each window has the focus from the start.
-    assert!(app.tree().is_focused(id(&app, ".0.first.input")).unwrap());
-    assert!(app.tree().is_focused(id(&app, ".0.second.input")).unwrap());
+    assert!(app.ui().is_focused(id(&app, ".0.first.input")).unwrap());
+    assert!(app.ui().is_focused(id(&app, ".0.second.input")).unwrap());
     let normal = border_color(&app, ".0.first.notes");
     assert_eq!(border_color(&app, ".0.first.input"), normal);
     assert_eq!(border_color(&app, ".0.second.input"), normal);
@@ -362,7 +358,7 @@ fn theme_marks_focused_text_input_only_in_active_window() {
     // The widget keeps the focus in the inactive window, but it's not marked.
     app.window_focus_changed(first, false).unwrap();
     app.window_focus_changed(second, true).unwrap();
-    assert!(app.tree().is_focused(id(&app, ".0.first.input")).unwrap());
+    assert!(app.ui().is_focused(id(&app, ".0.first.input")).unwrap());
     assert_eq!(border_color(&app, ".0.first.input"), normal);
     assert_eq!(border_color(&app, ".0.second.input"), focused);
 

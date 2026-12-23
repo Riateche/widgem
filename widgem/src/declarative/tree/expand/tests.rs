@@ -7,6 +7,7 @@ use {
             TestTree, Tracked, UpdateForTests, log_renders, new_tree, test_pixmap,
         },
         tree::Tree,
+        ui::Ui,
         widget::{Widget, WidgetArc},
         widgets::{Image, Layout, Text, Window},
     },
@@ -68,7 +69,7 @@ fn rerender_root(tree: &mut TestTree, content: WidgetArc) {
     tree.expand(root).unwrap();
 }
 
-fn label_mut<'a>(tree: &'a mut Tree, text: &str) -> &'a mut Label {
+fn label_mut<'a>(tree: &'a mut Ui, text: &str) -> &'a mut Label {
     let id = id(tree, text);
     tree.widget_mut(id).unwrap().downcast_mut().unwrap()
 }

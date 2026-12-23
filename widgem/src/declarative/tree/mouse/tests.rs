@@ -401,12 +401,12 @@ impl Fixture {
             .unwrap()
             .build()
             .unwrap();
-        let window = app.tree().find(&path(".0")).unwrap();
+        let window = app.ui().find(&path(".0")).unwrap();
         Self { app, log, window }
     }
 
     fn id(&self, at: &str) -> WidgetId {
-        self.app.tree().find(&path(at)).unwrap()
+        self.app.ui().find(&path(at)).unwrap()
     }
 
     /// Moves the pointer and returns what is reported.
@@ -451,12 +451,12 @@ impl Fixture {
 
     /// Path of the widget that has the keyboard focus of the window.
     fn focused(&self) -> Option<String> {
-        let focused = self.app.tree().focused_widget(self.window)?;
-        Some(self.app.tree().path_of(focused).unwrap().to_string())
+        let focused = self.app.ui().focused_widget(self.window)?;
+        Some(self.app.ui().path_of(focused).unwrap().to_string())
     }
 
     fn grabber(&self) -> Option<WidgetId> {
-        self.app.tree().mouse_grabber(self.window)
+        self.app.ui().mouse_grabber(self.window)
     }
 
     /// Returns the paths of the widgets that have the `:hover` pseudo-class.
@@ -465,8 +465,8 @@ impl Fixture {
             ".0", ".0.a", ".0.a.x", ".0.b", ".0.c", ".0.d", ".0.d.y", ".0.w", ".0.w.n",
         ];
         let is_hovered = |at: &&str| {
-            let id = self.app.tree().find(&path(at));
-            id.is_some_and(|id| self.app.tree().is_hovered(id).unwrap())
+            let id = self.app.ui().find(&path(at));
+            id.is_some_and(|id| self.app.ui().is_hovered(id).unwrap())
         };
         paths.into_iter().filter(is_hovered).collect()
     }
@@ -484,7 +484,7 @@ fn device() -> DeviceId {
 fn scene_layout() {
     let fixture = Fixture::new(Scene::default());
     assert_eq!(
-        fixture.app.tree().layout_dump(),
+        fixture.app.ui().layout_dump(),
         "\
         .0 0,0 100x100\n\
         .0.a 0,0 100x50\n\
@@ -723,7 +723,7 @@ fn consumed_move_is_not_propagated_and_parent_is_not_entered() {
 fn hover_pseudoclass_changes_style() {
     let mut fixture = Fixture::new(Scene::default());
     let c = fixture.id(".0.c");
-    let padding = |fixture: &Fixture| fixture.app.tree().container_style(c).unwrap().padding.top;
+    let padding = |fixture: &Fixture| fixture.app.ui().container_style(c).unwrap().padding.top;
     assert_eq!(padding(&fixture), 0.ppx());
     fixture.move_to(10, 60);
     assert_eq!(padding(&fixture), 3.ppx());
@@ -874,13 +874,13 @@ fn events_for_removed_grabber_are_dropped() {
     let c = fixture.id(".0.c");
     assert_eq!(fixture.grabber(), Some(c));
 
-    let (tree, system) = fixture.app.tree_and_system_mut();
+    let (tree, system) = fixture.app.ui_and_system_mut();
     let root = tree.root();
     let scene = tree.widget_mut(root).unwrap();
     scene.downcast_mut::<Scene>().unwrap().without_c = true;
     tree.expand(system, root).unwrap();
     fixture.app.process_events().unwrap();
-    assert!(!fixture.app.tree().contains(c));
+    assert!(!fixture.app.ui().contains(c));
 
     assert_eq!(fixture.move_to(30, 15), [""; 0]);
     assert_eq!(fixture.scroll(), [""; 0]);
@@ -927,10 +927,10 @@ fn presses_of_same_button_are_counted() {
 fn widgets_that_received_events_are_rendered_again() {
     let mut fixture = Fixture::new(Scene::default());
     let (a, x, window) = (fixture.id(".0.a"), fixture.id(".0.a.x"), fixture.window);
-    let renders = log_renders(fixture.app.tree_mut());
+    let renders = log_renders(fixture.app.ui_mut());
     fixture.move_to(5, 5);
     // Then the scene handles the events of `a`, so it's rendered too.
-    let root = fixture.app.tree().root();
+    let root = fixture.app.ui().root();
     assert_eq!(renders.take()[..4], [window, a, x, root]);
 }
 
@@ -961,8 +961,8 @@ fn state_of_removed_window_is_forgotten() {
     fixture.move_to(10, 60);
     fixture.press();
     let window = fixture.window;
-    assert!(fixture.app.tree().mouse.contains_key(&window));
-    let (tree, system) = fixture.app.tree_and_system_mut();
+    assert!(fixture.app.ui().mouse.contains_key(&window));
+    let (tree, system) = fixture.app.ui_and_system_mut();
     tree.remove_subtree(system, window).unwrap();
     assert!(tree.mouse.is_empty());
     assert_eq!(tree.mouse_grabber(window), None);

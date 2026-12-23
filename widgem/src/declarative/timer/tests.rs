@@ -453,23 +453,23 @@ fn path(path: &str) -> KeyPath {
 }
 
 fn ticker_id(app: &App) -> WidgetId {
-    app.tree().find(&path(TICKER)).unwrap()
+    app.ui().find(&path(TICKER)).unwrap()
 }
 
 fn ticker(app: &App) -> &Ticker {
-    app.tree().widget_at::<Ticker>(&path(TICKER)).unwrap()
+    app.ui().widget_at::<Ticker>(&path(TICKER)).unwrap()
 }
 
 /// The text that the `Ticker` shows.
 fn shown(app: &App) -> &str {
     let path = path(".child.0");
-    app.tree().widget_at::<Text>(&path).unwrap().text()
+    app.ui().widget_at::<Text>(&path).unwrap().text()
 }
 
 /// Calls `f` the way a handler of an event of the `Ticker` is called.
 fn in_ticker<R>(app: &mut App, f: impl FnOnce(&mut Ticker, &mut SystemContext<'_>) -> R) -> R {
     let id = ticker_id(app);
-    let (tree, system) = app.tree_and_system_mut();
+    let (tree, system) = app.ui_and_system_mut();
     let widget = tree.widget_mut(id).unwrap();
     let ticker = widget.downcast_mut::<Ticker>().unwrap();
     let mut event = Event::new((), system, id);
@@ -478,8 +478,8 @@ fn in_ticker<R>(app: &mut App, f: impl FnOnce(&mut Ticker, &mut SystemContext<'_
 
 /// Makes the `Host` render another child and brings the tree up to date.
 fn set_child(app: &mut App, child: Child) {
-    let root = app.tree().root();
-    let (tree, system) = app.tree_and_system_mut();
+    let root = app.ui().root();
+    let (tree, system) = app.ui_and_system_mut();
     let host = tree.widget_mut(root).unwrap();
     host.downcast_mut::<Host>().unwrap().child = child;
     tree.expand_many(system, vec![root]).unwrap();
@@ -509,7 +509,7 @@ fn add_timer_calls_callback_once_and_rerenders() {
         system.add_timer(ms(100), Ticker::tick);
     });
     assert_eq!(app.next_timer_deadline(), Some(start + ms(100)));
-    let renders = log_renders(app.tree_mut());
+    let renders = log_renders(app.ui_mut());
 
     advance_time(&mut app, ms(99));
     assert_eq!(ticker(&app).ticks, 0);
@@ -517,7 +517,7 @@ fn add_timer_calls_callback_once_and_rerenders() {
     advance_time(&mut app, ms(1));
     assert_eq!(ticker(&app).ticks, 1);
     // The text it shows has changed, so the text is rendered as well.
-    let text = app.tree().find(&path(".child.0")).unwrap();
+    let text = app.ui().find(&path(".child.0")).unwrap();
     assert_eq!(renders.take(), [id, text]);
     assert_eq!(shown(&app), "first ticks=1");
 
@@ -678,7 +678,7 @@ fn timers_are_removed_with_widget_replaced_by_another_type() {
     set_child(&mut app, Child::Text);
     assert_eq!(timer_count(&mut app), 0);
     advance_time(&mut app, ms(100));
-    let text = app.tree().widget_at::<Text>(&path(TICKER)).unwrap();
+    let text = app.ui().widget_at::<Text>(&path(TICKER)).unwrap();
     assert_eq!(text.text(), "text");
 }
 

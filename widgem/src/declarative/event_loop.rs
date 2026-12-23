@@ -217,7 +217,7 @@ impl ApplicationHandler<UserEvent> for Handler {
                     if is_synthetic && event.state == ElementState::Pressed {
                         return;
                     }
-                    let modifiers = app.tree().modifiers(window);
+                    let modifiers = app.ui().modifiers(window);
                     let input = KeyboardInput::from_winit(&event, modifiers);
                     app.window_keyboard_input(window, input)
                 }

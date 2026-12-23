@@ -375,7 +375,7 @@ impl Fixture {
             .unwrap()
             .build()
             .unwrap();
-        let window = app.tree().find(&path(WINDOW)).unwrap();
+        let window = app.ui().find(&path(WINDOW)).unwrap();
         let fixture = Self { app, log, window };
         fixture.check_lists();
         fixture
@@ -384,7 +384,7 @@ impl Fixture {
     /// Checks that the lists of focusable widgets, which are updated incrementally,
     /// are what a traversal of the whole tree finds.
     fn check_lists(&self) {
-        let tree = self.app.tree();
+        let tree = self.app.ui();
         for window in tree.windows() {
             let mut expected = Vec::new();
             // Widgets in the reverse order of their keys.
@@ -417,17 +417,17 @@ impl Fixture {
     }
 
     fn id(&self, at: &str) -> WidgetId {
-        self.app.tree().find(&path(at)).unwrap()
+        self.app.ui().find(&path(at)).unwrap()
     }
 
     /// Returns the path of the widget.
     fn path_of(&self, id: WidgetId) -> String {
-        self.app.tree().path_of(id).unwrap().to_string()
+        self.app.ui().path_of(id).unwrap().to_string()
     }
 
     /// Path of the focused widget of the window at the path.
     fn focused_in(&self, window: &str) -> Option<String> {
-        let focused = self.app.tree().focused_widget(self.id(window))?;
+        let focused = self.app.ui().focused_widget(self.id(window))?;
         Some(self.path_of(focused))
     }
 
@@ -438,7 +438,7 @@ impl Fixture {
 
     /// Paths of the focusable widgets of the window at the path.
     fn focusable_in(&self, window: &str) -> Vec<String> {
-        let ids = self.app.tree().focusable_widgets(self.id(window));
+        let ids = self.app.ui().focusable_widgets(self.id(window));
         ids.map(|id| self.path_of(id)).collect()
     }
 
@@ -451,11 +451,11 @@ impl Fixture {
     fn with_focus_pseudoclass(&self) -> Vec<String> {
         let paths = [A, B, INNER, C, LABEL, POPUP, P, Q, Z, WINDOW];
         let existing = paths.into_iter().filter_map(|at| {
-            let id = self.app.tree().find(&path(at))?;
+            let id = self.app.ui().find(&path(at))?;
             Some((at, id))
         });
         existing
-            .filter(|(_, id)| self.app.tree().is_focused(*id).unwrap())
+            .filter(|(_, id)| self.app.ui().is_focused(*id).unwrap())
             .map(|(at, _)| at.to_string())
             .collect()
     }
@@ -468,10 +468,10 @@ impl Fixture {
 
     /// Changes the scene, renders it and returns what is reported.
     fn change(&mut self, change: impl FnOnce(&mut Scene)) -> Vec<String> {
-        let root = self.app.tree().root();
-        let widget = self.app.tree_mut().widget_mut(root).unwrap();
+        let root = self.app.ui().root();
+        let widget = self.app.ui_mut().widget_mut(root).unwrap();
         change(widget.downcast_mut().unwrap());
-        let (tree, system) = self.app.tree_and_system_mut();
+        let (tree, system) = self.app.ui_and_system_mut();
         tree.expand(system, root).unwrap();
         self.app.process_events().unwrap();
         self.check_lists();
@@ -479,12 +479,12 @@ impl Fixture {
     }
 
     fn width(&self, at: &str) -> Option<i32> {
-        let style = self.app.tree().item_style(self.id(at)).unwrap();
+        let style = self.app.ui().item_style(self.id(at)).unwrap();
         style.width.map(|width| width.to_i32())
     }
 
     fn height(&self, at: &str) -> Option<i32> {
-        let style = self.app.tree().item_style(self.id(at)).unwrap();
+        let style = self.app.ui().item_style(self.id(at)).unwrap();
         style.height.map(|height| height.to_i32())
     }
 }
@@ -553,11 +553,11 @@ fn list_follows_changes_of_widgets() {
 fn list_of_removed_window_is_forgotten() {
     let mut fixture = Fixture::started(Scene::default());
     let popup = fixture.id(POPUP);
-    assert_eq!(fixture.app.tree().focusable_widgets(popup).count(), 2);
-    assert!(fixture.app.tree().focused_widget(popup).is_some());
+    assert_eq!(fixture.app.ui().focusable_widgets(popup).count(), 2);
+    assert!(fixture.app.ui().focused_widget(popup).is_some());
     assert_eq!(fixture.change(|scene| scene.removed.push("popup")), [""; 0]);
-    assert_eq!(fixture.app.tree().focusable_widgets(popup).count(), 0);
-    assert_eq!(fixture.app.tree().focused_widget(popup), None);
+    assert_eq!(fixture.app.ui().focusable_widgets(popup).count(), 0);
+    assert_eq!(fixture.app.ui().focused_widget(popup), None);
     // The main window is not affected.
     assert_eq!(fixture.focusable(), [A, B, C, Z]);
     assert_eq!(fixture.focused().as_deref(), Some(A));
@@ -893,7 +893,7 @@ fn focus_pseudoclass_is_applied_to_focused_widget_and_its_delegates() {
 fn window_focus_change_is_reported_to_focused_widget_which_keeps_focus() {
     let mut fixture = Fixture::started(Scene::default().without(&["a"]));
     let window = fixture.window;
-    assert!(!fixture.app.tree().is_window_focused(window));
+    assert!(!fixture.app.ui().is_window_focused(window));
 
     fixture.app.window_focus_changed(window, true).unwrap();
     assert_eq!(
@@ -903,7 +903,7 @@ fn window_focus_change_is_reported_to_focused_widget_which_keeps_focus() {
             "inner focus WindowFocusChanged(true)",
         ]
     );
-    assert!(fixture.app.tree().is_window_focused(window));
+    assert!(fixture.app.ui().is_window_focused(window));
     // The same state is not reported again.
     fixture.app.window_focus_changed(window, true).unwrap();
     assert_eq!(fixture.log.take(), [""; 0]);
@@ -916,11 +916,11 @@ fn window_focus_change_is_reported_to_focused_widget_which_keeps_focus() {
             "inner focus WindowFocusChanged(false)",
         ]
     );
-    assert!(!fixture.app.tree().is_window_focused(window));
+    assert!(!fixture.app.ui().is_window_focused(window));
     assert_eq!(fixture.focused().as_deref(), Some(B));
     assert_eq!(fixture.with_focus_pseudoclass(), [B, INNER, P]);
     // The other window is not affected.
-    assert!(!fixture.app.tree().is_window_focused(fixture.id(POPUP)));
+    assert!(!fixture.app.ui().is_window_focused(fixture.id(POPUP)));
 }
 
 // Modifiers.
@@ -929,22 +929,16 @@ fn window_focus_change_is_reported_to_focused_widget_which_keeps_focus() {
 fn modifiers_are_stored_per_window() {
     let mut fixture = Fixture::started(Scene::default());
     let (window, popup) = (fixture.window, fixture.id(POPUP));
-    assert_eq!(
-        fixture.app.tree().modifiers(window),
-        ModifiersState::empty()
-    );
+    assert_eq!(fixture.app.ui().modifiers(window), ModifiersState::empty());
     let modifiers = ModifiersState::SHIFT | ModifiersState::ALT;
     fixture.app.modifiers_changed(window, modifiers).unwrap();
-    assert_eq!(fixture.app.tree().modifiers(window), modifiers);
-    assert_eq!(fixture.app.tree().modifiers(popup), ModifiersState::empty());
+    assert_eq!(fixture.app.ui().modifiers(window), modifiers);
+    assert_eq!(fixture.app.ui().modifiers(popup), ModifiersState::empty());
     fixture
         .app
         .modifiers_changed(window, ModifiersState::empty())
         .unwrap();
-    assert_eq!(
-        fixture.app.tree().modifiers(window),
-        ModifiersState::empty()
-    );
+    assert_eq!(fixture.app.ui().modifiers(window), ModifiersState::empty());
     // The focus is not affected.
     assert_eq!(fixture.focused().as_deref(), Some(A));
     assert_eq!(fixture.log.take(), [""; 0]);

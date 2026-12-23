@@ -37,7 +37,7 @@ fn new_expands_root() {
             .arc(),
     );
     let app = test_app(root).unwrap();
-    let tree = app.tree();
+    let tree = app.ui();
     assert_eq!(tree.len(), 5);
     let path = ".0.content.label.0".parse().unwrap();
     assert_eq!(
@@ -50,7 +50,7 @@ fn new_expands_root() {
 fn new_with_text_root() {
     let app = test_app(Text::new("only")).unwrap();
     assert_eq!(
-        app.tree().dump(),
+        app.ui().dump(),
         "root Text { text: \"only\", mouse_events: [], style: Style, common: WidgetCommon }\n"
     );
 }
@@ -59,7 +59,7 @@ fn new_with_text_root() {
 fn new_tolerates_render_error() {
     // The root renders fine; the widget it renders fails and gets no children.
     let app = test_app(Proxy::new(Broken::new().arc())).unwrap();
-    assert_eq!(app.tree().len(), 2);
+    assert_eq!(app.ui().len(), 2);
 }
 
 fn path(path: &str) -> KeyPath {
@@ -68,11 +68,11 @@ fn path(path: &str) -> KeyPath {
 
 /// Returns the widgets at the specified paths.
 fn ids<const N: usize>(app: &App, paths: [&str; N]) -> [WidgetId; N] {
-    paths.map(|at| app.tree().find(&path(at)).unwrap())
+    paths.map(|at| app.ui().find(&path(at)).unwrap())
 }
 
 fn text<'a>(app: &'a App, at: &str) -> &'a str {
-    app.tree().widget_at::<Text>(&path(at)).unwrap().text()
+    app.ui().widget_at::<Text>(&path(at)).unwrap().text()
 }
 
 fn mouse_down() -> MouseInputEvent {
@@ -110,12 +110,12 @@ struct PanelApp {
 
 fn panel_app() -> PanelApp {
     let mut app = test_app(Panel::new()).unwrap();
-    assert_eq!(app.tree().len(), 6);
+    assert_eq!(app.ui().len(), 6);
     PanelApp {
-        panel: app.tree().root(),
-        clicker: app.tree().find(&path(".0.clicker")).unwrap(),
-        renders: log_renders(app.tree_mut()),
-        events: log_events(app.tree_mut()),
+        panel: app.ui().root(),
+        clicker: app.ui().find(&path(".0.clicker")).unwrap(),
+        renders: log_renders(app.ui_mut()),
+        events: log_events(app.ui_mut()),
         app,
     }
 }
@@ -149,23 +149,23 @@ fn keyboard_input_calls_handler_and_rerenders() {
 #[test]
 fn input_keeps_persistent_widgets() {
     let mut app = test_app(Clicker::new(10)).unwrap();
-    let ids = |app: &App| ["root", ".0", ".0.text"].map(|at| app.tree().find(&path(at)).unwrap());
+    let ids = |app: &App| ["root", ".0", ".0.text"].map(|at| app.ui().find(&path(at)).unwrap());
     let before = ids(&app);
     click(&mut app, ".0");
     assert_eq!(ids(&app), before);
-    assert_eq!(app.tree().len(), 3);
+    assert_eq!(app.ui().len(), 3);
 }
 
 #[test]
 fn handler_is_not_called_after_it_is_no_longer_registered() {
     let mut app = test_app(Clicker::new(2)).unwrap();
-    let events = log_events(app.tree_mut());
+    let events = log_events(app.ui_mut());
     click(&mut app, ".0");
     click(&mut app, ".0");
     assert_eq!(text(&app, ".0.text"), r#"clicks=2 typed="""#);
     assert_eq!(events.take().len(), 2);
     // The last render has not registered the mouse handler.
-    let layout = app.tree().widget_at::<Layout>(&path(".0")).unwrap();
+    let layout = app.ui().widget_at::<Layout>(&path(".0")).unwrap();
     assert_eq!(
         layout
             .as_widget_with_mouse_events()
@@ -184,10 +184,10 @@ fn handler_is_not_called_after_it_is_no_longer_registered() {
 #[test]
 fn input_without_handler_changes_nothing() {
     let mut s = panel_app();
-    let before = s.app.tree().dump();
+    let before = s.app.ui().dump();
     click(&mut s.app, ".0.summary");
     click(&mut s.app, ".0");
-    assert_eq!(s.app.tree().dump(), before);
+    assert_eq!(s.app.ui().dump(), before);
     assert_eq!(s.events.take(), []);
     assert_eq!(s.renders.take(), []);
 }
@@ -239,15 +239,15 @@ fn handler_can_remove_and_restore_widgets() {
     assert_eq!(s.renders.take(), ids(&s.app, clicker_paths));
 
     press(&mut s.app, "root", KeyCode::Space);
-    assert_eq!(s.app.tree().len(), 3);
-    assert!(!s.app.tree().contains(s.clicker));
+    assert_eq!(s.app.ui().len(), 3);
+    assert!(!s.app.ui().contains(s.clicker));
     assert_eq!(s.renders.take(), ids(&s.app, ["root", ".0"]));
 
     // The new clicker has no state of the old one.
     press(&mut s.app, "root", KeyCode::Space);
-    assert_eq!(s.app.tree().len(), 6);
+    assert_eq!(s.app.ui().len(), 6);
     assert_eq!(text(&s.app, ".0.clicker.0.text"), r#"clicks=0 typed="""#);
-    let new_clicker = s.app.tree().find(&path(".0.clicker")).unwrap();
+    let new_clicker = s.app.ui().find(&path(".0.clicker")).unwrap();
     assert_ne!(new_clicker, s.clicker);
     let expected = [
         "root",
@@ -265,7 +265,7 @@ fn event_for_removed_widget_is_discarded() {
     // Keep the events of the clicker's layout, which call the clicker.
     let layout = s
         .app
-        .tree()
+        .ui()
         .widget_at::<Layout>(&path(".0.clicker.0"))
         .unwrap();
     let mouse_events = layout
@@ -274,14 +274,14 @@ fn event_for_removed_widget_is_discarded() {
         .mouse_events()
         .clone();
     press(&mut s.app, "root", KeyCode::Space);
-    assert!(!s.app.tree().contains(s.clicker));
-    let before = s.app.tree().dump();
+    assert!(!s.app.ui().contains(s.clicker));
+    let before = s.app.ui().dump();
     s.events.take();
     s.renders.take();
 
     mouse_events.mouse_input.emit(mouse_down());
     s.app.process_events().unwrap();
-    assert_eq!(s.app.tree().dump(), before);
+    assert_eq!(s.app.ui().dump(), before);
     assert_eq!(s.events.take(), []);
     assert_eq!(s.renders.take(), []);
 }
@@ -298,8 +298,8 @@ fn process_events_without_events_does_nothing() {
 #[test]
 fn failed_handler_is_logged_and_widget_is_rerendered() {
     let mut app = test_app(Clicker::new(10)).unwrap();
-    let root = app.tree().root();
-    let renders = log_renders(app.tree_mut());
+    let root = app.ui().root();
+    let renders = log_renders(app.ui_mut());
     press(&mut app, "root", KeyCode::Enter);
     assert!(logs_contain(
         "`keyboard_input` handler failed: Enter is not supported"
@@ -345,13 +345,13 @@ fn input_on_widget_without_events_is_an_error() {
 }
 
 fn text_width(app: &App) -> Option<i32> {
-    let tree = app.tree();
+    let tree = app.ui();
     let style = tree.item_style(tree.root()).unwrap();
     style.width.map(|width| width.to_i32())
 }
 
 fn border_width(app: &App, at: &str) -> i32 {
-    let tree = app.tree();
+    let tree = app.ui();
     let id = tree.find(&at.parse().unwrap()).unwrap();
     tree.container_style(id).unwrap().border.width.to_i32()
 }
@@ -374,7 +374,7 @@ fn builder_without_theme() {
         .build()
         .unwrap();
     assert!(app.system().style_sheets().rules().is_empty());
-    let tree = app.tree();
+    let tree = app.ui();
     assert_eq!(
         **tree.inherited_style(tree.root()).unwrap(),
         InheritedStyle::default()
@@ -434,7 +434,7 @@ fn builder_style_sheet_keeps_its_origin() {
         .with_style_sheet(Arc::new(sheet))
         .build()
         .unwrap();
-    let style = app.tree().style_at::<ImageStyle>(&"root".parse().unwrap());
+    let style = app.ui().style_at::<ImageStyle>(&"root".parse().unwrap());
     let content = style.unwrap().content.as_ref().unwrap();
     assert_eq!(content.path(), "a.svg");
     assert_eq!(&*content.load().unwrap(), b"<svg/>");
@@ -604,7 +604,7 @@ impl Render for Closable {
 }
 
 fn window_count(app: &App) -> usize {
-    app.tree().windows().count()
+    app.ui().windows().count()
 }
 
 /// Requests the window at the specified path to close.
@@ -699,7 +699,7 @@ fn queue_with_waker_is_handled_by_process_events() {
     let mut app = test_app_builder(Closable::new(false, None))
         .build_with_sender(sender.clone(), receiver)
         .unwrap();
-    let renders = log_renders(app.tree_mut());
+    let renders = log_renders(app.ui_mut());
     let [root, layout] = ids(&app, ["root", ".0"]);
     assert_eq!(wakes.load(Ordering::SeqCst), 0);
 
@@ -709,7 +709,7 @@ fn queue_with_waker_is_handled_by_process_events() {
     // The layout no longer contains the window.
     assert_eq!(renders.take(), [root, layout]);
     assert_eq!(window_count(&app), 0);
-    assert!(app.tree().find(&path(".0.main")).is_none());
+    assert!(app.ui().find(&path(".0.main")).is_none());
     assert_eq!(app.exit_status(), Some(0));
 
     // A call added from another thread waits in the queue until the application
@@ -736,7 +736,7 @@ fn builder_sets_scale_of_windows() {
         .build()
         .unwrap();
     for at in [".0.main", ".0.extra"] {
-        let window = app.tree().widget_at::<Window>(&path(at)).unwrap();
+        let window = app.ui().widget_at::<Window>(&path(at)).unwrap();
         assert_eq!(window.scale(), 1.5);
     }
     assert_eq!(app.system().fixed_scale(), Some(1.5));

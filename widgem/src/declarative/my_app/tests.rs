@@ -38,16 +38,16 @@ fn path(path: &str) -> KeyPath {
 }
 
 fn id(app: &App, at: &str) -> WidgetId {
-    app.tree().find(&path(at)).unwrap()
+    app.ui().find(&path(at)).unwrap()
 }
 
 fn exists(app: &App, at: &str) -> bool {
-    app.tree().find(&path(at)).is_some()
+    app.ui().find(&path(at)).is_some()
 }
 
 /// Returns the path and the type of each widget, one per line.
 fn outline(app: &App) -> Vec<String> {
-    let dump = app.tree().dump();
+    let dump = app.ui().dump();
     let lines = dump.lines();
     lines
         .map(|line| {
@@ -58,16 +58,16 @@ fn outline(app: &App) -> Vec<String> {
 }
 
 fn form(app: &App) -> &MyForm {
-    app.tree().widget_at(&path(FORM)).unwrap()
+    app.ui().widget_at(&path(FORM)).unwrap()
 }
 
 fn title(app: &App) -> &str {
-    app.tree().widget_at::<Window>(&path(".0")).unwrap().title()
+    app.ui().widget_at::<Window>(&path(".0")).unwrap().title()
 }
 
 /// Text of the `Text` widget at the path.
 fn text<'a>(app: &'a App, at: &str) -> &'a str {
-    app.tree().widget_at::<Text>(&path(at)).unwrap().text()
+    app.ui().widget_at::<Text>(&path(at)).unwrap().text()
 }
 
 /// Text displayed by the text input at the path.
@@ -129,8 +129,8 @@ fn typing_name_updates_form_and_displayed_text() {
     let mut app = new_app();
     let (form_id, name) = (id(&app, FORM), id(&app, NAME));
     type_text(&mut app, NAME, "A");
-    let events = log_events(app.tree_mut());
-    let renders = log_renders(app.tree_mut());
+    let events = log_events(app.ui_mut());
+    let renders = log_renders(app.ui_mut());
 
     type_text(&mut app, NAME, "n");
     assert_eq!(form(&app).name(), "An");
@@ -163,11 +163,11 @@ fn typing_name_updates_form_and_displayed_text() {
 fn greeting_is_displayed_while_name_is_not_empty() {
     let mut app = new_app();
     assert!(!exists(&app, GREETING));
-    assert_eq!(app.tree().len(), 11);
+    assert_eq!(app.ui().len(), 11);
 
     type_text(&mut app, NAME, "A");
     assert_eq!(text(&app, GREETING), "Hello, A!");
-    assert_eq!(app.tree().len(), 12);
+    assert_eq!(app.ui().len(), 12);
     let greeting = id(&app, GREETING);
 
     type_text(&mut app, NAME, "n");
@@ -177,19 +177,19 @@ fn greeting_is_displayed_while_name_is_not_empty() {
     press(&mut app, NAME, KeyCode::Backspace);
     press(&mut app, NAME, KeyCode::Backspace);
     assert!(!exists(&app, GREETING));
-    assert!(!app.tree().contains(greeting));
-    assert_eq!(app.tree().len(), 11);
+    assert!(!app.ui().contains(greeting));
+    assert_eq!(app.ui().len(), 11);
 }
 
 #[test]
 fn typing_comment_changes_only_the_input() {
     let mut app = new_app();
-    let events = log_events(app.tree_mut());
-    let renders = log_renders(app.tree_mut());
+    let events = log_events(app.ui_mut());
+    let renders = log_renders(app.ui_mut());
 
     type_text(&mut app, COMMENT, "hi");
     assert_eq!(input_text(&app, COMMENT), "hi");
-    let input = app.tree().widget_at::<TextInput>(&path(COMMENT)).unwrap();
+    let input = app.ui().widget_at::<TextInput>(&path(COMMENT)).unwrap();
     assert_eq!(input.value(), "hi");
     // Only the handler of the input is called, and nobody else is rendered.
     let comment = id(&app, COMMENT);
@@ -221,7 +221,7 @@ fn click_on_submit_calls_handlers_once() {
     let mut app = new_app();
     let (root, form_id) = (id(&app, "root"), id(&app, FORM));
     type_text(&mut app, NAME, "Ann");
-    let events = log_events(app.tree_mut());
+    let events = log_events(app.ui_mut());
 
     click(&mut app, SUBMIT);
     // The form that handles `triggered`, then the application that handles `submitted`.
@@ -257,12 +257,12 @@ fn reset_button_appears_after_submit_and_disappears_after_reset() {
     let mut app = new_app();
     assert!(!exists(&app, RESET));
     type_text(&mut app, NAME, "Ann");
-    assert_eq!(app.tree().len(), 12);
+    assert_eq!(app.ui().len(), 12);
 
     click(&mut app, SUBMIT);
     assert_eq!(text(&app, ".0.form.0.reset.text"), "Reset");
     // The button and its text.
-    assert_eq!(app.tree().len(), 14);
+    assert_eq!(app.ui().len(), 14);
     let reset = id(&app, RESET);
     let reset_text = id(&app, ".0.form.0.reset.text");
     click(&mut app, SUBMIT);
@@ -275,9 +275,9 @@ fn reset_button_appears_after_submit_and_disappears_after_reset() {
     assert_eq!(text(&app, STATUS), "Submitted 0 times");
     assert!(!exists(&app, RESET));
     assert!(!exists(&app, GREETING));
-    assert!(!app.tree().contains(reset));
-    assert!(!app.tree().contains(reset_text));
-    assert_eq!(app.tree().len(), 11);
+    assert!(!app.ui().contains(reset));
+    assert!(!app.ui().contains(reset_text));
+    assert_eq!(app.ui().len(), 11);
     // The application was not told about the reset.
     assert_eq!(title(&app), "My app: Ann");
 }
@@ -302,7 +302,7 @@ fn name_can_be_typed_again_after_reset() {
 #[test]
 fn input_sent_to_other_widgets_is_rejected_or_ignored() {
     let mut app = new_app();
-    let events = log_events(app.tree_mut());
+    let events = log_events(app.ui_mut());
     let key = KeyboardInput::new(KeyCode::Char('a'), Action::Down);
     // Composite widgets and containers do not take keyboard input.
     for at in ["root", ".0", FORM, ".0.form.0"] {
@@ -326,11 +326,11 @@ fn rgb(red: u8, green: u8, blue: u8) -> Color {
 }
 
 fn inherited<'a>(app: &'a App, at: &str) -> &'a InheritedStyle {
-    app.tree().inherited_style(id(app, at)).unwrap()
+    app.ui().inherited_style(id(app, at)).unwrap()
 }
 
 fn container_style<'a>(app: &'a App, at: &str) -> &'a ContainerStyle {
-    app.tree().container_style(id(app, at)).unwrap()
+    app.ui().container_style(id(app, at)).unwrap()
 }
 
 fn window_background(app: &App) -> Option<Background> {
@@ -367,10 +367,10 @@ fn styles_come_from_theme_added_css_and_handlers() {
         button.background,
         Some(Background::LinearGradient(_))
     ));
-    let input = app.tree().item_style(id(&app, NAME)).unwrap();
+    let input = app.ui().item_style(id(&app, NAME)).unwrap();
     assert_eq!(input.width, Some(130.ppx()));
     assert_eq!(input.min_width, Some(26.ppx()));
-    let selection = app.tree().style_at::<TextStyle>(&path(STATUS)).unwrap();
+    let selection = app.ui().style_at::<TextStyle>(&path(STATUS)).unwrap();
     assert_eq!(selection.selection_color, Some(white));
 
     // Stylesheet added to the application.
@@ -419,8 +419,8 @@ fn styles_come_from_theme_added_css_and_handlers() {
 
 /// Path of the widget that has the keyboard focus of the window.
 fn focused(app: &App) -> Option<String> {
-    let focused = app.tree().focused_widget(id(app, ".0"))?;
-    Some(app.tree().path_of(focused).unwrap().to_string())
+    let focused = app.ui().focused_widget(id(app, ".0"))?;
+    Some(app.ui().path_of(focused).unwrap().to_string())
 }
 
 /// Sends a key press to the window: the focused widget receives it.

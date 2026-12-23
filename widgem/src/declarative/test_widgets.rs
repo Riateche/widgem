@@ -16,7 +16,8 @@ use {
             render_output::{RenderOutput, SINGLE_CHILD_KEY},
             style::StyleChange,
             system::System,
-            tree::{LifecycleAction, SizeHints, Tree, WidgetId},
+            tree::{LifecycleAction, SizeHints, WidgetId},
+            ui::Ui,
             widget::{
                 Render, TypeMismatch, UpdateFlags, Widget, WidgetArc, WidgetBox, WidgetCommon,
                 update_field,
@@ -67,11 +68,11 @@ pub fn emit_mouse_input(
     event: MouseInputEvent,
 ) -> anyhow::Result<()> {
     let id = app
-        .tree()
+        .ui()
         .find(path)
         .with_context(|| format!("no widget at {path}"))?;
     let widget = app
-        .tree()
+        .ui()
         .widget(id)?
         .as_widget_with_mouse_events()
         .with_context(|| format!("widget at {path} does not have mouse events"))?;
@@ -81,14 +82,14 @@ pub fn emit_mouse_input(
 
 /// Returns the window that contains the widget at `path`.
 pub fn window_of(app: &App, path: &KeyPath) -> WidgetId {
-    let id = app.tree().find(path).unwrap();
-    app.tree().window_of(id).unwrap().unwrap()
+    let id = app.ui().find(path).unwrap();
+    app.ui().window_of(id).unwrap().unwrap()
 }
 
 /// Returns the position of the centre of the widget at `path` in its window.
 pub fn center_of(app: &App, path: &KeyPath) -> Point {
-    let id = app.tree().find(path).unwrap();
-    let rect = app.tree().rect_in_window(id).unwrap().unwrap();
+    let id = app.ui().find(path).unwrap();
+    let rect = app.ui().rect_in_window(id).unwrap().unwrap();
     Point::new(
         rect.left() + rect.size_x() / 2,
         rect.top() + rect.size_y() / 2,
@@ -178,34 +179,34 @@ impl LifecycleLog {
 }
 
 /// Starts recording the widgets rendered by `tree`.
-pub fn log_renders(tree: &mut Tree) -> IdLog {
+pub fn log_renders(ui: &mut Ui) -> IdLog {
     let log = IdLog::default();
     let hook_log = log.clone();
-    tree.on_render(move |id| hook_log.push(id));
+    ui.on_render(move |id| hook_log.push(id));
     log
 }
 
 /// Starts recording the widgets whose event handlers are called by `tree`.
-pub fn log_events(tree: &mut Tree) -> IdLog {
+pub fn log_events(ui: &mut Ui) -> IdLog {
     let log = IdLog::default();
     let hook_log = log.clone();
-    tree.on_event(move |id| hook_log.push(id));
+    ui.on_event(move |id| hook_log.push(id));
     log
 }
 
 /// Starts recording the widgets whose styles are calculated by `tree`.
-pub fn log_styles(tree: &mut Tree) -> IdLog {
+pub fn log_styles(ui: &mut Ui) -> IdLog {
     let log = IdLog::default();
     let hook_log = log.clone();
-    tree.on_style(move |id| hook_log.push(id));
+    ui.on_style(move |id| hook_log.push(id));
     log
 }
 
 /// Starts recording the widgets that arrange the widgets they contain in `tree`.
-pub fn log_layouts(tree: &mut Tree) -> IdLog {
+pub fn log_layouts(ui: &mut Ui) -> IdLog {
     let log = IdLog::default();
     let hook_log = log.clone();
-    tree.on_layout(move |id| hook_log.push(id));
+    ui.on_layout(move |id| hook_log.push(id));
     log
 }
 
@@ -227,10 +228,10 @@ impl SizeHintLog {
 }
 
 /// Starts recording the size hints calculated by `tree`.
-pub fn log_size_hints(tree: &mut Tree) -> SizeHintLog {
+pub fn log_size_hints(ui: &mut Ui) -> SizeHintLog {
     let log = SizeHintLog::default();
     let hook_log = log.clone();
-    tree.on_size_hint(move |id, width| hook_log.0.lock().unwrap().push((id, width)));
+    ui.on_size_hint(move |id, width| hook_log.0.lock().unwrap().push((id, width)));
     log
 }
 
@@ -247,10 +248,10 @@ impl ActionLog {
 }
 
 /// Starts recording the widgets added to `tree` and removed from it.
-pub fn log_lifecycle(tree: &mut Tree) -> ActionLog {
+pub fn log_lifecycle(ui: &mut Ui) -> ActionLog {
     let log = ActionLog::default();
     let hook_log = log.clone();
-    tree.on_lifecycle(move |id, action| hook_log.0.lock().unwrap().push((id, action)));
+    ui.on_lifecycle(move |id, action| hook_log.0.lock().unwrap().push((id, action)));
     log
 }
 
@@ -302,14 +303,14 @@ pub fn test_font_path() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../tester/assets/fonts/NotoSans-Regular.ttf")
 }
 
-/// A tree together with the global state that its methods require.
+/// A user interface together with the global state that its methods require.
 ///
-/// It has the methods of `Tree` that require the global state, without that parameter.
-/// Other methods of `Tree` are available through `Deref`.
-/// All widgets are removed when it is dropped (see `Tree::clear`).
+/// It has the methods of `Ui` that require the global state, without that parameter.
+/// Other methods of `Ui` and `Tree` are available through `Deref`.
+/// All widgets are removed when it is dropped (see `Ui::clear`).
 #[derive(Debug)]
 pub struct TestTree {
-    pub tree: Tree,
+    pub ui: Ui,
     pub system: System,
 }
 
@@ -317,8 +318,8 @@ impl TestTree {
     /// Creates a tree containing only the root widget, without stylesheets and fonts.
     pub fn new(root: WidgetBox, event_sender: EventQueueSender) -> Self {
         let mut system = System::new();
-        let tree = Tree::new(&mut system, root, event_sender);
-        Self { tree, system }
+        let ui = Ui::new(&mut system, root, event_sender);
+        Self { ui, system }
     }
 
     pub fn system_mut(&mut self) -> &mut System {
@@ -326,7 +327,7 @@ impl TestTree {
     }
 
     pub fn handle_event(&mut self, call: QueuedCall) -> Option<WidgetId> {
-        self.tree.handle_event(&mut self.system, call)
+        self.ui.handle_event(&mut self.system, call)
     }
 
     pub fn unrestricted_text_size(
@@ -334,8 +335,7 @@ impl TestTree {
         id: WidgetId,
         width: Option<PhysicalPixels>,
     ) -> anyhow::Result<Size> {
-        self.tree
-            .unrestricted_text_size(&mut self.system, id, width)
+        self.ui.unrestricted_text_size(&mut self.system, id, width)
     }
 
     /// Reconciles the child widgets of `parent` with an output of `render`
@@ -347,7 +347,7 @@ impl TestTree {
     ) -> anyhow::Result<WidgetId> {
         let output = RenderOutput::from(new_widget.clone());
         let children = self
-            .tree
+            .ui
             .reconcile_rendered(&mut self.system, parent, &output)?;
         children
             .get(&SINGLE_CHILD_KEY)
@@ -360,8 +360,7 @@ impl TestTree {
         parent: WidgetId,
         output: &RenderOutput,
     ) -> anyhow::Result<&BTreeMap<Key, WidgetId>> {
-        self.tree
-            .reconcile_rendered(&mut self.system, parent, output)
+        self.ui.reconcile_rendered(&mut self.system, parent, output)
     }
 
     /// Renders `parent` and reconciles its child widgets with the output.
@@ -371,8 +370,8 @@ impl TestTree {
     ) -> anyhow::Result<&BTreeMap<Key, WidgetId>> {
         let (sender, _receiver) = event_queue(1);
         let mut ctx = RenderContext::new(parent, &sender);
-        let output = self.tree.widget(parent)?.render(&mut ctx)?;
-        self.tree
+        let output = self.ui.widget(parent)?.render(&mut ctx)?;
+        self.ui
             .reconcile_rendered(&mut self.system, parent, &output)
     }
 
@@ -382,30 +381,30 @@ impl TestTree {
         key: impl Into<Key>,
         widget: WidgetBox,
     ) -> anyhow::Result<WidgetId> {
-        self.tree.add_child(&mut self.system, parent, key, widget)
+        self.ui.add_child(&mut self.system, parent, key, widget)
     }
 
     pub fn remove_subtree(&mut self, id: WidgetId) -> anyhow::Result<()> {
-        self.tree.remove_subtree(&mut self.system, id)
+        self.ui.remove_subtree(&mut self.system, id)
     }
 
     pub fn expand(&mut self, start: WidgetId) -> anyhow::Result<()> {
-        self.tree.expand(&mut self.system, start)
+        self.ui.expand(&mut self.system, start)
     }
 
     pub fn expand_many(
         &mut self,
         starts: impl IntoIterator<Item = WidgetId>,
     ) -> anyhow::Result<()> {
-        self.tree.expand_many(&mut self.system, starts)
+        self.ui.expand_many(&mut self.system, starts)
     }
 
     pub fn update_styles(&mut self) {
-        self.tree.update_styles(&mut self.system);
+        self.ui.update_styles(&mut self.system);
     }
 
     pub fn update_layout(&mut self) {
-        self.tree.update_layout(&mut self.system);
+        self.ui.update_layout(&mut self.system);
     }
 
     pub fn size_hint(
@@ -413,27 +412,27 @@ impl TestTree {
         id: WidgetId,
         width: Option<PhysicalPixels>,
     ) -> anyhow::Result<SizeHints> {
-        self.tree.size_hint(&mut self.system, id, width)
+        self.ui.size_hint(&mut self.system, id, width)
     }
 }
 
 impl Deref for TestTree {
-    type Target = Tree;
+    type Target = Ui;
 
-    fn deref(&self) -> &Tree {
-        &self.tree
+    fn deref(&self) -> &Ui {
+        &self.ui
     }
 }
 
 impl DerefMut for TestTree {
-    fn deref_mut(&mut self) -> &mut Tree {
-        &mut self.tree
+    fn deref_mut(&mut self) -> &mut Ui {
+        &mut self.ui
     }
 }
 
 impl Drop for TestTree {
     fn drop(&mut self) {
-        self.tree.clear(&mut self.system);
+        self.ui.clear(&mut self.system);
     }
 }
 

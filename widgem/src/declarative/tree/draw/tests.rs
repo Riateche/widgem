@@ -64,7 +64,7 @@ fn image(width: u32, height: u32) -> Image {
 }
 
 fn id(app: &App, path: &str) -> WidgetId {
-    app.tree().find(&path.parse().unwrap()).unwrap()
+    app.ui().find(&path.parse().unwrap()).unwrap()
 }
 
 /// Draws the window at `path` into a pixmap of the specified size.
@@ -117,7 +117,7 @@ fn background_color_of_window_fills_whole_pixmap() {
         window(vec![("a", sized("a").arc())]),
         "Window { background: #0000ff }",
     );
-    assert_eq!(app.tree().layout_dump(), "root 0,0 30x10\n.a 0,0 30x10\n");
+    assert_eq!(app.ui().layout_dump(), "root 0,0 30x10\n.a 0,0 30x10\n");
     let pixmap = draw(&mut app);
     assert_rect(&pixmap, (0, 0, 0, 0), BLUE, BLUE);
 }
@@ -201,7 +201,7 @@ fn background_takes_rect_of_widget() {
         ".b { background: #ff0000 }",
     );
     assert_eq!(
-        app.tree().layout_dump(),
+        app.ui().layout_dump(),
         "root 0,0 50x30\n.a 0,0 30x10\n.b 0,10 50x20\n"
     );
     let pixmap = draw(&mut app);
@@ -214,7 +214,7 @@ fn border_is_drawn_around_background() {
         window(vec![("b", sized("b").arc())]),
         ".b { background: #00ff00; border: 2px solid #ff0000 }",
     );
-    let rect = app.tree().geometry(id(&app, ".b")).unwrap().unwrap().rect();
+    let rect = app.ui().geometry(id(&app, ".b")).unwrap().unwrap().rect();
     let (right, bottom) = (rect.right().to_i32() as u32, rect.bottom().to_i32() as u32);
     let pixmap = draw(&mut app);
     for (x, y) in [
@@ -277,7 +277,7 @@ fn widget_is_drawn_over_its_parent() {
         ",
     );
     assert_eq!(
-        app.tree().layout_dump(),
+        app.ui().layout_dump(),
         "root 0,0 40x20\n.outer 0,0 40x20\n.outer.a 5,5 30x10\n"
     );
     let pixmap = draw(&mut app);
@@ -319,7 +319,7 @@ fn widget_is_cut_off_by_its_parent() {
         ".a { position: absolute; left: 40px; top: 15px; background: #ff0000 }",
     );
     assert_eq!(
-        app.tree().layout_dump(),
+        app.ui().layout_dump(),
         "root 0,0 50x40\n\
          .outer 0,0 50x20\n\
          .outer.a 40,15 30x10 (shown: 40,15 10x5)\n\
@@ -351,7 +351,7 @@ fn widget_is_cut_off_by_all_ancestors() {
         ",
     );
     assert_eq!(
-        app.tree().layout_dump(),
+        app.ui().layout_dump(),
         "root 0,0 50x40\n\
          .outer 0,0 50x20\n\
          .outer.middle 40,5 30x10 (shown: 40,5 10x10)\n\
@@ -371,7 +371,7 @@ fn widget_is_not_cut_off_by_its_own_rect() {
         "Image { width: 3px; height: 2px }",
     );
     assert_eq!(
-        app.tree().layout_dump(),
+        app.ui().layout_dump(),
         "root 0,0 50x22\n.a 0,0 3x2\n.b 0,2 50x20\n"
     );
     let pixmap = draw(&mut app);
@@ -463,7 +463,7 @@ fn text_is_drawn_in_its_rect_with_its_color() {
         "Text { color: #ff0000 }",
     );
     let rect = app
-        .tree()
+        .ui()
         .geometry(id(&app, ".text"))
         .unwrap()
         .unwrap()
@@ -495,7 +495,7 @@ fn text_is_cut_off_by_its_parent() {
         "Text { position: absolute; left: 20px; top: 0px }",
     );
     let text = id(&app, ".outer.text");
-    let rect = app.tree().geometry(text).unwrap().unwrap().rect();
+    let rect = app.ui().geometry(text).unwrap().unwrap().rect();
     assert!(rect.right().to_i32() > 60, "{rect:?}");
     let pixmap = draw(&mut app);
     let (left, _, right, bottom) = drawn_rect(&pixmap).unwrap();
@@ -534,9 +534,9 @@ fn drawing_again_gives_the_same_result() {
     let first = draw(&mut app);
     assert_eq!(draw(&mut app).data(), first.data());
     // Drawing doesn't change the layout.
-    let dump = app.tree().layout_dump();
+    let dump = app.ui().layout_dump();
     app.update_styles();
     app.update_layout();
-    assert_eq!(app.tree().layout_dump(), dump);
+    assert_eq!(app.ui().layout_dump(), dump);
     assert_eq!(draw(&mut app).data(), first.data());
 }

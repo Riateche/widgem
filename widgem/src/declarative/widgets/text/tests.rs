@@ -42,13 +42,13 @@ fn app(text: &str, css: &str) -> App {
 }
 
 fn text_id(app: &App) -> WidgetId {
-    app.tree().find(&".0".parse().unwrap()).unwrap()
+    app.ui().find(&".0".parse().unwrap()).unwrap()
 }
 
 /// Size of the text of the application when it's wrapped at `width`.
 fn size(app: &mut App, width: Option<i32>) -> (i32, i32) {
     let id = text_id(app);
-    let (tree, system) = app.tree_and_system_mut();
+    let (tree, system) = app.ui_and_system_mut();
     let size = tree
         .unrestricted_text_size(system, id, width.map(|width| width.ppx()))
         .unwrap();
@@ -57,7 +57,7 @@ fn size(app: &mut App, width: Option<i32>) -> (i32, i32) {
 
 /// Makes the root widget of the application render a `Text` with another text.
 fn set_text(app: &mut App, text: &str) {
-    let (tree, system) = app.tree_and_system_mut();
+    let (tree, system) = app.ui_and_system_mut();
     let root = tree.root();
     let proxy = tree.widget_mut(root).unwrap();
     proxy.downcast_mut::<Proxy>().unwrap().content = Text::new(text).arc();
@@ -371,7 +371,7 @@ fn tiny_font_size_is_supported() {
 /// Result of `Widget::size_hint` of the text of the application.
 fn size_hint(app: &mut App, width: Option<i32>) -> (i32, i32) {
     let id = text_id(app);
-    let (tree, system) = app.tree_and_system_mut();
+    let (tree, system) = app.ui_and_system_mut();
     let style = tree.inherited_style(id).unwrap().clone();
     let size = tree
         .widget_mut(id)
@@ -440,7 +440,7 @@ fn clone_of_persistent_widget_keeps_text() {
     let mut app = app("Hello", "");
     let expected = size(&mut app, None);
     let id = text_id(&app);
-    let mut copy = app.tree().widget(id).unwrap().clone();
+    let mut copy = app.ui().widget(id).unwrap().clone();
     let copy = copy.downcast_mut::<Text>().unwrap();
     let font_system = app.system_mut().font_system_mut();
     let size = copy.unrestricted_text_size(font_system, None).unwrap();
@@ -467,19 +467,19 @@ fn window_app(text: &str, css: &str) -> App {
 }
 
 fn drawn_text_id(app: &App) -> WidgetId {
-    app.tree().find(&".text".parse().unwrap()).unwrap()
+    app.ui().find(&".text".parse().unwrap()).unwrap()
 }
 
 /// The persistent `Text` of an application created by `window_app`.
 fn drawn_text(app: &mut App) -> &mut Text {
     let id = drawn_text_id(app);
-    let widget = app.tree_mut().widget_mut(id).unwrap();
+    let widget = app.ui_mut().widget_mut(id).unwrap();
     widget.downcast_mut::<Text>().unwrap()
 }
 
 /// Draws the window of an application created by `window_app`.
 fn draw_window(app: &mut App) -> Pixmap {
-    let root = app.tree().root();
+    let root = app.ui().root();
     let mut pixmap = Pixmap::new(200, 100).unwrap();
     app.draw_window(root, &mut pixmap).unwrap();
     pixmap
@@ -524,7 +524,7 @@ fn image_has_size_of_widget() {
     assert!(drawn_text(&mut app).image.is_none());
     draw_window(&mut app);
     let id = drawn_text_id(&app);
-    let size = app.tree().geometry(id).unwrap().unwrap().size;
+    let size = app.ui().geometry(id).unwrap().unwrap().size;
     assert_eq!(
         image_size(&mut app),
         (size.x().to_i32() as u32, size.y().to_i32() as u32)
@@ -737,13 +737,13 @@ impl Editing {
             builder = builder.with_font(test_font_path());
         }
         let app = builder.build().unwrap();
-        let window = app.tree().find(&key_path(".0")).unwrap();
+        let window = app.ui().find(&key_path(".0")).unwrap();
         Self { app, edits, window }
     }
 
     fn widget(&self) -> &Text {
-        let id = self.app.tree().find(&key_path(EDITED)).unwrap();
-        let widget = self.app.tree().widget(id).unwrap();
+        let id = self.app.ui().find(&key_path(EDITED)).unwrap();
+        let widget = self.app.ui().widget(id).unwrap();
         widget.downcast_ref::<Text>().unwrap()
     }
 
@@ -776,8 +776,8 @@ impl Editing {
 
     /// The value of the host.
     fn value(&self) -> String {
-        let root = self.app.tree().root();
-        let host = self.app.tree().widget(root).unwrap();
+        let root = self.app.ui().root();
+        let host = self.app.ui().widget(root).unwrap();
         host.downcast_ref::<Host>().unwrap().value.clone()
     }
 
@@ -816,16 +816,16 @@ impl Editing {
     }
 
     fn focused(&self) -> String {
-        let focused = self.app.tree().focused_widget(self.window).unwrap();
-        self.app.tree().path_of(focused).unwrap().to_string()
+        let focused = self.app.ui().focused_widget(self.window).unwrap();
+        self.app.ui().path_of(focused).unwrap().to_string()
     }
 
     /// Changes the host and renders it.
     fn change_host(&mut self, change: impl FnOnce(&mut Host)) {
-        let root = self.app.tree().root();
-        let widget = self.app.tree_mut().widget_mut(root).unwrap();
+        let root = self.app.ui().root();
+        let widget = self.app.ui_mut().widget_mut(root).unwrap();
         change(widget.downcast_mut().unwrap());
-        let (tree, system) = self.app.tree_and_system_mut();
+        let (tree, system) = self.app.ui_and_system_mut();
         tree.expand(system, root).unwrap();
         self.app.process_events().unwrap();
     }
@@ -858,8 +858,8 @@ impl Editing {
             };
             (x as i32, (run.line_top + run.line_height / 2.0) as i32)
         });
-        let id = self.app.tree().find(&key_path(EDITED)).unwrap();
-        let rect = self.app.tree().rect_in_window(id).unwrap().unwrap();
+        let id = self.app.ui().find(&key_path(EDITED)).unwrap();
+        let rect = self.app.ui().rect_in_window(id).unwrap().unwrap();
         let pos = rect.top_left() + Point::new(x.ppx(), y.ppx());
         self.app
             .cursor_moved(self.window, DeviceId::dummy(), pos)
@@ -909,8 +909,8 @@ impl Editing {
     }
 
     fn mouse_grabber(&self) -> Option<String> {
-        let grabber = self.app.tree().mouse_grabber(self.window)?;
-        Some(self.app.tree().path_of(grabber).unwrap().to_string())
+        let grabber = self.app.ui().mouse_grabber(self.window)?;
+        Some(self.app.ui().path_of(grabber).unwrap().to_string())
     }
 }
 
@@ -932,7 +932,7 @@ fn text_that_is_not_editable_ignores_input() {
     assert_eq!(editing.text(), "abc");
     assert_eq!(editing.selected(), None);
     assert_eq!(editing.edits(), [""; 0]);
-    assert!(!editing.app.tree().is_ime_allowed(editing.window));
+    assert!(!editing.app.ui().is_ime_allowed(editing.window));
 }
 
 #[test]
@@ -1261,7 +1261,7 @@ fn clipboard() {
 #[test]
 fn composed_text_is_shown_but_is_not_a_part_of_text_until_committed() {
     let mut editing = Editing::new(Host::new("ab"));
-    assert!(editing.app.tree().is_ime_allowed(editing.window));
+    assert!(editing.app.ui().is_ime_allowed(editing.window));
     editing.ime(Ime::Enabled);
     editing.ime(Ime::Preedit("ka".into(), Some((2, 2))));
     assert_eq!(editing.first_line(), "abka");
@@ -1280,19 +1280,14 @@ fn composed_text_is_shown_but_is_not_a_part_of_text_until_committed() {
     editing.ime(Ime::Disabled);
     assert_eq!(editing.text(), "abかん");
     // The widget has not asked to reset the input method.
-    assert!(
-        !editing
-            .app
-            .tree_mut()
-            .take_ime_reset_request(editing.window)
-    );
+    assert!(!editing.app.ui_mut().take_ime_reset_request(editing.window));
 }
 
 #[test]
 fn input_method_event_is_consumed_by_editable_text() {
     let mut editing = Editing::new(Host::new("ab"));
-    let id = editing.app.tree().find(&key_path(EDITED)).unwrap();
-    let (tree, system) = editing.app.tree_and_system_mut();
+    let id = editing.app.ui().find(&key_path(EDITED)).unwrap();
+    let (tree, system) = editing.app.ui_and_system_mut();
     let event = ime(Ime::Commit("c".into()));
     let (is_consumed, touched) = tree.input_method_event(system, id, event).unwrap();
     assert!(is_consumed);
@@ -1311,20 +1306,10 @@ fn composed_text_is_committed_when_focus_is_lost() {
     assert_eq!(editing.value(), "abka");
     assert_eq!(editing.edits(), ["abka"]);
     // The input method of the window must discard its text.
-    assert!(
-        editing
-            .app
-            .tree_mut()
-            .take_ime_reset_request(editing.window)
-    );
-    assert!(
-        !editing
-            .app
-            .tree_mut()
-            .take_ime_reset_request(editing.window)
-    );
+    assert!(editing.app.ui_mut().take_ime_reset_request(editing.window));
+    assert!(!editing.app.ui_mut().take_ime_reset_request(editing.window));
     // The other text is not editable.
-    assert!(!editing.app.tree().is_ime_allowed(editing.window));
+    assert!(!editing.app.ui().is_ime_allowed(editing.window));
 }
 
 #[test]
@@ -1337,7 +1322,7 @@ fn composed_text_is_committed_when_window_loses_focus() {
     editing.app.window_focus_changed(window, false).unwrap();
     assert_eq!(editing.text(), "abka");
     assert_eq!(editing.edits(), ["abka"]);
-    assert!(editing.app.tree_mut().take_ime_reset_request(window));
+    assert!(editing.app.ui_mut().take_ime_reset_request(window));
     // The widget keeps the focus.
     assert_eq!(editing.focused(), EDITED);
     assert!(editing.widget().is_focused);
@@ -1389,11 +1374,11 @@ fn input_method_area_is_below_cursor_of_focused_editable_text() {
     let mut editing = Editing::new(Host::new("ab").single_line());
     let window = editing.window;
     // The window is not drawn yet.
-    assert_eq!(editing.app.tree().ime_cursor_area(window), None);
+    assert_eq!(editing.app.ui().ime_cursor_area(window), None);
     editing.draw();
-    let area = editing.app.tree().ime_cursor_area(window).unwrap();
-    let id = editing.app.tree().find(&key_path(EDITED)).unwrap();
-    let rect = editing.app.tree().rect_in_window(id).unwrap().unwrap();
+    let area = editing.app.ui().ime_cursor_area(window).unwrap();
+    let id = editing.app.ui().find(&key_path(EDITED)).unwrap();
+    let rect = editing.app.ui().rect_in_window(id).unwrap().unwrap();
     // It's under the only line, where the text ends.
     let line_height = area.top_left().y() - rect.top_left().y();
     assert!((line_height - rect.size().y()).to_i32().abs() <= 1);
@@ -1404,13 +1389,13 @@ fn input_method_area_is_below_cursor_of_focused_editable_text() {
 
     editing.shortcut(&shortcuts().move_to_start_of_line);
     editing.draw();
-    let area = editing.app.tree().ime_cursor_area(window).unwrap();
+    let area = editing.app.ui().ime_cursor_area(window).unwrap();
     assert_eq!(area.top_left().x(), rect.top_left().x());
 
     // The other text is not editable.
     editing.tab();
     editing.draw();
-    assert_eq!(editing.app.tree().ime_cursor_area(window), None);
+    assert_eq!(editing.app.ui().ime_cursor_area(window), None);
 }
 
 // Cursor blinking.
@@ -1757,12 +1742,7 @@ fn press_outside_of_composed_text_commits_it() {
     assert_eq!(editing.edits(), ["abka"]);
     assert_eq!(editing.cursor(), (0, 1));
     // The input method of the window must discard its text.
-    assert!(
-        editing
-            .app
-            .tree_mut()
-            .take_ime_reset_request(editing.window)
-    );
+    assert!(editing.app.ui_mut().take_ime_reset_request(editing.window));
     editing.move_mouse_to(0, 3);
     assert_eq!(editing.selected().as_deref(), Some("bk"));
     editing.mouse_release();
@@ -1784,20 +1764,15 @@ fn press_on_composed_text_does_nothing() {
     assert_eq!(editing.cursor(), cursor);
     assert_eq!(editing.selected(), None);
     assert_eq!(editing.edits(), [""; 0]);
-    assert!(
-        !editing
-            .app
-            .tree_mut()
-            .take_ime_reset_request(editing.window)
-    );
+    assert!(!editing.app.ui_mut().take_ime_reset_request(editing.window));
 }
 
 #[traced_test]
 #[test]
 fn mouse_cannot_be_used_without_fonts() {
     let mut editing = Editing::with_fonts(Host::new("ab"), false);
-    let id = editing.app.tree().find(&key_path(EDITED)).unwrap();
-    let (tree, system) = editing.app.tree_and_system_mut();
+    let id = editing.app.ui().find(&key_path(EDITED)).unwrap();
+    let (tree, system) = editing.app.ui_and_system_mut();
     let text = tree.widget_mut(id).unwrap().downcast_mut::<Text>().unwrap();
     let press = mouse_input_event(ElementState::Pressed);
     let error = text

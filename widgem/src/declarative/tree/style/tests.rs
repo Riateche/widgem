@@ -59,7 +59,7 @@ fn path(path: &str) -> KeyPath {
 }
 
 fn id(app: &App, at: &str) -> WidgetId {
-    app.tree()
+    app.ui()
         .find(&path(at))
         .unwrap_or_else(|| panic!("no widget at {at}"))
 }
@@ -102,7 +102,7 @@ fn layout(children: Vec<(&str, WidgetArc)>) -> Layout {
 }
 
 fn inherited<'a>(app: &'a App, at: &str) -> &'a Arc<InheritedStyle> {
-    app.tree().inherited_style(id(app, at)).unwrap()
+    app.ui().inherited_style(id(app, at)).unwrap()
 }
 
 fn color(app: &App, at: &str) -> Color {
@@ -110,15 +110,15 @@ fn color(app: &App, at: &str) -> Color {
 }
 
 fn item_style<'a>(app: &'a App, at: &str) -> &'a ItemStyle {
-    app.tree().item_style(id(app, at)).unwrap()
+    app.ui().item_style(id(app, at)).unwrap()
 }
 
 fn container_style<'a>(app: &'a App, at: &str) -> &'a ContainerStyle {
-    app.tree().container_style(id(app, at)).unwrap()
+    app.ui().container_style(id(app, at)).unwrap()
 }
 
 fn text_style<'a>(app: &'a App, at: &str) -> &'a TextStyle {
-    app.tree().style_at(&path(at)).unwrap()
+    app.ui().style_at(&path(at)).unwrap()
 }
 
 /// Width in pixels specified for the widget at the path.
@@ -127,7 +127,7 @@ fn width(app: &App, at: &str) -> Option<i32> {
 }
 
 fn is_enabled(app: &App, at: &str) -> bool {
-    app.tree().is_enabled(id(app, at)).unwrap()
+    app.ui().is_enabled(id(app, at)).unwrap()
 }
 
 /// Presses or releases the Space key in the widget at the path. A button is `:active`
@@ -145,7 +145,7 @@ fn emit_mouse(app: &mut App, at: &str, state: ElementState) {
 
 /// Returns the paths of all widgets.
 fn paths(app: &App) -> Vec<String> {
-    let dump = app.tree().dump();
+    let dump = app.ui().dump();
     dump.lines()
         .map(|line| line.split(' ').next().unwrap().to_owned())
         .collect()
@@ -209,7 +209,7 @@ fn style_is_not_available_before_calculation() {
 #[test]
 fn typed_style_errors() {
     let app = app(Text::new("a"), "");
-    let tree = app.tree();
+    let tree = app.ui();
     let root = tree.root();
     let text = id(&app, ".0");
     assert_eq!(
@@ -248,7 +248,7 @@ fn widgets_have_styles_according_to_their_roles() {
         ("button", Button::new("d").arc()),
     ]);
     let app = app(content, "* { width: 5px; background: #ff0000 }");
-    let tree = app.tree();
+    let tree = app.ui();
 
     // Every widget is an item of the layout.
     let items = [
@@ -629,7 +629,7 @@ fn enabled_state_follows_the_rendered_widget() {
     assert!(!is_enabled(&app, ".0.a"));
     assert_eq!(width(&app, ".0.a"), Some(2));
 
-    let (tree, system) = app.tree_and_system_mut();
+    let (tree, system) = app.ui_and_system_mut();
     let root = tree.root();
     let proxy = tree.widget_mut(root).unwrap();
     proxy.downcast_mut::<Proxy>().unwrap().content =
@@ -865,7 +865,7 @@ fn set_property_change_restyles_one_widget() {
     let content =
         |padding: i32| layout(vec![("a", Text::new("a").arc())]).with_padding(padding.lpx());
     let mut app = app(content(1), "");
-    let log = log_styles(app.tree_mut());
+    let log = log_styles(app.ui_mut());
     set_content(&mut app, content(2));
     assert_eq!(restyled(&app, &log), [".0"]);
     assert_eq!(container_style(&app, ".0").padding.top, 2.ppx());
@@ -883,7 +883,7 @@ fn set_property_change_restyles_one_widget() {
 #[test]
 fn new_widgets_are_styled_after_events() {
     let mut app = my_app("MyForm Text { width: 3px; color: #ff0000 }");
-    assert!(app.tree().find(&path(GREETING)).is_none());
+    assert!(app.ui().find(&path(GREETING)).is_none());
     app.keyboard_input(
         &path(NAME),
         KeyboardInput::new(KeyCode::Char('a'), Action::Down),
@@ -908,7 +908,7 @@ fn changed_class_and_inline_style_are_applied() {
         .y { width: 2px }",
     );
     let set_content = |app: &mut App, content: WidgetArc| {
-        let (tree, system) = app.tree_and_system_mut();
+        let (tree, system) = app.ui_and_system_mut();
         let root = tree.root();
         let proxy = tree.widget_mut(root).unwrap();
         proxy.downcast_mut::<Proxy>().unwrap().content = content;
@@ -937,7 +937,7 @@ const COMMENT: &str = ".0.form.0.comment";
 
 /// Replaces the content rendered by the root `Proxy` and brings the tree up to date.
 fn set_content(app: &mut App, content: impl Widget) {
-    let (tree, system) = app.tree_and_system_mut();
+    let (tree, system) = app.ui_and_system_mut();
     let root = tree.root();
     let proxy = tree.widget_mut(root).unwrap();
     proxy.downcast_mut::<Proxy>().unwrap().content = content.arc();
@@ -950,7 +950,7 @@ fn restyled(app: &App, log: &IdLog) -> Vec<String> {
     let mut paths: Vec<KeyPath> = log
         .take()
         .into_iter()
-        .map(|id| app.tree().path_of(id).unwrap())
+        .map(|id| app.ui().path_of(id).unwrap())
         .collect();
     paths.sort();
     paths.iter().map(KeyPath::to_string).collect()
@@ -1010,7 +1010,7 @@ fn unrelated_event_restyles_nothing() {
         "Text { width: 1px }
         Button:active > Text { height: 2px }",
     );
-    let log = log_styles(app.tree_mut());
+    let log = log_styles(app.ui_mut());
     app.keyboard_input(
         &path(COMMENT),
         KeyboardInput::new(KeyCode::Char('a'), Action::Down),
@@ -1024,7 +1024,7 @@ fn unrelated_event_restyles_nothing() {
 #[test]
 fn only_new_widgets_are_styled() {
     let mut app = my_app("Text { width: 1px }");
-    let log = log_styles(app.tree_mut());
+    let log = log_styles(app.ui_mut());
     app.keyboard_input(
         &path(NAME),
         KeyboardInput::new(KeyCode::Char('a'), Action::Down),
@@ -1037,7 +1037,7 @@ fn only_new_widgets_are_styled() {
 #[test]
 fn new_stylesheet_restyles_everything() {
     let mut app = my_app("Text { width: 1px }");
-    let log = log_styles(app.tree_mut());
+    let log = log_styles(app.ui_mut());
     add_css(&mut app, "Image { width: 2px }");
     assert_eq!(restyled(&app, &log), paths_sorted(&app));
 }
@@ -1056,7 +1056,7 @@ fn class_change_without_dependent_rules_restyles_one_widget() {
         .y { width: 2px } \
         Layout > .z { top: 1px }",
     );
-    let log = log_styles(app.tree_mut());
+    let log = log_styles(app.ui_mut());
     set_content(&mut app, nested("y"));
     assert_eq!(restyled(&app, &log), [".0"]);
     assert_eq!(width(&app, ".0"), Some(2));
@@ -1069,7 +1069,7 @@ fn class_change_without_dependent_rules_restyles_one_widget() {
 #[test]
 fn class_used_for_ancestors_restyles_descendants() {
     let mut app = app(nested("x"), ".y Text { width: 1px }");
-    let log = log_styles(app.tree_mut());
+    let log = log_styles(app.ui_mut());
     assert_eq!(width(&app, ".0.b.c"), None);
 
     set_content(&mut app, nested("y"));
@@ -1090,7 +1090,7 @@ fn class_used_for_ancestors_restyles_descendants() {
 #[test]
 fn inherited_change_restyles_descendants() {
     let mut app = app(nested("x"), ".y { color: #ff0000 }");
-    let log = log_styles(app.tree_mut());
+    let log = log_styles(app.ui_mut());
     set_content(&mut app, nested("y"));
     assert_eq!(restyled(&app, &log), NESTED_ALL);
     for at in NESTED_ALL {
@@ -1108,7 +1108,7 @@ fn restyling_stops_at_unchanged_inherited_style() {
         ".y { color: #ff0000 } \
         Layout > Layout { color: #00ff00 }",
     );
-    let log = log_styles(app.tree_mut());
+    let log = log_styles(app.ui_mut());
     set_content(&mut app, nested("y"));
     // The nested layout is checked, but its inherited style stays the same.
     assert_eq!(restyled(&app, &log), [".0", ".0.a", ".0.b"]);
@@ -1120,7 +1120,7 @@ fn restyling_stops_at_unchanged_inherited_style() {
 fn inline_style_change_restyles_one_widget() {
     let content = |style: &'static str| layout(vec![("a", Text::new("a").arc())]).with_style(style);
     let mut app = app(content("padding: 1px"), "");
-    let log = log_styles(app.tree_mut());
+    let log = log_styles(app.ui_mut());
     set_content(&mut app, content("padding: 2px"));
     assert_eq!(restyled(&app, &log), [".0"]);
     assert_eq!(container_style(&app, ".0").padding.top, 2.ppx());
@@ -1139,7 +1139,7 @@ fn pseudoclass_change_without_dependent_rules_restyles_one_widget() {
         Text:active { width: 2px }",
     );
     space_key(&mut app, SUBMIT, Action::Down);
-    let log = log_styles(app.tree_mut());
+    let log = log_styles(app.ui_mut());
     space_key(&mut app, SUBMIT, Action::Up);
     assert_eq!(restyled(&app, &log), [SUBMIT]);
 }
@@ -1149,7 +1149,7 @@ fn pseudoclass_used_for_ancestors_restyles_descendants() {
     let mut app = my_app("Button:active > Text { width: 2px }");
     space_key(&mut app, SUBMIT, Action::Down);
     assert_eq!(width(&app, SUBMIT_TEXT), Some(2));
-    let log = log_styles(app.tree_mut());
+    let log = log_styles(app.ui_mut());
     space_key(&mut app, SUBMIT, Action::Up);
     assert_eq!(restyled(&app, &log), [SUBMIT, SUBMIT_TEXT]);
     assert_eq!(width(&app, SUBMIT_TEXT), None);
@@ -1160,7 +1160,7 @@ fn pseudoclass_changing_inherited_style_restyles_descendants() {
     let mut app = my_app("Button:active { color: #ff0000 }");
     space_key(&mut app, SUBMIT, Action::Down);
     assert_eq!(color(&app, SUBMIT_TEXT), red());
-    let log = log_styles(app.tree_mut());
+    let log = log_styles(app.ui_mut());
     space_key(&mut app, SUBMIT, Action::Up);
     assert_eq!(restyled(&app, &log), [SUBMIT, SUBMIT_TEXT]);
     assert_eq!(color(&app, SUBMIT_TEXT), Color::BLACK);
@@ -1169,7 +1169,7 @@ fn pseudoclass_changing_inherited_style_restyles_descendants() {
 #[test]
 fn enabled_change_restyles_descendants() {
     let mut app = app(nested("x"), "");
-    let log = log_styles(app.tree_mut());
+    let log = log_styles(app.ui_mut());
     set_content(&mut app, nested("x").with_enabled(false));
     assert_eq!(restyled(&app, &log), NESTED_ALL);
     for at in NESTED_ALL {
@@ -1185,15 +1185,15 @@ fn enabled_change_restyles_descendants() {
 #[test]
 fn change_through_widget_mut_is_noticed() {
     let mut app = app(nested("x"), "Text:disabled { width: 2px }");
-    let log = log_styles(app.tree_mut());
+    let log = log_styles(app.ui_mut());
     let text = id(&app, ".0.a");
 
     // Access without a change.
-    app.tree_mut().widget_mut(text).unwrap();
+    app.ui_mut().widget_mut(text).unwrap();
     app.update_styles();
     assert_eq!(restyled(&app, &log), NO_PATHS);
 
-    let widget = app.tree_mut().widget_mut(text).unwrap();
+    let widget = app.ui_mut().widget_mut(text).unwrap();
     widget.common_mut().set_enabled(false);
     app.update_styles();
     assert_eq!(restyled(&app, &log), [".0.a"]);
@@ -1204,10 +1204,10 @@ fn change_through_widget_mut_is_noticed() {
 #[test]
 fn removed_widgets_are_skipped() {
     let mut app = app(nested("x"), "");
-    let log = log_styles(app.tree_mut());
+    let log = log_styles(app.ui_mut());
     let inner = id(&app, ".0.b");
     let text = id(&app, ".0.b.c");
-    let (tree, system) = app.tree_and_system_mut();
+    let (tree, system) = app.ui_and_system_mut();
     tree.widget_mut(text)
         .unwrap()
         .common_mut()
@@ -1227,7 +1227,7 @@ fn forced_restyle_passes_through_widget() {
         .with_class(class)
     };
     let mut app = app(content("x"), ".y Text { width: 1px }");
-    let log = log_styles(app.tree_mut());
+    let log = log_styles(app.ui_mut());
     set_content(&mut app, content("y"));
     assert_eq!(restyled(&app, &log), [".0", ".0.group", ".0.group.a"]);
     assert_eq!(width(&app, ".0.group.a"), Some(1));
@@ -1299,7 +1299,7 @@ impl Render for Themer {
 }
 
 fn themer_failures(app: &App) -> u32 {
-    let themer = app.tree().widget(id(app, ".0")).unwrap();
+    let themer = app.ui().widget(id(app, ".0")).unwrap();
     themer.downcast_ref::<Themer>().unwrap().failures
 }
 
@@ -1315,7 +1315,7 @@ fn handler_adds_css_to_the_system_of_the_tree() {
 #[test]
 fn css_added_by_handler_applies_after_events_are_processed() {
     let mut app = app(Themer::new("Text { color: #ff0000 }"), "");
-    let log = log_styles(app.tree_mut());
+    let log = log_styles(app.ui_mut());
     assert_ne!(color(&app, ".0.0.text"), red());
 
     emit_mouse(&mut app, ".0.0", ElementState::Released);
@@ -1344,7 +1344,7 @@ fn invalid_css_error_is_returned_to_the_handler() {
         Themer::new("Text > { width: 1px }"),
         "Text { color: #0000ff }",
     );
-    let log = log_styles(app.tree_mut());
+    let log = log_styles(app.ui_mut());
     emit_mouse(&mut app, ".0.0", ElementState::Pressed);
     assert_eq!(themer_failures(&app), 1);
     assert_eq!(app.system().style_sheets().rules().len(), 1);
@@ -1400,7 +1400,7 @@ fn similar_siblings_share_styles() {
 fn sharing_does_not_skip_restyle_hook() {
     let content = layout(vec![("a", text("x")), ("b", text("x"))]);
     let mut app = app(content, "");
-    let log = log_styles(app.tree_mut());
+    let log = log_styles(app.ui_mut());
     add_css(&mut app, ".x { width: 1px }");
     assert_eq!(restyled(&app, &log), ["root", ".0", ".0.a", ".0.b"]);
 }
@@ -1458,7 +1458,7 @@ fn widgets_with_different_types_do_not_share_styles() {
         ("c", Layout::new().arc()),
     ]);
     let app = app(content, "* { width: 1px }");
-    let tree = app.tree();
+    let tree = app.ui();
     assert!(tree.style_at::<TextStyle>(&path(".0.a")).is_ok());
     assert!(tree.style_at::<ImageStyle>(&path(".0.b")).is_ok());
     assert!(tree.container_style(id(&app, ".0.c")).is_ok());
@@ -1486,7 +1486,7 @@ fn unchanged_sibling_keeps_its_style_when_another_one_changes() {
     let content = |class: &'static str| layout(vec![("a", text(class)), ("b", text("x"))]);
     let mut app = app(content("x"), ".y { width: 1px }");
     let before: *const TextStyle = text_style(&app, ".0.b");
-    let log = log_styles(app.tree_mut());
+    let log = log_styles(app.ui_mut());
     set_content(&mut app, content("y"));
     assert_eq!(restyled(&app, &log), [".0.a"]);
     assert_eq!(width(&app, ".0.a"), Some(1));

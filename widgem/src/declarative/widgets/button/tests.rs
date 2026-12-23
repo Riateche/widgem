@@ -141,11 +141,11 @@ fn path(path: &str) -> KeyPath {
 }
 
 fn id(app: &App, at: &str) -> WidgetId {
-    app.tree().find(&path(at)).unwrap()
+    app.ui().find(&path(at)).unwrap()
 }
 
 fn triggered_count(app: &App) -> u32 {
-    app.tree()
+    app.ui()
         .widget_at::<Host>(&path("root"))
         .unwrap()
         .triggered_count
@@ -176,11 +176,11 @@ fn release(app: &mut App) {
 }
 
 fn is_hovered(app: &App, at: &str) -> bool {
-    app.tree().is_hovered(id(app, at)).unwrap()
+    app.ui().is_hovered(id(app, at)).unwrap()
 }
 
 fn grabber(app: &App) -> Option<WidgetId> {
-    app.tree().mouse_grabber(window_of(app, &path(BUTTON)))
+    app.ui().mouse_grabber(window_of(app, &path(BUTTON)))
 }
 
 fn key(key: KeyCode, action: Action) -> KeyboardInput {
@@ -360,7 +360,7 @@ fn renders_icon_before_text() {
 #[test]
 fn tree_shape() {
     let app = test_app(Host::default()).unwrap();
-    let dump = app.tree().dump();
+    let dump = app.ui().dump();
     let button_lines: Vec<&str> = dump
         .lines()
         .filter(|line| line.starts_with(BUTTON))
@@ -387,7 +387,7 @@ fn tree_shape() {
 fn left_mouse_button_release_triggers() {
     let mut app = test_app(Host::default()).unwrap();
     let (host, button) = (id(&app, "root"), id(&app, BUTTON));
-    let events = log_events(app.tree_mut());
+    let events = log_events(app.ui_mut());
     move_to_button(&mut app);
     press(&mut app);
     assert_eq!(triggered_count(&app), 0);
@@ -558,7 +558,7 @@ fn triggering_without_handler_does_nothing() {
         ..Host::default()
     };
     let mut app = test_app(host).unwrap();
-    let events = log_events(app.tree_mut());
+    let events = log_events(app.ui_mut());
     click_at(&mut app, &path(BUTTON));
     assert_eq!(events.take(), []);
     assert_eq!(triggered_count(&app), 0);
@@ -568,15 +568,15 @@ fn triggering_without_handler_does_nothing() {
 fn triggering_keeps_widgets() {
     let mut app = test_app(Host::default()).unwrap();
     let (host, text) = (id(&app, "root"), id(&app, TEXT));
-    let len = app.tree().len();
+    let len = app.ui().len();
     move_to_button(&mut app);
     press(&mut app);
-    let renders = log_renders(app.tree_mut());
+    let renders = log_renders(app.ui_mut());
     release(&mut app);
     // The host handles `triggered`. Neither render replaces the widgets in the button.
     assert!(renders.take().contains(&host));
     assert_eq!(id(&app, TEXT), text);
-    assert_eq!(app.tree().len(), len);
+    assert_eq!(app.ui().len(), len);
 }
 
 #[test]
@@ -588,13 +588,13 @@ fn wrapper_forwards_triggered() {
     let mut app = test_app(host).unwrap();
     let (host, wrapper) = (id(&app, "root"), id(&app, BUTTON));
     assert_eq!(
-        app.tree()
+        app.ui()
             .widget_at::<Button>(&path(".0.button.0"))
             .unwrap()
             .text(),
         "wrapped"
     );
-    let events = log_events(app.tree_mut());
+    let events = log_events(app.ui_mut());
 
     click_at(&mut app, &path(".0.button.0"));
     assert_eq!(events.take(), [wrapper, host]);
@@ -723,8 +723,8 @@ fn auto_repeat_stops_when_it_is_turned_off() {
     advance_time(&mut app, AUTO_REPEAT_DELAY);
     assert_eq!(triggered_count(&app), 1);
 
-    let root = app.tree().root();
-    let (tree, system) = app.tree_and_system_mut();
+    let root = app.ui().root();
+    let (tree, system) = app.ui_and_system_mut();
     let host = tree.widget_mut(root).unwrap();
     host.downcast_mut::<Host>().unwrap().auto_repeat = false;
     tree.expand_many(system, vec![root]).unwrap();
@@ -740,8 +740,8 @@ fn auto_repeat_stops_when_button_is_removed() {
     press(&mut app);
     assert!(app.next_timer_deadline().is_some());
 
-    let root = app.tree().root();
-    let (tree, system) = app.tree_and_system_mut();
+    let root = app.ui().root();
+    let (tree, system) = app.ui_and_system_mut();
     let host = tree.widget_mut(root).unwrap();
     host.downcast_mut::<Host>().unwrap().wrapped = true;
     tree.expand_many(system, vec![root]).unwrap();
@@ -753,7 +753,7 @@ fn auto_repeat_stops_when_button_is_removed() {
 // Style.
 
 fn is_button_active(app: &App) -> bool {
-    app.tree()
+    app.ui()
         .widget_at::<Button>(&path(BUTTON))
         .unwrap()
         .pseudoclasses()
