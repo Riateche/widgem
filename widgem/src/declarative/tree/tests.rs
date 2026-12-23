@@ -852,3 +852,163 @@ fn cleared_tree_is_dropped_silently() {
     assert_eq!(log.take(), ["added root", "removed root"]);
     assert!(!logs_contain("tree is dropped without `clear`"));
 }
+
+#[test]
+fn changes_are_recorded_for_added_modified_and_removed_widgets() {
+    let (sender, _receiver) = event_queue(1);
+    let mut system = System::new();
+    let mut tree = Tree::new(&mut system, Layout::new().boxed(), sender);
+    let root = tree.root();
+    let window = tree
+        .add_child(&mut system, root, "w", Window::new("window").boxed())
+        .unwrap();
+    let text = tree
+        .add_child(&mut system, window, "t", Text::new("text").boxed())
+        .unwrap();
+    assert_eq!(
+        tree.take_changes(),
+        [
+            Change::Added {
+                id: root,
+                parent: None,
+                window: None,
+                is_container: true,
+            },
+            Change::Added {
+                id: window,
+                parent: Some(root),
+                window: Some(window),
+                is_container: true,
+            },
+            Change::Added {
+                id: text,
+                parent: Some(window),
+                window: Some(window),
+                is_container: false,
+            },
+        ]
+    );
+    // The changes are taken.
+    assert_eq!(tree.take_changes(), []);
+
+    tree.widget_mut(text).unwrap();
+    assert_eq!(
+        tree.take_changes(),
+        [Change::Modified {
+            id: text,
+            flags: UpdateFlags::all(),
+        }]
+    );
+    tree.widget_mut(WidgetId::for_tests(100)).unwrap_err();
+    assert_eq!(tree.take_changes(), []);
+
+    assert_eq!(tree.call_handler(text, |_| Some(1)), Some(1));
+    assert_eq!(
+        tree.take_changes(),
+        [Change::Modified {
+            id: text,
+            flags: UpdateFlags::all(),
+        }]
+    );
+    // The handler has not called anything.
+    assert_eq!(tree.call_handler(text, |_| None::<i32>), None);
+    assert_eq!(
+        tree.call_handler(WidgetId::for_tests(100), |_| Some(1)),
+        None
+    );
+    assert_eq!(tree.take_changes(), []);
+
+    assert_eq!(tree.call_event_handler(text, |_| {}), Some(text));
+    assert_eq!(
+        tree.take_changes(),
+        [Change::Modified {
+            id: text,
+            flags: UpdateFlags::all(),
+        }]
+    );
+
+    // Only a path that was requested is stored.
+    assert_eq!(tree.path(text).unwrap(), &path(".w.t"));
+    tree.remove_subtree(&mut system, window).unwrap();
+    assert_eq!(
+        tree.take_changes(),
+        [
+            Change::Removed {
+                id: text,
+                parent: None,
+                window: Some(window),
+                path: Some(path(".w.t")),
+            },
+            Change::Removed {
+                id: window,
+                parent: Some(root),
+                window: Some(window),
+                path: None,
+            },
+        ]
+    );
+
+    tree.clear(&mut system);
+    assert_eq!(
+        tree.take_changes(),
+        [Change::Removed {
+            id: root,
+            parent: None,
+            window: None,
+            path: None,
+        }]
+    );
+}
+
+#[test]
+fn changes_are_recorded_for_reconciled_widgets() {
+    let (sender, _receiver) = event_queue(1);
+    let mut system = System::new();
+    let mut tree = Tree::new(&mut system, Layout::new().boxed(), sender);
+    let root = tree.root();
+    let mut reconcile = |tree: &mut Tree, widget: WidgetArc| -> WidgetId {
+        let output = RenderOutput::from(widget);
+        let children = tree.reconcile_rendered(&mut system, root, &output).unwrap();
+        *children.values().next().unwrap()
+    };
+    let text = reconcile(&mut tree, Text::new("a").arc());
+    tree.take_changes();
+
+    assert_eq!(reconcile(&mut tree, Text::new("b").arc()), text);
+    assert_eq!(
+        tree.take_changes(),
+        [Change::Modified {
+            id: text,
+            flags: UpdateFlags::data_modified,
+        }]
+    );
+    assert_eq!(reconcile(&mut tree, Text::new("b").arc()), text);
+    assert_eq!(
+        tree.take_changes(),
+        [Change::Modified {
+            id: text,
+            flags: UpdateFlags::empty(),
+        }]
+    );
+
+    // A widget of another type replaces the old one.
+    let layout = reconcile(&mut tree, Layout::new().arc());
+    assert_eq!(
+        tree.take_changes(),
+        [
+            Change::Removed {
+                id: text,
+                parent: Some(root),
+                window: None,
+                path: None,
+            },
+            Change::Added {
+                id: layout,
+                parent: Some(root),
+                window: None,
+                is_container: true,
+            },
+        ]
+    );
+    tree.clear(&mut system);
+}

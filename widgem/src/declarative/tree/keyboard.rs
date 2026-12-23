@@ -155,31 +155,8 @@ impl Tree {
         name: &str,
         handler: impl FnOnce(&mut dyn WidgetWithKeyEvents, &mut System, WidgetId) -> anyhow::Result<R>,
     ) -> R {
-        let Some(node) = self.nodes.get_mut(&id) else {
-            return R::default();
-        };
-        let Some(widget) = node.widget.as_widget_with_key_events_mut() else {
-            return R::default();
-        };
-        let result = handler(widget, system, id);
-        if system.take_ime_preedit_cancelled() {
-            if let Some(window) = node.window {
-                self.ime_reset_requests.insert(window);
-            }
-        }
-        // The widget can change its pseudo-classes.
-        self.restyle_queue.add(id);
-        if !node.is_container {
-            // The widget can change its content.
-            self.layout_queue.add_hints(id, &mut node.layout);
-        }
-        touched.push(id);
-        match result {
-            Ok(value) => value,
-            Err(error) => {
-                warn!(%id, "`{name}` handler failed: {error:#}");
-                R::default()
-            }
-        }
+        self.call_input_handler(system, id, touched, name, |widget, system| {
+            Some(handler(widget.as_widget_with_key_events_mut()?, system, id))
+        })
     }
 }

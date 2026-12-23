@@ -3,6 +3,7 @@
 #[cfg(test)]
 mod tests;
 
+mod change;
 mod draw;
 mod expand;
 mod focus;
@@ -11,11 +12,10 @@ mod layout;
 mod mouse;
 mod style;
 
-pub use layout::{Geometry, SizeHints};
 use {
     crate::{
         declarative::{
-            event::{Event, EventQueueSender, QueuedCall, ReceiverFn},
+            event::{Event, EventQueueSender, QueuedCall},
             key::{Key, KeyPath},
             render_output::RenderOutput,
             style::StyleComputer,
@@ -40,6 +40,10 @@ use {
         sync::OnceLock,
     },
     tracing::{debug, warn},
+};
+pub use {
+    change::Change,
+    layout::{Geometry, SizeHints},
 };
 
 /// Identifies a persistent widget in a `Tree`.
@@ -171,6 +175,8 @@ pub struct Tree {
     restyle_queue: RestyleQueue,
     /// All `Window` widgets of the tree.
     windows: BTreeSet<WidgetId>,
+    /// What has happened to the widgets since the last `take_changes`.
+    changes: Vec<Change>,
     /// Widgets whose layout may be out of date.
     layout_queue: LayoutQueue,
     /// State of the mouse in the windows that have received mouse events.
@@ -234,6 +240,7 @@ impl Tree {
             event_sender,
             restyle_queue: RestyleQueue::default(),
             windows: BTreeSet::new(),
+            changes: Vec::new(),
             layout_queue: LayoutQueue::default(),
             mouse: HashMap::new(),
             focus: HashMap::new(),
@@ -302,7 +309,7 @@ impl Tree {
     /// the call is discarded and `None` is returned.
     pub fn handle_event(&mut self, system: &mut System, call: QueuedCall) -> Option<WidgetId> {
         let id = call.target();
-        let result = self.call_handler(id, |widget| call.invoke(widget, system));
+        let result = self.call_event_handler(id, |widget| call.invoke(widget, system));
         if result.is_none() {
             debug!(%id, "event for a removed widget discarded");
         }
@@ -310,48 +317,91 @@ impl Tree {
     }
 
     /// Calls `handler`, which calls an event handler, with the widget.
+    /// The `on_event` hook is called before that.
     ///
     /// Returns the widget: it must be brought up to date with `expand_many`.
     /// If there is no such widget, `handler` is not called and `None` is returned.
-    fn call_handler(
+    pub fn call_event_handler(
         &mut self,
         id: WidgetId,
         handler: impl FnOnce(&mut dyn Widget),
     ) -> Option<WidgetId> {
-        let node = self.nodes.get_mut(&id)?;
+        if !self.nodes.contains_key(&id) {
+            return None;
+        }
         if let Some(hook) = &mut self.hooks.on_event {
             hook(id);
         }
-        handler(&mut *node.widget);
+        self.call_handler(id, |widget| {
+            handler(widget);
+            Some(id)
+        })
+    }
+
+    /// Calls `handler` with the widget and returns its output.
+    ///
+    /// `handler` returns `None` if it has not called anything that could modify
+    /// the widget: for example, if the widget turns out not to receive the event.
+    /// Otherwise the widget is recorded as modified (see `Change::Modified`),
+    /// and it must be brought up to date with `expand_many`.
+    ///
+    /// If there is no such widget, `handler` is not called and `None` is returned.
+    pub fn call_handler<R>(
+        &mut self,
+        id: WidgetId,
+        handler: impl FnOnce(&mut dyn Widget) -> Option<R>,
+    ) -> Option<R> {
+        let node = self.nodes.get_mut(&id)?;
+        let output = handler(&mut *node.widget)?;
+        self.changes.push(Change::Modified {
+            id,
+            flags: UpdateFlags::all(),
+        });
         // The handler can change the pseudo-classes of the widget.
         self.restyle_queue.add(id);
         if !node.is_container {
             // The handler can change the content of the widget.
             self.layout_queue.add_hints(id, &mut node.layout);
         }
-        Some(id)
+        Some(output)
     }
 
-    /// Calls the callback of a timer that has ticked on the widget the timer belongs to
-    /// (see `SystemContext::add_timer`).
+    /// Calls `handler` with a widget that receives an input event and returns its output.
+    /// The widget is added to `touched`.
     ///
-    /// Returns the widget: it must be brought up to date with `expand_many`.
-    /// Returns `None` if there is no such widget.
-    pub(crate) fn handle_timer(
+    /// `handler` returns `None` if the widget doesn't receive such events.
+    /// In that case, if there is no such widget, or if `handler` fails (which is logged
+    /// as a warning with `name`, the name of the event), the default value is returned.
+    fn call_input_handler<R: Default>(
         &mut self,
         system: &mut System,
         id: WidgetId,
-        callback: &ReceiverFn<()>,
-    ) -> Option<WidgetId> {
-        let result = self.call_handler(id, |widget| {
-            callback(widget, Event::new((), system, id));
-        });
-        if result.is_none() {
-            // The timers are removed together with the widget, so this is not expected.
-            warn!(%id, "timer of a removed widget discarded");
-            system.timers_mut().remove_widget(id);
+        touched: &mut Vec<WidgetId>,
+        name: &str,
+        handler: impl FnOnce(&mut dyn Widget, &mut System) -> Option<anyhow::Result<R>>,
+    ) -> R {
+        let Some(result) = self.call_handler(id, |widget| handler(widget, system)) else {
+            return R::default();
+        };
+        if system.take_ime_preedit_cancelled() {
+            if let Some(window) = self.nodes.get(&id).and_then(Node::window) {
+                self.ime_reset_requests.insert(window);
+            }
         }
-        result
+        touched.push(id);
+        match result {
+            Ok(output) => output,
+            Err(error) => {
+                warn!(%id, "`{name}` handler failed: {error:#}");
+                R::default()
+            }
+        }
+    }
+
+    /// Returns what has happened to the widgets since the previous call,
+    /// in the order it happened.
+    pub fn take_changes(&mut self) -> Vec<Change> {
+        mem::take(&mut self.changes)
     }
 
     /// Number of widgets in the tree.
@@ -391,6 +441,12 @@ impl Tree {
     }
 
     pub fn widget_mut(&mut self, id: WidgetId) -> anyhow::Result<&mut WidgetBox> {
+        if self.contains(id) {
+            self.changes.push(Change::Modified {
+                id,
+                flags: UpdateFlags::all(),
+            });
+        }
         self.restyle_queue.add(id);
         self.mark_hints_dirty(id);
         Ok(&mut self.node_mut(id)?.widget)
@@ -561,15 +617,18 @@ impl Tree {
         if id == self.root {
             bail!("cannot remove the root widget");
         }
-        let mut node = self
+        let node = self
             .nodes
             .remove(&id)
             .with_context(|| format!("widget {id} not found"))?;
-        if let Some((parent, key)) = node.parent.take() {
-            self.mark_child_removed(parent);
-            self.node_mut(parent)?.children.remove(&key);
+        let parent = node.parent();
+        if let Some((parent, key)) = &node.parent {
+            self.mark_child_removed(*parent);
+            if let Some(parent_node) = self.nodes.get_mut(parent) {
+                parent_node.children.remove(key);
+            }
         }
-        self.drop_subtree(system, node);
+        self.drop_subtree(system, node, parent);
         Ok(())
     }
 
@@ -580,7 +639,7 @@ impl Tree {
     /// that still has widgets doesn't notify them. The tree cannot be used afterwards.
     pub fn clear(&mut self, system: &mut System) {
         if let Some(root) = self.nodes.remove(&self.root) {
-            self.drop_subtree(system, root);
+            self.drop_subtree(system, root, None);
         }
     }
 
@@ -704,6 +763,12 @@ impl Tree {
             warn!(%id, "`added` handler failed: {error:#}");
         }
         self.restyle_queue.add(id);
+        self.changes.push(Change::Added {
+            id,
+            parent: parent.as_ref().map(|(parent, _)| *parent),
+            window,
+            is_container,
+        });
         self.nodes.insert(
             id,
             Node {
@@ -750,6 +815,10 @@ impl Tree {
         let node = entry.get_mut();
         match node.widget.update(&**new, Event::new((), system, existing)) {
             Ok(flags) => {
+                self.changes.push(Change::Modified {
+                    id: existing,
+                    flags,
+                });
                 if flags.contains(UpdateFlags::style_modified) {
                     self.restyle_queue.add(existing);
                 }
@@ -767,10 +836,11 @@ impl Tree {
                 let mut old_node = entry.remove();
                 let parent = old_node.parent.take();
                 let depth = old_node.depth;
-                if let Some((parent, _)) = &parent {
-                    self.mark_child_removed(*parent);
+                let parent_id = parent.as_ref().map(|(parent, _)| *parent);
+                if let Some(parent) = parent_id {
+                    self.mark_child_removed(parent);
                 }
-                self.drop_subtree(system, old_node);
+                self.drop_subtree(system, old_node, parent_id);
                 let id = self.allocate_id();
                 self.insert_node(system, id, new.clone_box(), parent, depth);
                 Ok((id, true))
@@ -781,10 +851,11 @@ impl Tree {
     /// Deletes a node and all its successors without unregistering it from its parent.
     fn delete_subtree(&mut self, system: &mut System, id: WidgetId) {
         if let Some(node) = self.nodes.remove(&id) {
-            if let Some((parent, _)) = &node.parent {
-                self.mark_child_removed(*parent);
+            let parent = node.parent();
+            if let Some(parent) = parent {
+                self.mark_child_removed(parent);
             }
-            self.drop_subtree(system, node);
+            self.drop_subtree(system, node, parent);
         }
     }
 
@@ -793,22 +864,29 @@ impl Tree {
     /// Each widget is notified that it is removed (see `Widget::removed`) and then dropped.
     /// This is done for the successors of a widget, in the order of their keys,
     /// before the widget itself.
-    fn drop_subtree(&mut self, system: &mut System, node: Node) {
-        // Contains nodes taken out of the tree
-        // with their successors that are still in the tree, in reverse order.
-        let reversed_ids = |children: BTreeMap<Key, WidgetId>| -> Vec<WidgetId> {
+    ///
+    /// `parent` is the widget that has lost `node` as a child, if it stays in the tree
+    /// (see `Change::Removed`).
+    fn drop_subtree(&mut self, system: &mut System, mut node: Node, parent: Option<WidgetId>) {
+        let take_reversed_children = |node: &mut Node| -> Vec<WidgetId> {
+            let children = mem::take(&mut node.children);
             children.into_values().rev().collect()
         };
         self.forget_focusable(&node);
-        let mut stack = vec![(node.id, node.widget, reversed_ids(node.children))];
-        while let Some((id, mut widget, mut children)) = stack.pop() {
+        let children = take_reversed_children(&mut node);
+        // Contains nodes taken out of the tree with their successors that are still
+        // in the tree, in reverse order, and with the parents to report for them.
+        let mut stack = vec![(node, children, parent)];
+        while let Some((mut node, mut children, parent)) = stack.pop() {
             if let Some(child) = children.pop() {
-                stack.push((id, widget, children));
-                if let Some(node) = self.nodes.remove(&child) {
-                    self.forget_focusable(&node);
-                    stack.push((node.id, node.widget, reversed_ids(node.children)));
+                stack.push((node, children, parent));
+                if let Some(mut child_node) = self.nodes.remove(&child) {
+                    self.forget_focusable(&child_node);
+                    let children = take_reversed_children(&mut child_node);
+                    stack.push((child_node, children, None));
                 }
             } else {
+                let id = node.id;
                 if self.windows.remove(&id) {
                     self.forget_mouse_state(id);
                     self.forget_focus_state(id);
@@ -816,11 +894,15 @@ impl Tree {
                 if let Some(hook) = &mut self.hooks.on_lifecycle {
                     hook(id, LifecycleAction::Removed);
                 }
-                if let Err(error) = widget.removed(Event::new((), system, id)) {
+                if let Err(error) = node.widget.removed(Event::new((), system, id)) {
                     warn!(%id, "`removed` handler failed: {error:#}");
                 }
-                // Including the timers created by the `removed` handler.
-                system.timers_mut().remove_widget(id);
+                self.changes.push(Change::Removed {
+                    id,
+                    parent,
+                    window: node.window,
+                    path: node.path.into_inner(),
+                });
             }
         }
     }

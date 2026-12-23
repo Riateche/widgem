@@ -3,18 +3,19 @@
 use {
     crate::{
         declarative::{
-            event::{EventQueueSender, QueuedCall, ReceiverFn},
+            event::{Event, EventQueueSender, QueuedCall, ReceiverFn},
             input::{FocusReason, InputMethodEvent, KeyboardInput},
             key::Key,
             render_output::RenderOutput,
             system::System,
-            tree::{LifecycleAction, SizeHints, Tree, WidgetId},
+            tree::{Change, LifecycleAction, SizeHints, Tree, WidgetId},
             widget::WidgetBox,
         },
         types::{PhysicalPixels, Point, Size},
     },
     std::{collections::BTreeMap, ops::Deref},
     tiny_skia::Pixmap,
+    tracing::warn,
     winit::{
         event::{DeviceId, ElementState, MouseButton, MouseScrollDelta, TouchPhase},
         keyboard::ModifiersState,
@@ -34,8 +35,26 @@ pub struct Ui {
 impl Ui {
     /// Creates a user interface whose tree contains only the root widget (see `Tree::new`).
     pub fn new(system: &mut System, root: WidgetBox, event_sender: EventQueueSender) -> Self {
-        Self {
+        let mut ui = Self {
             tree: Tree::new(system, root, event_sender),
+        };
+        ui.apply_changes(system);
+        ui
+    }
+
+    /// Brings everything that keeps data about the widgets up to date
+    /// with what has happened in the tree (see `Tree::take_changes`).
+    ///
+    /// It's done before anything that uses that data and after the tree is changed.
+    fn apply_changes(&mut self, system: &mut System) {
+        for change in self.tree.take_changes() {
+            match change {
+                Change::Added { .. } | Change::Modified { .. } => {}
+                Change::Removed { id, .. } => {
+                    // Including the timers created by the `removed` handler.
+                    system.timers_mut().remove_widget(id);
+                }
+            }
         }
     }
 
@@ -74,17 +93,31 @@ impl Ui {
 
     /// See `Tree::handle_event`.
     pub fn handle_event(&mut self, system: &mut System, call: QueuedCall) -> Option<WidgetId> {
+        self.apply_changes(system);
         self.tree.handle_event(system, call)
     }
 
-    /// See `Tree::handle_timer`.
+    /// Calls the callback of a timer that has ticked on the widget the timer belongs to
+    /// (see `SystemContext::add_timer`).
+    ///
+    /// Returns the widget: it must be brought up to date with `expand_many`.
+    /// Returns `None` if there is no such widget.
     pub(crate) fn handle_timer(
         &mut self,
         system: &mut System,
         id: WidgetId,
         callback: &ReceiverFn<()>,
     ) -> Option<WidgetId> {
-        self.tree.handle_timer(system, id, callback)
+        self.apply_changes(system);
+        let result = self.tree.call_event_handler(id, |widget| {
+            callback(widget, Event::new((), system, id));
+        });
+        if result.is_none() {
+            // The timers are removed together with the widget, so this is not expected.
+            warn!(%id, "timer of a removed widget discarded");
+            system.timers_mut().remove_widget(id);
+        }
+        result
     }
 
     /// See `Tree::widget_mut`.
@@ -99,6 +132,7 @@ impl Ui {
         id: WidgetId,
         width: Option<PhysicalPixels>,
     ) -> anyhow::Result<Size> {
+        self.apply_changes(system);
         self.tree.unrestricted_text_size(system, id, width)
     }
 
@@ -109,7 +143,9 @@ impl Ui {
         parent: WidgetId,
         output: &RenderOutput,
     ) -> anyhow::Result<&BTreeMap<Key, WidgetId>> {
-        self.tree.reconcile_rendered(system, parent, output)
+        self.tree.reconcile_rendered(system, parent, output)?;
+        self.apply_changes(system);
+        self.tree.children(parent)
     }
 
     /// See `Tree::add_child`.
@@ -120,22 +156,29 @@ impl Ui {
         key: impl Into<Key>,
         widget: WidgetBox,
     ) -> anyhow::Result<WidgetId> {
-        self.tree.add_child(system, parent, key, widget)
+        let result = self.tree.add_child(system, parent, key, widget);
+        self.apply_changes(system);
+        result
     }
 
     /// See `Tree::remove_subtree`.
     pub fn remove_subtree(&mut self, system: &mut System, id: WidgetId) -> anyhow::Result<()> {
-        self.tree.remove_subtree(system, id)
+        let result = self.tree.remove_subtree(system, id);
+        self.apply_changes(system);
+        result
     }
 
     /// See `Tree::clear`.
     pub fn clear(&mut self, system: &mut System) {
         self.tree.clear(system);
+        self.apply_changes(system);
     }
 
     /// See `Tree::expand`.
     pub fn expand(&mut self, system: &mut System, start: WidgetId) -> anyhow::Result<()> {
-        self.tree.expand(system, start)
+        let result = self.tree.expand(system, start);
+        self.apply_changes(system);
+        result
     }
 
     /// See `Tree::expand_many`.
@@ -144,16 +187,20 @@ impl Ui {
         system: &mut System,
         starts: impl IntoIterator<Item = WidgetId>,
     ) -> anyhow::Result<()> {
-        self.tree.expand_many(system, starts)
+        let result = self.tree.expand_many(system, starts);
+        self.apply_changes(system);
+        result
     }
 
     /// See `Tree::update_styles`.
     pub fn update_styles(&mut self, system: &mut System) {
+        self.apply_changes(system);
         self.tree.update_styles(system);
     }
 
     /// See `Tree::update_layout`.
     pub fn update_layout(&mut self, system: &mut System) {
+        self.apply_changes(system);
         self.tree.update_layout(system);
     }
 
@@ -174,6 +221,7 @@ impl Ui {
         id: WidgetId,
         width: Option<PhysicalPixels>,
     ) -> anyhow::Result<SizeHints> {
+        self.apply_changes(system);
         self.tree.size_hint(system, id, width)
     }
 
@@ -184,6 +232,7 @@ impl Ui {
         window: WidgetId,
         pixmap: &mut Pixmap,
     ) -> anyhow::Result<()> {
+        self.apply_changes(system);
         self.tree.draw_window(system, window, pixmap)
     }
 
@@ -195,6 +244,7 @@ impl Ui {
         device_id: DeviceId,
         pos: Point,
     ) -> anyhow::Result<Vec<WidgetId>> {
+        self.apply_changes(system);
         self.tree.cursor_moved(system, window, device_id, pos)
     }
 
@@ -204,6 +254,7 @@ impl Ui {
         system: &mut System,
         window: WidgetId,
     ) -> anyhow::Result<Vec<WidgetId>> {
+        self.apply_changes(system);
         self.tree.cursor_left(system, window)
     }
 
@@ -216,6 +267,7 @@ impl Ui {
         state: ElementState,
         button: MouseButton,
     ) -> anyhow::Result<Vec<WidgetId>> {
+        self.apply_changes(system);
         self.tree
             .mouse_input(system, window, device_id, state, button)
     }
@@ -229,6 +281,7 @@ impl Ui {
         delta: MouseScrollDelta,
         touch_phase: TouchPhase,
     ) -> anyhow::Result<Vec<WidgetId>> {
+        self.apply_changes(system);
         self.tree
             .mouse_wheel(system, window, device_id, delta, touch_phase)
     }
@@ -240,6 +293,7 @@ impl Ui {
         window: WidgetId,
         is_focused: bool,
     ) -> anyhow::Result<Vec<WidgetId>> {
+        self.apply_changes(system);
         self.tree.window_focus_changed(system, window, is_focused)
     }
 
@@ -250,6 +304,7 @@ impl Ui {
         id: WidgetId,
         input: KeyboardInput,
     ) -> anyhow::Result<(bool, Vec<WidgetId>)> {
+        self.apply_changes(system);
         self.tree.keyboard_input(system, id, input)
     }
 
@@ -260,11 +315,13 @@ impl Ui {
         id: WidgetId,
         event: InputMethodEvent,
     ) -> anyhow::Result<(bool, Vec<WidgetId>)> {
+        self.apply_changes(system);
         self.tree.input_method_event(system, id, event)
     }
 
     /// See `Tree::update_focus`.
     pub fn update_focus(&mut self, system: &mut System) -> Vec<WidgetId> {
+        self.apply_changes(system);
         self.tree.update_focus(system)
     }
 
@@ -275,6 +332,7 @@ impl Ui {
         id: WidgetId,
         reason: FocusReason,
     ) -> anyhow::Result<Vec<WidgetId>> {
+        self.apply_changes(system);
         self.tree.set_focus(system, id, reason)
     }
 
@@ -304,6 +362,7 @@ impl Ui {
         window: WidgetId,
         input: KeyboardInput,
     ) -> anyhow::Result<Vec<WidgetId>> {
+        self.apply_changes(system);
         self.tree.window_keyboard_input(system, window, input)
     }
 
@@ -314,6 +373,7 @@ impl Ui {
         window: WidgetId,
         event: InputMethodEvent,
     ) -> anyhow::Result<Vec<WidgetId>> {
+        self.apply_changes(system);
         self.tree.window_input_method_event(system, window, event)
     }
 }

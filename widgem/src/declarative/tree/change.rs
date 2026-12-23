@@ -1,0 +1,47 @@
+//! Log of what happens to the widgets of a `Tree`.
+
+use crate::declarative::{key::KeyPath, tree::WidgetId, widget::UpdateFlags};
+
+/// Something that has happened to a widget of a `Tree`.
+///
+/// The tree records the changes in the order they happen (see `Tree::take_changes`).
+///
+/// A widget referenced by a change record may no longer exist by the time
+/// the change record is observed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Change {
+    /// The widget was added to the tree (see `Widget::added`).
+    Added {
+        id: WidgetId,
+        /// `None` for the root widget.
+        parent: Option<WidgetId>,
+        /// The window that contains the widget (see `Node::window`).
+        /// It's the widget itself if the widget is a `Window`.
+        window: Option<WidgetId>,
+        /// Whether the widget can contain other widgets: it doesn't have content
+        /// of its own (see `WidgetWithSizeHint`).
+        is_container: bool,
+    },
+    /// The widget was modified or could have been modified.
+    Modified {
+        id: WidgetId,
+        /// What could have been modified. When the widget is updated from a newly
+        /// rendered widget, it's what `Widget::update` has reported. When an event
+        /// handler is called on the widget or mutable access to it is given
+        /// (see `Tree::widget_mut`), it's not known, so all flags are set.
+        flags: UpdateFlags,
+    },
+    /// The widget was removed from the tree (see `Widget::removed`). When a widget
+    /// is removed with its successors, the successors of a widget go before the widget.
+    Removed {
+        id: WidgetId,
+        /// The widget that still exists and has lost this widget as a child.
+        /// `None` if the parent of the widget is removed too, and for the root widget.
+        parent: Option<WidgetId>,
+        /// The window that contained the widget (see `Node::window`).
+        /// It's the widget itself if the widget was a `Window`.
+        window: Option<WidgetId>,
+        /// The path that the widget had, if it was requested with `Tree::path`.
+        path: Option<KeyPath>,
+    },
+}
