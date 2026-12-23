@@ -7,6 +7,7 @@ use {
     crate::{
         declarative::{
             event::Event,
+            key::KeyPath,
             widget::{UpdateFlags, Widget},
         },
         types::Size,
@@ -226,7 +227,9 @@ pub trait WidgetWithAccessibility: Widget {
     ///
     /// - The children: the additional nodes of the widget, then the primary nodes
     ///   of the closest widgets inside it that have them.
-    /// - The bounds: the position and the size of the widget in its window.
+    /// - The bounds: the position and the size of the widget in its window,
+    ///   or of the widget that names this widget as its delegate
+    ///   (see `accessibility_delegate`).
     /// - Whether it's disabled.
     /// - `accesskit::Action::Focus`, if the widget can receive the keyboard focus
     ///   or is a key event delegate of a widget that can
@@ -251,6 +254,25 @@ pub trait WidgetWithAccessibility: Widget {
     /// the data of the request is not what the action requires, instead of ignoring
     /// the request. The error is logged as a warning.
     fn action_request(&mut self, event: Event<'_, ActionRequest>) -> anyhow::Result<()>;
+
+    /// Returns the path, relative to this widget, of the widget inside it that
+    /// describes this widget to assistive technologies. `None` (the default) means
+    /// that there is no such widget.
+    ///
+    /// The delegate reports the nodes and handles the actions as usual, but the bounds
+    /// of its primary node are the position and the size of this widget instead
+    /// of its own. This widget normally returns `Ok(None)` from `accessibility_nodes`.
+    /// E.g. a text input is described by the node of the text inside it,
+    /// which has the bounds of the whole input.
+    ///
+    /// If this widget is a delegate itself, the bounds are taken from the widget
+    /// that names it. The delegate is not used if this widget has turned
+    /// its nodes off (see `with_accessibility_enabled`). A path that is empty
+    /// or that doesn't lead to a widget inside this widget is ignored
+    /// with a warning.
+    fn accessibility_delegate(&self) -> Option<KeyPath> {
+        None
+    }
 
     /// Sets whether the widget reports its accessibility nodes. It does by default.
     ///

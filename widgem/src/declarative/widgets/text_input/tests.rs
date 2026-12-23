@@ -6,9 +6,11 @@ use {
             event::event_queue,
             input::{Action, KeyCode, KeyboardInput},
             key::{Key, KeyPath},
+            style::Theme,
             test_widgets::{
-                UpdateForTests, click_at, emit_mouse_input, log_events, log_renders,
-                mouse_input_event, rendered_children, shortcut_press, test_app_with_font,
+                UpdateForTests, accessibility_tree, click_at, emit_mouse_input, log_events,
+                log_renders, mouse_input_event, rendered_children, shortcut_press,
+                test_app_builder, test_app_with_font, test_font_path,
             },
             tree::WidgetId,
             widget::{TypeMismatch, UpdateFlags, WidgetBox, WidgetCommon, update_field},
@@ -518,5 +520,47 @@ fn press_on_text_puts_cursor_at_pointer_and_pointer_enters_input() {
     assert_eq!(
         input_widget.downcast_ref::<TextInput>().unwrap().value(),
         "xabc"
+    );
+}
+
+// Accessibility.
+
+/// Creates an application without a theme whose root widget is a window
+/// with an empty `TextInput` at `.a` that has a padding.
+fn padded_app() -> App {
+    let window = Window::new("window")
+        .with_child("a", TextInput::new().arc())
+        .unwrap();
+    test_app_builder(window)
+        .with_font(test_font_path())
+        .with_theme(Theme::empty())
+        .with_css("TextInput { width: 100px; padding: 4px }")
+        .unwrap()
+        .build()
+        .unwrap()
+}
+
+#[test]
+fn accessibility_delegate_is_text() {
+    let mut widget = TextInput::new();
+    assert_eq!(widget.accessibility_delegate(), Some(path(".text")));
+    assert!(widget.as_widget_with_accessibility().is_some());
+    assert!(widget.as_widget_with_accessibility_mut().is_some());
+    assert!(widget.accessibility().is_enabled());
+}
+
+#[test]
+fn node_of_text_has_bounds_of_widget() {
+    let mut app = padded_app();
+    let tree = accessibility_tree(&mut app, &path("root"));
+    // The runs have the position of the text.
+    assert_eq!(
+        tree,
+        "tree root=root\n\
+         root: Window label=\"window\" bounds=0,0 100x24 children=[.a.text]\n\
+         .a.text: TextInput value=\"\" bounds=0,0 100x24 \
+         actions=[Focus, SetValue, SetTextSelection] selection=+1:0..+1:0 children=[+1]\n\
+         +1: TextRun value=\"\" bounds=4,4 1x16\n\
+         focus=.a.text\n"
     );
 }

@@ -44,6 +44,8 @@ struct Item {
     run_count: u32,
     /// The child that is the key event delegate.
     delegate: Option<Key>,
+    /// The widget inside this one that is the accessibility delegate.
+    accessibility_delegate: Option<KeyPath>,
     key_events: KeyEvents,
     style: Style,
     accessibility: Accessibility,
@@ -66,6 +68,7 @@ impl Item {
             has_node: true,
             run_count: 0,
             delegate: None,
+            accessibility_delegate: None,
             key_events: KeyEvents::default(),
             style: Style::default(),
             accessibility: Accessibility::default(),
@@ -89,6 +92,11 @@ impl Item {
 
     fn with_runs(mut self, run_count: u32) -> Self {
         self.run_count = run_count;
+        self
+    }
+
+    fn with_accessibility_delegate(mut self, path: &str) -> Self {
+        self.accessibility_delegate = Some(path.parse().unwrap());
         self
     }
 
@@ -116,6 +124,7 @@ impl Widget for Item {
             has_node,
             run_count,
             delegate,
+            accessibility_delegate,
             key_events,
             style,
             accessibility,
@@ -131,6 +140,7 @@ impl Widget for Item {
         flags |= update_field(&mut self.has_node, has_node);
         flags |= update_field(&mut self.run_count, run_count);
         flags |= update_field(&mut self.delegate, delegate);
+        flags |= update_field(&mut self.accessibility_delegate, accessibility_delegate);
         flags |= self.key_events.update(key_events);
         flags |= self.style.update(style);
         flags |= self.accessibility.update(accessibility);
@@ -253,6 +263,10 @@ impl WidgetWithAccessibility for Item {
             });
         }
         Ok(Some(nodes))
+    }
+
+    fn accessibility_delegate(&self) -> Option<KeyPath> {
+        self.accessibility_delegate.clone()
     }
 
     /// Records the request. A click adds `!` to the label.
@@ -663,6 +677,147 @@ fn additional_nodes_are_the_first_children() {
          children=[+1, .p.c]\n\
          focus=root\n"
     );
+}
+
+// Delegates.
+
+/// A window with the item `b`, and the item `p` without a node that is bigger than
+/// the item `c` with two text runs inside it.
+fn item_with_delegate() -> Window {
+    let c = Item::new("C").with_class("a").with_runs(2).arc();
+    let p = Item::new("P")
+        .without_node()
+        .with_class("big")
+        .with_accessibility_delegate(".c")
+        .with_child("c", c);
+    window(vec![
+        ("b", Item::new("B").with_class("b").arc()),
+        ("p", p.arc()),
+    ])
+}
+
+/// The style of the widget that names a delegate.
+const BIG: &str = ".big { padding: 5px }";
+
+#[test]
+fn delegate_has_the_bounds_of_its_owner() {
+    let mut app = app(item_with_delegate(), BIG);
+    assert_eq!(
+        tree(&mut app, ROOT),
+        "tree root=root\n\
+         root: Window label=\"window\" bounds=0,0 50x40 children=[.b, .p.c]\n\
+         .b: Group label=\"B\" bounds=0,0 50x20 actions=[Click]\n\
+         .p.c: Group label=\"C\" bounds=0,20 40x20 actions=[Click] selection=+1:1..+2:2 \
+         children=[+1, +2]\n\
+         +1: TextRun bounds=5,25 5x10\n\
+         +2: TextRun bounds=5,35 5x10\n\
+         focus=root\n"
+    );
+    // The delegate is asked for its own size, and it receives the actions.
+    assert_eq!(item(&app, ".p.c").sizes, [Size::new(30.ppx(), 10.ppx())]);
+    let action = request(&app, ".p.c", Action::Click);
+    app.accessibility_action(id(&app, ROOT), action).unwrap();
+    assert_eq!(item(&app, ".p.c").requests.len(), 1);
+    assert_eq!(item(&app, ".p").requests, []);
+}
+
+#[test]
+fn bounds_of_delegate_follow_its_owner() {
+    let mut app = app(item_with_delegate(), BIG);
+    tree(&mut app, ROOT);
+    app.system_mut().add_css(".big { padding: 10px }").unwrap();
+    app.process_events().unwrap();
+    assert_eq!(
+        changes(&mut app, ROOT),
+        "root: Window label=\"window\" bounds=0,0 50x50 children=[.b, .p.c]\n\
+         .p.c: Group label=\"C\" bounds=0,20 50x30 actions=[Click] selection=+1:1..+2:2 \
+         children=[+1, +2]\n\
+         +1: TextRun bounds=10,30 5x10\n\
+         +2: TextRun bounds=10,40 5x10\n\
+         focus=root\n"
+    );
+
+    // Without the delegate, the widget has its own bounds.
+    change(&mut app, ".p", |item| item.accessibility_delegate = None);
+    assert_eq!(
+        changes(&mut app, ROOT),
+        ".p.c: Group label=\"C\" bounds=10,30 30x10 actions=[Click] selection=+1:1..+2:2 \
+         children=[+1, +2]\n\
+         focus=root\n"
+    );
+}
+
+#[test]
+fn owner_with_a_node_keeps_its_bounds() {
+    let mut app = app(item_with_delegate(), BIG);
+    tree(&mut app, ROOT);
+    change(&mut app, ".p", |item| item.has_node = true);
+    assert_eq!(
+        changes(&mut app, ROOT),
+        "root: Window label=\"window\" bounds=0,0 50x40 children=[.b, .p]\n\
+         .p: Group label=\"P\" bounds=0,20 40x20 actions=[Click] children=[.p.c]\n\
+         focus=root\n"
+    );
+}
+
+#[test]
+fn delegate_of_a_delegate_has_the_bounds_of_the_first_owner() {
+    let d = Item::new("D").with_class("a").arc();
+    let c = Item::new("C")
+        .without_node()
+        .with_class("big")
+        .with_accessibility_delegate(".d")
+        .with_child("d", d);
+    let p = Item::new("P")
+        .without_node()
+        .with_class("big")
+        .with_accessibility_delegate(".c")
+        .with_child("c", c.arc());
+    let mut app = app(window(vec![("p", p.arc())]), BIG);
+    assert_eq!(
+        tree(&mut app, ROOT),
+        "tree root=root\n\
+         root: Window label=\"window\" bounds=0,0 50x30 children=[.p.c.d]\n\
+         .p.c.d: Group label=\"D\" bounds=0,0 50x30 actions=[Click]\n\
+         focus=root\n"
+    );
+}
+
+#[test]
+fn delegate_of_a_widget_with_accessibility_turned_off_is_not_used() {
+    let mut app = app(item_with_delegate(), BIG);
+    tree(&mut app, ROOT);
+    change(&mut app, ".p", |item| item.accessibility.set_enabled(false));
+    let changes = changes(&mut app, ROOT);
+    assert!(
+        changes.starts_with(".p.c: Group label=\"C\" bounds=5,25 30x10 "),
+        "{changes}"
+    );
+}
+
+#[traced_test]
+#[test]
+fn delegate_that_is_not_inside_the_widget_is_ignored() {
+    let mut app = app(item_with_delegate(), BIG);
+    change(&mut app, ".p", |item| {
+        item.accessibility_delegate = Some("root".parse().unwrap());
+    });
+    let tree = tree(&mut app, ROOT);
+    assert!(
+        tree.contains(".p.c: Group label=\"C\" bounds=5,25 30x10 "),
+        "{tree}"
+    );
+    assert!(logs_contain(
+        "accessibility delegate of the widget is the widget itself"
+    ));
+
+    change(&mut app, ".p", |item| {
+        item.accessibility_delegate = Some(".x".parse().unwrap());
+    });
+    assert_eq!(changes(&mut app, ROOT), "");
+    assert!(logs_contain(
+        "accessibility delegate `.x` is not a descendant of the widget"
+    ));
 }
 
 // Focus.

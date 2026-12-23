@@ -70,6 +70,9 @@ struct WindowState {
     /// The mapping from a focus delegate to the focusable widget at the end of the delegate chain.
     /// A focusable widget always maps to itself.
     focus_owners: HashMap<WidgetId, WidgetId>,
+    /// The mapping from an accessibility delegate to the widget whose bounds
+    /// its primary node has (see `WidgetWithAccessibility::accessibility_delegate`).
+    bounds_owners: HashMap<WidgetId, WidgetId>,
 }
 
 impl WindowState {
@@ -82,6 +85,7 @@ impl WindowState {
             sent: HashMap::new(),
             sent_focus: None,
             focus_owners: HashMap::new(),
+            bounds_owners: HashMap::new(),
         }
     }
 
@@ -392,6 +396,35 @@ fn refresh_entry(
     state.entries.insert(id, entry);
 }
 
+/// Returns the widget inside the widget that describes it to assistive technologies
+/// (see `WidgetWithAccessibility::accessibility_delegate`).
+///
+/// Returns `None` if the widget has turned its nodes off. Returns `None` and logs
+/// a warning if the widget names a delegate, but the path is empty
+/// or there is no widget at that path relative to the widget.
+fn accessibility_delegate(tree: &Tree, id: WidgetId) -> Option<WidgetId> {
+    let node = tree.get(id)?;
+    let widget = node.widget().as_widget_with_accessibility()?;
+    if !widget.accessibility().is_enabled() {
+        return None;
+    }
+    let path = widget.accessibility_delegate()?;
+    if path.is_root() {
+        warn!(%id, "accessibility delegate of the widget is the widget itself");
+        return None;
+    }
+    let mut delegate = id;
+    for key in path.keys() {
+        let child = tree.get(delegate).and_then(|node| node.child(key));
+        let Some(child) = child else {
+            warn!(%id, "accessibility delegate `{path}` is not a descendant of the widget");
+            return None;
+        };
+        delegate = child;
+    }
+    Some(delegate)
+}
+
 /// Builds the nodes of a window as an assistive technology should see them:
 /// the nodes that the widgets report with everything that the system adds to them.
 /// See `WidgetWithAccessibility::accessibility_nodes`.
@@ -412,6 +445,7 @@ fn build_nodes(
     let mut nodes = HashMap::new();
     let mut children: HashMap<NodeId, Vec<NodeId>> = HashMap::new();
     state.focus_owners.clear();
+    state.bounds_owners.clear();
     // Contains widgets with the closest nodes above them. The tree is walked
     // in depth-first order, so the children of a node are found in their order.
     let mut stack = vec![(window, None)];
@@ -422,6 +456,12 @@ fn build_nodes(
                 state.focus_owners.entry(delegate).or_insert(id);
                 next = key_event_delegate(cx.tree, delegate);
             }
+        }
+        // A widget precedes the widgets inside it, so the owner of this widget
+        // is already known.
+        let bounds_owner = state.bounds_owners.get(&id).copied().unwrap_or(id);
+        if let Some(delegate) = accessibility_delegate(cx.tree, id) {
+            state.bounds_owners.insert(delegate, bounds_owner);
         }
         refresh_entry(state, additional_node_count, cx, id);
         let entry = state.entries.get(&id);
@@ -438,7 +478,7 @@ fn build_nodes(
             order.push(node_id);
             let rect = cx.layout.rect_in_window(cx.tree, id);
             let mut primary = reported.primary().clone();
-            if let Some(rect) = rect {
+            if let Some(rect) = cx.layout.rect_in_window(cx.tree, bounds_owner) {
                 primary.set_bounds(rect.into());
             }
             if !cx.styles.is_enabled(id).unwrap_or(true) {

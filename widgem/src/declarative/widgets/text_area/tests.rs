@@ -5,7 +5,11 @@ use {
             app::App,
             input::{Action, KeyCode, KeyboardInput},
             key::{Key, KeyPath},
-            test_widgets::{UpdateForTests, rendered_children, shortcut_press, test_app_with_font},
+            style::Theme,
+            test_widgets::{
+                UpdateForTests, accessibility_tree, rendered_children, shortcut_press,
+                test_app_builder, test_app_with_font, test_font_path,
+            },
             widget::{TypeMismatch, UpdateFlags},
             widgets::Window,
         },
@@ -194,4 +198,46 @@ fn tab_moves_focus_to_next_widget() {
     // The focused area receives the keys of the window.
     app.window_keyboard_input(window, enter()).unwrap();
     assert_eq!(value(&app, OTHER), "\n");
+}
+
+// Accessibility.
+
+/// Creates an application without a theme whose root widget is a window
+/// with an empty `TextArea` at `.a` that has a padding.
+fn padded_app() -> App {
+    let window = Window::new("window")
+        .with_child("a", TextArea::new().arc())
+        .unwrap();
+    test_app_builder(window)
+        .with_font(test_font_path())
+        .with_theme(Theme::empty())
+        .with_css("TextArea { width: 100px; padding: 4px }")
+        .unwrap()
+        .build()
+        .unwrap()
+}
+
+#[test]
+fn accessibility_delegate_is_text() {
+    let mut widget = TextArea::new();
+    assert_eq!(widget.accessibility_delegate(), Some(path(".text")));
+    assert!(widget.as_widget_with_accessibility().is_some());
+    assert!(widget.as_widget_with_accessibility_mut().is_some());
+    assert!(widget.accessibility().is_enabled());
+}
+
+#[test]
+fn node_of_text_has_bounds_of_widget() {
+    let mut app = padded_app();
+    let tree = accessibility_tree(&mut app, &path("root"));
+    // The runs have the position of the text.
+    assert_eq!(
+        tree,
+        "tree root=root\n\
+         root: Window label=\"window\" bounds=0,0 100x24 children=[.a.text]\n\
+         .a.text: MultilineTextInput value=\"\" bounds=0,0 100x24 \
+         actions=[Focus, SetValue, SetTextSelection] selection=+1:0..+1:0 children=[+1]\n\
+         +1: TextRun value=\"\" bounds=4,4 1x16\n\
+         focus=.a.text\n"
+    );
 }
