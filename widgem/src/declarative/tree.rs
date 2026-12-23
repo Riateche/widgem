@@ -37,6 +37,7 @@ use {
         collections::{BTreeMap, BTreeSet, HashMap, HashSet, btree_map, hash_map},
         fmt::{self, Display, Write},
         mem,
+        sync::OnceLock,
     },
     tracing::{debug, warn},
 };
@@ -95,10 +96,13 @@ pub struct Node {
     /// Whether the widget is in the list of focusable widgets of its window.
     /// Its key in that list is `path`.
     is_registered_focusable: bool,
+    /// The closest `Window` among the widget and its ancestors.
+    /// It never changes: a widget cannot be moved to another parent.
+    window: Option<WidgetId>,
     /// The path of the widget in the tree. It's constructed when it's first needed
-    /// (see `Tree::ensure_path`), so it's `None` until then. The path of a widget
+    /// (see `Tree::path`), so it's empty until then. The path of a widget
     /// never changes.
-    path: Option<KeyPath>,
+    path: OnceLock<KeyPath>,
 }
 
 impl Node {
@@ -134,6 +138,17 @@ impl Node {
     /// `None` for the root widget.
     pub fn key(&self) -> Option<&Key> {
         self.parent.as_ref().map(|(_, key)| key)
+    }
+
+    /// The window that contains this widget: the closest `Window` among
+    /// the widget and its ancestors.
+    pub fn window(&self) -> Option<WidgetId> {
+        self.window
+    }
+
+    /// Whether this widget is a `Window`.
+    pub fn is_window(&self) -> bool {
+        self.window == Some(self.id)
     }
 }
 
@@ -357,9 +372,18 @@ impl Tree {
     ///
     /// Prefer this to multiple calls of the accessors below for the same widget.
     pub fn node(&self, id: WidgetId) -> anyhow::Result<&Node> {
-        self.nodes
-            .get(&id)
+        self.get(id)
             .with_context(|| format!("widget {id} not found"))
+    }
+
+    /// Like `node`, but returns `None` if there is no such widget.
+    pub fn get(&self, id: WidgetId) -> Option<&Node> {
+        self.nodes.get(&id)
+    }
+
+    /// Whether the widget exists and is a `Window`.
+    pub fn is_window(&self, id: WidgetId) -> bool {
+        self.windows.contains(&id)
     }
 
     pub fn widget(&self, id: WidgetId) -> anyhow::Result<&WidgetBox> {
@@ -434,38 +458,30 @@ impl Tree {
         parent: WidgetId,
         output: &RenderOutput,
     ) -> anyhow::Result<&BTreeMap<Key, WidgetId>> {
-        let parent_node = self.node_mut(parent)?;
-        parent_node.is_rendered = true;
-        let child_depth = parent_node.depth + 1;
-        let old_children = mem::take(&mut parent_node.children);
         let mut needs_expand = Vec::new();
-        self.reconcile_children_with(
-            system,
-            parent,
-            child_depth,
-            old_children,
-            output.children(),
-            &mut needs_expand,
-        )
+        self.reconcile_children(system, parent, output.children(), &mut needs_expand)
     }
 
-    /// Implementation of `reconcile_rendered` that doesn't fetch `parent` at the start.
-    ///
-    /// `child_depth` is the depth of the children of `parent`; `old_children`
-    /// are the child widgets taken from its node; `new_children` are the widgets
-    /// they are reconciled with, ordered by key.
+    /// Implementation of `reconcile_rendered`. `new_children` are the widgets
+    /// that the children of `parent` are reconciled with, ordered by key.
     ///
     /// The children that need to be expanded (see `reconcile_node`)
     /// are added to `needs_expand` in the order of their keys.
-    fn reconcile_children_with<'a>(
+    ///
+    /// An error is returned only if `parent` does not exist, before anything is changed.
+    fn reconcile_children<'a>(
         &mut self,
         system: &mut System,
         parent: WidgetId,
-        child_depth: usize,
-        old_children: BTreeMap<Key, WidgetId>,
         new_children: impl IntoIterator<Item = (&'a Key, &'a WidgetArc)>,
         needs_expand: &mut Vec<WidgetId>,
     ) -> anyhow::Result<&BTreeMap<Key, WidgetId>> {
+        let parent_node = self.node_mut(parent)?;
+        parent_node.is_rendered = true;
+        let child_depth = parent_node.depth + 1;
+        // The children are put back at the end. Nothing in between returns early:
+        // that would leave `parent` without its children.
+        let old_children = mem::take(&mut parent_node.children);
         // Both collections are ordered by key, so they are processed in a single merge pass.
         let mut old_children = old_children.into_iter().peekable();
         let mut children = BTreeMap::new();
@@ -480,10 +496,20 @@ impl Tree {
                     self.delete_subtree(system, old_id);
                 }
             }
-            let (key, id) = match matching {
-                Some((old_key, old_id)) => {
-                    let (id, child_needs_expand) =
-                        self.reconcile_node(system, old_id, new_widget)?;
+            let reconciled = match matching {
+                Some((old_key, old_id)) => match self.reconcile_node(system, old_id, new_widget) {
+                    Ok((id, child_needs_expand)) => Some((old_key, id, child_needs_expand)),
+                    Err(error) => {
+                        // Not expected. Returning the error would leave `parent`
+                        // without its children, so the child is created again instead.
+                        warn!(%parent, "failed to update a child, creating it again: {error:#}");
+                        None
+                    }
+                },
+                None => None,
+            };
+            let (key, id) = match reconciled {
+                Some((old_key, id, child_needs_expand)) => {
                     if child_needs_expand {
                         needs_expand.push(id);
                     }
@@ -567,7 +593,7 @@ impl Tree {
     pub fn path_of(&self, id: WidgetId) -> anyhow::Result<KeyPath> {
         let mut keys = Vec::new();
         let mut node = self.node(id)?;
-        if let Some(path) = &node.path {
+        if let Some(path) = node.path.get() {
             return Ok(path.clone());
         }
         while let Some((parent, key)) = &node.parent {
@@ -578,15 +604,18 @@ impl Tree {
         Ok(KeyPath::from(keys))
     }
 
-    /// Constructs the path of the widget and stores it in its node (see `Node::path`),
-    /// unless it's already there. Returns the stored path.
-    fn cached_path_of(&mut self, id: WidgetId) -> anyhow::Result<&KeyPath> {
-        if self.node(id)?.path.is_none() {
-            let path = self.path_of(id)?;
-            self.node_mut(id)?.path = Some(path);
+    /// Returns the path of the specified widget, stored in its node: the path
+    /// is constructed and stored if it's not there yet (see `Node::path`).
+    ///
+    /// Unlike `path_of`, it makes the widget keep its path, so it's meant for
+    /// the widgets whose paths are needed repeatedly.
+    pub fn path(&self, id: WidgetId) -> anyhow::Result<&KeyPath> {
+        let node = self.node(id)?;
+        if let Some(path) = node.path.get() {
+            return Ok(path);
         }
-        let path = self.node(id)?.path.as_ref();
-        path.with_context(|| format!("widget {id} has no path"))
+        let path = self.path_of(id)?;
+        Ok(node.path.get_or_init(|| path))
     }
 
     /// Returns the widget at the specified path if it has type `W`.
@@ -666,7 +695,7 @@ impl Tree {
             let parent_node = parent
                 .as_ref()
                 .and_then(|(parent, _)| self.nodes.get(parent));
-            parent_node.and_then(|parent| parent.layout.window)
+            parent_node.and_then(|parent_node| parent_node.window)
         };
         if let Some(hook) = &mut self.hooks.on_lifecycle {
             hook(id, LifecycleAction::Added);
@@ -688,11 +717,12 @@ impl Tree {
                 style_computer,
                 is_container,
                 style: None,
-                layout: NodeLayout::new(window),
+                layout: NodeLayout::default(),
                 is_hovered: false,
                 is_focused: false,
                 is_registered_focusable: false,
-                path: None,
+                window,
+                path: OnceLock::new(),
             },
         );
     }
@@ -706,6 +736,8 @@ impl Tree {
     /// Also returns whether the resulting node needs to be expanded: `true` if the node
     /// was created, if its widget was modified by the update, or if it has never been
     /// rendered successfully. Otherwise everything below it is already up to date.
+    ///
+    /// An error is returned only if `existing` does not exist, before anything is changed.
     fn reconcile_node(
         &mut self,
         system: &mut System,

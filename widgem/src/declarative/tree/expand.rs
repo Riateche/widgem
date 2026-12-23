@@ -5,7 +5,7 @@ use {
     super::{Tree, WidgetId},
     crate::declarative::{render_context::RenderContext, system::System},
     anyhow::bail,
-    std::{collections::HashSet, mem},
+    std::collections::HashSet,
     tracing::warn,
 };
 
@@ -68,18 +68,19 @@ impl Tree {
         start: WidgetId,
         mut on_expand: impl FnMut(WidgetId),
     ) -> anyhow::Result<()> {
-        let queue = self.event_sender.clone();
         let mut pending = vec![start];
         while let Some(id) = pending.pop() {
             let Some(node) = self.nodes.get_mut(&id) else {
                 bail!("widget {id} not found");
             };
             on_expand(id);
-            let child_depth = node.depth + 1;
             if let Some(hook) = &mut self.hooks.on_render {
                 hook(id);
             }
-            let output = match node.widget.render(&mut RenderContext::new(id, &queue)) {
+            let output = match node
+                .widget
+                .render(&mut RenderContext::new(id, &self.event_sender))
+            {
                 Ok(output) => output,
                 Err(error) => {
                     let path = self.path_of(id)?;
@@ -87,17 +88,8 @@ impl Tree {
                     continue;
                 }
             };
-            node.is_rendered = true;
-            let old_children = mem::take(&mut node.children);
             let first = pending.len();
-            self.reconcile_children_with(
-                system,
-                id,
-                child_depth,
-                old_children,
-                output.children(),
-                &mut pending,
-            )?;
+            self.reconcile_children(system, id, output.children(), &mut pending)?;
             // Reversed, so that the children are expanded in the order of their keys.
             pending[first..].reverse();
         }

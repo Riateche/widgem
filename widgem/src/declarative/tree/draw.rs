@@ -59,7 +59,7 @@ impl Tree {
         pixmap: &mut Pixmap,
     ) -> anyhow::Result<()> {
         let node = self.node(window)?;
-        if node.layout.window != Some(window) {
+        if node.window != Some(window) {
             bail!("widget {window} is not a Window");
         }
         let background = node
@@ -94,7 +94,7 @@ impl Tree {
             let Some(node) = self.nodes.get_mut(&pending.id) else {
                 continue;
             };
-            if pending.id != window && node.layout.window == Some(pending.id) {
+            if pending.id != window && node.window == Some(pending.id) {
                 // It's drawn in its own OS window.
                 continue;
             }

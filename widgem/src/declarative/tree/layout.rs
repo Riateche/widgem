@@ -87,9 +87,6 @@ const HEIGHT_HINT_COUNT: usize = 4;
 /// Layout-related state of a widget.
 #[derive(Debug, Default)]
 pub(super) struct NodeLayout {
-    /// The closest `Window` among the widget and its ancestors.
-    /// It never changes: a widget cannot be moved to another parent.
-    pub(super) window: Option<WidgetId>,
     /// Size of the window set by `Tree::set_window_size`. Only for a `Window`.
     requested_size: Option<Size>,
     /// Horizontal size hint.
@@ -111,13 +108,6 @@ pub(super) struct NodeLayout {
 }
 
 impl NodeLayout {
-    pub(super) fn new(window: Option<WidgetId>) -> Self {
-        Self {
-            window,
-            ..Self::default()
-        }
-    }
-
     /// Size and position of the widget. `None` if the widget is not in the layout.
     pub(super) fn geometry(&self) -> Option<Geometry> {
         self.geometry
@@ -229,7 +219,7 @@ impl Tree {
             let Some(node) = self.nodes.get(&child) else {
                 continue;
             };
-            if node.layout.window == Some(child) {
+            if node.window == Some(child) {
                 // A window is the root of its own layout.
                 continue;
             }
@@ -526,7 +516,7 @@ impl Tree {
         let is_window = self
             .nodes
             .get(&id)
-            .is_some_and(|node| node.layout.window == Some(id));
+            .is_some_and(|node| node.window == Some(id));
         if !is_window {
             let parent = self.nodes.get(&id).and_then(|node| node.parent());
             if let Some(parent) = parent {
@@ -663,11 +653,10 @@ impl Tree {
         self.layout_queue.hints.clear();
         self.layout_queue.arrange.clear();
         for node in self.nodes.values_mut() {
-            let window = node.layout.window;
             let requested_size = node.layout.requested_size;
             node.layout = NodeLayout {
                 requested_size,
-                ..NodeLayout::new(window)
+                ..NodeLayout::default()
             };
         }
         let windows: Vec<WidgetId> = self.windows.iter().copied().collect();
@@ -690,7 +679,7 @@ impl Tree {
         if mem::take(&mut layout.grid_dirty) {
             layout.grid = None;
         }
-        let is_window = layout.window == Some(id);
+        let is_window = node.is_window();
         let Some(old_width) = old_width else {
             // The hints have not been calculated, so nothing depends on them.
             return;
@@ -768,7 +757,7 @@ impl Tree {
                 continue;
             };
             node.layout.arrange_queued = false;
-            if node.layout.window == Some(id) {
+            if node.window == Some(id) {
                 self.arrange_window(system, id);
             }
             self.arrange_items(system, id);
@@ -792,7 +781,7 @@ impl Tree {
     /// Returns an error if there is no such widget or if it's not a `Window`.
     pub fn set_window_size(&mut self, id: WidgetId, size: Option<Size>) -> anyhow::Result<()> {
         let node = self.node_mut(id)?;
-        if node.layout.window != Some(id) {
+        if node.window != Some(id) {
             bail!("widget {id} is not a Window");
         }
         node.layout.requested_size = size;
@@ -808,7 +797,7 @@ impl Tree {
     /// Returns the window that contains the widget: the closest `Window` among
     /// the widget and its ancestors. A widget without such a window is not shown.
     pub fn window_of(&self, id: WidgetId) -> anyhow::Result<Option<WidgetId>> {
-        Ok(self.node(id)?.layout.window)
+        Ok(self.node(id)?.window)
     }
 
     /// Returns the size and the position of the widget calculated by `update_layout`.
@@ -828,7 +817,7 @@ impl Tree {
             return Ok(None);
         };
         let mut origin = geometry.origin;
-        while node.layout.window != Some(node.id) {
+        while !node.is_window() {
             let Some(parent) = node.parent() else {
                 break;
             };

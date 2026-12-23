@@ -302,7 +302,7 @@ impl Tree {
 
     /// Takes the state of the mouse in a window out of the tree. It must be put back.
     fn take_mouse_state(&mut self, window: WidgetId) -> anyhow::Result<MouseState> {
-        if !self.windows.contains(&window) {
+        if !self.is_window(window) {
             bail!("widget {window} is not a Window");
         }
         Ok(self.mouse.remove(&window).unwrap_or_default())
@@ -400,7 +400,7 @@ impl Tree {
     /// ancestor in the same window that can.
     fn focusable_at_or_above(&self, id: WidgetId) -> Option<WidgetId> {
         let mut node = self.nodes.get(&id)?;
-        let window = node.layout.window?;
+        let window = node.window?;
         loop {
             if node.is_registered_focusable {
                 return Some(node.id);
@@ -427,7 +427,7 @@ impl Tree {
             let Some(child_node) = self.nodes.get(child) else {
                 continue;
             };
-            if child_node.layout.window == Some(*child) {
+            if child_node.window == Some(*child) {
                 // A nested `Window` is another OS window.
                 continue;
             }
@@ -550,7 +550,7 @@ impl Tree {
         };
         let result = handler(widget, system);
         if system.take_ime_preedit_cancelled() {
-            if let Some(window) = node.layout.window {
+            if let Some(window) = node.window {
                 self.ime_reset_requests.insert(window);
             }
         }

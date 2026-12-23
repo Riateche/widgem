@@ -163,7 +163,7 @@ impl Tree {
         };
         let result = handler(widget, system, id);
         if system.take_ime_preedit_cancelled() {
-            if let Some(window) = node.layout.window {
+            if let Some(window) = node.window {
                 self.ime_reset_requests.insert(window);
             }
         }

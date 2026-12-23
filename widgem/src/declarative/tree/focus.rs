@@ -67,7 +67,7 @@ fn can_receive_focus(node: &Node) -> bool {
     let Some(widget) = node.widget.as_widget_with_key_events() else {
         return false;
     };
-    if !widget.is_focusable() || node.layout.window.is_none() {
+    if !widget.is_focusable() || node.window.is_none() {
         return false;
     }
     node.style
@@ -90,11 +90,11 @@ impl Tree {
         if can_receive_focus == node.is_registered_focusable {
             return;
         }
-        let Some(window) = node.layout.window else {
+        let Some(window) = node.window else {
             return;
         };
         // The list is ordered by path.
-        let Ok(path) = self.cached_path_of(id).cloned() else {
+        let Ok(path) = self.path(id).cloned() else {
             return;
         };
         let state = self.focus.entry(window).or_default();
@@ -114,7 +114,7 @@ impl Tree {
         if !node.is_registered_focusable {
             return;
         }
-        let (Some(window), Some(path)) = (node.layout.window, &node.path) else {
+        let (Some(window), Some(path)) = (node.window, node.path.get()) else {
             return;
         };
         if let Some(state) = self.focus.get_mut(&window) {
@@ -132,7 +132,7 @@ impl Tree {
     ///
     /// Returns an error if the widget is not a `Window`.
     fn focus_state_mut(&mut self, window: WidgetId) -> anyhow::Result<&mut FocusState> {
-        if !self.windows.contains(&window) {
+        if !self.is_window(window) {
             bail!("widget {window} is not a Window");
         }
         Ok(self.focus.entry(window).or_default())
@@ -192,7 +192,7 @@ impl Tree {
         reason: FocusReason,
     ) -> anyhow::Result<Vec<WidgetId>> {
         let node = self.node(id)?;
-        let Some(window) = node.layout.window else {
+        let Some(window) = node.window else {
             bail!("widget {id} cannot receive the focus");
         };
         if !node.is_registered_focusable {
@@ -475,7 +475,7 @@ fn next_focus_target(
     };
     let focused_node = state.focused.and_then(|focused| nodes.get(&focused));
     // A focused widget is in the list, so it has a path.
-    let current = focused_node.and_then(|node| node.path.as_ref());
+    let current = focused_node.and_then(|node| node.path.get());
     let list = &state.focusable;
     let target = if is_backward {
         let previous = current.and_then(|path| list.range(..path).next_back());
