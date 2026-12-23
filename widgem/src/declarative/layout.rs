@@ -22,7 +22,7 @@ mod tests;
 /// and knows the size of it (e.g. `Text` and `Image`).
 ///
 /// A widget that implements this trait cannot contain other widgets: the widgets
-/// it renders are not arranged. The size of any other widget is determined
+/// it builds are not arranged. The size of any other widget is determined
 /// by the widgets it contains.
 ///
 /// `Widget::as_widget_with_size_hint` of the widget must return the widget.

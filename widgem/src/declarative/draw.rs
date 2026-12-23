@@ -37,14 +37,14 @@ pub trait WidgetWithDraw {
     /// Draws the content of the widget.
     ///
     /// It is called each time the window is drawn, after the layout is calculated.
-    /// The widgets that this widget renders are drawn after it, over its content.
+    /// The widgets that this widget builds are drawn after it, over its content.
     ///
     /// If an error is returned, it is logged as a warning.
     ///
     /// Mutable access to `self` is provided to allow resource caching.
     /// However, the implementators should not change the widget's state in a meaningful way.
     /// Any changes made within `draw()` will not flag the widget for
-    /// a new render, style change, layout or draw.
+    /// a new build, style change, layout or draw.
     fn draw(&mut self, ctx: &mut DrawContext<'_>) -> anyhow::Result<()>;
 }
 

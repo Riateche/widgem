@@ -38,7 +38,7 @@ pub fn test(_attr: TokenStream, item: TokenStream) -> TokenStream {
 /// of widget extension traits.
 ///
 /// The type must be a struct with named fields. It must implement
-/// `Debug`, `Clone` and `Render` (`Render::render` is the part of a widget
+/// `Debug`, `Clone` and `Build` (`Build::build` is the part of a widget
 /// that is always written by hand).
 ///
 /// # Style
@@ -153,8 +153,8 @@ pub fn test(_attr: TokenStream, item: TokenStream) -> TokenStream {
 ///     common: WidgetCommon,
 /// }
 ///
-/// impl Render for Button {
-///     fn render(&self, ctx: &mut RenderContext<'_>) -> anyhow::Result<RenderOutput> {
+/// impl Build for Button {
+///     fn build(&self, ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
 ///         // ...
 ///     }
 /// }

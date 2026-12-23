@@ -9,9 +9,9 @@ mod expand;
 pub use change::Change;
 use {
     crate::declarative::{
+        build_output::BuildOutput,
         event::{Event, EventQueueSender, QueuedCall},
         key::{Key, KeyPath},
-        render_output::RenderOutput,
         system::System,
         widget::{TypeMismatch, UpdateFlags, Widget, WidgetArc, WidgetBox},
         widgets::Window,
@@ -67,10 +67,10 @@ pub struct Node {
     parent: Option<(WidgetId, Key)>,
     /// Number of steps from the root widget.
     depth: usize,
-    /// Whether the output of `render` of the widget has been stored in `children`
+    /// Whether the output of `build` of the widget has been stored in `children`
     /// at least once.
-    is_rendered: bool,
-    /// Children of the widget, ordered by key: the widgets returned by its `render`.
+    is_built: bool,
+    /// Children of the widget, ordered by key: the widgets returned by its `build`.
     children: BTreeMap<Key, WidgetId>,
     /// The closest `Window` among the widget and its ancestors.
     /// It never changes: a widget cannot be moved to another parent.
@@ -100,7 +100,7 @@ impl Node {
         self.depth
     }
 
-    /// Children of this widget, ordered by key: the widgets returned by its `render`.
+    /// Children of this widget, ordered by key: the widgets returned by its `build`.
     pub fn children(&self) -> &BTreeMap<Key, WidgetId> {
         &self.children
     }
@@ -131,8 +131,8 @@ impl Node {
 /// Persistent tree of widgets.
 ///
 /// Every widget has keyed children, ordered by key: the widgets returned
-/// by its `render` function. A single returned widget has the key `0`
-/// (see `RenderOutput`).
+/// by its `build` function. A single returned widget has the key `0`
+/// (see `BuildOutput`).
 ///
 /// The widgets are stored in a flat map, and no operation is recursive,
 /// so the depth of the tree is not limited by the size of the call stack.
@@ -163,10 +163,10 @@ type Hook = Box<dyn FnMut(WidgetId) + Send>;
 type LifecycleHook = Box<dyn FnMut(WidgetId, LifecycleAction) + Send>;
 
 /// Callbacks that report what the tree does.
-/// See `Tree::on_render`, `Tree::on_event` and `Tree::on_lifecycle`.
+/// See `Tree::on_build`, `Tree::on_event` and `Tree::on_lifecycle`.
 #[derive(Default)]
 struct Hooks {
-    on_render: Option<Hook>,
+    on_build: Option<Hook>,
     on_event: Option<Hook>,
     on_lifecycle: Option<LifecycleHook>,
 }
@@ -174,7 +174,7 @@ struct Hooks {
 impl fmt::Debug for Hooks {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Hooks")
-            .field("on_render", &self.on_render.is_some())
+            .field("on_build", &self.on_build.is_some())
             .field("on_event", &self.on_event.is_some())
             .field("on_lifecycle", &self.on_lifecycle.is_some())
             .finish()
@@ -203,9 +203,9 @@ impl Tree {
     }
 
     /// Sets a function that is called with the id of a widget before each call
-    /// of its `render`. It replaces the previous one. Intended for tests and debugging.
-    pub fn on_render(&mut self, hook: impl FnMut(WidgetId) + Send + 'static) {
-        self.hooks.on_render = Some(Box::new(hook));
+    /// of its `build`. It replaces the previous one. Intended for tests and debugging.
+    pub fn on_build(&mut self, hook: impl FnMut(WidgetId) + Send + 'static) {
+        self.hooks.on_build = Some(Box::new(hook));
     }
 
     /// Sets a function that is called with the id of a widget before each call
@@ -368,7 +368,7 @@ impl Tree {
         Ok(self.node(id)?.depth)
     }
 
-    /// Children of this widget, ordered by key: the widgets returned by its `render`.
+    /// Children of this widget, ordered by key: the widgets returned by its `build`.
     pub fn children(&self, id: WidgetId) -> anyhow::Result<&BTreeMap<Key, WidgetId>> {
         Ok(self.node(id)?.children())
     }
@@ -384,23 +384,23 @@ impl Tree {
         Ok(self.node(id)?.key())
     }
 
-    /// Reconciles the child widgets of `parent` with `output`, the output of its `render`.
+    /// Reconciles the child widgets of `parent` with `output`, the output of its `build`.
     ///
     /// For each key, an existing child of the same type is updated and keeps its id.
     /// An existing child of another type is replaced, losing its subtree.
     /// Children with keys that are no longer present are removed with their subtrees.
     /// Returns the children of `parent`.
-    pub fn reconcile_rendered(
+    pub fn reconcile_built(
         &mut self,
         system: &mut System,
         parent: WidgetId,
-        output: &RenderOutput,
+        output: &BuildOutput,
     ) -> anyhow::Result<&BTreeMap<Key, WidgetId>> {
         let mut needs_expand = Vec::new();
         self.reconcile_children(system, parent, output.children(), &mut needs_expand)
     }
 
-    /// Implementation of `reconcile_rendered`. `new_children` are the widgets
+    /// Implementation of `reconcile_built`. `new_children` are the widgets
     /// that the children of `parent` are reconciled with, ordered by key.
     ///
     /// The children that need to be expanded (see `reconcile_node`)
@@ -415,7 +415,7 @@ impl Tree {
         needs_expand: &mut Vec<WidgetId>,
     ) -> anyhow::Result<&BTreeMap<Key, WidgetId>> {
         let parent_node = self.node_mut(parent)?;
-        parent_node.is_rendered = true;
+        parent_node.is_built = true;
         let child_depth = parent_node.depth + 1;
         // The children are put back at the end. Nothing in between returns early:
         // that would leave `parent` without its children.
@@ -654,7 +654,7 @@ impl Tree {
                 widget,
                 parent,
                 depth,
-                is_rendered: false,
+                is_built: false,
                 children: BTreeMap::new(),
                 window,
                 path: OnceLock::new(),
@@ -662,7 +662,7 @@ impl Tree {
         );
     }
 
-    /// Updates the widget `existing` from the newly rendered widget `new`.
+    /// Updates the widget `existing` from the newly built widget `new`.
     ///
     /// If `new` has a different type, `existing` is deleted together with its subtree,
     /// and a node containing a copy of `new` is created in its place (without registering it
@@ -670,7 +670,7 @@ impl Tree {
     ///
     /// Also returns whether the resulting node needs to be expanded: `true` if the node
     /// was created, if its widget was modified by the update, or if it has never been
-    /// rendered successfully. Otherwise everything below it is already up to date.
+    /// built successfully. Otherwise everything below it is already up to date.
     ///
     /// An error is returned only if `existing` does not exist, before anything is changed.
     fn reconcile_node(
@@ -690,7 +690,7 @@ impl Tree {
                     flags,
                 });
                 let data_modified = flags.contains(UpdateFlags::data_modified);
-                let needs_expand = data_modified || !node.is_rendered;
+                let needs_expand = data_modified || !node.is_built;
                 Ok((existing, needs_expand))
             }
             Err(TypeMismatch) => {

@@ -9,11 +9,11 @@ use {
         Pixmap,
         declarative::{
             app::App,
+            build_context::BuildContext,
+            build_output::BuildOutput,
             event::Event,
-            render_context::RenderContext,
-            render_output::RenderOutput,
             style::WidgetWithStyle,
-            widget::{Render, Widget, WidgetCommon},
+            widget::{Build, Widget, WidgetCommon},
             widgets::{Button, Image, Layout, Text, TextArea, TextInput, Window},
         },
     },
@@ -81,8 +81,8 @@ impl Root {
     }
 }
 
-impl Render for Root {
-    fn render(&self, ctx: &mut RenderContext<'_>) -> anyhow::Result<RenderOutput> {
+impl Build for Root {
+    fn build(&self, ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
         let mut layout = Layout::new();
         if !self.closed {
             let frame = Layout::new()

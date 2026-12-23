@@ -1,11 +1,11 @@
 //! Example application used by the end-to-end tests.
 
 use crate::declarative::{
+    build_context::BuildContext,
+    build_output::BuildOutput,
     event::{Event, EventEmitter},
     input::{KeyCode, KeyboardInput, WidgetWithKeyEvents},
-    render_context::RenderContext,
-    render_output::RenderOutput,
-    widget::{Render, Widget, WidgetCommon},
+    widget::{Build, Widget, WidgetCommon},
     widgets::{Button, Layout, Text, TextInput, Window},
 };
 
@@ -48,8 +48,8 @@ impl MyApp {
     }
 }
 
-impl Render for MyApp {
-    fn render(&self, ctx: &mut RenderContext<'_>) -> anyhow::Result<RenderOutput> {
+impl Build for MyApp {
+    fn build(&self, ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
         let title = match &self.submitted_name {
             Some(name) => format!("My app: {name}"),
             None => "My app".into(),
@@ -124,8 +124,8 @@ impl MyForm {
     }
 }
 
-impl Render for MyForm {
-    fn render(&self, ctx: &mut RenderContext<'_>) -> anyhow::Result<RenderOutput> {
+impl Build for MyForm {
+    fn build(&self, ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
         let mut layout = Layout::new()
             .with_child(
                 "name",

@@ -3,12 +3,12 @@
 use {
     crate::declarative::{
         accessibility::WidgetWithAccessibility,
+        build_context::BuildContext,
+        build_output::BuildOutput,
         draw::WidgetWithDraw,
         event::Event,
         input::{WidgetWithKeyEvents, WidgetWithMouseEvents},
         layout::WidgetWithSizeHint,
-        render_context::RenderContext,
-        render_output::RenderOutput,
         style::{PseudoClasses, StyleChange, StyleComputer, WidgetWithStyle},
     },
     bitflags::bitflags,
@@ -34,7 +34,7 @@ pub use widgem_macros::Widget;
 /// and `Widget::common_mut`. `#[derive(Widget)]` does the latter for a field of this type.
 ///
 /// The content can be set but cannot be read by the widget. A change of the content
-/// doesn't cause the widget to be rendered again, so the output of `render`
+/// doesn't cause the widget to be built again, so the output of `build`
 /// must not depend on it.
 #[derive(Clone)]
 pub struct WidgetCommon {
@@ -85,8 +85,8 @@ bitflags! {
     /// What was modified by `Widget::update`.
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
     pub struct UpdateFlags: u32 {
-        /// Something that can affect the output of `render` or the content of the widget
-        /// is not the same as before, so the widget must be rendered again.
+        /// Something that can affect the output of `build` or the content of the widget
+        /// is not the same as before, so the widget must be built again.
         const data_modified = 1;
         /// Something that can affect the style of the widget or its descendants
         /// (`Style` or `WidgetCommon`) is not the same as before,
@@ -107,8 +107,8 @@ impl Default for UpdateFlags {
 
 /// The hand-written part of a widget: the function that produces its content.
 ///
-/// This is a supertrait of `Widget`, so `render` can be called on any widget.
-pub trait Render {
+/// This is a supertrait of `Widget`, so `build` can be called on any widget.
+pub trait Build {
     /// Returns the content of this widget: the widgets that become its children.
     ///
     /// A single widget converts into the output: `Ok(widget.arc().into())`.
@@ -118,13 +118,13 @@ pub trait Render {
     ///
     /// If an error is returned, it is logged as a warning, and the widgets
     /// previously derived from this widget are left unchanged.
-    fn render(&self, ctx: &mut RenderContext<'_>) -> anyhow::Result<RenderOutput>;
+    fn build(&self, ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput>;
 }
 
 /// A piece of UI: a struct containing properties and internal state.
 ///
-/// Widget values are created using the builder pattern and returned from `render` functions.
-/// Such *rendered* values are immutable and shared (see `WidgetArc`). They are used
+/// Widget values are created using the builder pattern and returned from `build` functions.
+/// Such *built* values are immutable and shared (see `WidgetArc`). They are used
 /// to create or update *persistent* widgets of the same type (see `WidgetBox`),
 /// which keep their state and can be changed in response to events.
 ///
@@ -136,18 +136,18 @@ pub trait Render {
 /// the system access to the implementation. Most of them have their own required state
 /// that the widget stores in a field.
 ///
-/// A widget type implements `Render` by hand. `Widget` itself is normally implemented
+/// A widget type implements `Build` by hand. `Widget` itself is normally implemented
 /// with `#[derive(Widget)]`, which also generates `new`, getters, `with_<property>`,
 /// `on_<event>` and `forward_<event>` functions from the fields of the struct.
 /// Widgets that need a custom `update` implement `Widget` by hand.
-pub trait Widget: Render + Any + Debug + Send + Sync {
-    /// Updates this persistent widget from a newly rendered widget.
+pub trait Widget: Build + Any + Debug + Send + Sync {
+    /// Updates this persistent widget from a newly built widget.
     ///
     /// Required properties are overwritten, optional properties are reconciled,
     /// internal state is retained.
     ///
     /// Returns what was modified. `UpdateFlags::data_modified` means that `self` should be
-    /// re-rendered: the render pass does not process a widget without this flag.
+    /// re-built: the build pass does not process a widget without this flag.
     /// `UpdateFlags::style_modified` means that the style of `self` should be
     /// calculated again.
     ///
@@ -161,12 +161,12 @@ pub trait Widget: Render + Any + Debug + Send + Sync {
         event: Event<'_, ()>,
     ) -> Result<UpdateFlags, TypeMismatch>;
 
-    /// Called when this persistent widget is added to the tree, before it is rendered
+    /// Called when this persistent widget is added to the tree, before it is built
     /// for the first time.
     ///
     /// It is called once for each persistent widget. It is not called when the widget
-    /// is updated from a newly rendered widget, and it is never called for rendered values:
-    /// widgets returned from `render`.
+    /// is updated from a newly built widget, and it is never called for built values:
+    /// widgets returned from `build`.
     /// The root widget is added when the tree is created.
     ///
     /// If an error is returned, it is logged as a warning; the widget is still added.
@@ -182,8 +182,8 @@ pub trait Widget: Render + Any + Debug + Send + Sync {
     /// and dropped before the widget itself. When the application is dropped,
     /// all its widgets are removed in this way, the root widget being the last
     /// (see `Tree::clear`).
-    /// It is not called when the widget is updated from a newly rendered widget,
-    /// and it is never called for rendered values.
+    /// It is not called when the widget is updated from a newly built widget,
+    /// and it is never called for built values.
     ///
     /// If an error is returned, it is logged as a warning.
     fn removed(&mut self, _event: Event<'_, ()>) -> anyhow::Result<()> {
@@ -194,7 +194,7 @@ pub trait Widget: Render + Any + Debug + Send + Sync {
     /// and each time it becomes different afterwards. The event contains the new style.
     ///
     /// It is not called when the style is calculated again with the same result,
-    /// and it is never called for rendered values.
+    /// and it is never called for built values.
     ///
     /// If an error is returned, it is logged as a warning.
     fn style_changed(&mut self, _event: Event<'_, StyleChange<'_>>) -> anyhow::Result<()> {
@@ -281,7 +281,7 @@ pub trait Widget: Render + Any + Debug + Send + Sync {
     ///
     /// Must return `Some(self)` if the widget implements the trait and `None` otherwise.
     /// Only widgets that have content of their own implement it (e.g. `Text`).
-    /// Such a widget cannot contain other widgets: the widgets it renders
+    /// Such a widget cannot contain other widgets: the widgets it builds
     /// are not arranged.
     /// `#[derive(Widget)]` returns the widget if the struct has
     /// the `#[extensions(WidgetWithSizeHint)]` attribute.
@@ -344,7 +344,7 @@ pub trait Widget: Render + Any + Debug + Send + Sync {
         WidgetBox(Box::new(self))
     }
 
-    /// Erases the type of the widget, producing a rendered, immutable widget.
+    /// Erases the type of the widget, producing a built, immutable widget.
     fn arc(self) -> WidgetArc
     where
         Self: Sized,
@@ -384,7 +384,7 @@ fn type_tag(type_name: &'static str) -> &'static str {
 /// Returns `UpdateFlags::data_modified` if `current` was modified.
 ///
 /// This is a helper for implementing `Widget::update` for a field
-/// that the output of `render` depends on.
+/// that the output of `build` depends on.
 pub fn update_field<T: Clone + PartialEq>(current: &mut T, new: &T) -> UpdateFlags {
     if current == new {
         return UpdateFlags::empty();
@@ -437,9 +437,9 @@ impl Debug for WidgetBox {
     }
 }
 
-/// A rendered widget of any type: shared and immutable.
+/// A built widget of any type: shared and immutable.
 ///
-/// This is what `Render::render` returns (see `RenderOutput`) and what container widgets
+/// This is what `Build::build` returns (see `BuildOutput`) and what container widgets
 /// store as their children.
 /// Cloning is cheap: the copies refer to the same widget.
 #[derive(Clone)]

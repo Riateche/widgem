@@ -33,7 +33,7 @@ use {
 #[cfg(test)]
 mod tests;
 
-/// An application: the root widget and everything rendered from it.
+/// An application: the root widget and everything built from it.
 #[derive(Debug)]
 pub struct App {
     ui: Ui,
@@ -534,7 +534,7 @@ impl App {
     ///
     /// The handlers of the pending events are called before that. So the events
     /// that the touched widgets have emitted while handling the input are handled
-    /// by the time the widgets are rendered again.
+    /// by the time the widgets are built again.
     fn handle_events_and_update(&mut self, touched: Vec<WidgetId>) -> anyhow::Result<()> {
         let result = self.handle_events_and_expand_changed(touched);
         let timers_result = self.handle_timers();
@@ -584,7 +584,7 @@ impl App {
     /// Calculates the styles, brings the keyboard focus up to date, calculates
     /// the layout, then creates the OS windows.
     ///
-    /// The widgets that are notified of a focus change are rendered again, and the events
+    /// The widgets that are notified of a focus change are built again, and the events
     /// they emit are handled, so this can return an error like `process_events`.
     fn update_all(&mut self) -> anyhow::Result<()> {
         let mut result = Ok(());

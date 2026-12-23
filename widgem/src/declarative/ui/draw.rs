@@ -42,7 +42,7 @@ struct Pending {
 /// The whole pixmap is filled first: with the background of the window
 /// if it's a color, over white. Then each widget draws its background
 /// and its border (if it can contain other widgets) and its own content
-/// (see `WidgetWithDraw`), and the widgets it renders are drawn over it
+/// (see `WidgetWithDraw`), and the widgets it builds are drawn over it
 /// in the order of their keys. Everything that a widget draws is cut off
 /// by the boundary of its parent, and so by the boundaries of all its ancestors.
 ///

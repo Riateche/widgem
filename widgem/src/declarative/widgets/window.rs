@@ -5,18 +5,18 @@ use {
                 Accessibility, AccessibilityNodes, AccessibilityQuery, ActionRequest,
                 WidgetWithAccessibility,
             },
+            build_context::BuildContext,
+            build_output::BuildOutput,
             children::Children,
             event::{Event, EventEmitter, Handler},
             input::{MouseEvents, WidgetWithMouseEvents},
             key::Key,
-            render_context::RenderContext,
-            render_output::RenderOutput,
             style::{
                 PseudoClasses, Style, WidgetWithBackground, WidgetWithLayoutStyle, WidgetWithStyle,
             },
             system::System,
             widget::{
-                Render, TypeMismatch, UpdateFlags, Widget, WidgetArc, WidgetBox, WidgetCommon,
+                Build, TypeMismatch, UpdateFlags, Widget, WidgetArc, WidgetBox, WidgetCommon,
                 update_field,
             },
         },
@@ -69,8 +69,8 @@ impl Clone for NativeWindow {
 /// (e.g. the user resizes it), the widget takes that size and keeps it
 /// (see `Ui::set_window_size`). The window is closed when the widget
 /// is removed from the tree. The close button of the window only emits
-/// the `close_requested` event: to close the window, the widget that renders
-/// it must handle the event and stop rendering it.
+/// the `close_requested` event: to close the window, the widget that builds
+/// it must handle the event and stop building it.
 ///
 /// The widget has the `:active` pseudo-class while its OS window is the active window
 /// of the OS: the one that receives the keyboard input.
@@ -110,10 +110,10 @@ impl Window {
     /// Registers a handler of the `close_requested` event: the user has asked
     /// to close the window (e.g. with its close button).
     ///
-    /// The window is not closed by this: it's closed when it's no longer rendered.
+    /// The window is not closed by this: it's closed when it's no longer built.
     pub fn on_close_requested<W: Widget>(
         mut self,
-        ctx: &RenderContext<'_>,
+        ctx: &BuildContext<'_>,
         handler: impl Handler<W, ()>,
     ) -> Self {
         self.close_requested.add_handler(ctx, handler);
@@ -267,9 +267,9 @@ impl Window {
     }
 }
 
-impl Render for Window {
+impl Build for Window {
     /// Returns the children.
-    fn render(&self, _ctx: &mut RenderContext<'_>) -> anyhow::Result<RenderOutput> {
+    fn build(&self, _ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
         Ok(self.children.clone().into())
     }
 }

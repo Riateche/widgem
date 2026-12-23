@@ -5,18 +5,18 @@ use {
                 Accessibility, AccessibilityNodes, AccessibilityQuery, ActionRequest,
                 WidgetWithAccessibility,
             },
+            build_context::BuildContext,
+            build_output::BuildOutput,
             event::{Event, EventEmitter},
             input::{
                 Action, KeyCode, KeyEvents, KeyboardInput, MouseEvents, MouseInputEvent,
                 MouseMoveEvent, WidgetWithKeyEvents, WidgetWithMouseEvents,
             },
             property::Property,
-            render_context::RenderContext,
-            render_output::RenderOutput,
             style::{Style, WidgetWithBackground, WidgetWithItemStyle, WidgetWithLayoutStyle},
             system::SystemContext,
             timer::Timer,
-            widget::{Render, Widget, WidgetCommon},
+            widget::{Build, Widget, WidgetCommon},
             widgets::{Image, Text},
         },
         pixmap::Pixmap,
@@ -138,9 +138,9 @@ impl Button {
     }
 }
 
-impl Render for Button {
-    fn render(&self, _ctx: &mut RenderContext<'_>) -> anyhow::Result<RenderOutput> {
-        let mut output = RenderOutput::new();
+impl Build for Button {
+    fn build(&self, _ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
+        let mut output = BuildOutput::new();
         if let Some(icon) = self.icon() {
             output = output.with_child("icon", Image::new(icon.clone()).arc())?;
         }

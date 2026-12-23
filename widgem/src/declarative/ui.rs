@@ -3,10 +3,10 @@
 use {
     crate::{
         declarative::{
+            build_output::BuildOutput,
             event::{Event, EventQueueSender, QueuedCall, ReceiverFn},
             input::{FocusReason, InputMethodEvent, KeyboardInput},
             key::{Key, KeyPath},
-            render_output::RenderOutput,
             style::{ComputedStyle, ContainerStyle, InheritedStyle, ItemStyle},
             system::System,
             tree::{Change, LifecycleAction, Tree, WidgetId},
@@ -99,9 +99,9 @@ impl Ui {
         }
     }
 
-    /// See `Tree::on_render`.
-    pub fn on_render(&mut self, hook: impl FnMut(WidgetId) + Send + 'static) {
-        self.tree.on_render(hook);
+    /// See `Tree::on_build`.
+    pub fn on_build(&mut self, hook: impl FnMut(WidgetId) + Send + 'static) {
+        self.tree.on_build(hook);
     }
 
     /// See `Tree::on_event`.
@@ -199,14 +199,14 @@ impl Ui {
         text.unrestricted_text_size(system.font_system_mut(), width)
     }
 
-    /// See `Tree::reconcile_rendered`.
-    pub fn reconcile_rendered(
+    /// See `Tree::reconcile_built`.
+    pub fn reconcile_built(
         &mut self,
         system: &mut System,
         parent: WidgetId,
-        output: &RenderOutput,
+        output: &BuildOutput,
     ) -> anyhow::Result<&BTreeMap<Key, WidgetId>> {
-        self.tree.reconcile_rendered(system, parent, output)?;
+        self.tree.reconcile_built(system, parent, output)?;
         self.apply_changes(system);
         self.tree.children(parent)
     }
@@ -453,7 +453,7 @@ impl Ui {
     /// The whole pixmap is filled first: with the background of the window
     /// if it's a color, over white. Then each widget draws its background
     /// and its border (if it can contain other widgets) and its own content
-    /// (see `WidgetWithDraw`), and the widgets it renders are drawn over it
+    /// (see `WidgetWithDraw`), and the widgets it builds are drawn over it
     /// in the order of their keys. Everything that a widget draws is cut off
     /// by the boundary of its parent, and so by the boundaries of all its ancestors.
     ///

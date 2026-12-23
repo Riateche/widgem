@@ -33,7 +33,7 @@ mod tests;
 ///
 /// The content can be set but cannot be read by the widget. A change of the content
 /// affects the calculated style of the widget and its descendants, but it doesn't cause
-/// the widget to be rendered again, so the output of `render` must not depend on it.
+/// the widget to be built again, so the output of `build` must not depend on it.
 #[derive(Clone, Default)]
 pub struct Style {
     classes: Vec<Cow<'static, str>>,

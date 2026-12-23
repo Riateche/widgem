@@ -3,8 +3,8 @@
 use {
     crate::{
         declarative::{
+            build_context::BuildContext,
             event::{Event, EventEmitter, Handler},
-            render_context::RenderContext,
             widget::{UpdateFlags, Widget},
         },
         types::Point,
@@ -351,7 +351,7 @@ pub trait WidgetWithMouseEvents: Widget {
     /// that are dispatched to this widget.
     fn on_mouse_input<W: Widget>(
         mut self,
-        ctx: &RenderContext<'_>,
+        ctx: &BuildContext<'_>,
         handler: impl Handler<W, MouseInputEvent>,
     ) -> Self
     where
@@ -367,7 +367,7 @@ pub trait WidgetWithMouseEvents: Widget {
     /// that is dispatched to this widget.
     fn on_mouse_scroll<W: Widget>(
         mut self,
-        ctx: &RenderContext<'_>,
+        ctx: &BuildContext<'_>,
         handler: impl Handler<W, MouseScrollEvent>,
     ) -> Self
     where
@@ -382,7 +382,7 @@ pub trait WidgetWithMouseEvents: Widget {
     /// Registers a handler that is called when the mouse pointer enters this widget.
     fn on_mouse_enter<W: Widget>(
         mut self,
-        ctx: &RenderContext<'_>,
+        ctx: &BuildContext<'_>,
         handler: impl Handler<W, MouseEnterEvent>,
     ) -> Self
     where
@@ -397,7 +397,7 @@ pub trait WidgetWithMouseEvents: Widget {
     /// Registers a handler of mouse pointer movements that are dispatched to this widget.
     fn on_mouse_move<W: Widget>(
         mut self,
-        ctx: &RenderContext<'_>,
+        ctx: &BuildContext<'_>,
         handler: impl Handler<W, MouseMoveEvent>,
     ) -> Self
     where
@@ -410,7 +410,7 @@ pub trait WidgetWithMouseEvents: Widget {
     /// Registers a handler that is called when the mouse pointer leaves this widget.
     fn on_mouse_leave<W: Widget>(
         mut self,
-        ctx: &RenderContext<'_>,
+        ctx: &BuildContext<'_>,
         handler: impl Handler<W, MouseLeaveEvent>,
     ) -> Self
     where

@@ -3,16 +3,16 @@ use {
     crate::{
         declarative::{
             app::App,
+            build_context::BuildContext,
             draw::Painter,
             event::{Event, event_queue},
             input::{self, KeyCode, MouseInputEvent, WidgetWithMouseEvents},
             key::KeyPath,
-            render_context::RenderContext,
             style::Theme,
             system::System,
             test_widgets::{
-                Proxy, UpdateForTests, advance_time, mouse_input_event, new_tree,
-                rendered_children, shortcut_press, test_app_builder, test_font_path, test_pixmap,
+                Proxy, UpdateForTests, advance_time, built_children, mouse_input_event, new_tree,
+                shortcut_press, test_app_builder, test_font_path, test_pixmap,
             },
             tree::WidgetId,
             widget::{TypeMismatch, UpdateFlags},
@@ -30,7 +30,7 @@ use {
 };
 
 /// Creates an application with a font and a stylesheet whose root widget (a `Proxy`)
-/// renders a `Text`. The `Text` is at `.0`.
+/// builds a `Text`. The `Text` is at `.0`.
 fn app(text: &str, css: &str) -> App {
     test_app_builder(Proxy::new(Text::new(text).arc()))
         .with_font(test_font_path())
@@ -55,7 +55,7 @@ fn size(app: &mut App, width: Option<i32>) -> (i32, i32) {
     (size.x().to_i32(), size.y().to_i32())
 }
 
-/// Makes the root widget of the application render a `Text` with another text.
+/// Makes the root widget of the application build a `Text` with another text.
 fn set_text(app: &mut App, text: &str) {
     let (tree, system) = app.ui_and_system_mut();
     let root = tree.root();
@@ -77,9 +77,9 @@ fn new() {
 }
 
 #[test]
-fn renders_nothing() {
+fn builds_nothing() {
     let text = Text::new("hello");
-    assert!(rendered_children(&text).is_empty());
+    assert!(built_children(&text).is_empty());
 }
 
 #[test]
@@ -108,7 +108,7 @@ fn clone_box() {
 #[test]
 fn mouse_events_are_registered_and_replaced_by_update() {
     let (sender, queue) = event_queue(10);
-    let ctx = RenderContext::new(WidgetId::for_tests(1), &sender);
+    let ctx = BuildContext::new(WidgetId::for_tests(1), &sender);
     let handler = |_: &mut Text, _: Event<'_, MouseInputEvent>| Ok(());
     assert_eq!(
         Text::new("a")
@@ -244,7 +244,7 @@ fn debug_omits_editor() {
 }
 
 #[test]
-fn rendered_value_cannot_be_measured() {
+fn built_value_cannot_be_measured() {
     let mut system = System::new();
     let error = Text::new("a")
         .unrestricted_text_size(system.font_system_mut(), None)
@@ -619,7 +619,7 @@ fn text_is_wrapped_at_width_of_widget() {
 
 // Editing.
 
-/// The root widget of the editing tests. It renders a window with:
+/// The root widget of the editing tests. It builds a window with:
 ///
 /// ```text
 /// .0.text  the edited `Text`, focusable, with `value`
@@ -664,8 +664,8 @@ impl Host {
     }
 }
 
-impl Render for Host {
-    fn render(&self, ctx: &mut RenderContext<'_>) -> anyhow::Result<RenderOutput> {
+impl Build for Host {
+    fn build(&self, ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
         let text = Text::new(&self.value)
             .with_editable(self.is_editable)
             .with_multiline(self.is_multiline)
@@ -753,7 +753,7 @@ impl Editing {
         editor.with_buffer(text_without_preedit)
     }
 
-    /// The text that the widget is rendered with.
+    /// The text that the widget is built with.
     fn specified_text(&self) -> String {
         self.widget().text().into()
     }
@@ -820,7 +820,7 @@ impl Editing {
         self.app.ui().path_of(focused).unwrap().to_string()
     }
 
-    /// Changes the host and renders it.
+    /// Changes the host and builds it.
     fn change_host(&mut self, change: impl FnOnce(&mut Host)) {
         let root = self.app.ui().root();
         let widget = self.app.ui_mut().widget_mut(root).unwrap();
@@ -942,7 +942,7 @@ fn typed_text_is_inserted_at_end_and_reported() {
     editing.type_text("cd");
     assert_eq!(editing.text(), "abcd");
     assert_eq!(editing.value(), "abcd");
-    // The widget has the text that the host has rendered it with.
+    // The widget has the text that the host has built it with.
     assert_eq!(editing.specified_text(), "abcd");
     assert_eq!(editing.edits(), ["abc", "abcd"]);
     assert_eq!(editing.cursor(), (0, 4));
@@ -981,7 +981,7 @@ fn cursor_stays_in_place_when_host_specifies_edited_text() {
     let mut editing = Editing::new(Host::new("ad"));
     editing.shortcut(&shortcuts().move_to_previous_char);
     assert_eq!(editing.cursor(), (0, 1));
-    // The host renders the text with the new value after each key.
+    // The host builds the text with the new value after each key.
     editing.type_text("bc");
     assert_eq!(editing.text(), "abcd");
     assert_eq!(editing.value(), "abcd");

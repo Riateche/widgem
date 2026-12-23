@@ -1,4 +1,4 @@
-//! Output of `Render::render`.
+//! Output of `Build::build`.
 
 use {
     crate::declarative::{children::Children, key::Key, widget::WidgetArc},
@@ -8,12 +8,12 @@ use {
 #[cfg(test)]
 mod tests;
 
-/// Key of the child in a `RenderOutput` created from a single widget.
+/// Key of the child in a `BuildOutput` created from a single widget.
 pub static SINGLE_CHILD_KEY: LazyLock<Key> = LazyLock::new(|| Key::from(0));
 
-/// Widgets returned by `Render::render`, with unique keys.
+/// Widgets returned by `Build::build`, with unique keys.
 ///
-/// All of them become direct children of the widget that was rendered,
+/// All of them become direct children of the widget that was built,
 /// ordered by key; the order in which they were added does not matter.
 ///
 /// A single widget converts into an output that contains it
@@ -23,11 +23,11 @@ pub static SINGLE_CHILD_KEY: LazyLock<Key> = LazyLock::new(|| Key::from(0));
 ///
 /// This is not a widget: it only groups the widgets.
 #[derive(Debug, Clone, Default)]
-pub struct RenderOutput {
+pub struct BuildOutput {
     children: Children,
 }
 
-impl RenderOutput {
+impl BuildOutput {
     /// Creates an output without widgets.
     pub fn new() -> Self {
         Self::default()
@@ -45,7 +45,7 @@ impl RenderOutput {
     }
 }
 
-impl From<WidgetArc> for RenderOutput {
+impl From<WidgetArc> for BuildOutput {
     fn from(widget: WidgetArc) -> Self {
         let mut children = Children::new();
         // A new collection has no keys, so this cannot fail.
@@ -54,7 +54,7 @@ impl From<WidgetArc> for RenderOutput {
     }
 }
 
-impl From<Children> for RenderOutput {
+impl From<Children> for BuildOutput {
     fn from(children: Children) -> Self {
         Self { children }
     }

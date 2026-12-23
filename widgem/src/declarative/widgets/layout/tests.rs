@@ -1,14 +1,14 @@
 use {
     super::*,
     crate::declarative::{
+        build_context::BuildContext,
         event::{Event, event_queue},
         input::MouseInputEvent,
-        render_context::RenderContext,
         style::{
             declaration::{Property, Value},
             values::GridAutoFlow,
         },
-        test_widgets::{UpdateForTests, mouse_input_event, rendered_children, test_pixmap},
+        test_widgets::{UpdateForTests, built_children, mouse_input_event, test_pixmap},
         tree::WidgetId,
         widgets::{Image, Text},
     },
@@ -22,7 +22,7 @@ fn keys(children: &Children) -> Vec<String> {
 #[test]
 fn new_uses_defaults() {
     let layout = Layout::new();
-    assert!(rendered_children(&layout).is_empty());
+    assert!(built_children(&layout).is_empty());
     assert!(layout.style().declarations().is_empty());
 }
 
@@ -34,7 +34,7 @@ fn builders() {
         .with_child("a", Image::new(test_pixmap()).arc())
         .unwrap();
     // Ordered by key, not by insertion.
-    assert_eq!(keys(&rendered_children(&layout)), ["a", "b"]);
+    assert_eq!(keys(&built_children(&layout)), ["a", "b"]);
 }
 
 #[test]
@@ -48,10 +48,10 @@ fn nested_children_are_plain_values() {
                 .arc(),
         )
         .unwrap();
-    let children = rendered_children(&layout);
+    let children = built_children(&layout);
     let outer = children.get(&Key::from("outer")).unwrap();
     let outer = outer.downcast_ref::<Layout>().unwrap();
-    assert_eq!(keys(&rendered_children(outer)), ["inner"]);
+    assert_eq!(keys(&built_children(outer)), ["inner"]);
 }
 
 #[test]
@@ -70,12 +70,12 @@ fn update_replaces_children() {
                 .unwrap(),
         )
         .unwrap();
-    assert_eq!(keys(&rendered_children(&layout)), ["a", "c"]);
-    let children = rendered_children(&layout);
+    assert_eq!(keys(&built_children(&layout)), ["a", "c"]);
+    let children = built_children(&layout);
     assert!(children.get(&Key::from("a")).unwrap().is::<Image>());
 
     layout.update_for_tests(&Layout::new()).unwrap();
-    assert!(rendered_children(&layout).is_empty());
+    assert!(built_children(&layout).is_empty());
 }
 
 #[test]
@@ -87,20 +87,20 @@ fn update_rejects_other_type() {
         layout.update_for_tests(&Text::new("other")),
         Err(TypeMismatch)
     );
-    assert_eq!(keys(&rendered_children(&layout)), ["a"]);
+    assert_eq!(keys(&built_children(&layout)), ["a"]);
 }
 
 #[test]
 fn children_returns_shared_copy() {
     let widget = Layout::new().with_child("a", Text::new("a").arc()).unwrap();
-    let first = rendered_children(&widget);
-    let second = rendered_children(&widget);
+    let first = built_children(&widget);
+    let second = built_children(&widget);
     assert_eq!(keys(&first), ["a"]);
     assert!(first.ptr_eq(&second));
     // The widget is not modified.
-    assert_eq!(keys(&rendered_children(&widget)), ["a"]);
+    assert_eq!(keys(&built_children(&widget)), ["a"]);
 
-    assert!(rendered_children(&Layout::new()).is_empty());
+    assert!(built_children(&Layout::new()).is_empty());
 }
 
 #[test]
@@ -112,7 +112,7 @@ fn clone_box_copies_children() {
     let copy = layout.clone_box();
     let copy = copy.downcast_ref::<Layout>().unwrap();
     assert!(copy.style().has_class("row"));
-    assert_eq!(keys(&rendered_children(copy)), ["a"]);
+    assert_eq!(keys(&built_children(copy)), ["a"]);
 }
 
 #[test]
@@ -128,7 +128,7 @@ fn with_child_rejects_duplicate_key() {
 #[test]
 fn mouse_events_are_registered_and_replaced_by_update() {
     let (sender, queue) = event_queue(10);
-    let ctx = RenderContext::new(WidgetId::for_tests(1), &sender);
+    let ctx = BuildContext::new(WidgetId::for_tests(1), &sender);
     let handler = |_: &mut Layout, _: Event<'_, MouseInputEvent>| Ok(());
     assert_eq!(
         Layout::new()
@@ -250,7 +250,7 @@ fn style_builders_and_update() {
     assert!(properties.has_class("dark"));
     assert_eq!(properties.inline(), "color: #ffffff");
 
-    // A change of style doesn't require rendering the widget again.
+    // A change of style doesn't require building the widget again.
     let new = Layout::new().with_class("light");
     assert_eq!(
         widget.update_for_tests(&new),
@@ -274,7 +274,7 @@ fn direction_is_a_style_property() {
         Value::GridAutoFlow(GridAutoFlow::Column)
     );
 
-    // A change of the direction doesn't require rendering the widget again.
+    // A change of the direction doesn't require building the widget again.
     let mut widget = Layout::new();
     assert_eq!(
         widget.update_for_tests(&row),

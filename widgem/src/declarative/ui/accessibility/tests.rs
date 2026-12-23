@@ -4,15 +4,15 @@ use {
         declarative::{
             accessibility::{Accessibility, WidgetWithAccessibility},
             app::App,
+            build_context::BuildContext,
+            build_output::BuildOutput,
             children::Children,
             input::{FocusEvent, FocusReason, KeyEvents, WidgetWithKeyEvents},
             key::{Key, KeyPath},
-            render_context::RenderContext,
-            render_output::RenderOutput,
             style::{Style, Theme, WidgetWithStyle},
             test_widgets::{accessibility_changes, accessibility_tree, test_app_builder},
             widget::{
-                Render, TypeMismatch, Widget, WidgetArc, WidgetBox, WidgetCommon, update_field,
+                Build, TypeMismatch, Widget, WidgetArc, WidgetBox, WidgetCommon, update_field,
             },
             widgets::{Layout, Window},
         },
@@ -30,7 +30,7 @@ const SIZES: &str = "
 /// Path of the window that is the root widget.
 const ROOT: &str = "root";
 
-/// A widget that reports an accessibility node with a label, renders `content`
+/// A widget that reports an accessibility node with a label, builds `content`
 /// and records what it's asked for.
 #[derive(Debug, Clone)]
 struct Item {
@@ -106,8 +106,8 @@ impl Item {
     }
 }
 
-impl Render for Item {
-    fn render(&self, _ctx: &mut RenderContext<'_>) -> anyhow::Result<RenderOutput> {
+impl Build for Item {
+    fn build(&self, _ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
         Ok(self.content.clone().into())
     }
 }

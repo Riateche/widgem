@@ -2,15 +2,13 @@ use {
     super::*,
     crate::declarative::{
         app::App,
+        build_context::BuildContext,
+        build_output::BuildOutput,
         event::Event,
         key::KeyPath,
-        render_context::RenderContext,
-        render_output::RenderOutput,
         system::{System, SystemContext},
-        test_widgets::{advance_time, log_renders, test_app},
-        widget::{
-            Render, TypeMismatch, UpdateFlags, Widget, WidgetBox, WidgetCommon, update_field,
-        },
+        test_widgets::{advance_time, log_builds, test_app},
+        widget::{Build, TypeMismatch, UpdateFlags, Widget, WidgetBox, WidgetCommon, update_field},
         widgets::Text,
     },
     tracing_test::traced_test,
@@ -347,8 +345,8 @@ impl Ticker {
     }
 }
 
-impl Render for Ticker {
-    fn render(&self, _ctx: &mut RenderContext<'_>) -> anyhow::Result<RenderOutput> {
+impl Build for Ticker {
+    fn build(&self, _ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
         Ok(Text::new(format!("{} ticks={}", self.label, self.ticks))
             .arc()
             .into())
@@ -392,7 +390,7 @@ impl Widget for Ticker {
     }
 }
 
-/// What a `Host` renders with the key `child`.
+/// What a `Host` builds with the key `child`.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 enum Child {
     #[default]
@@ -402,16 +400,16 @@ enum Child {
     Nothing,
 }
 
-/// Renders a `Ticker`, another widget in its place, or nothing.
+/// Builds a `Ticker`, another widget in its place, or nothing.
 #[derive(Debug, Clone, Default)]
 struct Host {
     child: Child,
     common: WidgetCommon,
 }
 
-impl Render for Host {
-    fn render(&self, _ctx: &mut RenderContext<'_>) -> anyhow::Result<RenderOutput> {
-        let output = RenderOutput::new();
+impl Build for Host {
+    fn build(&self, _ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
+        let output = BuildOutput::new();
         match self.child {
             Child::Ticker => output.with_child("child", Ticker::new("first").arc()),
             Child::RenamedTicker => output.with_child("child", Ticker::new("second").arc()),
@@ -476,7 +474,7 @@ fn in_ticker<R>(app: &mut App, f: impl FnOnce(&mut Ticker, &mut SystemContext<'_
     f(ticker, event.system())
 }
 
-/// Makes the `Host` render another child and brings the tree up to date.
+/// Makes the `Host` build another child and brings the tree up to date.
 fn set_child(app: &mut App, child: Child) {
     let root = app.ui().root();
     let (tree, system) = app.ui_and_system_mut();
@@ -500,7 +498,7 @@ fn clock_of_tests_moves_only_when_advanced() {
 }
 
 #[test]
-fn add_timer_calls_callback_once_and_rerenders() {
+fn add_timer_calls_callback_once_and_rebuilds() {
     let mut app = test_app(Host::default()).unwrap();
     let id = ticker_id(&app);
     let start = app.system().now();
@@ -509,16 +507,16 @@ fn add_timer_calls_callback_once_and_rerenders() {
         system.add_timer(ms(100), Ticker::tick);
     });
     assert_eq!(app.next_timer_deadline(), Some(start + ms(100)));
-    let renders = log_renders(app.ui_mut());
+    let builds = log_builds(app.ui_mut());
 
     advance_time(&mut app, ms(99));
     assert_eq!(ticker(&app).ticks, 0);
-    assert_eq!(renders.take(), []);
+    assert_eq!(builds.take(), []);
     advance_time(&mut app, ms(1));
     assert_eq!(ticker(&app).ticks, 1);
-    // The text it shows has changed, so the text is rendered as well.
+    // The text it shows has changed, so the text is built as well.
     let text = app.ui().find(&path(".child.0")).unwrap();
-    assert_eq!(renders.take(), [id, text]);
+    assert_eq!(builds.take(), [id, text]);
     assert_eq!(shown(&app), "first ticks=1");
 
     // The timer had no handles, so it's removed after the tick.

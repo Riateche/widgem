@@ -3,15 +3,15 @@ use {
     crate::{
         declarative::{
             app::App,
+            build_context::BuildContext,
+            build_output::BuildOutput,
             children::Children,
             input::{FocusEvent, KeyEvents, MouseEvents, WidgetWithKeyEvents},
             key::{Key, KeyPath},
-            render_context::RenderContext,
-            render_output::RenderOutput,
             style::{Style, Theme, WidgetWithStyle},
-            test_widgets::{log_renders, test_app_builder},
+            test_widgets::{log_builds, test_app_builder},
             widget::{
-                Render, TypeMismatch, UpdateFlags, Widget, WidgetArc, WidgetBox, WidgetCommon,
+                Build, TypeMismatch, UpdateFlags, Widget, WidgetArc, WidgetBox, WidgetCommon,
             },
             widgets::Window,
         },
@@ -98,8 +98,8 @@ fn format_inside(is_inside: bool) -> &'static str {
     if is_inside { "inside" } else { "outside" }
 }
 
-impl Render for Probe {
-    fn render(&self, _ctx: &mut RenderContext<'_>) -> anyhow::Result<RenderOutput> {
+impl Build for Probe {
+    fn build(&self, _ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
         Ok(self.children.clone().into())
     }
 }
@@ -263,7 +263,7 @@ const CSS: &str = "
     .c:hover { padding: 3px }
 ";
 
-/// The root widget. Renders a window with probes:
+/// The root widget. Builds a window with probes:
 ///
 /// ```text
 /// .0      Window
@@ -336,8 +336,8 @@ impl Scene {
     }
 }
 
-impl Render for Scene {
-    fn render(&self, ctx: &mut RenderContext<'_>) -> anyhow::Result<RenderOutput> {
+impl Build for Scene {
+    fn build(&self, ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
         let a = Probe::new("a", self)
             .with_child("x", Probe::new("x", self).arc())
             .on_mouse_input(ctx, Self::a_input)
@@ -924,14 +924,14 @@ fn presses_of_same_button_are_counted() {
 }
 
 #[test]
-fn widgets_that_received_events_are_rendered_again() {
+fn widgets_that_received_events_are_built_again() {
     let mut fixture = Fixture::new(Scene::default());
     let (a, x, window) = (fixture.id(".0.a"), fixture.id(".0.a.x"), fixture.window);
-    let renders = log_renders(fixture.app.ui_mut());
+    let builds = log_builds(fixture.app.ui_mut());
     fixture.move_to(5, 5);
-    // Then the scene handles the events of `a`, so it's rendered too.
+    // Then the scene handles the events of `a`, so it's built too.
     let root = fixture.app.ui().root();
-    assert_eq!(renders.take()[..4], [window, a, x, root]);
+    assert_eq!(builds.take()[..4], [window, a, x, root]);
 }
 
 #[test]

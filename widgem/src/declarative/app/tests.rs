@@ -1,18 +1,18 @@
 use {
     super::*,
     crate::declarative::{
+        build_context::BuildContext,
+        build_output::BuildOutput,
         event::{Event, event_queue_with_waker},
         input::{Action, KeyCode, MouseInputEvent},
-        render_context::RenderContext,
-        render_output::RenderOutput,
         style::{ImageStyle, InheritedStyle, ResourceOrigin},
         test_widgets::{
             Broken, Clicker, IdLog, Label, LifecycleLog, Panel, Proxy, Tracked, emit_mouse_input,
-            log_events, log_renders, mouse_input_event, test_app, test_app_builder, test_font_path,
+            log_builds, log_events, mouse_input_event, test_app, test_app_builder, test_font_path,
             test_pixmap,
         },
         tree::WidgetId,
-        widget::{Render, TypeMismatch, UpdateFlags, WidgetCommon},
+        widget::{Build, TypeMismatch, UpdateFlags, WidgetCommon},
         widgets::{Button, Image, Layout, Text, Window},
     },
     std::{
@@ -56,8 +56,8 @@ fn new_with_text_root() {
 }
 
 #[test]
-fn new_tolerates_render_error() {
-    // The root renders fine; the widget it renders fails and gets no children.
+fn new_tolerates_build_error() {
+    // The root builds fine; the widget it builds fails and gets no children.
     let app = test_app(Proxy::new(Broken::new().arc())).unwrap();
     assert_eq!(app.ui().len(), 2);
 }
@@ -102,8 +102,8 @@ struct PanelApp {
     app: App,
     panel: WidgetId,
     clicker: WidgetId,
-    /// Widgets rendered after the creation of the application.
-    renders: IdLog,
+    /// Widgets built after the creation of the application.
+    builds: IdLog,
     /// Widgets whose event handlers were called.
     events: IdLog,
 }
@@ -114,14 +114,14 @@ fn panel_app() -> PanelApp {
     PanelApp {
         panel: app.ui().root(),
         clicker: app.ui().find(&path(".0.clicker")).unwrap(),
-        renders: log_renders(app.ui_mut()),
+        builds: log_builds(app.ui_mut()),
         events: log_events(app.ui_mut()),
         app,
     }
 }
 
 #[test]
-fn mouse_input_calls_handler_and_rerenders() {
+fn mouse_input_calls_handler_and_rebuilds() {
     let mut app = test_app(Clicker::new(10)).unwrap();
     assert_eq!(text(&app, ".0.text"), r#"clicks=0 typed="""#);
     click(&mut app, ".0");
@@ -136,7 +136,7 @@ fn mouse_input_calls_handler_and_rerenders() {
 }
 
 #[test]
-fn keyboard_input_calls_handler_and_rerenders() {
+fn keyboard_input_calls_handler_and_rebuilds() {
     let mut app = test_app(Clicker::new(10)).unwrap();
     press(&mut app, "root", KeyCode::Char('h'));
     press(&mut app, "root", KeyCode::Char('i'));
@@ -164,7 +164,7 @@ fn handler_is_not_called_after_it_is_no_longer_registered() {
     click(&mut app, ".0");
     assert_eq!(text(&app, ".0.text"), r#"clicks=2 typed="""#);
     assert_eq!(events.take().len(), 2);
-    // The last render has not registered the mouse handler.
+    // The last build has not registered the mouse handler.
     let layout = app.ui().widget_at::<Layout>(&path(".0")).unwrap();
     assert_eq!(
         layout
@@ -189,7 +189,7 @@ fn input_without_handler_changes_nothing() {
     click(&mut s.app, ".0");
     assert_eq!(s.app.ui().dump(), before);
     assert_eq!(s.events.take(), []);
-    assert_eq!(s.renders.take(), []);
+    assert_eq!(s.builds.take(), []);
 }
 
 #[test]
@@ -204,10 +204,10 @@ fn event_emitted_by_handler_is_processed() {
 }
 
 #[test]
-fn widgets_that_handled_events_are_rendered_once() {
+fn widgets_that_handled_events_are_built_once() {
     let mut s = panel_app();
     click(&mut s.app, ".0.clicker.0");
-    // The panel renders an equal clicker, so the clicker is rendered separately.
+    // The panel builds an equal clicker, so the clicker is built separately.
     let expected = [
         "root",
         ".0",
@@ -216,11 +216,11 @@ fn widgets_that_handled_events_are_rendered_once() {
         ".0.clicker.0",
         ".0.clicker.0.text",
     ];
-    assert_eq!(s.renders.take(), ids(&s.app, expected));
+    assert_eq!(s.builds.take(), ids(&s.app, expected));
 }
 
 #[test]
-fn only_changed_subtree_is_rendered() {
+fn only_changed_subtree_is_built() {
     let mut s = panel_app();
     // Only the clicker handles its keyboard input.
     press(&mut s.app, ".0.clicker", KeyCode::Char('a'));
@@ -228,7 +228,7 @@ fn only_changed_subtree_is_rendered() {
     // No event is emitted.
     assert_eq!(s.events.take(), []);
     let expected = [".0.clicker", ".0.clicker.0", ".0.clicker.0.text"];
-    assert_eq!(s.renders.take(), ids(&s.app, expected));
+    assert_eq!(s.builds.take(), ids(&s.app, expected));
 }
 
 #[test]
@@ -236,12 +236,12 @@ fn handler_can_remove_and_restore_widgets() {
     let mut s = panel_app();
     press(&mut s.app, ".0.clicker", KeyCode::Char('a'));
     let clicker_paths = [".0.clicker", ".0.clicker.0", ".0.clicker.0.text"];
-    assert_eq!(s.renders.take(), ids(&s.app, clicker_paths));
+    assert_eq!(s.builds.take(), ids(&s.app, clicker_paths));
 
     press(&mut s.app, "root", KeyCode::Space);
     assert_eq!(s.app.ui().len(), 3);
     assert!(!s.app.ui().contains(s.clicker));
-    assert_eq!(s.renders.take(), ids(&s.app, ["root", ".0"]));
+    assert_eq!(s.builds.take(), ids(&s.app, ["root", ".0"]));
 
     // The new clicker has no state of the old one.
     press(&mut s.app, "root", KeyCode::Space);
@@ -256,7 +256,7 @@ fn handler_can_remove_and_restore_widgets() {
         ".0.clicker.0",
         ".0.clicker.0.text",
     ];
-    assert_eq!(s.renders.take(), ids(&s.app, expected));
+    assert_eq!(s.builds.take(), ids(&s.app, expected));
 }
 
 #[test]
@@ -277,13 +277,13 @@ fn event_for_removed_widget_is_discarded() {
     assert!(!s.app.ui().contains(s.clicker));
     let before = s.app.ui().dump();
     s.events.take();
-    s.renders.take();
+    s.builds.take();
 
     mouse_events.mouse_input.emit(mouse_down());
     s.app.process_events().unwrap();
     assert_eq!(s.app.ui().dump(), before);
     assert_eq!(s.events.take(), []);
-    assert_eq!(s.renders.take(), []);
+    assert_eq!(s.builds.take(), []);
 }
 
 #[test]
@@ -291,21 +291,21 @@ fn process_events_without_events_does_nothing() {
     let mut s = panel_app();
     s.app.process_events().unwrap();
     assert_eq!(s.events.take(), []);
-    assert_eq!(s.renders.take(), []);
+    assert_eq!(s.builds.take(), []);
 }
 
 #[traced_test]
 #[test]
-fn failed_handler_is_logged_and_widget_is_rerendered() {
+fn failed_handler_is_logged_and_widget_is_rebuilt() {
     let mut app = test_app(Clicker::new(10)).unwrap();
     let root = app.ui().root();
-    let renders = log_renders(app.ui_mut());
+    let builds = log_builds(app.ui_mut());
     press(&mut app, "root", KeyCode::Enter);
     assert!(logs_contain(
         "`keyboard_input` handler failed: Enter is not supported"
     ));
-    // The clicker whose callback failed is rendered.
-    assert_eq!(renders.take(), [root, ids(&app, [".0"])[0]]);
+    // The clicker whose callback failed is built.
+    assert_eq!(builds.take(), [root, ids(&app, [".0"])[0]]);
     assert_eq!(text(&app, ".0.text"), r#"clicks=0 typed="""#);
     press(&mut app, "root", KeyCode::Char('a'));
     assert_eq!(text(&app, ".0.text"), r#"clicks=0 typed="a""#);
@@ -520,8 +520,8 @@ fn widgets_are_added_with_the_fonts_of_the_app() {
     #[derive(Debug, Clone)]
     struct NeedsFonts(WidgetCommon);
 
-    impl Render for NeedsFonts {
-        fn render(&self, _ctx: &mut RenderContext<'_>) -> anyhow::Result<RenderOutput> {
+    impl Build for NeedsFonts {
+        fn build(&self, _ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
             Ok(Text::new("a").arc().into())
         }
     }
@@ -562,10 +562,10 @@ fn widgets_are_added_with_the_fonts_of_the_app() {
 
 // Windows and quitting.
 
-/// Renders a `Layout` with a `main` window and, if `with_extra` is set,
+/// Builds a `Layout` with a `main` window and, if `with_extra` is set,
 /// an `extra` window that ignores close requests.
 ///
-/// When the `main` window is requested to close, the widget stops rendering it,
+/// When the `main` window is requested to close, the widget stops building it,
 /// or exits the application with `exit_status` if it's specified.
 #[derive(Debug, Clone, Widget)]
 struct Closable {
@@ -589,8 +589,8 @@ impl Closable {
     }
 }
 
-impl Render for Closable {
-    fn render(&self, ctx: &mut RenderContext<'_>) -> anyhow::Result<RenderOutput> {
+impl Build for Closable {
+    fn build(&self, ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
         let mut layout = Layout::new();
         if !self.closed {
             let window = Window::new("main").on_close_requested(ctx, Self::close_requested);
@@ -699,7 +699,7 @@ fn queue_with_waker_is_handled_by_process_events() {
     let mut app = test_app_builder(Closable::new(false, None))
         .build_with_sender(sender.clone(), receiver)
         .unwrap();
-    let renders = log_renders(app.ui_mut());
+    let builds = log_builds(app.ui_mut());
     let [root, layout] = ids(&app, ["root", ".0"]);
     assert_eq!(wakes.load(Ordering::SeqCst), 0);
 
@@ -707,7 +707,7 @@ fn queue_with_waker_is_handled_by_process_events() {
     request_close(&mut app, ".0.main");
     assert_eq!(wakes.load(Ordering::SeqCst), 1);
     // The layout no longer contains the window.
-    assert_eq!(renders.take(), [root, layout]);
+    assert_eq!(builds.take(), [root, layout]);
     assert_eq!(window_count(&app), 0);
     assert!(app.ui().find(&path(".0.main")).is_none());
     assert_eq!(app.exit_status(), Some(0));
@@ -719,14 +719,14 @@ fn queue_with_waker_is_handled_by_process_events() {
         .unwrap();
     assert_eq!(wakes.load(Ordering::SeqCst), 2);
     assert_eq!(app.system().exit_status(), None);
-    assert_eq!(renders.take(), []);
+    assert_eq!(builds.take(), []);
     app.process_events().unwrap();
     assert_eq!(app.system().exit_status(), Some(3));
-    assert_eq!(renders.take(), [root]);
+    assert_eq!(builds.take(), [root]);
 
     // Being woken up when there is nothing in the queue is fine.
     app.process_events().unwrap();
-    assert_eq!(renders.take(), []);
+    assert_eq!(builds.take(), []);
 }
 
 #[test]

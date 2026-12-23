@@ -328,7 +328,7 @@ pub fn expand(input: TokenStream) -> Result<TokenStream> {
                     #(#docs)*
                     pub fn #on<__W: #root::widget::Widget>(
                         mut self,
-                        ctx: &#root::render_context::RenderContext<'_>,
+                        ctx: &#root::build_context::BuildContext<'_>,
                         handler: impl #root::event::Handler<__W, #data_type>,
                     ) -> Self {
                         self.#ident.add_handler(ctx, handler);

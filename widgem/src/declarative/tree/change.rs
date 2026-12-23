@@ -26,7 +26,7 @@ pub enum Change {
     Modified {
         id: WidgetId,
         /// What could have been modified. When the widget is updated from a newly
-        /// rendered widget, it's what `Widget::update` has reported. When an event
+        /// built widget, it's what `Widget::update` has reported. When an event
         /// handler is called on the widget or mutable access to it is given
         /// (see `Tree::widget_mut`), it's not known, so all flags are set.
         flags: UpdateFlags,

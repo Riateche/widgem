@@ -215,7 +215,7 @@ pub trait WidgetWithAccessibility: Widget {
     ///
     /// The nodes may only depend on the data of the widget and on the data of the event
     /// (the size of the widget). They are requested again when the widget is modified
-    /// (like `render`) and when its size or its style changes. They are not requested
+    /// (like `build`) and when its size or its style changes. They are not requested
     /// at all while no assistive technology is in use, for a widget that is not shown,
     /// and for a widget that has turned them off (see `with_accessibility_enabled`).
     ///
@@ -279,7 +279,7 @@ pub trait WidgetWithAccessibility: Widget {
     /// A widget that doesn't report them is not visible to assistive technologies,
     /// as if `accessibility_nodes` returned `Ok(None)`. The widgets inside it
     /// are not affected. It's meant for a widget that is already described
-    /// by the widget that renders it, e.g. the text of a button.
+    /// by the widget that builds it, e.g. the text of a button.
     fn with_accessibility_enabled(mut self, enabled: bool) -> Self
     where
         Self: Sized,

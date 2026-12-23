@@ -7,7 +7,7 @@ use {
             key::KeyPath,
             style::{ContainerStyle, InheritedStyle, TextStyle, values::Background},
             test_widgets::{
-                click_at, log_events, log_renders, mouse_button, move_mouse_to, test_app_builder,
+                click_at, log_builds, log_events, mouse_button, move_mouse_to, test_app_builder,
                 test_app_with_font,
             },
             tree::WidgetId,
@@ -130,7 +130,7 @@ fn typing_name_updates_form_and_displayed_text() {
     let (form_id, name) = (id(&app, FORM), id(&app, NAME));
     type_text(&mut app, NAME, "A");
     let events = log_events(app.ui_mut());
-    let renders = log_renders(app.ui_mut());
+    let builds = log_builds(app.ui_mut());
 
     type_text(&mut app, NAME, "n");
     assert_eq!(form(&app).name(), "An");
@@ -139,15 +139,15 @@ fn typing_name_updates_form_and_displayed_text() {
     // which gives the new value to the input.
     assert_eq!(events.take(), [name, form_id]);
     // The handler runs first. Then only the widgets whose content is different
-    // are rendered, once.
-    let rendered = [
+    // are built, once.
+    let built = [
         FORM.to_string(),
         format!("{FORM}.0"),
         format!("{FORM}.0.greeting"),
         NAME.to_string(),
         format!("{NAME}.text"),
     ];
-    assert_eq!(renders.take(), rendered.map(|at| id(&app, &at)));
+    assert_eq!(builds.take(), built.map(|at| id(&app, &at)));
     // The widgets are the same persistent widgets.
     assert_eq!(id(&app, FORM), form_id);
     assert_eq!(id(&app, NAME), name);
@@ -185,23 +185,23 @@ fn greeting_is_displayed_while_name_is_not_empty() {
 fn typing_comment_changes_only_the_input() {
     let mut app = new_app();
     let events = log_events(app.ui_mut());
-    let renders = log_renders(app.ui_mut());
+    let builds = log_builds(app.ui_mut());
 
     type_text(&mut app, COMMENT, "hi");
     assert_eq!(input_text(&app, COMMENT), "hi");
     let input = app.ui().widget_at::<TextInput>(&path(COMMENT)).unwrap();
     assert_eq!(input.value(), "hi");
-    // Only the handler of the input is called, and nobody else is rendered.
+    // Only the handler of the input is called, and nobody else is built.
     let comment = id(&app, COMMENT);
     assert_eq!(events.take(), [comment, comment]);
-    let rendered = [comment, id(&app, &format!("{COMMENT}.text"))];
-    assert_eq!(renders.take(), [rendered, rendered].concat());
+    let built = [comment, id(&app, &format!("{COMMENT}.text"))];
+    assert_eq!(builds.take(), [built, built].concat());
     assert_eq!(form(&app).name(), "");
     assert_eq!(input_text(&app, NAME), "");
 }
 
 #[test]
-fn comment_survives_render_of_form() {
+fn comment_survives_build_of_form() {
     let mut app = new_app();
     let comment = id(&app, COMMENT);
     type_text(&mut app, COMMENT, "hi");
@@ -229,7 +229,7 @@ fn click_on_submit_calls_handlers_once() {
     assert_eq!(form(&app).submit_count(), 1);
     assert_eq!(text(&app, STATUS), "Submitted 1 times");
     assert_eq!(title(&app), "My app: Ann");
-    // The form keeps its state when the application is rendered again.
+    // The form keeps its state when the application is built again.
     assert_eq!(id(&app, FORM), form_id);
     assert_eq!(form(&app).name(), "Ann");
 

@@ -3,14 +3,14 @@ use crate::declarative::{
         Accessibility, AccessibilityNodes, AccessibilityQuery, ActionRequest,
         WidgetWithAccessibility,
     },
+    build_context::BuildContext,
+    build_output::BuildOutput,
     event::{Event, EventEmitter},
     input::{KeyEvents, WidgetWithKeyEvents},
     key::KeyPath,
     property::Property,
-    render_context::RenderContext,
-    render_output::RenderOutput,
     style::{Style, WidgetWithBackground, WidgetWithItemStyle, WidgetWithLayoutStyle},
-    widget::{Render, Widget, WidgetCommon},
+    widget::{Build, Widget, WidgetCommon},
     widgets::Text,
 };
 
@@ -19,7 +19,7 @@ mod tests;
 
 /// A text editor for a text of many lines.
 ///
-/// Renders the child `text`: an editable `Text` that shows the value.
+/// Builds the child `text`: an editable `Text` that shows the value.
 /// The widget receives the keyboard focus, and the `Text` is its key event delegate:
 /// it handles the keys and the events of the input method.
 /// Enter starts a new line. Tab is not consumed, so it moves the focus
@@ -99,13 +99,13 @@ impl WidgetWithAccessibility for TextArea {
     }
 }
 
-impl Render for TextArea {
-    fn render(&self, ctx: &mut RenderContext<'_>) -> anyhow::Result<RenderOutput> {
+impl Build for TextArea {
+    fn build(&self, ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
         let text = Text::new(self.value())
             .with_editable(true)
             .with_multiline(true)
             .on_text_edited(ctx, Self::text_edited);
-        RenderOutput::new().with_child("text", text.arc())
+        BuildOutput::new().with_child("text", text.arc())
     }
 }
 

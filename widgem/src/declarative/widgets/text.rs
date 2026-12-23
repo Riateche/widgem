@@ -5,6 +5,8 @@ use {
                 Accessibility, AccessibilityNodes, AccessibilityQuery, ActionData, ActionRequest,
                 TextSelection, WidgetWithAccessibility,
             },
+            build_context::BuildContext,
+            build_output::BuildOutput,
             draw::{DrawContext, WidgetWithDraw},
             event::{Event, EventEmitter, Handler},
             input::{
@@ -12,8 +14,6 @@ use {
                 MouseInputEvent, MouseMoveEvent, WidgetWithKeyEvents, WidgetWithMouseEvents,
             },
             layout::WidgetWithSizeHint,
-            render_context::RenderContext,
-            render_output::RenderOutput,
             style::{
                 InheritedStyle, Style, StyleChange, StyleComputer, TextStyle, WidgetWithItemStyle,
                 WidgetWithStyle,
@@ -21,7 +21,7 @@ use {
             system::{System, SystemContext},
             timer::Timer,
             widget::{
-                Render, TypeMismatch, UpdateFlags, Widget, WidgetBox, WidgetCommon, update_field,
+                Build, TypeMismatch, UpdateFlags, Widget, WidgetBox, WidgetCommon, update_field,
             },
         },
         shortcut::standard_shortcuts,
@@ -58,7 +58,7 @@ mod tests;
 /// the keys that move the cursor, select and delete the text, the clipboard shortcuts
 /// and the input of a text. When the user changes the text, the widget shows
 /// the new text and emits `text_edited` with it, but its `text` stays as specified.
-/// The handler of `text_edited` is expected to render the widget with the new text.
+/// The handler of `text_edited` is expected to build the widget with the new text.
 /// If the text that is specified is the text that the widget already shows, the cursor
 /// and the selection stay in place. Any other text replaces the shown text
 /// and puts the cursor at its end: this is what happens to an edit
@@ -199,7 +199,7 @@ impl Text {
     /// Registers a handler of the text changed by the user. It receives the new text.
     pub fn on_text_edited<W: Widget>(
         mut self,
-        ctx: &RenderContext<'_>,
+        ctx: &BuildContext<'_>,
         handler: impl Handler<W, String>,
     ) -> Self {
         self.text_edited.add_handler(ctx, handler);
@@ -207,7 +207,7 @@ impl Text {
     }
 
     /// The specified text. The changes made by the user are not a part of it
-    /// until the widget is rendered with the changed text (see `on_text_edited`).
+    /// until the widget is built with the changed text (see `on_text_edited`).
     pub fn text(&self) -> &str {
         &self.text
     }
@@ -797,10 +797,10 @@ impl Debug for Text {
     }
 }
 
-impl Render for Text {
+impl Build for Text {
     /// Returns nothing: the widget displays the text itself.
-    fn render(&self, _ctx: &mut RenderContext<'_>) -> anyhow::Result<RenderOutput> {
-        Ok(RenderOutput::new())
+    fn build(&self, _ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
+        Ok(BuildOutput::new())
     }
 }
 

@@ -5,7 +5,7 @@ use {
         property::Property,
         style::{PseudoClasses, Style},
         system::System,
-        test_widgets::{UpdateForTests, rendered_children, single_rendered, test_pixmap},
+        test_widgets::{UpdateForTests, built_children, single_built, test_pixmap},
         tree::WidgetId,
         widgets::{Image, Layout, Text},
     },
@@ -53,8 +53,8 @@ impl Sample {
     }
 }
 
-impl Render for Sample {
-    fn render(&self, _ctx: &mut RenderContext<'_>) -> anyhow::Result<RenderOutput> {
+impl Build for Sample {
+    fn build(&self, _ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
         Ok(Text::new(format!("{} {}", self.title, self.clicks))
             .arc()
             .into())
@@ -69,8 +69,8 @@ struct Optional {
     common: WidgetCommon,
 }
 
-impl Render for Optional {
-    fn render(&self, _ctx: &mut RenderContext<'_>) -> anyhow::Result<RenderOutput> {
+impl Build for Optional {
+    fn build(&self, _ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
         Ok(Text::new("optional").arc().into())
     }
 }
@@ -223,7 +223,7 @@ fn derived_update_retains_hidden_state() {
 #[test]
 fn derived_update_replaces_event_handlers() {
     let (sender, _receiver) = event_queue(1);
-    let ctx = RenderContext::new(WidgetId::for_tests(1), &sender);
+    let ctx = BuildContext::new(WidgetId::for_tests(1), &sender);
     let mut sample = Sample::example();
     let new = Sample::example().on_changed(&ctx, Sample::set_clicks);
     assert_eq!(new.changed.receiver_count(), 1);
@@ -249,7 +249,7 @@ fn derived_update_checks_type() {
 #[test]
 fn derived_forward_emits_same_event() {
     let (sender, receiver) = event_queue(1);
-    let ctx = RenderContext::new(WidgetId::for_tests(1), &sender);
+    let ctx = BuildContext::new(WidgetId::for_tests(1), &sender);
     let mut sample = Sample::example().on_changed(&ctx, Sample::set_clicks);
 
     let forward = Sample::forward_changed();
@@ -269,23 +269,23 @@ fn derived_forward_emits_same_event() {
 }
 
 #[test]
-fn derived_widget_renders_and_clones_as_dyn() {
+fn derived_widget_builds_and_clones_as_dyn() {
     let (sender, _receiver) = event_queue(1);
-    let mut ctx = RenderContext::new(WidgetId::for_tests(1), &sender);
+    let mut ctx = BuildContext::new(WidgetId::for_tests(1), &sender);
     let mut widget: WidgetBox = Sample::example().boxed();
     assert_eq!(
-        text_of(&*single_rendered(&widget.render(&mut ctx).unwrap()).unwrap()),
+        text_of(&*single_built(&widget.build(&mut ctx).unwrap()).unwrap()),
         "title 0"
     );
 
     let copy = widget.clone_box();
     widget.downcast_mut::<Sample>().unwrap().clicks = 2;
     assert_eq!(
-        text_of(&*single_rendered(&widget.render(&mut ctx).unwrap()).unwrap()),
+        text_of(&*single_built(&widget.build(&mut ctx).unwrap()).unwrap()),
         "title 2"
     );
     assert_eq!(
-        text_of(&*single_rendered(&copy.render(&mut ctx).unwrap()).unwrap()),
+        text_of(&*single_built(&copy.build(&mut ctx).unwrap()).unwrap()),
         "title 0"
     );
 }
@@ -330,9 +330,9 @@ fn type_mismatch() {
 }
 
 #[test]
-fn leaf_widgets_render_nothing() {
-    assert!(rendered_children(&Text::new("a")).is_empty());
-    assert!(rendered_children(&Image::new(test_pixmap())).is_empty());
+fn leaf_widgets_build_nothing() {
+    assert!(built_children(&Text::new("a")).is_empty());
+    assert!(built_children(&Image::new(test_pixmap())).is_empty());
 }
 
 #[test]
@@ -397,16 +397,16 @@ fn arc_debug_shows_inner_widget() {
 }
 
 #[test]
-fn persistent_widget_is_created_from_rendered_one() {
-    let rendered = Text::new("a").arc();
-    let mut persistent = rendered.clone_box();
+fn persistent_widget_is_created_from_built_one() {
+    let built = Text::new("a").arc();
+    let mut persistent = built.clone_box();
     persistent.update_for_tests(&Text::new("b")).unwrap();
     assert_eq!(text_of(&*persistent), "b");
-    // The rendered widget is not affected.
-    assert_eq!(text_of(&*rendered), "a");
+    // The built widget is not affected.
+    assert_eq!(text_of(&*built), "a");
 
-    // A persistent widget is updated from a rendered one.
-    persistent.update_for_tests(&*rendered).unwrap();
+    // A persistent widget is updated from a built one.
+    persistent.update_for_tests(&*built).unwrap();
     assert_eq!(text_of(&*persistent), "a");
 }
 
@@ -439,8 +439,8 @@ struct Styled {
     common: WidgetCommon,
 }
 
-impl Render for Styled {
-    fn render(&self, _ctx: &mut RenderContext<'_>) -> anyhow::Result<RenderOutput> {
+impl Build for Styled {
+    fn build(&self, _ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
         Ok(Text::new(&self.title).arc().into())
     }
 }
@@ -453,8 +453,8 @@ struct Generic<T: Debug + Clone + Default + Send + Sync + 'static> {
     common: WidgetCommon,
 }
 
-impl<T: Debug + Clone + Default + Send + Sync + 'static> Render for Generic<T> {
-    fn render(&self, _ctx: &mut RenderContext<'_>) -> anyhow::Result<RenderOutput> {
+impl<T: Debug + Clone + Default + Send + Sync + 'static> Build for Generic<T> {
+    fn build(&self, _ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
         Ok(Text::new(format!("{:?}", self.value)).arc().into())
     }
 }
@@ -533,8 +533,8 @@ struct Pressable {
     common: WidgetCommon,
 }
 
-impl Render for Pressable {
-    fn render(&self, _ctx: &mut RenderContext<'_>) -> anyhow::Result<RenderOutput> {
+impl Build for Pressable {
+    fn build(&self, _ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
         Ok(Text::new("pressable").arc().into())
     }
 }
@@ -560,7 +560,7 @@ fn derived_pseudoclasses_follow_the_field() {
         PseudoClasses::ACTIVE
     );
 
-    // The field is internal state: an update from a rendered widget retains it.
+    // The field is internal state: an update from a built widget retains it.
     assert_eq!(
         widget.update_for_tests(&Pressable::new()),
         Ok(UpdateFlags::empty())

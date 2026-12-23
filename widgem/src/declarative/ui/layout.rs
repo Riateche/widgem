@@ -3,7 +3,7 @@
 //! Each `Window` is the root of a separate layout. A widget that can contain other
 //! widgets arranges them in a grid (see `crate::declarative::layout`):
 //!
-//! - A widget contains the widgets it renders.
+//! - A widget contains the widgets it builds.
 //! - A widget that has content of its own (see `WidgetWithSizeHint`) doesn't contain
 //!   other widgets.
 //! - A hidden widget and a nested `Window` are not included.

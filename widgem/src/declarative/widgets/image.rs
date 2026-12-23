@@ -1,14 +1,14 @@
 use {
     crate::{
         declarative::{
+            build_context::BuildContext,
+            build_output::BuildOutput,
             draw::{DrawContext, WidgetWithDraw},
             input::MouseEvents,
             layout::WidgetWithSizeHint,
-            render_context::RenderContext,
-            render_output::RenderOutput,
             style::{ImageStyle, InheritedStyle, Style, WidgetWithItemStyle},
             system::System,
-            widget::{Render, Widget, WidgetCommon},
+            widget::{Build, Widget, WidgetCommon},
         },
         pixmap::Pixmap,
         types::{PhysicalPixels, Point, Size},
@@ -33,10 +33,10 @@ pub struct Image {
     common: WidgetCommon,
 }
 
-impl Render for Image {
+impl Build for Image {
     /// Returns nothing: the widget displays the image itself.
-    fn render(&self, _ctx: &mut RenderContext<'_>) -> anyhow::Result<RenderOutput> {
-        Ok(RenderOutput::new())
+    fn build(&self, _ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
+        Ok(BuildOutput::new())
     }
 }
 

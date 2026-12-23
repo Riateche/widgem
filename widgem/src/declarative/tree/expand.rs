@@ -1,9 +1,9 @@
-//! Render pass: expands widgets by rendering them
+//! Build pass: expands widgets by building them
 //! and reconciles the persistent tree with the output.
 
 use {
     super::{Tree, WidgetId},
-    crate::declarative::{render_context::RenderContext, system::System},
+    crate::declarative::{build_context::BuildContext, system::System},
     anyhow::bail,
     std::collections::HashSet,
     tracing::warn,
@@ -15,16 +15,16 @@ mod tests;
 impl Tree {
     /// Brings the part of the tree below `start` up to date with the current state of `start`.
     ///
-    /// The widget is rendered, and its child widgets are reconciled
+    /// The widget is built, and its child widgets are reconciled
     /// with the output. Then the same is done for each child
     /// that was created or modified by the reconciliation (see `Widget::update`);
     /// what is below an unmodified child is already up to date.
     ///
-    /// If `render` of a widget fails, the error is logged as a warning,
+    /// If `build` of a widget fails, the error is logged as a warning,
     /// and the widgets derived from that widget are left unchanged.
     /// The rest of the tree is still updated.
     ///
-    /// Event handlers registered by `render` of a widget are called on that widget
+    /// Event handlers registered by `build` of a widget are called on that widget
     /// through the event queue of this tree.
     ///
     /// The work is driven by an explicit list of pending widgets instead of recursion,
@@ -74,17 +74,17 @@ impl Tree {
                 bail!("widget {id} not found");
             };
             on_expand(id);
-            if let Some(hook) = &mut self.hooks.on_render {
+            if let Some(hook) = &mut self.hooks.on_build {
                 hook(id);
             }
             let output = match node
                 .widget
-                .render(&mut RenderContext::new(id, &self.event_sender))
+                .build(&mut BuildContext::new(id, &self.event_sender))
             {
                 Ok(output) => output,
                 Err(error) => {
                     let path = self.path_of(id)?;
-                    warn!(%path, %id, "failed to render widget: {error:#}");
+                    warn!(%path, %id, "failed to build widget: {error:#}");
                     continue;
                 }
             };

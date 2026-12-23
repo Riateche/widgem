@@ -3,18 +3,18 @@ use {
     crate::{
         declarative::{
             app::App,
+            build_context::BuildContext,
+            build_output::BuildOutput,
             event::Event,
             input::{Action, KeyCode, KeyboardInput, WidgetWithKeyEvents},
             key::KeyPath,
-            render_context::RenderContext,
-            render_output::RenderOutput,
             style::Theme,
             test_widgets::{
                 accessibility_changes, accessibility_tree, shortcut_press, test_app_builder,
                 test_font_path,
             },
             tree::WidgetId,
-            widget::{Render, TypeMismatch, UpdateFlags, Widget, WidgetBox, WidgetCommon},
+            widget::{Build, TypeMismatch, UpdateFlags, Widget, WidgetBox, WidgetCommon},
             widgets::{Text, TextInput, Window},
         },
         shortcut::standard_shortcuts,
@@ -120,7 +120,7 @@ const TEXT: &str = ".0.text";
 
 const WINDOW: &str = ".0";
 
-/// Renders a window with a focusable `Text` at `.0.text` that is 60px wide.
+/// Builds a window with a focusable `Text` at `.0.text` that is 60px wide.
 /// Stores the texts reported by `text_edited` in `edits` and in `value`.
 #[derive(Debug, Clone)]
 struct Host {
@@ -159,8 +159,8 @@ impl Host {
     }
 }
 
-impl Render for Host {
-    fn render(&self, ctx: &mut RenderContext<'_>) -> anyhow::Result<RenderOutput> {
+impl Build for Host {
+    fn build(&self, ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
         let text = Text::new(&self.value)
             .with_editable(self.is_editable)
             .with_multiline(self.is_multiline)

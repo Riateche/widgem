@@ -76,7 +76,7 @@ impl<T> Property<T> {
     }
 
     /// Updates the property of a persistent widget (`self`)
-    /// from the same property of a newly rendered widget (`new`).
+    /// from the same property of a newly built widget (`new`).
     ///
     /// - If `new` is specified, its value is taken.
     /// - If `self` was specified and `new` is not, the property is reset to the default value

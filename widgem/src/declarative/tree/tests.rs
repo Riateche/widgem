@@ -4,8 +4,8 @@ use {
         event::event_queue,
         style::WidgetWithStyle,
         test_widgets::{
-            Group, Label, LifecycleLog, Proxy, TestTree, Tracked, UpdateForTests, log_events,
-            log_lifecycle, new_tree, rendered_children, test_pixmap,
+            Group, Label, LifecycleLog, Proxy, TestTree, Tracked, UpdateForTests, built_children,
+            log_events, log_lifecycle, new_tree, test_pixmap,
         },
         widgets::{Image, Layout, Text, Window},
     },
@@ -41,7 +41,7 @@ fn child_ids(tree: &Tree, id: WidgetId) -> Vec<WidgetId> {
 }
 
 /// Stores new children in the `Window` widget of the sample tree, as an update
-/// from a newly rendered widget would do, and reconciles its child widgets with them.
+/// from a newly built widget would do, and reconciles its child widgets with them.
 /// Returns the ids of the resulting children.
 fn reconcile_window_children(s: &mut Sample, items: Vec<(&str, WidgetArc)>) -> Vec<WidgetId> {
     let mut window = Window::new("window");
@@ -50,7 +50,7 @@ fn reconcile_window_children(s: &mut Sample, items: Vec<(&str, WidgetArc)>) -> V
     }
     let persistent = s.tree.widget_mut(s.window).unwrap();
     persistent.update_for_tests(&window).unwrap();
-    let children = s.tree.render_and_reconcile(s.window).unwrap();
+    let children = s.tree.build_and_reconcile(s.window).unwrap();
     children.values().copied().collect()
 }
 
@@ -77,7 +77,7 @@ fn sample() -> Sample {
     let mut tree = new_tree(Label::new("root").boxed());
     let root = tree.root();
     let window = tree
-        .reconcile_rendered(root, &Window::new("window").arc())
+        .reconcile_built(root, &Window::new("window").arc())
         .unwrap();
     let title = tree
         .add_child(window, "title", Text::new("title").boxed())
@@ -85,7 +85,7 @@ fn sample() -> Sample {
     let form = tree
         .add_child(window, "form", Label::new("form").boxed())
         .unwrap();
-    let form_layout = tree.reconcile_rendered(form, &Layout::new().arc()).unwrap();
+    let form_layout = tree.reconcile_built(form, &Layout::new().arc()).unwrap();
     let name = tree
         .add_child(form_layout, "name", Text::new("name").boxed())
         .unwrap();
@@ -226,7 +226,7 @@ fn dump() {
 #[test]
 fn dump_shows_widget_debug() {
     let mut tree = new_tree(Label::new("root").boxed());
-    tree.reconcile_rendered(tree.root(), &Image::new(test_pixmap()).arc())
+    tree.reconcile_built(tree.root(), &Image::new(test_pixmap()).arc())
         .unwrap();
     assert_eq!(
         tree.dump(),
@@ -261,7 +261,7 @@ fn remove_subtree_of_child() {
 }
 
 #[test]
-fn remove_subtree_of_rendered() {
+fn remove_subtree_of_built() {
     let mut s = sample();
     s.tree.remove_subtree(s.window).unwrap();
     assert_eq!(s.tree.len(), 1);
@@ -319,7 +319,7 @@ fn child_and_key() {
 }
 
 #[test]
-fn rendered_children_are_kept_added_and_removed() {
+fn built_children_are_kept_added_and_removed() {
     let mut s = sample();
     let ids = reconcile_window_children(
         &mut s,
@@ -332,7 +332,7 @@ fn rendered_children_are_kept_added_and_removed() {
     assert_eq!(child_ids(&s.tree, s.window), ids);
     // The widget is not modified: it still contains its children.
     let window = s.tree.widget_at::<Window>(&path(".0")).unwrap();
-    assert_eq!(rendered_children(window).len(), 2);
+    assert_eq!(built_children(window).len(), 2);
 
     // "form" is updated and keeps its id and its subtree.
     assert_eq!(
@@ -358,7 +358,7 @@ fn rendered_children_are_kept_added_and_removed() {
 }
 
 #[test]
-fn rendered_child_of_another_type_is_replaced() {
+fn built_child_of_another_type_is_replaced() {
     let mut s = sample();
     let ids = reconcile_window_children(
         &mut s,
@@ -386,7 +386,7 @@ fn rendered_child_of_another_type_is_replaced() {
 }
 
 #[test]
-fn empty_render_output_removes_all_children() {
+fn empty_build_output_removes_all_children() {
     let mut s = sample();
     let ids = reconcile_window_children(&mut s, Vec::new());
     assert!(ids.is_empty());
@@ -396,11 +396,11 @@ fn empty_render_output_removes_all_children() {
 }
 
 #[test]
-fn reconcile_rendered_updates_widget_of_same_type() {
+fn reconcile_built_updates_widget_of_same_type() {
     let mut s = sample();
     let id = s
         .tree
-        .reconcile_rendered(s.form, &Layout::new().with_class("row").arc())
+        .reconcile_built(s.form, &Layout::new().with_class("row").arc())
         .unwrap();
     assert_eq!(id, s.form_layout);
     assert_eq!(child_ids(&s.tree, s.form), [s.form_layout]);
@@ -412,11 +412,11 @@ fn reconcile_rendered_updates_widget_of_same_type() {
 }
 
 #[test]
-fn reconcile_rendered_replaces_widget_of_another_type() {
+fn reconcile_built_replaces_widget_of_another_type() {
     let mut s = sample();
     let id = s
         .tree
-        .reconcile_rendered(s.form, &Text::new("plain").arc())
+        .reconcile_built(s.form, &Text::new("plain").arc())
         .unwrap();
     assert_ne!(id, s.form_layout);
     assert_eq!(child_ids(&s.tree, s.form), [id]);
@@ -430,11 +430,11 @@ fn reconcile_rendered_replaces_widget_of_another_type() {
 }
 
 #[test]
-fn reconcile_rendered_adds_missing_child() {
+fn reconcile_built_adds_missing_child() {
     let mut tree = new_tree(Label::new("root").boxed());
     let root = tree.root();
     let id = tree
-        .reconcile_rendered(root, &Text::new("leaf").arc())
+        .reconcile_built(root, &Text::new("leaf").arc())
         .unwrap();
     assert_eq!(child_ids(&tree, root), [id]);
     assert_eq!(tree.key(id).unwrap(), Some(&Key::from(0)));
@@ -442,23 +442,23 @@ fn reconcile_rendered_adds_missing_child() {
     assert_eq!(tree.len(), 2);
 }
 
-/// Reconciles the child widgets of `parent` with an output of `render`
+/// Reconciles the child widgets of `parent` with an output of `build`
 /// that contains `items`. Returns the ids of the resulting children.
 fn reconcile_output(
     tree: &mut TestTree,
     parent: WidgetId,
     items: Vec<(&str, WidgetArc)>,
 ) -> Vec<WidgetId> {
-    let mut output = RenderOutput::new();
+    let mut output = BuildOutput::new();
     for (key, widget) in items {
         output = output.with_child(key, widget).unwrap();
     }
-    let children = tree.reconcile_rendered_output(parent, &output).unwrap();
+    let children = tree.reconcile_built_output(parent, &output).unwrap();
     children.values().copied().collect()
 }
 
 #[test]
-fn reconcile_rendered_with_multiple_widgets() {
+fn reconcile_built_with_multiple_widgets() {
     let mut tree = new_tree(Label::new("root").boxed());
     let root = tree.root();
     let ids = reconcile_output(
@@ -500,7 +500,7 @@ fn reconcile_rendered_with_multiple_widgets() {
 }
 
 #[test]
-fn reconcile_rendered_works_for_any_widget() {
+fn reconcile_built_works_for_any_widget() {
     let mut tree = new_tree(Text::new("root").boxed());
     let root = tree.root();
     let ids = reconcile_output(
@@ -514,13 +514,13 @@ fn reconcile_rendered_works_for_any_widget() {
 }
 
 /// Adds a child to `id`: a `Label` with a key if it is a `Layout`,
-/// a rendered `Layout` otherwise.
+/// a built `Layout` otherwise.
 fn add_successor(tree: &mut TestTree, id: WidgetId) -> WidgetId {
     if tree.widget(id).unwrap().is::<Layout>() {
         tree.add_child(id, "child", Label::new("label").boxed())
             .unwrap()
     } else {
-        tree.reconcile_rendered(id, &Layout::new().arc()).unwrap()
+        tree.reconcile_built(id, &Layout::new().arc()).unwrap()
     }
 }
 
@@ -557,7 +557,7 @@ fn deep_tree_does_not_overflow_stack() {
 }
 
 #[test]
-fn rendering_again_changes_nothing() {
+fn building_again_changes_nothing() {
     let mut s = sample();
     let ids = reconcile_window_children(
         &mut s,
@@ -566,23 +566,23 @@ fn rendering_again_changes_nothing() {
     let before = s.tree.dump();
 
     // The children stay in the widget, so reconciling again changes nothing.
-    let children = s.tree.render_and_reconcile(s.window).unwrap();
+    let children = s.tree.build_and_reconcile(s.window).unwrap();
     assert_eq!(children.values().copied().collect::<Vec<_>>(), ids);
     assert_eq!(s.tree.dump(), before);
 }
 
 #[test]
-fn widget_that_renders_nothing_loses_its_children() {
+fn widget_that_builds_nothing_loses_its_children() {
     // The child widgets of the sample tree were added directly;
     // the `Window` widget itself has no children, so reconciling removes them.
     let mut s = sample();
-    assert!(s.tree.render_and_reconcile(s.window).unwrap().is_empty());
+    assert!(s.tree.build_and_reconcile(s.window).unwrap().is_empty());
     assert_eq!(s.tree.len(), 2);
 
-    // A widget that renders nothing has nothing to reconcile.
+    // A widget that builds nothing has nothing to reconcile.
     let mut tree = new_tree(Text::new("leaf").boxed());
     let root = tree.root();
-    assert!(tree.render_and_reconcile(root).unwrap().is_empty());
+    assert!(tree.build_and_reconcile(root).unwrap().is_empty());
     assert_eq!(tree.len(), 1);
 }
 
@@ -666,11 +666,11 @@ fn dropping_tree_removes_all_widgets_root_last() {
     let log = LifecycleLog::default();
     let mut tree = new_tree(Tracked::new("root", &log).boxed());
     let root = tree.root();
-    let layout = tree.reconcile_rendered(root, &Layout::new().arc()).unwrap();
+    let layout = tree.reconcile_built(root, &Layout::new().arc()).unwrap();
     let a = tree
         .add_child(layout, "a", Tracked::new("a", &log).boxed())
         .unwrap();
-    tree.reconcile_rendered(a, &Tracked::new("inner", &log).arc())
+    tree.reconcile_built(a, &Tracked::new("inner", &log).arc())
         .unwrap();
     tree.add_child(layout, "b", Tracked::new("b", &log).boxed())
         .unwrap();
@@ -707,7 +707,7 @@ fn on_lifecycle_reports_added_and_removed_widgets() {
 
     // An update of an existing widget is not reported.
     s.tree
-        .reconcile_rendered(s.root, &Window::new("other").arc())
+        .reconcile_built(s.root, &Window::new("other").arc())
         .unwrap();
     assert_eq!(actions.take(), []);
 
@@ -751,10 +751,10 @@ fn add_child_and_remove_subtree_notify_widgets() {
         .unwrap();
     assert_eq!(log.take(), ["added a"]);
     let inner = tree
-        .reconcile_rendered(a, &Tracked::new("inner", &log).arc())
+        .reconcile_built(a, &Tracked::new("inner", &log).arc())
         .unwrap();
     assert_eq!(log.take(), ["added inner"]);
-    tree.reconcile_rendered(inner, &Tracked::new("leaf", &log).arc())
+    tree.reconcile_built(inner, &Tracked::new("leaf", &log).arc())
         .unwrap();
     assert_eq!(log.take(), ["added leaf"]);
 
@@ -811,7 +811,7 @@ fn clear_removes_all_widgets_root_last() {
     let mut tree = new_tree(Tracked::new("root", &log).boxed());
     let root = tree.root();
     tree.expand(root).unwrap();
-    let layout = tree.reconcile_rendered(root, &Layout::new().arc()).unwrap();
+    let layout = tree.reconcile_built(root, &Layout::new().arc()).unwrap();
     tree.add_child(layout, "a", Tracked::new("a", &log).boxed())
         .unwrap();
     log.take();
@@ -967,8 +967,8 @@ fn changes_are_recorded_for_reconciled_widgets() {
     let mut tree = Tree::new(&mut system, Layout::new().boxed(), sender);
     let root = tree.root();
     let mut reconcile = |tree: &mut Tree, widget: WidgetArc| -> WidgetId {
-        let output = RenderOutput::from(widget);
-        let children = tree.reconcile_rendered(&mut system, root, &output).unwrap();
+        let output = BuildOutput::from(widget);
+        let children = tree.reconcile_built(&mut system, root, &output).unwrap();
         *children.values().next().unwrap()
     };
     let text = reconcile(&mut tree, Text::new("a").arc());

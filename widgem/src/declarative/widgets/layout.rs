@@ -1,14 +1,14 @@
 use crate::declarative::{
+    build_context::BuildContext,
+    build_output::BuildOutput,
     children::Children,
     event::Event,
     input::{MouseEvents, WidgetWithMouseEvents},
     key::Key,
-    render_context::RenderContext,
-    render_output::RenderOutput,
     style::{
         Style, WidgetWithBackground, WidgetWithItemStyle, WidgetWithLayoutStyle, WidgetWithStyle,
     },
-    widget::{Render, TypeMismatch, UpdateFlags, Widget, WidgetArc, WidgetBox, WidgetCommon},
+    widget::{Build, TypeMismatch, UpdateFlags, Widget, WidgetArc, WidgetBox, WidgetCommon},
 };
 
 #[cfg(test)]
@@ -38,9 +38,9 @@ impl Layout {
     }
 }
 
-impl Render for Layout {
+impl Build for Layout {
     /// Returns the children.
-    fn render(&self, _ctx: &mut RenderContext<'_>) -> anyhow::Result<RenderOutput> {
+    fn build(&self, _ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
         Ok(self.children.clone().into())
     }
 }

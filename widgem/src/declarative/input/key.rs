@@ -3,10 +3,10 @@
 use {
     crate::{
         declarative::{
+            build_context::BuildContext,
             event::{Event, EventEmitter, Handler},
             input::Action,
             key::KeyPath,
-            render_context::RenderContext,
             widget::{UpdateFlags, Widget},
         },
         shortcut::KeyCombinations,
@@ -367,7 +367,7 @@ pub trait WidgetWithKeyEvents: Widget {
 
     /// The path of a descendant that receives the keyboard events that this widget
     /// doesn't consume. The path is relative to this widget: its first key is the key
-    /// of a child (one of the widgets returned by `render`), the second one is the key
+    /// of a child (one of the widgets returned by `build`), the second one is the key
     /// of a child of that child, and so on. So the delegate can be on any nested level.
     /// It must implement `WidgetWithKeyEvents`; normally it's not focusable itself.
     ///
@@ -394,7 +394,7 @@ pub trait WidgetWithKeyEvents: Widget {
     /// Registers a handler of key presses and releases received by this widget.
     fn on_keyboard_input<W: Widget>(
         mut self,
-        ctx: &RenderContext<'_>,
+        ctx: &BuildContext<'_>,
         handler: impl Handler<W, KeyboardInput>,
     ) -> Self
     where
@@ -409,7 +409,7 @@ pub trait WidgetWithKeyEvents: Widget {
     /// Registers a handler of input method events received by this widget.
     fn on_input_method_event<W: Widget>(
         mut self,
-        ctx: &RenderContext<'_>,
+        ctx: &BuildContext<'_>,
         handler: impl Handler<W, InputMethodEvent>,
     ) -> Self
     where

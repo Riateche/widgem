@@ -3,12 +3,12 @@ use {
     crate::{
         declarative::{
             app::App,
+            build_context::BuildContext,
+            build_output::BuildOutput,
             event::Event,
             input::{Action, KeyCode, KeyboardInput, MouseInputEvent, WidgetWithMouseEvents},
             key::KeyPath,
             my_app::MyApp,
-            render_context::RenderContext,
-            render_output::RenderOutput,
             style::{
                 ImageStyle, StyleComputer, TextStyle, Theme, WidgetWithBackground,
                 WidgetWithItemStyle, WidgetWithLayoutStyle, WidgetWithStyle,
@@ -21,7 +21,7 @@ use {
                 test_pixmap,
             },
             widget::{
-                Render, TypeMismatch, UpdateFlags, Widget, WidgetArc, WidgetBox, WidgetCommon,
+                Build, TypeMismatch, UpdateFlags, Widget, WidgetArc, WidgetBox, WidgetCommon,
             },
             widgets::{Button, Image, Layout, Text, Window},
         },
@@ -83,7 +83,7 @@ fn my_app(css: &str) -> App {
     app
 }
 
-/// Creates an application whose root widget (a `Proxy`) renders `content`.
+/// Creates an application whose root widget (a `Proxy`) builds `content`.
 /// `content` is at `.0`.
 fn app(content: impl Widget, css: &str) -> App {
     let mut app = test_app_builder(Proxy::new(content.arc()))
@@ -345,7 +345,7 @@ fn selectors_see_all_widgets() {
     assert_eq!(width(&app, SUBMIT_TEXT), Some(3));
     assert_eq!(item_style(&app, SUBMIT_TEXT).height, Some(4.ppx()));
     assert_eq!(width(&app, NAME_INPUT), Some(5));
-    // The layout rendered by the form is between the form and the text.
+    // The layout built by the form is between the form and the text.
     assert_eq!(item_style(&app, STATUS).height, None);
 }
 
@@ -621,7 +621,7 @@ fn explicitly_disabled_widget_disables_descendants() {
 }
 
 #[test]
-fn enabled_state_follows_the_rendered_widget() {
+fn enabled_state_follows_the_built_widget() {
     let mut app = app(
         layout(vec![("a", Text::new("a").arc())]).with_enabled(false),
         "Text:disabled { width: 2px }",
@@ -649,9 +649,9 @@ struct Liar {
     common: WidgetCommon,
 }
 
-impl Render for Liar {
-    fn render(&self, _ctx: &mut RenderContext<'_>) -> anyhow::Result<RenderOutput> {
-        Ok(RenderOutput::new())
+impl Build for Liar {
+    fn build(&self, _ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
+        Ok(BuildOutput::new())
     }
 }
 
@@ -702,10 +702,10 @@ fn widget_can_only_report_active() {
     assert!(is_enabled(&app, ".0"));
 }
 
-// Widgets that render several widgets.
+// Widgets that build several widgets.
 
 #[test]
-fn widget_is_the_parent_of_all_widgets_it_renders_for_selectors() {
+fn widget_is_the_parent_of_all_widgets_it_builds_for_selectors() {
     let content = layout(vec![
         (
             "group",
@@ -727,7 +727,7 @@ fn widget_is_the_parent_of_all_widgets_it_renders_for_selectors() {
     assert_eq!(width(&app, ".0.group.a"), Some(2));
     assert_eq!(width(&app, ".0.group.inner.b"), Some(2));
     assert_eq!(width(&app, ".0.c"), Some(1));
-    // The rendered widgets inherit the style of the widget that rendered them.
+    // The built widgets inherit the style of the widget that built them.
     for at in [
         ".0.group",
         ".0.group.a",
@@ -740,7 +740,7 @@ fn widget_is_the_parent_of_all_widgets_it_renders_for_selectors() {
 }
 
 #[test]
-fn disabled_widget_disables_all_widgets_it_renders() {
+fn disabled_widget_disables_all_widgets_it_builds() {
     let content = layout(vec![
         (
             "group",
@@ -936,7 +936,7 @@ fn changed_class_and_inline_style_are_applied() {
 
 const COMMENT: &str = ".0.form.0.comment";
 
-/// Replaces the content rendered by the root `Proxy` and brings the tree up to date.
+/// Replaces the content built by the root `Proxy` and brings the tree up to date.
 fn set_content(app: &mut App, content: impl Widget) {
     let (tree, system) = app.ui_and_system_mut();
     let root = tree.root();
@@ -1062,7 +1062,7 @@ fn class_change_without_dependent_rules_restyles_one_widget() {
     assert_eq!(restyled(&app, &log), [".0"]);
     assert_eq!(width(&app, ".0"), Some(2));
 
-    // Nothing changes when the same content is rendered again.
+    // Nothing changes when the same content is built again.
     set_content(&mut app, nested("y"));
     assert_eq!(restyled(&app, &log), NO_PATHS);
 }
@@ -1263,7 +1263,7 @@ fn equal_styles_keep_their_allocations() {
     assert!(ptr::eq(item_before, item_style(&app, ".0")));
 }
 
-/// Renders a `Layout` with a `text`. A mouse press on the layout adds `css`
+/// Builds a `Layout` with a `text`. A mouse press on the layout adds `css`
 /// to the application and remembers whether that succeeded.
 #[derive(Debug, Clone, Widget)]
 struct Themer {
@@ -1286,8 +1286,8 @@ impl Themer {
     }
 }
 
-impl Render for Themer {
-    fn render(&self, ctx: &mut RenderContext<'_>) -> anyhow::Result<RenderOutput> {
+impl Build for Themer {
+    fn build(&self, ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
         Ok(Layout::new()
             .on_mouse_input(ctx, Self::mouse_input)
             .with_child(
@@ -1350,7 +1350,7 @@ fn invalid_css_error_is_returned_to_the_handler() {
     assert_eq!(themer_failures(&app), 1);
     assert_eq!(app.system().style_sheets().rules().len(), 1);
     assert_eq!(color(&app, ".0.0.text"), blue());
-    // Only the widgets affected by the handler and the re-render are restyled.
+    // Only the widgets affected by the handler and the re-build are restyled.
     assert!(restyled(&app, &log).len() < paths_sorted(&app).len());
 }
 
@@ -1471,7 +1471,7 @@ fn widgets_with_different_types_do_not_share_styles() {
 }
 
 #[test]
-fn widgets_rendered_by_one_widget_share_styles() {
+fn widgets_built_by_one_widget_share_styles() {
     let content = layout(vec![(
         "group",
         Group::new([("a", text("x")), ("b", text("x"))]).arc(),

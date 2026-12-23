@@ -3,13 +3,13 @@ use {
     crate::{
         declarative::{
             app::App,
+            build_context::BuildContext,
             event::{Event, event_queue},
             input::{FocusReason, MouseInputEvent},
             key::KeyPath,
-            render_context::RenderContext,
             test_widgets::{
-                Proxy, UpdateForTests, accessibility_changes, accessibility_tree,
-                mouse_input_event, rendered_children, test_app_with_font,
+                Proxy, UpdateForTests, accessibility_changes, accessibility_tree, built_children,
+                mouse_input_event, test_app_with_font,
             },
             tree::WidgetId,
             widgets::{Layout, Text, TextArea, TextInput},
@@ -28,14 +28,14 @@ fn keys(children: &Children) -> Vec<String> {
 fn builders() {
     let window = Window::new("title");
     assert_eq!(window.title(), "title");
-    assert!(rendered_children(&window).is_empty());
+    assert!(built_children(&window).is_empty());
 
     let window = window
         .with_child("content", Layout::new().arc())
         .unwrap()
         .with_child("status", Text::new("ready").arc())
         .unwrap();
-    assert_eq!(keys(&rendered_children(&window)), ["content", "status"]);
+    assert_eq!(keys(&built_children(&window)), ["content", "status"]);
 }
 
 #[test]
@@ -51,7 +51,7 @@ fn update_overwrites_title_and_children() {
         )
         .unwrap();
     assert_eq!(window.title(), "new");
-    assert_eq!(keys(&rendered_children(&window)), ["b"]);
+    assert_eq!(keys(&built_children(&window)), ["b"]);
 }
 
 #[test]
@@ -61,7 +61,7 @@ fn update_rejects_other_type() {
         .unwrap();
     assert_eq!(window.update_for_tests(&Layout::new()), Err(TypeMismatch));
     assert_eq!(window.title(), "old");
-    assert_eq!(keys(&rendered_children(&window)), ["a"]);
+    assert_eq!(keys(&built_children(&window)), ["a"]);
 }
 
 #[test]
@@ -69,14 +69,14 @@ fn children_returns_shared_copy() {
     let widget = Window::new("title")
         .with_child("a", Text::new("a").arc())
         .unwrap();
-    let first = rendered_children(&widget);
-    let second = rendered_children(&widget);
+    let first = built_children(&widget);
+    let second = built_children(&widget);
     assert_eq!(keys(&first), ["a"]);
     assert!(first.ptr_eq(&second));
     // The widget is not modified.
-    assert_eq!(keys(&rendered_children(&widget)), ["a"]);
+    assert_eq!(keys(&built_children(&widget)), ["a"]);
 
-    assert!(rendered_children(&Window::new("title")).is_empty());
+    assert!(built_children(&Window::new("title")).is_empty());
 }
 
 #[test]
@@ -87,7 +87,7 @@ fn clone_box_copies_children() {
         .clone_box();
     let copy = copy.downcast_ref::<Window>().unwrap();
     assert_eq!(copy.title(), "title");
-    assert_eq!(keys(&rendered_children(copy)), ["a"]);
+    assert_eq!(keys(&built_children(copy)), ["a"]);
 }
 
 #[test]
@@ -103,7 +103,7 @@ fn with_child_rejects_duplicate_key() {
 #[test]
 fn mouse_events_are_registered_and_replaced_by_update() {
     let (sender, queue) = event_queue(10);
-    let ctx = RenderContext::new(WidgetId::for_tests(1), &sender);
+    let ctx = BuildContext::new(WidgetId::for_tests(1), &sender);
     let handler = |_: &mut Window, _: Event<'_, MouseInputEvent>| Ok(());
     assert_eq!(
         Window::new("a")
@@ -218,7 +218,7 @@ fn style_builders_and_update() {
     assert!(properties.has_class("dark"));
     assert_eq!(properties.inline(), "color: #ffffff");
 
-    // A change of style doesn't require rendering the widget again.
+    // A change of style doesn't require building the widget again.
     let new = Window::new("title").with_class("light");
     assert_eq!(
         widget.update_for_tests(&new),

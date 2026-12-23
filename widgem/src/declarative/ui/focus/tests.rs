@@ -1,6 +1,8 @@
 use {
     crate::declarative::{
         app::App,
+        build_context::BuildContext,
+        build_output::BuildOutput,
         children::Children,
         event::Event,
         input::{
@@ -8,12 +10,10 @@ use {
             WidgetWithKeyEvents,
         },
         key::{Key, KeyPath},
-        render_context::RenderContext,
-        render_output::RenderOutput,
         style::{Style, Theme, WidgetWithStyle},
         test_widgets::test_app_builder,
         tree::WidgetId,
-        widget::{Render, TypeMismatch, UpdateFlags, Widget, WidgetArc, WidgetBox, WidgetCommon},
+        widget::{Build, TypeMismatch, UpdateFlags, Widget, WidgetArc, WidgetBox, WidgetCommon},
         widgets::{Layout, Text, Window},
     },
     std::{
@@ -95,8 +95,8 @@ impl Probe {
     }
 }
 
-impl Render for Probe {
-    fn render(&self, _ctx: &mut RenderContext<'_>) -> anyhow::Result<RenderOutput> {
+impl Build for Probe {
+    fn build(&self, _ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
         Ok(self.children.clone().into())
     }
 }
@@ -199,7 +199,7 @@ const CSS: &str = "
     Probe:focus > .inner { height: 3px }
 ";
 
-/// The root widget. Renders a window with probes:
+/// The root widget. Builds a window with probes:
 ///
 /// ```text
 /// .0              Window
@@ -227,7 +227,7 @@ struct Scene {
     hidden: Vec<&'static str>,
     /// Probes that use `with_focusable(false)`, in addition to `inner`.
     unfocusable: Vec<&'static str>,
-    /// Widgets that are not rendered.
+    /// Widgets that are not built.
     removed: Vec<&'static str>,
     /// Path of the delegate of `b`, relative to it.
     b_delegate: Option<&'static str>,
@@ -266,8 +266,8 @@ impl Scene {
     }
 }
 
-impl Render for Scene {
-    fn render(&self, _ctx: &mut RenderContext<'_>) -> anyhow::Result<RenderOutput> {
+impl Build for Scene {
+    fn build(&self, _ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
         let mut window = Window::new("main");
         if let Some(a) = self.probe("a") {
             window = window.with_child("a", a.arc())?;
@@ -466,7 +466,7 @@ impl Fixture {
         self.log.take()
     }
 
-    /// Changes the scene, renders it and returns what is reported.
+    /// Changes the scene, builds it and returns what is reported.
     fn change(&mut self, change: impl FnOnce(&mut Scene)) -> Vec<String> {
         let root = self.app.ui().root();
         let widget = self.app.ui_mut().widget_mut(root).unwrap();

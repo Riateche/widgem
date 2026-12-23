@@ -1,22 +1,22 @@
-//! Context passed to `Render::render`.
+//! Context passed to `Build::build`.
 
 use crate::declarative::{event::EventQueueSender, tree::WidgetId};
 
-/// Context of a single `Render::render` call.
+/// Context of a single `Build::build` call.
 ///
-/// It identifies the widget being rendered without exposing its id or key path.
+/// It identifies the widget being built without exposing its id or key path.
 /// Event handlers registered using this context are called on that widget.
-pub struct RenderContext<'a> {
+pub struct BuildContext<'a> {
     target: WidgetId,
     queue: &'a EventQueueSender,
 }
 
-impl<'a> RenderContext<'a> {
+impl<'a> BuildContext<'a> {
     pub(crate) fn new(target: WidgetId, queue: &'a EventQueueSender) -> Self {
         Self { target, queue }
     }
 
-    /// The widget being rendered.
+    /// The widget being built.
     pub(crate) fn target(&self) -> WidgetId {
         self.target
     }

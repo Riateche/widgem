@@ -1,13 +1,13 @@
 use {
     super::*,
     crate::declarative::{
+        build_context::BuildContext,
         draw::Painter,
         event::{Event, event_queue},
         input::{MouseInputEvent, WidgetWithMouseEvents},
-        render_context::RenderContext,
         style::InheritedStyle,
         system::System,
-        test_widgets::{UpdateForTests, mouse_input_event, rendered_children, test_pixmap},
+        test_widgets::{UpdateForTests, built_children, mouse_input_event, test_pixmap},
         tree::WidgetId,
         widget::{TypeMismatch, UpdateFlags},
         widgets::Text,
@@ -22,9 +22,9 @@ fn new() {
 }
 
 #[test]
-fn renders_nothing() {
+fn builds_nothing() {
     let image = Image::new(test_pixmap());
-    assert!(rendered_children(&image).is_empty());
+    assert!(built_children(&image).is_empty());
 }
 
 #[test]
@@ -56,7 +56,7 @@ fn clone_box() {
 #[test]
 fn mouse_events_are_registered_and_replaced_by_update() {
     let (sender, queue) = event_queue(10);
-    let ctx = RenderContext::new(WidgetId::for_tests(1), &sender);
+    let ctx = BuildContext::new(WidgetId::for_tests(1), &sender);
     let handler = |_: &mut Image, _: Event<'_, MouseInputEvent>| Ok(());
     let pixmap = test_pixmap();
     assert_eq!(

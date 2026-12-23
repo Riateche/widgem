@@ -59,7 +59,7 @@ struct StyleEntry {
     tag: &'static str,
     /// The function that creates the style that is specific to the type of the widget.
     computer: Option<StyleComputer>,
-    /// Whether the widget can contain other widgets (the widgets it renders),
+    /// Whether the widget can contain other widgets (the widgets it builds),
     /// so it has a `ContainerStyle`: it doesn't have content of its own
     /// (see `WidgetWithSizeHint`).
     is_container: bool,
@@ -588,7 +588,7 @@ impl Styles {
                     );
                     // The handler can change the widget, but that is not recorded
                     // as a change of the widget: the layout learns what it needs
-                    // from `layout_impact`, and the widget is not rendered again.
+                    // from `layout_impact`, and the widget is not built again.
                     // TODO: make it stricter.
                     if let Some(widget) = tree.widget_mut_untracked(id) {
                         let event = Event::new(change, system, id);

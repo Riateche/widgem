@@ -427,7 +427,7 @@ fn zoom_scales_sizes() {
 // Kinds of widgets.
 
 #[test]
-fn composite_contains_the_widget_it_renders() {
+fn composite_contains_the_widget_it_builds() {
     let mut app = app(window(vec![("p", Proxy::new(sized("a")).arc())]), "");
     assert_eq!(
         app.ui().layout_dump(),
@@ -493,7 +493,7 @@ fn fixed_policy_of_container_overrides_expanding_content() {
 }
 
 #[test]
-fn container_arranges_all_widgets_it_renders() {
+fn container_arranges_all_widgets_it_builds() {
     let nested = Group::new([("c", sized("a"))]).arc();
     let group = Group::new([("a", sized("a")), ("b", sized("b")), ("n", nested)]).arc();
     let mut app = app(
@@ -524,7 +524,7 @@ fn container_arranges_all_widgets_it_renders() {
 }
 
 #[test]
-fn widget_that_renders_nothing_has_no_size() {
+fn widget_that_builds_nothing_has_no_size() {
     let mut app = app(
         window(vec![("a", sized("a")), ("e", Group::empty().arc())]),
         "",
@@ -783,8 +783,8 @@ fn layout_follows_the_tree() {
 #[test]
 fn deep_tree_does_not_overflow_stack() {
     const DEPTH: usize = 20_000;
-    // Each level is a `Nest` and the `Layout` it renders;
-    // the last `Nest` renders a `Text` instead.
+    // Each level is a `Nest` and the `Layout` it builds;
+    // the last `Nest` builds a `Text` instead.
     let mut tree = new_tree(window(vec![("n", Nest::new(DEPTH).arc())]).boxed());
     let root = tree.root();
     tree.expand(root).unwrap();
@@ -847,16 +847,16 @@ fn layout_paths(app: &App, log: &IdLog) -> Vec<String> {
     log.take().into_iter().map(|id| path(app, id)).collect()
 }
 
-/// Makes the root widget of the application (a `Proxy`) render another widget
+/// Makes the root widget of the application (a `Proxy`) build another widget
 /// and updates the styles and the layout.
 fn set_content(app: &mut App, content: WidgetArc) {
-    render_content(app, content);
+    build_content(app, content);
     app.update_layout();
 }
 
-/// Makes the root widget of the application (a `Proxy`) render another widget
+/// Makes the root widget of the application (a `Proxy`) build another widget
 /// and updates the styles.
-fn render_content(app: &mut App, content: WidgetArc) {
+fn build_content(app: &mut App, content: WidgetArc) {
     let (tree, system) = app.ui_and_system_mut();
     let root = tree.root();
     let proxy = tree.widget_mut(root).unwrap();
@@ -1126,7 +1126,7 @@ fn added_and_removed_widgets_update_the_layout() {
     );
     assert_eq!(layout_paths(&app, &layouts), [".0"]);
 
-    // A widget rendered by a widget that renders several widgets.
+    // A widget built by a widget that builds several widgets.
     let vec = |keys: &[&'static str]| {
         let group = Group::new(keys.iter().map(|key| (*key, sized("a"))));
         window(vec![("b", sized("b")), ("v", group.arc())]).arc()
@@ -1158,7 +1158,7 @@ fn size_hint_is_up_to_date_before_layout_is_updated() {
     let content = |class: &'static str| window(vec![("x", sized(class))]).arc();
     let mut app = app(Proxy::new(content("a")), "");
     assert_eq!(hints(&mut app, ".0", None), fixed_hints(30, 10));
-    render_content(&mut app, content("b"));
+    build_content(&mut app, content("b"));
     assert_eq!(hints(&mut app, ".0", None), fixed_hints(50, 20));
     assert_eq!(hints(&mut app, ".0.x", None), fixed_hints(50, 20));
     // The geometry is not updated yet.

@@ -465,7 +465,7 @@ pub struct Border {
 /// Style properties of a widget as a box that contains other widgets.
 ///
 /// Every widget that can contain other widgets has it: a widget that doesn't have
-/// content of its own (see `WidgetWithSizeHint`). It contains the widgets it renders.
+/// content of its own (see `WidgetWithSizeHint`). It contains the widgets it builds.
 /// Lengths are in physical pixels.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ContainerStyle {

@@ -2,8 +2,8 @@ use {
     super::*,
     crate::{
         declarative::{
+            build_context::BuildContext,
             event::{Event, event_queue},
-            render_context::RenderContext,
             tree::WidgetId,
             widget::{UpdateFlags, Widget},
             widgets::{Button, Layout},
@@ -221,7 +221,7 @@ fn default_has_no_receivers() {
 #[test]
 fn mouse_events_debug_and_update() {
     let (sender, _queue) = event_queue(1);
-    let ctx = RenderContext::new(WidgetId::for_tests(1), &sender);
+    let ctx = BuildContext::new(WidgetId::for_tests(1), &sender);
     let handler = |_: &mut Layout, _: Event<'_, MouseInputEvent>| Ok(());
     let mut events = MouseEvents::default();
     assert_eq!(format!("{events:?}"), "[]");
@@ -254,7 +254,7 @@ fn mouse_events_debug_and_update() {
 #[test]
 fn key_events_debug_and_update() {
     let (sender, _queue) = event_queue(1);
-    let ctx = RenderContext::new(WidgetId::for_tests(1), &sender);
+    let ctx = BuildContext::new(WidgetId::for_tests(1), &sender);
     let handler = |_: &mut Layout, _: Event<'_, KeyboardInput>| Ok(());
     let mut events = KeyEvents::default();
     assert_eq!(format!("{events:?}"), "[]");
@@ -328,7 +328,7 @@ fn widget_with_key_events_defaults() {
 #[test]
 fn methods_macros_define_builders() {
     let (sender, _queue) = event_queue(1);
-    let ctx = RenderContext::new(WidgetId::for_tests(1), &sender);
+    let ctx = BuildContext::new(WidgetId::for_tests(1), &sender);
     let layout = Layout::new()
         .on_mouse_input(&ctx, |_: &mut Layout, _: Event<'_, MouseInputEvent>| Ok(()))
         .on_mouse_scroll(

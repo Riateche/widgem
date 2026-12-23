@@ -1,9 +1,9 @@
-//! Events: emitters stored in source widgets, receivers registered in `render`,
+//! Events: emitters stored in source widgets, receivers registered in `build`,
 //! and the queue of pending handler calls.
 
 use {
     crate::declarative::{
-        render_context::RenderContext,
+        build_context::BuildContext,
         system::{System, SystemContext},
         tree::WidgetId,
         widget::{UpdateFlags, Widget},
@@ -294,13 +294,13 @@ impl<E> EventEmitter<E> {
 
     /// Registers `handler` for this event.
     ///
-    /// `ctx` identifies the widget being rendered, which is the one that receives the event.
+    /// `ctx` identifies the widget being built, which is the one that receives the event.
     /// The handler is normally a method of that widget (`Self::handler`,
     /// taking `Event<'_, E>` and returning `anyhow::Result<()>`).
     ///
     /// When the event is emitted, a call of the handler on that widget is scheduled.
     /// If the handler returns an error, it is logged as a warning.
-    pub fn add_handler<W: Widget>(&mut self, ctx: &RenderContext<'_>, handler: impl Handler<W, E>)
+    pub fn add_handler<W: Widget>(&mut self, ctx: &BuildContext<'_>, handler: impl Handler<W, E>)
     where
         E: 'static,
     {
@@ -314,7 +314,7 @@ impl<E> EventEmitter<E> {
 
     /// Replaces the receivers with the receivers of `new`.
     ///
-    /// To be called from `Widget::update`. Returns no flags: neither the output of `render`
+    /// To be called from `Widget::update`. Returns no flags: neither the output of `build`
     /// nor the style of the widget can depend on the receivers.
     pub fn update(&mut self, new: &Self) -> UpdateFlags {
         self.receivers.clone_from(&new.receivers);
@@ -366,7 +366,7 @@ impl<E> Debug for EventEmitter<E> {
 /// A handler of an event with data `E`, called on a widget of type `W`:
 /// a method of the widget or any function with the same signature.
 ///
-/// To pass an event of a rendered widget on as an event of the widget being rendered,
+/// To pass an event of a built widget on as an event of the widget being built,
 /// use a handler that emits it. `#[derive(Widget)]` generates such a handler
 /// for each event of the widget as the associated function `forward_<event>`:
 ///

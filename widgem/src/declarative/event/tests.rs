@@ -1,11 +1,11 @@
 use {
     super::*,
     crate::declarative::{
+        build_output::BuildOutput,
         key::KeyPath,
-        render_output::RenderOutput,
         system::System,
-        test_widgets::{TestTree, log_renders},
-        widget::{Render, TypeMismatch, UpdateFlags, WidgetBox, WidgetCommon, update_field},
+        test_widgets::{TestTree, log_builds},
+        widget::{Build, TypeMismatch, UpdateFlags, WidgetBox, WidgetCommon, update_field},
         widgets::Text,
     },
     anyhow::bail,
@@ -23,21 +23,21 @@ struct Source {
     common: WidgetCommon,
 }
 
-impl Render for Source {
-    fn render(&self, _ctx: &mut RenderContext<'_>) -> anyhow::Result<RenderOutput> {
-        Ok(RenderOutput::new())
+impl Build for Source {
+    fn build(&self, _ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
+        Ok(BuildOutput::new())
     }
 }
 
-/// Renders a `Source` and forwards its `triggered` event to its own `triggered` event.
+/// Builds a `Source` and forwards its `triggered` event to its own `triggered` event.
 #[derive(Debug, Clone, Default, Widget)]
 struct Relay {
     triggered: EventEmitter<u32>,
     common: WidgetCommon,
 }
 
-impl Render for Relay {
-    fn render(&self, ctx: &mut RenderContext<'_>) -> anyhow::Result<RenderOutput> {
+impl Build for Relay {
+    fn build(&self, ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
         Ok(Source::new()
             .on_triggered(ctx, Self::forward_triggered())
             .arc()
@@ -45,7 +45,7 @@ impl Render for Relay {
     }
 }
 
-/// Renders a `Source` (or a `Relay` if `use_relay` is set) and handles its `triggered` event
+/// Builds a `Source` (or a `Relay` if `use_relay` is set) and handles its `triggered` event
 /// `handlers` times, adding the event data to `total` each time.
 /// Emits `total_changed` with the new total.
 #[derive(Debug, Clone, Default)]
@@ -86,8 +86,8 @@ impl Counter {
     }
 }
 
-impl Render for Counter {
-    fn render(&self, ctx: &mut RenderContext<'_>) -> anyhow::Result<RenderOutput> {
+impl Build for Counter {
+    fn build(&self, ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
         if self.use_relay {
             let mut relay = Relay::new();
             for _ in 0..self.handlers {
@@ -150,7 +150,7 @@ fn id(value: u64) -> WidgetId {
 fn emitter(queue: &EventQueueSender, targets: &[u64]) -> EventEmitter<u32> {
     let mut emitter = EventEmitter::new();
     for target in targets {
-        emitter.add_handler(&RenderContext::new(id(*target), queue), Counter::add);
+        emitter.add_handler(&BuildContext::new(id(*target), queue), Counter::add);
     }
     emitter
 }
@@ -199,7 +199,7 @@ fn handler_gets_the_system_of_the_caller() {
 
     let (sender, queue) = new_queue();
     let mut emitter = EventEmitter::new();
-    emitter.add_handler(&RenderContext::new(id(1), &sender), add_css);
+    emitter.add_handler(&BuildContext::new(id(1), &sender), add_css);
     emitter.emit("Text { width: 1px }");
     emitter.emit("Image { width: 2px }");
 
@@ -552,8 +552,8 @@ fn widget_of_other_type_is_logged_as_error() {
 fn handler_error_is_logged_as_warning() {
     let (sender, queue) = new_queue();
     let mut emitter = EventEmitter::new();
-    emitter.add_handler(&RenderContext::new(id(7), &sender), Counter::fail);
-    emitter.add_handler(&RenderContext::new(id(7), &sender), Counter::add);
+    emitter.add_handler(&BuildContext::new(id(7), &sender), Counter::fail);
+    emitter.add_handler(&BuildContext::new(id(7), &sender), Counter::add);
     let mut counter = Counter::new(0);
     emitter.emit(5);
     // The failure does not affect other handlers.
@@ -592,7 +592,7 @@ fn closure_handler() {
     let (sender, queue) = new_queue();
     let mut emitter = EventEmitter::new();
     emitter.add_handler(
-        &RenderContext::new(id(7), &sender),
+        &BuildContext::new(id(7), &sender),
         |counter: &mut Counter, event: Event<'_, u32>| {
             counter.total += event.data() * 10;
             Ok(())
@@ -628,17 +628,14 @@ fn handler_can_emit_events() {
 }
 
 /// Returns a relay with the specified targets of its event, and an emitter
-/// with that event registered as a handler, as rendering the relay as widget 5 would do.
+/// with that event registered as a handler, as building the relay as widget 5 would do.
 fn relay(queue: &EventQueueSender, targets: &[u64]) -> (Relay, EventEmitter<u32>) {
     let relay = Relay {
         triggered: emitter(queue, targets),
         common: WidgetCommon::default(),
     };
     let mut inner = EventEmitter::new();
-    inner.add_handler(
-        &RenderContext::new(id(5), queue),
-        Relay::forward_triggered(),
-    );
+    inner.add_handler(&BuildContext::new(id(5), queue), Relay::forward_triggered());
     (relay, inner)
 }
 
@@ -687,7 +684,7 @@ fn forward_uses_current_receivers() {
 fn forward_can_be_combined_with_methods() {
     let (sender, queue) = new_queue();
     let (_relay, mut inner) = relay(&sender, &[1]);
-    inner.add_handler(&RenderContext::new(id(6), &sender), Counter::add);
+    inner.add_handler(&BuildContext::new(id(6), &sender), Counter::add);
     assert_eq!(inner.receiver_count(), 2);
     inner.emit(3);
     assert_eq!(queue.pop().unwrap().target(), id(5));
@@ -727,7 +724,7 @@ fn emitter_debug_shows_receiver_count() {
     assert_eq!(format!("{emitter:?}"), "EventEmitter { receivers: 2 }");
 }
 
-// Handlers registered by the render pass.
+// Handlers registered by the build pass.
 
 fn build(root: Counter) -> (TestTree, EventQueueReceiver) {
     let (sender, queue) = new_queue();
@@ -758,7 +755,7 @@ fn process(tree: &mut TestTree, queue: &EventQueueReceiver) -> Vec<WidgetId> {
 }
 
 #[test]
-fn render_registers_handler_for_rendered_widget() {
+fn build_registers_handler_for_built_widget() {
     let (mut tree, queue) = build(Counter::new(1));
     let root = tree.root();
     let source = tree.widget_at::<Source>(&path(".0")).unwrap();
@@ -771,7 +768,7 @@ fn render_registers_handler_for_rendered_widget() {
 }
 
 #[test]
-fn render_registers_multiple_handlers() {
+fn build_registers_multiple_handlers() {
     let (mut tree, queue) = build(Counter::new(3));
     let root = tree.root();
     let source = tree.widget_at::<Source>(&path(".0")).unwrap();
@@ -806,7 +803,7 @@ fn reconciliation_replaces_receivers() {
 }
 
 #[test]
-fn rerender_keeps_receivers_working() {
+fn rebuild_keeps_receivers_working() {
     let (mut tree, queue) = build(Counter::new(1));
     let root = tree.root();
     tree.expand(root).unwrap();
@@ -819,7 +816,7 @@ fn rerender_keeps_receivers_working() {
 }
 
 #[test]
-fn forward_through_rendered_widget() {
+fn forward_through_built_widget() {
     let (mut tree, queue) = build(Counter::with_relay(1));
     let root = tree.root();
     let relay = tree.widget_at::<Relay>(&path(".0")).unwrap();
@@ -839,12 +836,12 @@ fn forward_follows_reconciliation() {
     let (mut tree, queue) = build(Counter::with_relay(1));
     let root = tree.root();
     let relay = tree.find(&path(".0")).unwrap();
-    let renders = log_renders(&mut tree);
+    let builds = log_builds(&mut tree);
 
-    // The relay is not rendered again, but the source reaches its new receivers.
+    // The relay is not built again, but the source reaches its new receivers.
     counter(&mut tree).handlers = 2;
     tree.expand(root).unwrap();
-    assert_eq!(renders.take(), [root]);
+    assert_eq!(builds.take(), [root]);
     let source = tree.widget_at::<Source>(&path(".0.0")).unwrap();
     assert_eq!(source.triggered.receiver_count(), 1);
     source.triggered.emit(4);
@@ -854,7 +851,7 @@ fn forward_follows_reconciliation() {
     // The source still calls the relay, which no longer has receivers.
     counter(&mut tree).handlers = 0;
     tree.expand(root).unwrap();
-    assert_eq!(renders.take(), [root]);
+    assert_eq!(builds.take(), [root]);
     let source = tree.widget_at::<Source>(&path(".0.0")).unwrap();
     assert_eq!(source.triggered.receiver_count(), 1);
     source.triggered.emit(4);

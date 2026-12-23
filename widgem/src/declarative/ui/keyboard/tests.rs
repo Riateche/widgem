@@ -1,15 +1,15 @@
 use {
     crate::declarative::{
         app::App,
+        build_context::BuildContext,
+        build_output::BuildOutput,
         children::Children,
         event::Event,
         input::{Action, KeyCode, KeyEvents, KeyboardInput, WidgetWithKeyEvents},
         key::{Key, KeyPath},
-        render_context::RenderContext,
-        render_output::RenderOutput,
-        test_widgets::{log_renders, test_app},
+        test_widgets::{log_builds, test_app},
         tree::WidgetId,
-        widget::{Render, TypeMismatch, UpdateFlags, Widget, WidgetArc, WidgetBox, WidgetCommon},
+        widget::{Build, TypeMismatch, UpdateFlags, Widget, WidgetArc, WidgetBox, WidgetCommon},
         widgets::Layout,
     },
     anyhow::bail,
@@ -80,8 +80,8 @@ impl Probe {
     }
 }
 
-impl Render for Probe {
-    fn render(&self, _ctx: &mut RenderContext<'_>) -> anyhow::Result<RenderOutput> {
+impl Build for Probe {
+    fn build(&self, _ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
         Ok(self.children.clone().into())
     }
 }
@@ -160,7 +160,7 @@ impl WidgetWithKeyEvents for Probe {
     }
 }
 
-/// The root widget. It renders probes and a text, and reports the `keyboard_input`
+/// The root widget. It builds probes and a text, and reports the `keyboard_input`
 /// events of the probes to `log`:
 ///
 /// ```text
@@ -223,8 +223,8 @@ impl Scene {
     }
 }
 
-impl Render for Scene {
-    fn render(&self, ctx: &mut RenderContext<'_>) -> anyhow::Result<RenderOutput> {
+impl Build for Scene {
+    fn build(&self, ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
         let leaf = Probe::new("leaf", self).on_keyboard_input(ctx, Self::leaf_key);
         let inner = Probe::new("inner", self)
             .with_delegate(self.inner_delegate)
@@ -392,7 +392,7 @@ fn consumed_event_is_not_passed_to_delegate() {
 }
 
 #[test]
-fn widgets_that_received_event_are_returned_and_rendered() {
+fn widgets_that_received_event_are_returned_and_built() {
     let mut fixture = Fixture::new(Scene::chain().consuming("inner"));
     let [host, inner] = [HOST, INNER].map(|at| fixture.id(at));
     let (tree, system) = fixture.app.ui_and_system_mut();
@@ -404,11 +404,11 @@ fn widgets_that_received_event_are_returned_and_rendered() {
     fixture.app.process_events().unwrap();
     fixture.log.take();
 
-    let renders = log_renders(fixture.app.ui_mut());
+    let builds = log_builds(fixture.app.ui_mut());
     fixture.press(HOST);
-    // The handlers of the scene are called first, then everything is rendered once.
+    // The handlers of the scene are called first, then everything is built once.
     let root = fixture.id("root");
-    assert_eq!(renders.take()[..3], [root, host, inner]);
+    assert_eq!(builds.take()[..3], [root, host, inner]);
 }
 
 #[traced_test]

@@ -7,7 +7,7 @@ use {
             key::{Key, KeyPath},
             style::Theme,
             test_widgets::{
-                UpdateForTests, accessibility_tree, rendered_children, shortcut_press,
+                UpdateForTests, accessibility_tree, built_children, shortcut_press,
                 test_app_builder, test_app_with_font, test_font_path,
             },
             widget::{TypeMismatch, UpdateFlags},
@@ -18,7 +18,7 @@ use {
     winit::{event::ElementState, keyboard::NamedKey},
 };
 
-/// Renders a window with a text area whose value is specified (as `notes`)
+/// Builds a window with a text area whose value is specified (as `notes`)
 /// and with another one, and records the values reported by `value_edited`.
 #[derive(Debug, Clone, Default, Widget)]
 struct Host {
@@ -38,8 +38,8 @@ impl Host {
     }
 }
 
-impl Render for Host {
-    fn render(&self, ctx: &mut RenderContext<'_>) -> anyhow::Result<RenderOutput> {
+impl Build for Host {
+    fn build(&self, ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
         let notes = TextArea::new()
             .with_value(&self.notes)
             .on_value_edited(ctx, Self::notes_edited);
@@ -105,9 +105,9 @@ fn update_takes_specified_value_and_retains_unspecified_one() {
 }
 
 #[test]
-fn renders_editable_multiline_text() {
+fn builds_editable_multiline_text() {
     let area = TextArea::new().with_value("a\nb");
-    let children = rendered_children(&area);
+    let children = built_children(&area);
     assert_eq!(children.keys().collect::<Vec<_>>(), [&Key::from("text")]);
     let text = children.get(&Key::from("text")).unwrap();
     let text = text.downcast_ref::<Text>().unwrap();

@@ -4,6 +4,8 @@ use {
     crate::{
         declarative::{
             app::{App, AppBuilder},
+            build_context::BuildContext,
+            build_output::{BuildOutput, SINGLE_CHILD_KEY},
             children::Children,
             event::{Event, EventEmitter, EventQueueSender, QueuedCall, event_queue},
             input::{
@@ -12,14 +14,12 @@ use {
             },
             key::{Key, KeyPath},
             property::Property,
-            render_context::RenderContext,
-            render_output::{RenderOutput, SINGLE_CHILD_KEY},
             style::StyleChange,
             system::System,
             tree::{LifecycleAction, WidgetId},
             ui::{SizeHints, Ui},
             widget::{
-                Render, TypeMismatch, UpdateFlags, Widget, WidgetArc, WidgetBox, WidgetCommon,
+                Build, TypeMismatch, UpdateFlags, Widget, WidgetArc, WidgetBox, WidgetCommon,
                 update_field,
             },
             widgets::{Layout, Text},
@@ -178,11 +178,11 @@ impl LifecycleLog {
     }
 }
 
-/// Starts recording the widgets rendered by `tree`.
-pub fn log_renders(ui: &mut Ui) -> IdLog {
+/// Starts recording the widgets built by `tree`.
+pub fn log_builds(ui: &mut Ui) -> IdLog {
     let log = IdLog::default();
     let hook_log = log.clone();
-    ui.on_render(move |id| hook_log.push(id));
+    ui.on_build(move |id| hook_log.push(id));
     log
 }
 
@@ -255,20 +255,20 @@ pub fn log_lifecycle(ui: &mut Ui) -> ActionLog {
     log
 }
 
-/// Calls `render` of a widget that is not in a tree. Returns the widgets it renders.
-pub fn rendered_children(widget: &dyn Widget) -> Children {
+/// Calls `build` of a widget that is not in a tree. Returns the widgets it builds.
+pub fn built_children(widget: &dyn Widget) -> Children {
     let (sender, _receiver) = event_queue(1);
-    let mut ctx = RenderContext::new(WidgetId::for_tests(0), &sender);
-    widget.render(&mut ctx).unwrap().children().clone()
+    let mut ctx = BuildContext::new(WidgetId::for_tests(0), &sender);
+    widget.build(&mut ctx).unwrap().children().clone()
 }
 
-/// Returns the widget of an output of `render` that was created from a single widget.
-pub fn single_rendered(output: &RenderOutput) -> anyhow::Result<WidgetArc> {
+/// Returns the widget of an output of `build` that was created from a single widget.
+pub fn single_built(output: &BuildOutput) -> anyhow::Result<WidgetArc> {
     let children = output.children();
     let widget = children.get(&SINGLE_CHILD_KEY);
     match widget {
         Some(widget) if children.len() == 1 => Ok(widget.clone()),
-        _ => bail!("expected a single rendered widget, got {output:?}"),
+        _ => bail!("expected a single built widget, got {output:?}"),
     }
 }
 
@@ -443,41 +443,38 @@ impl TestTree {
         self.ui.unrestricted_text_size(&mut self.system, id, width)
     }
 
-    /// Reconciles the child widgets of `parent` with an output of `render`
+    /// Reconciles the child widgets of `parent` with an output of `build`
     /// that contains only `new_widget`. Returns the id of the resulting child.
-    pub fn reconcile_rendered(
+    pub fn reconcile_built(
         &mut self,
         parent: WidgetId,
         new_widget: &WidgetArc,
     ) -> anyhow::Result<WidgetId> {
-        let output = RenderOutput::from(new_widget.clone());
-        let children = self
-            .ui
-            .reconcile_rendered(&mut self.system, parent, &output)?;
+        let output = BuildOutput::from(new_widget.clone());
+        let children = self.ui.reconcile_built(&mut self.system, parent, &output)?;
         children
             .get(&SINGLE_CHILD_KEY)
             .copied()
-            .context("no child for the rendered widget")
+            .context("no child for the built widget")
     }
 
-    pub fn reconcile_rendered_output(
+    pub fn reconcile_built_output(
         &mut self,
         parent: WidgetId,
-        output: &RenderOutput,
+        output: &BuildOutput,
     ) -> anyhow::Result<&BTreeMap<Key, WidgetId>> {
-        self.ui.reconcile_rendered(&mut self.system, parent, output)
+        self.ui.reconcile_built(&mut self.system, parent, output)
     }
 
-    /// Renders `parent` and reconciles its child widgets with the output.
-    pub fn render_and_reconcile(
+    /// Builds `parent` and reconciles its child widgets with the output.
+    pub fn build_and_reconcile(
         &mut self,
         parent: WidgetId,
     ) -> anyhow::Result<&BTreeMap<Key, WidgetId>> {
         let (sender, _receiver) = event_queue(1);
-        let mut ctx = RenderContext::new(parent, &sender);
-        let output = self.ui.widget(parent)?.render(&mut ctx)?;
-        self.ui
-            .reconcile_rendered(&mut self.system, parent, &output)
+        let mut ctx = BuildContext::new(parent, &sender);
+        let output = self.ui.widget(parent)?.build(&mut ctx)?;
+        self.ui.reconcile_built(&mut self.system, parent, &output)
     }
 
     pub fn add_child(
@@ -547,10 +544,10 @@ pub fn new_tree(root: WidgetBox) -> TestTree {
     TestTree::new(root, sender)
 }
 
-/// Renders a copy of the widget stored in `content`.
+/// Builds a copy of the widget stored in `content`.
 ///
 /// Tests change `content` of a persistent `Proxy` to simulate
-/// a widget whose render output changes over time.
+/// a widget whose build output changes over time.
 #[derive(Debug, Clone)]
 pub struct Proxy {
     pub content: WidgetArc,
@@ -566,8 +563,8 @@ impl Proxy {
     }
 }
 
-impl Render for Proxy {
-    fn render(&self, _ctx: &mut RenderContext<'_>) -> anyhow::Result<RenderOutput> {
+impl Build for Proxy {
+    fn build(&self, _ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
         Ok(self.content.clone().into())
     }
 }
@@ -601,10 +598,10 @@ impl Widget for Proxy {
     }
 }
 
-/// Renders the widgets stored in `content` with their keys.
+/// Builds the widgets stored in `content` with their keys.
 ///
 /// Tests change `content` of a persistent `Group` to simulate
-/// a widget whose render output changes over time.
+/// a widget whose build output changes over time.
 #[derive(Debug, Clone)]
 pub struct Group {
     pub content: Children,
@@ -612,7 +609,7 @@ pub struct Group {
 }
 
 impl Group {
-    /// Creates a widget that renders nothing.
+    /// Creates a widget that builds nothing.
     pub fn empty() -> Self {
         Self {
             content: Children::new(),
@@ -620,7 +617,7 @@ impl Group {
         }
     }
 
-    /// Creates a widget that renders the specified widgets. The keys must be unique.
+    /// Creates a widget that builds the specified widgets. The keys must be unique.
     pub fn new<K: Into<Key>>(content: impl IntoIterator<Item = (K, WidgetArc)>) -> Self {
         let mut children = Children::new();
         for (key, widget) in content {
@@ -633,8 +630,8 @@ impl Group {
     }
 }
 
-impl Render for Group {
-    fn render(&self, _ctx: &mut RenderContext<'_>) -> anyhow::Result<RenderOutput> {
+impl Build for Group {
+    fn build(&self, _ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
         Ok(self.content.clone().into())
     }
 }
@@ -665,7 +662,7 @@ impl Widget for Group {
     }
 }
 
-/// Renders a `Text` showing all its fields:
+/// Builds a `Text` showing all its fields:
 /// a required property, an optional property and internal state.
 #[derive(Debug, Clone, Widget)]
 pub struct Label {
@@ -678,8 +675,8 @@ pub struct Label {
     common: WidgetCommon,
 }
 
-impl Render for Label {
-    fn render(&self, _ctx: &mut RenderContext<'_>) -> anyhow::Result<RenderOutput> {
+impl Build for Label {
+    fn build(&self, _ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
         let text = format!(
             "{} clicks={} highlighted={}",
             self.text,
@@ -690,7 +687,7 @@ impl Render for Label {
     }
 }
 
-/// Produces a tree of arbitrary depth: renders a `Layout` containing a `Nest`
+/// Produces a tree of arbitrary depth: builds a `Layout` containing a `Nest`
 /// with `depth` reduced by one, down to a `Text` at depth 0.
 #[derive(Debug, Clone, Widget)]
 pub struct Nest {
@@ -699,8 +696,8 @@ pub struct Nest {
     common: WidgetCommon,
 }
 
-impl Render for Nest {
-    fn render(&self, _ctx: &mut RenderContext<'_>) -> anyhow::Result<RenderOutput> {
+impl Build for Nest {
+    fn build(&self, _ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
         let Some(next_depth) = self.depth.checked_sub(1) else {
             return Ok(Text::new("leaf").arc().into());
         };
@@ -711,14 +708,14 @@ impl Render for Nest {
     }
 }
 
-/// A widget whose `render` fails because it adds two children with the same key.
+/// A widget whose `build` fails because it adds two children with the same key.
 #[derive(Debug, Clone, Widget)]
 pub struct Broken {
     common: WidgetCommon,
 }
 
-impl Render for Broken {
-    fn render(&self, _ctx: &mut RenderContext<'_>) -> anyhow::Result<RenderOutput> {
+impl Build for Broken {
+    fn build(&self, _ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
         Ok(Layout::new()
             .with_child("a", Text::new("first").arc())?
             .with_child("a", Text::new("second").arc())?
@@ -727,7 +724,7 @@ impl Render for Broken {
     }
 }
 
-/// Renders a `Text` showing `text`, or fails if `fail` is set.
+/// Builds a `Text` showing `text`, or fails if `fail` is set.
 #[derive(Debug, Clone)]
 pub struct Flaky {
     pub text: String,
@@ -744,7 +741,7 @@ impl Flaky {
         }
     }
 
-    /// Creates a widget that fails to render.
+    /// Creates a widget that fails to build.
     pub fn failing(text: impl Into<String>) -> Self {
         Self {
             text: text.into(),
@@ -754,10 +751,10 @@ impl Flaky {
     }
 }
 
-impl Render for Flaky {
-    fn render(&self, _ctx: &mut RenderContext<'_>) -> anyhow::Result<RenderOutput> {
+impl Build for Flaky {
+    fn build(&self, _ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
         if self.fail {
-            bail!("cannot render {:?}", self.text);
+            bail!("cannot build {:?}", self.text);
         }
         Ok(Text::new(&self.text).arc().into())
     }
@@ -790,7 +787,7 @@ impl Widget for Flaky {
     }
 }
 
-/// Renders a `Layout` with a `text` child that shows the number of clicks
+/// Builds a `Layout` with a `text` child that shows the number of clicks
 /// and the typed characters.
 ///
 /// A mouse button press on the layout is a click; it emits `clicked` with the new number
@@ -848,8 +845,8 @@ impl WidgetWithKeyEvents for Clicker {
     }
 }
 
-impl Render for Clicker {
-    fn render(&self, ctx: &mut RenderContext<'_>) -> anyhow::Result<RenderOutput> {
+impl Build for Clicker {
+    fn build(&self, ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
         let text = Text::new(format!("clicks={} typed={:?}", self.clicks, self.typed));
         let mut layout = Layout::new().with_child("text", text.arc())?;
         if self.clicks < self.max_clicks {
@@ -859,11 +856,11 @@ impl Render for Clicker {
     }
 }
 
-/// Renders a `Layout` with a `summary` text and a `clicker` child.
+/// Builds a `Layout` with a `summary` text and a `clicker` child.
 ///
 /// The summary shows the number of clicks reported by the clicker's `clicked` event.
 /// A key press on the panel itself hides the clicker, the next one shows it again.
-/// `render` fails while `fail` is set.
+/// `build` fails while `fail` is set.
 #[derive(Debug, Clone, Default, Widget)]
 #[extensions(WidgetWithKeyEvents)]
 pub struct Panel {
@@ -902,8 +899,8 @@ impl WidgetWithKeyEvents for Panel {
     }
 }
 
-impl Render for Panel {
-    fn render(&self, ctx: &mut RenderContext<'_>) -> anyhow::Result<RenderOutput> {
+impl Build for Panel {
+    fn build(&self, ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
         if self.fail {
             bail!("panel failed");
         }
@@ -919,7 +916,7 @@ impl Render for Panel {
 
 /// Reports calls of its `added` and `removed` to `log`.
 ///
-/// Renders `content`, or a `Text` showing `name` if there is none.
+/// Builds `content`, or a `Text` showing `name` if there is none.
 /// `added` and `removed` fail after reporting the call if `fail` is set.
 #[derive(Debug, Clone)]
 pub struct Tracked {
@@ -953,8 +950,8 @@ impl Tracked {
     }
 }
 
-impl Render for Tracked {
-    fn render(&self, _ctx: &mut RenderContext<'_>) -> anyhow::Result<RenderOutput> {
+impl Build for Tracked {
+    fn build(&self, _ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
         match &self.content {
             Some(content) => Ok(content.clone().into()),
             None => Ok(Text::new(&self.name).arc().into()),
@@ -1023,7 +1020,7 @@ impl Widget for Tracked {
 
 /// Reports calls of its `style_changed` to `log` as `style <name> <font size>`.
 ///
-/// Renders a `Text` showing `name`. `style_changed` fails after reporting the call
+/// Builds a `Text` showing `name`. `style_changed` fails after reporting the call
 /// if `fail` is set.
 #[derive(Debug, Clone)]
 pub struct StyleTracked {
@@ -1050,8 +1047,8 @@ impl StyleTracked {
     }
 }
 
-impl Render for StyleTracked {
-    fn render(&self, _ctx: &mut RenderContext<'_>) -> anyhow::Result<RenderOutput> {
+impl Build for StyleTracked {
+    fn build(&self, _ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
         Ok(Text::new(&self.name).arc().into())
     }
 }

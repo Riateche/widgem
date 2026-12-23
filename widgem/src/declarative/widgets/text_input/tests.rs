@@ -8,9 +8,9 @@ use {
             key::{Key, KeyPath},
             style::Theme,
             test_widgets::{
-                UpdateForTests, accessibility_tree, click_at, emit_mouse_input, log_events,
-                log_renders, mouse_input_event, rendered_children, shortcut_press,
-                test_app_builder, test_app_with_font, test_font_path,
+                UpdateForTests, accessibility_tree, built_children, click_at, emit_mouse_input,
+                log_builds, log_events, mouse_input_event, shortcut_press, test_app_builder,
+                test_app_with_font, test_font_path,
             },
             tree::WidgetId,
             widget::{TypeMismatch, UpdateFlags, WidgetBox, WidgetCommon, update_field},
@@ -25,7 +25,7 @@ use {
     },
 };
 
-/// Renders a text input and records the values reported by `value_edited`.
+/// Builds a text input and records the values reported by `value_edited`.
 #[derive(Debug, Clone, Default)]
 struct Host {
     /// Whether the value of the input is specified (as `name`).
@@ -56,8 +56,8 @@ impl Host {
     }
 }
 
-impl Render for Host {
-    fn render(&self, ctx: &mut RenderContext<'_>) -> anyhow::Result<RenderOutput> {
+impl Build for Host {
+    fn build(&self, ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
         let mut input = TextInput::new().on_value_edited(ctx, Self::name_edited);
         if self.controlled {
             input = input.with_value(&self.name);
@@ -206,7 +206,7 @@ fn update_rejects_other_type() {
 #[test]
 fn update_replaces_handlers_without_modification() {
     let (sender, queue) = event_queue(10);
-    let ctx = RenderContext::new(WidgetId::for_tests(1), &sender);
+    let ctx = BuildContext::new(WidgetId::for_tests(1), &sender);
     let mut input = TextInput::new();
     let new = TextInput::new().on_value_edited(&ctx, Host::name_edited);
     assert!(
@@ -234,12 +234,12 @@ fn clone_box() {
     assert_eq!(copy.downcast_ref::<TextInput>().unwrap().value(), "abc");
 }
 
-// Rendered widgets.
+// Built widgets.
 
 #[test]
-fn renders_editable_single_line_text() {
+fn builds_editable_single_line_text() {
     let input = TextInput::new().with_value("abc");
-    let children = rendered_children(&input);
+    let children = built_children(&input);
     assert_eq!(children.keys().collect::<Vec<_>>(), [&Key::from("text")]);
     let text = children.get(&Key::from("text")).unwrap();
     let text = text.downcast_ref::<Text>().unwrap();
@@ -315,7 +315,7 @@ fn mouse_input_is_ignored() {
 }
 
 #[test]
-fn unspecified_value_survives_render_of_parent() {
+fn unspecified_value_survives_build_of_parent() {
     let mut app = test_app_with_font(Host::default());
     type_text(&mut app, "ab");
     let root = app.ui().root();
@@ -343,15 +343,15 @@ fn specified_value_follows_handler() {
     let mut app = test_app_with_font(Host::controlled("ab"));
     let (host_id, input) = (id(&app, "root"), id(&app, ".0"));
     let events = log_events(app.ui_mut());
-    let renders = log_renders(app.ui_mut());
+    let builds = log_builds(app.ui_mut());
 
     type_text(&mut app, "c");
     // The text handles the key itself; the input handles the event of the text,
     // then the host handles the event of the input.
     assert_eq!(events.take(), [input, host_id]);
-    // The handler runs before anything is rendered, so each widget is rendered once,
+    // The handler runs before anything is built, so each widget is built once,
     // with the new value.
-    assert_eq!(renders.take(), [host_id, input, id(&app, ".0.text")]);
+    assert_eq!(builds.take(), [host_id, input, id(&app, ".0.text")]);
     assert_eq!(host(&app).name, "abc");
     assert_eq!(value(&app), "abc");
     assert_eq!(displayed(&app), "abc");
@@ -421,14 +421,14 @@ fn enter_and_tab_are_not_consumed() {
 
 // Focus.
 
-/// Renders a window with the text inputs `a` and `b`.
+/// Builds a window with the text inputs `a` and `b`.
 #[derive(Debug, Clone, Default, Widget)]
 struct TwoInputs {
     common: WidgetCommon,
 }
 
-impl Render for TwoInputs {
-    fn render(&self, _ctx: &mut RenderContext<'_>) -> anyhow::Result<RenderOutput> {
+impl Build for TwoInputs {
+    fn build(&self, _ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
         Ok(Window::new("window")
             .with_child("a", TextInput::new().arc())?
             .with_child("b", TextInput::new().arc())?

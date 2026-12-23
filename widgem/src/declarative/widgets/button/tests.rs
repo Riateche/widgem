@@ -7,9 +7,9 @@ use {
             key::{Key, KeyPath},
             style::{PseudoClasses, WidgetWithStyle},
             test_widgets::{
-                UpdateForTests, accessibility_changes, accessibility_tree, advance_time, click_at,
-                log_events, log_renders, mouse_button, move_mouse_to, rendered_children, test_app,
-                test_pixmap, window_of,
+                UpdateForTests, accessibility_changes, accessibility_tree, advance_time,
+                built_children, click_at, log_builds, log_events, mouse_button, move_mouse_to,
+                test_app, test_pixmap, window_of,
             },
             tree::WidgetId,
             widget::{TypeMismatch, UpdateFlags, WidgetBox, WidgetCommon, update_field},
@@ -22,11 +22,11 @@ use {
     winit::event::DeviceId,
 };
 
-/// Path of the button rendered by `Host`.
+/// Path of the button built by `Host`.
 const BUTTON: &str = ".0.button";
-/// Path of the icon of the button rendered by `Host`.
+/// Path of the icon of the button built by `Host`.
 const ICON: &str = ".0.button.icon";
-/// Path of the text of the button rendered by `Host`.
+/// Path of the text of the button built by `Host`.
 const TEXT: &str = ".0.button.text";
 
 /// An icon. All calls return clones of the same pixmap.
@@ -35,7 +35,7 @@ fn ok_icon() -> Pixmap {
     PIXMAP.clone()
 }
 
-/// Renders a window with a button (wrapped in a `Wrapper` if `wrapped` is set)
+/// Builds a window with a button (wrapped in a `Wrapper` if `wrapped` is set)
 /// and counts how many times it was triggered.
 #[derive(Debug, Clone, Default)]
 struct Host {
@@ -56,8 +56,8 @@ impl Host {
     }
 }
 
-impl Render for Host {
-    fn render(&self, ctx: &mut RenderContext<'_>) -> anyhow::Result<RenderOutput> {
+impl Build for Host {
+    fn build(&self, ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
         let window = Window::new("test");
         if self.wrapped {
             let wrapper = Wrapper::default().on_triggered(ctx, Self::button_triggered);
@@ -122,15 +122,15 @@ impl Widget for Host {
     }
 }
 
-/// Renders a button and passes its `triggered` event on as its own.
+/// Builds a button and passes its `triggered` event on as its own.
 #[derive(Debug, Clone, Default, Widget)]
 struct Wrapper {
     triggered: EventEmitter<()>,
     common: WidgetCommon,
 }
 
-impl Render for Wrapper {
-    fn render(&self, ctx: &mut RenderContext<'_>) -> anyhow::Result<RenderOutput> {
+impl Build for Wrapper {
+    fn build(&self, ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
         Ok(Button::new("wrapped")
             .on_triggered(ctx, Self::forward_triggered())
             .arc()
@@ -301,7 +301,7 @@ fn update_rejects_other_type() {
 #[test]
 fn update_replaces_handlers_without_modification() {
     let (sender, queue) = event_queue(10);
-    let ctx = RenderContext::new(WidgetId::for_tests(1), &sender);
+    let ctx = BuildContext::new(WidgetId::for_tests(1), &sender);
     let mut button = Button::new("OK");
     let new = Button::new("OK").on_triggered(&ctx, Host::button_triggered);
     assert!(
@@ -331,11 +331,11 @@ fn clone_box() {
     assert_eq!(copy.icon(), Some(&ok_icon()));
 }
 
-// Rendered widgets.
+// Built widgets.
 
 #[test]
-fn renders_text() {
-    let children = rendered_children(&Button::new("OK"));
+fn builds_text() {
+    let children = built_children(&Button::new("OK"));
     assert_eq!(children.keys().collect::<Vec<_>>(), [&Key::from("text")]);
     let text = children.get(&Key::from("text")).unwrap();
     assert_eq!(text.downcast_ref::<Text>().unwrap().text(), "OK");
@@ -345,8 +345,8 @@ fn renders_text() {
 }
 
 #[test]
-fn renders_icon_before_text() {
-    let children = rendered_children(&Button::new("OK").with_icon(ok_icon()));
+fn builds_icon_before_text() {
+    let children = built_children(&Button::new("OK").with_icon(ok_icon()));
     assert_eq!(
         children.keys().collect::<Vec<_>>(),
         [&Key::from("icon"), &Key::from("text")]
@@ -573,10 +573,10 @@ fn triggering_keeps_widgets() {
     let len = app.ui().len();
     move_to_button(&mut app);
     press(&mut app);
-    let renders = log_renders(app.ui_mut());
+    let builds = log_builds(app.ui_mut());
     release(&mut app);
-    // The host handles `triggered`. Neither render replaces the widgets in the button.
-    assert!(renders.take().contains(&host));
+    // The host handles `triggered`. Neither build replaces the widgets in the button.
+    assert!(builds.take().contains(&host));
     assert_eq!(id(&app, TEXT), text);
     assert_eq!(app.ui().len(), len);
 }
@@ -839,13 +839,13 @@ fn other_input_does_not_change_active_state() {
 }
 
 #[test]
-fn active_state_survives_rendering_of_parent() {
+fn active_state_survives_building_of_parent() {
     let host = Host {
         trigger_on_press: true,
         ..Host::default()
     };
     let mut app = test_app(host).unwrap();
-    // Triggering the button makes the host handle the event and render the button again.
+    // Triggering the button makes the host handle the event and build the button again.
     move_to_button(&mut app);
     press(&mut app);
     assert_eq!(triggered_count(&app), 1);
