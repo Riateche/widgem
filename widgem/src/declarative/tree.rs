@@ -4,7 +4,6 @@
 mod tests;
 
 mod change;
-mod draw;
 mod expand;
 mod focus;
 mod keyboard;
@@ -438,6 +437,16 @@ impl Tree {
 
     pub fn widget(&self, id: WidgetId) -> anyhow::Result<&WidgetBox> {
         Ok(&self.node(id)?.widget)
+    }
+
+    /// Gives mutable access to a widget for what doesn't modify the widget
+    /// in a way that the rest of the system should know about, like drawing it
+    /// or measuring its content. Unlike `widget_mut`, nothing is recorded.
+    pub(in crate::declarative) fn widget_mut_untracked(
+        &mut self,
+        id: WidgetId,
+    ) -> Option<&mut WidgetBox> {
+        Some(&mut self.nodes.get_mut(&id)?.widget)
     }
 
     pub fn widget_mut(&mut self, id: WidgetId) -> anyhow::Result<&mut WidgetBox> {

@@ -22,6 +22,8 @@ use {
     },
 };
 
+mod draw;
+
 /// The user interface: the persistent widget tree and the state of everything
 /// that works on it (styles, layout, mouse, keyboard focus).
 ///
@@ -225,7 +227,22 @@ impl Ui {
         self.tree.size_hint(system, id, width)
     }
 
-    /// See `Tree::draw_window`.
+    /// Draws a `Window` and the widgets in it into `pixmap`, which has
+    /// the top left corner of the window in its top left corner.
+    ///
+    /// The whole pixmap is filled first: with the background of the window
+    /// if it's a color, over white. Then each widget draws its background
+    /// and its border (if it can contain other widgets) and its own content
+    /// (see `WidgetWithDraw`), and the widgets it renders are drawn over it
+    /// in the order of their keys. Everything that a widget draws is cut off
+    /// by the boundary of its parent, and so by the boundaries of all its ancestors.
+    ///
+    /// The widgets are drawn where the layout has put them, so the styles
+    /// and the layout should be up to date (see `update_styles` and `update_layout`).
+    /// A widget that is not in the layout is not drawn, as well as the widgets
+    /// in a `Window` inside this window.
+    ///
+    /// Returns an error if there is no such widget or if it's not a `Window`.
     pub fn draw_window(
         &mut self,
         system: &mut System,
@@ -233,7 +250,9 @@ impl Ui {
         pixmap: &mut Pixmap,
     ) -> anyhow::Result<()> {
         self.apply_changes(system);
-        self.tree.draw_window(system, window, pixmap)
+        let ime_cursor_area = draw::draw_window(&mut self.tree, system, window, pixmap)?;
+        self.tree.set_ime_cursor_area(window, ime_cursor_area);
+        Ok(())
     }
 
     /// See `Tree::cursor_moved`.

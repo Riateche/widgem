@@ -40,7 +40,7 @@ impl WindowSurface {
     }
 
     /// Draws the `Window` widget `window` of `app` and the widgets in it
-    /// (see `Tree::draw_window`) and displays the result in the OS window.
+    /// (see `Ui::draw_window`) and displays the result in the OS window.
     pub(crate) fn draw(&mut self, app: &mut App, window: WidgetId) -> anyhow::Result<()> {
         let size = self.window.inner_size();
         let width = size.width + EXTRA_SURFACE_SIZE;

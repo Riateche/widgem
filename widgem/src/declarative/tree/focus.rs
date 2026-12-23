@@ -51,12 +51,6 @@ pub(super) struct FocusState {
     ime_cursor_area: Option<Rect>,
 }
 
-impl FocusState {
-    pub(super) fn set_ime_cursor_area(&mut self, area: Option<Rect>) {
-        self.ime_cursor_area = area;
-    }
-}
-
 /// Returns whether the widget can receive the focus now: it's focusable (see
 /// `WidgetWithKeyEvents::is_focusable`), it's in a window, it's not disabled or hidden,
 /// and neither are its ancestors.
@@ -342,6 +336,19 @@ impl Tree {
     /// `DrawContext::set_ime_cursor_area` when the window was drawn last.
     pub fn ime_cursor_area(&self, window: WidgetId) -> Option<Rect> {
         self.focus.get(&window)?.ime_cursor_area
+    }
+
+    /// Stores where the input method should show its window (see `ime_cursor_area`):
+    /// what was reported when `window` was drawn. `None` if nothing was reported.
+    pub(in crate::declarative) fn set_ime_cursor_area(
+        &mut self,
+        window: WidgetId,
+        area: Option<Rect>,
+    ) {
+        if area.is_some() || self.focus.contains_key(&window) {
+            let state = self.focus.entry(window).or_default();
+            state.ime_cursor_area = area;
+        }
     }
 
     /// Brings the input methods of the OS windows up to date with the focus
