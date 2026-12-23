@@ -105,7 +105,11 @@ impl Render for Probe {
 }
 
 impl Widget for Probe {
-    fn update(&mut self, new: &dyn Widget) -> Result<UpdateFlags, TypeMismatch> {
+    fn update(
+        &mut self,
+        new: &dyn Widget,
+        _event: Event<'_, ()>,
+    ) -> Result<UpdateFlags, TypeMismatch> {
         let Self {
             name,
             log,
@@ -358,7 +362,11 @@ impl Render for Scene {
 }
 
 impl Widget for Scene {
-    fn update(&mut self, new: &dyn Widget) -> Result<UpdateFlags, TypeMismatch> {
+    fn update(
+        &mut self,
+        new: &dyn Widget,
+        _event: Event<'_, ()>,
+    ) -> Result<UpdateFlags, TypeMismatch> {
         let new = new.downcast_ref::<Self>().ok_or(TypeMismatch)?;
         *self = new.clone();
         Ok(UpdateFlags::data_modified)

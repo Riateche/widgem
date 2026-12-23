@@ -7,8 +7,8 @@ use {
             key::{Key, KeyPath},
             style::{PseudoClasses, WidgetWithStyle},
             test_widgets::{
-                click_at, log_events, log_renders, mouse_button, move_mouse_to, rendered_children,
-                test_app, test_pixmap, window_of,
+                UpdateForTests, advance_time, click_at, log_events, log_renders, mouse_button,
+                move_mouse_to, rendered_children, test_app, test_pixmap, window_of,
             },
             tree::WidgetId,
             widget::{TypeMismatch, UpdateFlags, WidgetBox, WidgetCommon, update_field},
@@ -16,7 +16,7 @@ use {
         },
         types::{Point, PpxSuffix},
     },
-    std::sync::LazyLock,
+    std::{sync::LazyLock, time::Duration},
     winit::event::DeviceId,
 };
 
@@ -41,6 +41,7 @@ struct Host {
     ignore_button: bool,
     trigger_on_press: bool,
     mouse_leave_insensitive: bool,
+    auto_repeat: bool,
     disabled: bool,
     triggered_count: u32,
     common: WidgetCommon,
@@ -69,6 +70,9 @@ impl Render for Host {
         if self.mouse_leave_insensitive {
             button = button.with_mouse_leave_sensitive(false);
         }
+        if self.auto_repeat {
+            button = button.with_auto_repeat(true);
+        }
         if !self.ignore_button {
             button = button.on_triggered(ctx, Self::button_triggered);
         }
@@ -77,12 +81,17 @@ impl Render for Host {
 }
 
 impl Widget for Host {
-    fn update(&mut self, new: &dyn Widget) -> Result<UpdateFlags, TypeMismatch> {
+    fn update(
+        &mut self,
+        new: &dyn Widget,
+        _event: Event<'_, ()>,
+    ) -> Result<UpdateFlags, TypeMismatch> {
         let Self {
             wrapped,
             ignore_button,
             trigger_on_press,
             mouse_leave_insensitive,
+            auto_repeat,
             disabled,
             triggered_count: _,
             common,
@@ -92,6 +101,7 @@ impl Widget for Host {
         flags |= update_field(&mut self.ignore_button, ignore_button);
         flags |= update_field(&mut self.trigger_on_press, trigger_on_press);
         flags |= update_field(&mut self.mouse_leave_insensitive, mouse_leave_insensitive);
+        flags |= update_field(&mut self.auto_repeat, auto_repeat);
         flags |= update_field(&mut self.disabled, disabled);
         flags |= self.common.update(common);
         Ok(flags)
@@ -207,7 +217,7 @@ fn update_overwrites_text() {
     let mut button = Button::new("old");
     assert!(
         button
-            .update(&Button::new("new"))
+            .update_for_tests(&Button::new("new"))
             .unwrap()
             .contains(UpdateFlags::data_modified)
     );
@@ -222,7 +232,7 @@ fn update_takes_specified_properties_and_resets_them_later() {
         .with_auto_repeat(true);
     assert!(
         button
-            .update(&new)
+            .update_for_tests(&new)
             .unwrap()
             .contains(UpdateFlags::data_modified)
     );
@@ -230,14 +240,14 @@ fn update_takes_specified_properties_and_resets_them_later() {
     assert!(button.auto_repeat());
     assert!(
         !button
-            .update(&new)
+            .update_for_tests(&new)
             .unwrap()
             .contains(UpdateFlags::data_modified)
     );
 
     assert!(
         button
-            .update(&Button::new("OK"))
+            .update_for_tests(&Button::new("OK"))
             .unwrap()
             .contains(UpdateFlags::data_modified)
     );
@@ -251,25 +261,25 @@ fn update_reports_each_property() {
     let b = test_pixmap();
     assert!(
         !button
-            .update(&Button::new("OK"))
+            .update_for_tests(&Button::new("OK"))
             .unwrap()
             .contains(UpdateFlags::data_modified)
     );
     assert!(
         button
-            .update(&Button::new("OK").with_icon(test_pixmap()))
+            .update_for_tests(&Button::new("OK").with_icon(test_pixmap()))
             .unwrap()
             .contains(UpdateFlags::data_modified)
     );
     assert!(
         button
-            .update(&Button::new("OK").with_icon(b.clone()))
+            .update_for_tests(&Button::new("OK").with_icon(b.clone()))
             .unwrap()
             .contains(UpdateFlags::data_modified)
     );
     assert!(
         button
-            .update(
+            .update_for_tests(
                 &Button::new("OK")
                     .with_icon(b.clone())
                     .with_auto_repeat(true)
@@ -282,7 +292,7 @@ fn update_reports_each_property() {
 #[test]
 fn update_rejects_other_type() {
     let mut button = Button::new("OK");
-    assert_eq!(button.update(&Text::new("OK")), Err(TypeMismatch));
+    assert_eq!(button.update_for_tests(&Text::new("OK")), Err(TypeMismatch));
     assert_eq!(button.text(), "OK");
 }
 
@@ -294,7 +304,7 @@ fn update_replaces_handlers_without_modification() {
     let new = Button::new("OK").on_triggered(&ctx, Host::button_triggered);
     assert!(
         !button
-            .update(&new)
+            .update_for_tests(&new)
             .unwrap()
             .contains(UpdateFlags::data_modified)
     );
@@ -303,7 +313,7 @@ fn update_replaces_handlers_without_modification() {
 
     assert!(
         !button
-            .update(&Button::new("OK"))
+            .update_for_tests(&Button::new("OK"))
             .unwrap()
             .contains(UpdateFlags::data_modified)
     );
@@ -363,7 +373,7 @@ fn tree_shape() {
                 "auto_repeat: Unspecified(false), trigger_on_press: Unspecified(false), ",
                 "mouse_leave_sensitive: Unspecified(true), ",
                 "triggered: EventEmitter { receivers: 1 }, mouse_events: [], key_events: [], style: Style, is_active: false, ",
-                "is_pressed_by_mouse: false, was_pressed_but_moved_out: false, common: WidgetCommon }",
+                "is_pressed_by_mouse: false, was_pressed_but_moved_out: false, repeat_timer: None, common: WidgetCommon }",
             ),
             ".0.button.icon Image { pixmap: Pixmap(Pixmap { data: \"...\", width: 1, height: 1 }), mouse_events: [], style: Style, common: WidgetCommon }",
             ".0.button.text Text { text: \"OK\", mouse_events: [], style: Style, common: WidgetCommon }",
@@ -594,6 +604,150 @@ fn wrapper_forwards_triggered() {
         .unwrap();
     assert_eq!(events.take(), [wrapper, host]);
     assert_eq!(triggered_count(&app), 2);
+}
+
+// Auto repeat.
+
+fn auto_repeat_app(host: Host) -> App {
+    let host = Host {
+        auto_repeat: true,
+        ..host
+    };
+    let mut app = test_app(host).unwrap();
+    move_to_button(&mut app);
+    app
+}
+
+#[test]
+fn auto_repeat_triggers_repeatedly_while_held() {
+    let mut app = auto_repeat_app(Host::default());
+    press(&mut app);
+    advance_time(&mut app, AUTO_REPEAT_DELAY - Duration::from_millis(1));
+    assert_eq!(triggered_count(&app), 0);
+    advance_time(&mut app, Duration::from_millis(1));
+    assert_eq!(triggered_count(&app), 1);
+    for expected in 2..=6 {
+        advance_time(&mut app, AUTO_REPEAT_INTERVAL - Duration::from_millis(1));
+        assert_eq!(triggered_count(&app), expected - 1);
+        advance_time(&mut app, Duration::from_millis(1));
+        assert_eq!(triggered_count(&app), expected);
+    }
+    assert!(is_button_active(&app));
+
+    // The release triggers as usual and stops the repeating.
+    release(&mut app);
+    assert_eq!(triggered_count(&app), 7);
+    advance_time(&mut app, AUTO_REPEAT_DELAY * 4);
+    assert_eq!(triggered_count(&app), 7);
+    assert_eq!(app.next_timer_deadline(), None);
+}
+
+#[test]
+fn auto_repeat_starts_with_delay_on_each_press() {
+    let host = Host {
+        trigger_on_press: true,
+        ..Host::default()
+    };
+    let mut app = auto_repeat_app(host);
+    for presses in 0..3 {
+        let count = presses * 3;
+        press(&mut app);
+        assert_eq!(triggered_count(&app), count + 1);
+        advance_time(&mut app, AUTO_REPEAT_DELAY - Duration::from_millis(1));
+        assert_eq!(triggered_count(&app), count + 1);
+        advance_time(&mut app, Duration::from_millis(1));
+        assert_eq!(triggered_count(&app), count + 2);
+        advance_time(&mut app, AUTO_REPEAT_INTERVAL);
+        assert_eq!(triggered_count(&app), count + 3);
+        release(&mut app);
+        advance_time(&mut app, AUTO_REPEAT_DELAY);
+        assert_eq!(triggered_count(&app), count + 3);
+    }
+}
+
+#[test]
+fn auto_repeat_stops_while_pointer_is_outside() {
+    let mut app = auto_repeat_app(Host::default());
+    press(&mut app);
+    advance_time(&mut app, AUTO_REPEAT_DELAY);
+    advance_time(&mut app, AUTO_REPEAT_INTERVAL);
+    assert_eq!(triggered_count(&app), 2);
+
+    move_out(&mut app);
+    advance_time(&mut app, AUTO_REPEAT_DELAY * 4);
+    assert_eq!(triggered_count(&app), 2);
+
+    // The button is pressed again when the pointer returns, and the delay starts anew.
+    move_to_button(&mut app);
+    advance_time(&mut app, AUTO_REPEAT_DELAY - Duration::from_millis(1));
+    assert_eq!(triggered_count(&app), 2);
+    advance_time(&mut app, Duration::from_millis(1));
+    assert_eq!(triggered_count(&app), 3);
+
+    move_out(&mut app);
+    release(&mut app);
+    advance_time(&mut app, AUTO_REPEAT_DELAY * 4);
+    assert_eq!(triggered_count(&app), 3);
+}
+
+#[test]
+fn auto_repeat_continues_outside_of_mouse_leave_insensitive_button() {
+    let host = Host {
+        mouse_leave_insensitive: true,
+        ..Host::default()
+    };
+    let mut app = auto_repeat_app(host);
+    press(&mut app);
+    move_out(&mut app);
+    advance_time(&mut app, AUTO_REPEAT_DELAY);
+    advance_time(&mut app, AUTO_REPEAT_INTERVAL);
+    assert_eq!(triggered_count(&app), 2);
+}
+
+#[test]
+fn button_does_not_repeat_without_auto_repeat() {
+    let mut app = test_app(Host::default()).unwrap();
+    move_to_button(&mut app);
+    press(&mut app);
+    assert_eq!(app.next_timer_deadline(), None);
+    advance_time(&mut app, AUTO_REPEAT_DELAY * 4);
+    assert_eq!(triggered_count(&app), 0);
+    release(&mut app);
+    assert_eq!(triggered_count(&app), 1);
+}
+
+#[test]
+fn auto_repeat_stops_when_it_is_turned_off() {
+    let mut app = auto_repeat_app(Host::default());
+    press(&mut app);
+    advance_time(&mut app, AUTO_REPEAT_DELAY);
+    assert_eq!(triggered_count(&app), 1);
+
+    let root = app.tree().root();
+    let (tree, system) = app.tree_and_system_mut();
+    let host = tree.widget_mut(root).unwrap();
+    host.downcast_mut::<Host>().unwrap().auto_repeat = false;
+    tree.expand_many(system, vec![root]).unwrap();
+    advance_time(&mut app, AUTO_REPEAT_INTERVAL);
+    assert_eq!(triggered_count(&app), 1);
+    assert_eq!(app.next_timer_deadline(), None);
+    assert!(is_button_active(&app));
+}
+
+#[test]
+fn auto_repeat_stops_when_button_is_removed() {
+    let mut app = auto_repeat_app(Host::default());
+    press(&mut app);
+    assert!(app.next_timer_deadline().is_some());
+
+    let root = app.tree().root();
+    let (tree, system) = app.tree_and_system_mut();
+    let host = tree.widget_mut(root).unwrap();
+    host.downcast_mut::<Host>().unwrap().wrapped = true;
+    tree.expand_many(system, vec![root]).unwrap();
+    assert_eq!(app.next_timer_deadline(), None);
+    advance_time(&mut app, AUTO_REPEAT_DELAY);
+    assert_eq!(triggered_count(&app), 0);
 }
 
 // Style.

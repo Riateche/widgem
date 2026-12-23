@@ -8,7 +8,7 @@ use {
             declaration::{Property, Value},
             values::GridAutoFlow,
         },
-        test_widgets::{mouse_input_event, rendered_children, test_pixmap},
+        test_widgets::{UpdateForTests, mouse_input_event, rendered_children, test_pixmap},
         tree::WidgetId,
         widgets::{Image, Text},
     },
@@ -62,7 +62,7 @@ fn update_replaces_children() {
         .with_child("b", Text::new("old b").arc())
         .unwrap();
     layout
-        .update(
+        .update_for_tests(
             &Layout::new()
                 .with_child("c", Text::new("new c").arc())
                 .unwrap()
@@ -74,7 +74,7 @@ fn update_replaces_children() {
     let children = rendered_children(&layout);
     assert!(children.get(&Key::from("a")).unwrap().is::<Image>());
 
-    layout.update(&Layout::new()).unwrap();
+    layout.update_for_tests(&Layout::new()).unwrap();
     assert!(rendered_children(&layout).is_empty());
 }
 
@@ -83,7 +83,10 @@ fn update_rejects_other_type() {
     let mut layout = Layout::new()
         .with_child("a", Text::new("text").arc())
         .unwrap();
-    assert_eq!(layout.update(&Text::new("other")), Err(TypeMismatch));
+    assert_eq!(
+        layout.update_for_tests(&Text::new("other")),
+        Err(TypeMismatch)
+    );
     assert_eq!(keys(&rendered_children(&layout)), ["a"]);
 }
 
@@ -141,7 +144,7 @@ fn mouse_events_are_registered_and_replaced_by_update() {
     let mut persistent = Layout::new();
     assert!(
         !persistent
-            .update(&Layout::new().on_mouse_input(&ctx, handler))
+            .update_for_tests(&Layout::new().on_mouse_input(&ctx, handler))
             .unwrap()
             .contains(UpdateFlags::data_modified)
     );
@@ -159,13 +162,13 @@ fn mouse_events_are_registered_and_replaced_by_update() {
     // Replacing or removing handlers does not modify the widget.
     assert!(
         !persistent
-            .update(&Layout::new().on_mouse_input(&ctx, handler))
+            .update_for_tests(&Layout::new().on_mouse_input(&ctx, handler))
             .unwrap()
             .contains(UpdateFlags::data_modified)
     );
     assert!(
         !persistent
-            .update(&Layout::new())
+            .update_for_tests(&Layout::new())
             .unwrap()
             .contains(UpdateFlags::data_modified)
     );
@@ -195,39 +198,39 @@ fn update_reports_new_children_as_modification() {
     let new = with_child();
     assert!(
         layout
-            .update(&new)
+            .update_for_tests(&new)
             .unwrap()
             .contains(UpdateFlags::data_modified)
     );
     // The same children.
     assert!(
         !layout
-            .update(&new)
+            .update_for_tests(&new)
             .unwrap()
             .contains(UpdateFlags::data_modified)
     );
     assert!(
         !layout
-            .update(&new.clone())
+            .update_for_tests(&new.clone())
             .unwrap()
             .contains(UpdateFlags::data_modified)
     );
     // Equal children that are created separately are not compared.
     assert!(
         layout
-            .update(&with_child())
+            .update_for_tests(&with_child())
             .unwrap()
             .contains(UpdateFlags::data_modified)
     );
     assert!(
         layout
-            .update(&Layout::new())
+            .update_for_tests(&Layout::new())
             .unwrap()
             .contains(UpdateFlags::data_modified)
     );
     assert!(
         !layout
-            .update(&Layout::new())
+            .update_for_tests(&Layout::new())
             .unwrap()
             .contains(UpdateFlags::data_modified)
     );
@@ -249,8 +252,11 @@ fn style_builders_and_update() {
 
     // A change of style doesn't require rendering the widget again.
     let new = Layout::new().with_class("light");
-    assert_eq!(widget.update(&new), Ok(UpdateFlags::style_modified));
-    assert_eq!(widget.update(&new), Ok(UpdateFlags::empty()));
+    assert_eq!(
+        widget.update_for_tests(&new),
+        Ok(UpdateFlags::style_modified)
+    );
+    assert_eq!(widget.update_for_tests(&new), Ok(UpdateFlags::empty()));
     let properties = widget.as_widget_with_style().unwrap().style();
     assert!(!properties.has_class("dark"));
     assert!(properties.has_class("light"));
@@ -270,10 +276,13 @@ fn direction_is_a_style_property() {
 
     // A change of the direction doesn't require rendering the widget again.
     let mut widget = Layout::new();
-    assert_eq!(widget.update(&row), Ok(UpdateFlags::style_modified));
-    assert_eq!(widget.update(&row), Ok(UpdateFlags::empty()));
     assert_eq!(
-        widget.update(&Layout::new()),
+        widget.update_for_tests(&row),
+        Ok(UpdateFlags::style_modified)
+    );
+    assert_eq!(widget.update_for_tests(&row), Ok(UpdateFlags::empty()));
+    assert_eq!(
+        widget.update_for_tests(&Layout::new()),
         Ok(UpdateFlags::style_modified)
     );
 }
@@ -288,15 +297,18 @@ fn enabled_state_change_is_style_modification() {
     let mut widget = Layout::new();
     assert!(widget.common().is_enabled());
     assert_eq!(
-        widget.update(&Layout::new().with_enabled(false)),
+        widget.update_for_tests(&Layout::new().with_enabled(false)),
         Ok(UpdateFlags::style_modified)
     );
     assert!(!widget.common().is_enabled());
     assert_eq!(
-        widget.update(&Layout::new()),
+        widget.update_for_tests(&Layout::new()),
         Ok(UpdateFlags::style_modified)
     );
     assert!(widget.common().is_enabled());
     // Nothing changes.
-    assert_eq!(widget.update(&Layout::new()), Ok(UpdateFlags::empty()));
+    assert_eq!(
+        widget.update_for_tests(&Layout::new()),
+        Ok(UpdateFlags::empty())
+    );
 }

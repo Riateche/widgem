@@ -527,7 +527,11 @@ fn widgets_are_added_with_the_fonts_of_the_app() {
     }
 
     impl Widget for NeedsFonts {
-        fn update(&mut self, new: &dyn Widget) -> Result<UpdateFlags, TypeMismatch> {
+        fn update(
+            &mut self,
+            new: &dyn Widget,
+            _event: Event<'_, ()>,
+        ) -> Result<UpdateFlags, TypeMismatch> {
             new.downcast_ref::<Self>().ok_or(TypeMismatch)?;
             Ok(UpdateFlags::default())
         }

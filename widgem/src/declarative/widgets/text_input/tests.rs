@@ -6,7 +6,7 @@ use {
         input::{Action, KeyCode, KeyboardInput},
         key::{Key, KeyPath},
         test_widgets::{
-            click_at, emit_mouse_input, log_events, log_renders, mouse_input_event,
+            UpdateForTests, click_at, emit_mouse_input, log_events, log_renders, mouse_input_event,
             rendered_children, shortcut_press, test_app_with_font,
         },
         tree::WidgetId,
@@ -62,7 +62,11 @@ impl Render for Host {
 }
 
 impl Widget for Host {
-    fn update(&mut self, new: &dyn Widget) -> Result<UpdateFlags, TypeMismatch> {
+    fn update(
+        &mut self,
+        new: &dyn Widget,
+        _event: Event<'_, ()>,
+    ) -> Result<UpdateFlags, TypeMismatch> {
         let Self {
             controlled,
             read_only,
@@ -152,14 +156,14 @@ fn update_takes_specified_value() {
     let mut input = TextInput::new().with_value("old");
     assert!(
         input
-            .update(&TextInput::new().with_value("new"))
+            .update_for_tests(&TextInput::new().with_value("new"))
             .unwrap()
             .contains(UpdateFlags::data_modified)
     );
     assert_eq!(input.value(), "new");
     assert!(
         !input
-            .update(&TextInput::new().with_value("new"))
+            .update_for_tests(&TextInput::new().with_value("new"))
             .unwrap()
             .contains(UpdateFlags::data_modified)
     );
@@ -171,7 +175,7 @@ fn update_retains_unspecified_value() {
     input.value.set_if_unspecified("typed".into());
     assert!(
         !input
-            .update(&TextInput::new())
+            .update_for_tests(&TextInput::new())
             .unwrap()
             .contains(UpdateFlags::data_modified)
     );
@@ -183,7 +187,7 @@ fn update_resets_value_that_is_no_longer_specified() {
     let mut input = TextInput::new().with_value("old");
     assert!(
         input
-            .update(&TextInput::new())
+            .update_for_tests(&TextInput::new())
             .unwrap()
             .contains(UpdateFlags::data_modified)
     );
@@ -193,7 +197,7 @@ fn update_resets_value_that_is_no_longer_specified() {
 #[test]
 fn update_rejects_other_type() {
     let mut input = TextInput::new().with_value("old");
-    assert_eq!(input.update(&Text::new("new")), Err(TypeMismatch));
+    assert_eq!(input.update_for_tests(&Text::new("new")), Err(TypeMismatch));
     assert_eq!(input.value(), "old");
 }
 
@@ -205,7 +209,7 @@ fn update_replaces_handlers_without_modification() {
     let new = TextInput::new().on_value_edited(&ctx, Host::name_edited);
     assert!(
         !input
-            .update(&new)
+            .update_for_tests(&new)
             .unwrap()
             .contains(UpdateFlags::data_modified)
     );
@@ -214,7 +218,7 @@ fn update_replaces_handlers_without_modification() {
 
     assert!(
         !input
-            .update(&TextInput::new())
+            .update_for_tests(&TextInput::new())
             .unwrap()
             .contains(UpdateFlags::data_modified)
     );

@@ -15,7 +15,7 @@ pub use layout::{Geometry, SizeHints};
 
 use {
     crate::declarative::{
-        event::{Event, EventQueueSender, QueuedCall},
+        event::{Event, EventQueueSender, QueuedCall, ReceiverFn},
         key::{Key, KeyPath},
         render_output::RenderOutput,
         style::StyleComputer,
@@ -286,14 +286,27 @@ impl Tree {
     /// the call is discarded and `None` is returned.
     pub fn handle_event(&mut self, system: &mut System, call: QueuedCall) -> Option<WidgetId> {
         let id = call.target();
-        let Some(node) = self.nodes.get_mut(&id) else {
+        let result = self.call_handler(id, |widget| call.invoke(widget, system));
+        if result.is_none() {
             debug!(%id, "event for a removed widget discarded");
-            return None;
-        };
+        }
+        result
+    }
+
+    /// Calls `handler`, which calls an event handler, with the widget.
+    ///
+    /// Returns the widget: it must be brought up to date with `expand_many`.
+    /// If there is no such widget, `handler` is not called and `None` is returned.
+    fn call_handler(
+        &mut self,
+        id: WidgetId,
+        handler: impl FnOnce(&mut dyn Widget),
+    ) -> Option<WidgetId> {
+        let node = self.nodes.get_mut(&id)?;
         if let Some(hook) = &mut self.hooks.on_event {
             hook(id);
         }
-        call.invoke(&mut *node.widget, system);
+        handler(&mut *node.widget);
         // The handler can change the pseudo-classes of the widget.
         self.restyle_queue.add(id);
         if !node.is_container {
@@ -301,6 +314,28 @@ impl Tree {
             self.layout_queue.add_hints(id, &mut node.layout);
         }
         Some(id)
+    }
+
+    /// Calls the callback of a timer that has ticked on the widget the timer belongs to
+    /// (see `SystemContext::add_timer`).
+    ///
+    /// Returns the widget: it must be brought up to date with `expand_many`.
+    /// Returns `None` if there is no such widget.
+    pub(crate) fn handle_timer(
+        &mut self,
+        system: &mut System,
+        id: WidgetId,
+        callback: &ReceiverFn<()>,
+    ) -> Option<WidgetId> {
+        let result = self.call_handler(id, |widget| {
+            callback(widget, Event::new((), system, id));
+        });
+        if result.is_none() {
+            // The timers are removed together with the widget, so this is not expected.
+            warn!(%id, "timer of a removed widget discarded");
+            system.timers_mut().remove_widget(id);
+        }
+        result
     }
 
     /// Number of widgets in the tree.
@@ -635,7 +670,7 @@ impl Tree {
         if let Some(hook) = &mut self.hooks.on_lifecycle {
             hook(id, LifecycleAction::Added);
         }
-        if let Err(error) = widget.added(Event::new((), system)) {
+        if let Err(error) = widget.added(Event::new((), system, id)) {
             warn!(%id, "`added` handler failed: {error:#}");
         }
         self.restyle_queue.add(id);
@@ -680,7 +715,7 @@ impl Tree {
             bail!("widget {existing} not found");
         };
         let node = entry.get_mut();
-        match node.widget.update(&**new) {
+        match node.widget.update(&**new, Event::new((), system, existing)) {
             Ok(flags) => {
                 if flags.contains(UpdateFlags::style_modified) {
                     self.restyle_queue.add(existing);
@@ -748,9 +783,11 @@ impl Tree {
                 if let Some(hook) = &mut self.hooks.on_lifecycle {
                     hook(id, LifecycleAction::Removed);
                 }
-                if let Err(error) = widget.removed(Event::new((), system)) {
+                if let Err(error) = widget.removed(Event::new((), system, id)) {
                     warn!(%id, "`removed` handler failed: {error:#}");
                 }
+                // Including the timers created by the `removed` handler.
+                system.timers_mut().remove_widget(id);
             }
         }
     }

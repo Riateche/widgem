@@ -50,6 +50,9 @@ struct Probe {
     children: Children,
     key_events: KeyEvents,
     common: WidgetCommon,
+    /// The widget that the last keyboard event was created for, according to the event.
+    /// It's the state of a persistent widget.
+    handled_as: Option<WidgetId>,
 }
 
 impl Probe {
@@ -63,6 +66,7 @@ impl Probe {
             children: Children::default(),
             key_events: KeyEvents::default(),
             common: WidgetCommon::default(),
+            handled_as: None,
         }
     }
 
@@ -84,7 +88,11 @@ impl Render for Probe {
 }
 
 impl Widget for Probe {
-    fn update(&mut self, new: &dyn Widget) -> Result<UpdateFlags, TypeMismatch> {
+    fn update(
+        &mut self,
+        new: &dyn Widget,
+        _event: Event<'_, ()>,
+    ) -> Result<UpdateFlags, TypeMismatch> {
         let Self {
             name,
             log,
@@ -94,6 +102,7 @@ impl Widget for Probe {
             children,
             key_events,
             common,
+            handled_as: _,
         } = new.downcast_ref::<Self>().ok_or(TypeMismatch)?;
         self.name = name;
         self.log = log.clone();
@@ -137,9 +146,10 @@ impl WidgetWithKeyEvents for Probe {
         &mut self.key_events
     }
 
-    fn keyboard_input(&mut self, event: Event<'_, KeyboardInput>) -> anyhow::Result<bool> {
+    fn keyboard_input(&mut self, mut event: Event<'_, KeyboardInput>) -> anyhow::Result<bool> {
         self.log
             .push(format!("{} key {:?}", self.name, event.data().action()));
+        self.handled_as = Some(event.system().widget_id());
         if self.fail {
             bail!("{} failed", self.name);
         }
@@ -327,6 +337,16 @@ fn unconsumed_event_goes_down_the_delegate_chain() {
             "on leaf key Up",
         ]
     );
+}
+
+#[test]
+fn event_of_delegate_belongs_to_delegate() {
+    let mut fixture = Fixture::new(Scene::chain());
+    fixture.press(HOST);
+    for at in [HOST, INNER, LEAF] {
+        let probe = fixture.app.tree().widget_at::<Probe>(&path(at)).unwrap();
+        assert_eq!(probe.handled_as, Some(fixture.id(at)), "{at}");
+    }
 }
 
 #[test]

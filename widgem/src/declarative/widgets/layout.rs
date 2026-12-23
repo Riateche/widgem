@@ -1,5 +1,6 @@
 use crate::declarative::{
     children::Children,
+    event::Event,
     input::{MouseEvents, WidgetWithMouseEvents},
     key::Key,
     render_context::RenderContext,
@@ -45,7 +46,11 @@ impl Render for Layout {
 }
 
 impl Widget for Layout {
-    fn update(&mut self, new: &dyn Widget) -> Result<UpdateFlags, TypeMismatch> {
+    fn update(
+        &mut self,
+        new: &dyn Widget,
+        _event: Event<'_, ()>,
+    ) -> Result<UpdateFlags, TypeMismatch> {
         let Self {
             children,
             mouse_events,

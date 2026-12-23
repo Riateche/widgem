@@ -518,7 +518,7 @@ impl Tree {
                         &styles.item,
                         styles.container.as_deref(),
                     );
-                    let event = Event::new(change, system);
+                    let event = Event::new(change, system, id);
                     if let Err(error) = node.widget.style_changed(event) {
                         warn!(%id, "`style_changed` handler failed: {error:#}");
                     }

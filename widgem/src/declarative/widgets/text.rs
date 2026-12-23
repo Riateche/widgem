@@ -14,7 +14,8 @@ use {
                 InheritedStyle, Style, StyleChange, StyleComputer, TextStyle, WidgetWithItemStyle,
                 WidgetWithStyle,
             },
-            system::System,
+            system::{System, SystemContext},
+            timer::Timer,
             widget::{
                 Render, TypeMismatch, UpdateFlags, Widget, WidgetBox, WidgetCommon, update_field,
             },
@@ -33,6 +34,7 @@ use {
     std::{
         borrow::Cow,
         fmt::{self, Debug},
+        time::Duration,
     },
     tiny_skia::{Color, Paint, Pixmap, Shader, Transform},
     tracing::warn,
@@ -70,7 +72,9 @@ mod tests;
 /// another widget receives the focus and names the text as its key event delegate
 /// (see `WidgetWithKeyEvents::key_event_delegate`).
 ///
-/// The cursor is shown while the widget is editable and has the focus.
+/// The cursor is shown while the widget is editable and has the focus. It blinks,
+/// starting again from the phase in which it's visible whenever the user does something
+/// with the text.
 #[derive(Clone)]
 pub struct Text {
     text: String,
@@ -95,7 +99,16 @@ pub struct Text {
     editor: Option<Editor<'static>>,
     /// Image of the text that was drawn last. It exists only in a persistent widget.
     image: Option<TextImage>,
+    /// The timer that makes the cursor blink. It ticks while the widget is editable
+    /// and has the focus. It's the state of a persistent widget.
+    blink_timer: Option<Timer>,
+    /// Whether the cursor is in the phase of blinking in which it's not shown.
+    /// It's the state of a persistent widget.
+    is_cursor_blinked_out: bool,
 }
+
+/// Time between the cursor of an edited text being shown and hidden when it blinks.
+const CURSOR_BLINK_INTERVAL: Duration = Duration::from_millis(500);
 
 /// Width of the cursor of an edited text that the editor draws, in physical pixels.
 const CURSOR_WIDTH: i32 = 1;
@@ -155,6 +168,8 @@ impl Text {
             published_selection: String::new(),
             editor: None,
             image: None,
+            blink_timer: None,
+            is_cursor_blinked_out: false,
         }
     }
 
@@ -205,11 +220,42 @@ impl Text {
         (!selection.is_empty()).then_some(selection)
     }
 
-    /// Shows the cursor if the widget is editable and has the focus, hides it otherwise.
+    /// Shows the cursor if the widget is editable and has the focus, unless the cursor
+    /// is in the hidden phase of blinking. Hides it otherwise.
     fn update_cursor_visibility(&mut self) {
         if let Some(editor) = &mut self.editor {
-            editor.set_cursor_hidden(!self.is_editable || !self.is_focused);
+            editor.set_cursor_hidden(
+                !self.is_editable || !self.is_focused || self.is_cursor_blinked_out,
+            );
         }
+    }
+
+    /// Makes the cursor blink if the widget is editable and has the focus, starting
+    /// from the phase in which the cursor is shown. Stops the blinking otherwise.
+    ///
+    /// It's called when something happens to the text or its cursor,
+    /// so the user sees where the cursor is.
+    fn restart_blink(&mut self, system: &mut SystemContext<'_>) {
+        self.is_cursor_blinked_out = false;
+        if self.is_editable && self.is_focused {
+            match &self.blink_timer {
+                Some(timer) => system.reset_timer(timer),
+                None => {
+                    let timer = system.add_interval(CURSOR_BLINK_INTERVAL, Self::blink);
+                    self.blink_timer = Some(timer);
+                }
+            }
+        } else if let Some(timer) = &self.blink_timer {
+            system.cancel_timer(timer);
+        }
+        self.update_cursor_visibility();
+    }
+
+    /// Switches the phase of blinking of the cursor.
+    fn blink(&mut self, _event: Event<'_, ()>) -> anyhow::Result<()> {
+        self.is_cursor_blinked_out = !self.is_cursor_blinked_out;
+        self.update_cursor_visibility();
+        Ok(())
     }
 
     /// Emits `text_edited` if the text of the editor is not `old_text`,
@@ -671,6 +717,8 @@ impl Debug for Text {
             published_selection: _,
             editor: _,
             image: _,
+            blink_timer: _,
+            is_cursor_blinked_out: _,
         } = self;
         // What is specific to an edited text is shown only if it's not the default.
         let mut debug = f.debug_struct("Text");
@@ -703,7 +751,11 @@ impl Render for Text {
 }
 
 impl Widget for Text {
-    fn update(&mut self, new: &dyn Widget) -> Result<UpdateFlags, TypeMismatch> {
+    fn update(
+        &mut self,
+        new: &dyn Widget,
+        mut event: Event<'_, ()>,
+    ) -> Result<UpdateFlags, TypeMismatch> {
         let Self {
             text,
             is_editable,
@@ -718,6 +770,8 @@ impl Widget for Text {
             published_selection: _,
             editor: _,
             image: _,
+            blink_timer: _,
+            is_cursor_blinked_out: _,
         } = new.downcast_ref::<Self>().ok_or(TypeMismatch)?;
         let mut flags = UpdateFlags::default();
         let editable_flags = update_field(&mut self.is_editable, is_editable);
@@ -739,7 +793,7 @@ impl Widget for Text {
             }
         }
         if !editable_flags.is_empty() {
-            self.update_cursor_visibility();
+            self.restart_blink(event.system());
         }
         flags |= editable_flags | multiline_flags | text_flags;
         flags |= self.text_edited.update(text_edited);
@@ -873,6 +927,9 @@ impl WidgetWithMouseEvents for Text {
             }
             _ => {}
         }
+        if input.state() == ElementState::Pressed {
+            self.restart_blink(system);
+        }
         Ok(true)
     }
 
@@ -984,6 +1041,7 @@ impl WidgetWithKeyEvents for Text {
         }
         self.report_edit(&old_text);
         self.publish_selection(system);
+        self.restart_blink(system);
         Ok(true)
     }
 
@@ -1024,10 +1082,12 @@ impl WidgetWithKeyEvents for Text {
             }
         }
         self.report_edit(&old_text);
+        self.restart_blink(event.system());
         Ok(true)
     }
 
-    /// Shows the cursor of an editable text while it has the focus.
+    /// Shows the cursor of an editable text while it has the focus
+    /// and makes it blink.
     ///
     /// The whole text is selected when the focus is received with the Tab key.
     /// When the focus is lost, the selection is removed. When the focus
@@ -1064,7 +1124,7 @@ impl WidgetWithKeyEvents for Text {
                 }
             }
         }
-        self.update_cursor_visibility();
+        self.restart_blink(event.system());
         Ok(())
     }
 

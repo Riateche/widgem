@@ -5,7 +5,7 @@ use {
             app::App,
             input::{Action, KeyCode, KeyboardInput},
             key::{Key, KeyPath},
-            test_widgets::{rendered_children, shortcut_press, test_app_with_font},
+            test_widgets::{UpdateForTests, rendered_children, shortcut_press, test_app_with_font},
             widget::{TypeMismatch, UpdateFlags},
             widgets::Window,
         },
@@ -87,15 +87,17 @@ fn with_value() {
 #[test]
 fn update_takes_specified_value_and_retains_unspecified_one() {
     let mut area = TextArea::new().with_value("old");
-    let flags = area.update(&TextArea::new().with_value("new")).unwrap();
+    let flags = area
+        .update_for_tests(&TextArea::new().with_value("new"))
+        .unwrap();
     assert!(flags.contains(UpdateFlags::data_modified));
     assert_eq!(area.value(), "new");
 
     let mut area = TextArea::new();
     area.value.set_if_unspecified("typed".into());
-    assert!(area.update(&TextArea::new()).unwrap().is_empty());
+    assert!(area.update_for_tests(&TextArea::new()).unwrap().is_empty());
     assert_eq!(area.value(), "typed");
-    assert_eq!(area.update(&Text::new("a")), Err(TypeMismatch));
+    assert_eq!(area.update_for_tests(&Text::new("a")), Err(TypeMismatch));
 }
 
 #[test]

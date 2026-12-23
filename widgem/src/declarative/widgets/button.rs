@@ -10,11 +10,14 @@ use {
             render_context::RenderContext,
             render_output::RenderOutput,
             style::{Style, WidgetWithBackground, WidgetWithItemStyle, WidgetWithLayoutStyle},
+            system::SystemContext,
+            timer::Timer,
             widget::{Render, Widget, WidgetCommon},
             widgets::{Image, Text},
         },
         pixmap::Pixmap,
     },
+    std::time::Duration,
     winit::event::{ElementState, MouseButton},
 };
 
@@ -37,9 +40,13 @@ pub struct Button {
     text: String,
     /// The image displayed before the text.
     icon: Property<Option<Pixmap>>,
-    /// Whether `triggered` is emitted repeatedly while the button is held down.
+    /// Whether `triggered` is emitted repeatedly while the button is held down
+    /// with the mouse: for the first time after `AUTO_REPEAT_DELAY`,
+    /// then every `AUTO_REPEAT_INTERVAL`. Default is `false`.
     ///
-    /// The value is only stored: repeating needs a timer, which does not exist yet.
+    /// This is in addition to the events emitted when the button is pressed or released.
+    /// The repeating stops while the button is not pressed because the pointer has left it
+    /// (see `mouse_leave_sensitive`), and starts with the delay again when it returns.
     auto_repeat: Property<bool>,
     /// Whether `triggered` is emitted when the mouse button is pressed
     /// instead of when it's released. Default is `false`.
@@ -65,13 +72,25 @@ pub struct Button {
     /// because the pointer left it.
     #[hidden]
     was_pressed_but_moved_out: bool,
+    /// The timer of `auto_repeat`. It ticks while the button is pressed with the mouse.
+    #[hidden]
+    repeat_timer: Option<Timer>,
     common: WidgetCommon,
 }
+
+/// How long a `Button` with `auto_repeat` has to be held down
+/// before it starts emitting `triggered` repeatedly.
+pub const AUTO_REPEAT_DELAY: Duration = Duration::from_millis(500);
+
+/// Time between the `triggered` events that a `Button` with `auto_repeat`
+/// emits while it's held down.
+pub const AUTO_REPEAT_INTERVAL: Duration = Duration::from_millis(50);
 
 impl Button {
     /// Changes whether the button is pressed with the mouse.
     /// Emits `triggered` according to `trigger_on_press`, unless `suppress_trigger` is set.
-    fn set_pressed(&mut self, value: bool, suppress_trigger: bool) {
+    /// Starts or stops the timer of `auto_repeat`.
+    fn set_pressed(&mut self, value: bool, suppress_trigger: bool, system: &mut SystemContext<'_>) {
         if self.is_pressed_by_mouse == value {
             return;
         }
@@ -80,6 +99,33 @@ impl Button {
         if value == self.trigger_on_press() && !suppress_trigger {
             self.triggered.emit(());
         }
+        if value && self.auto_repeat() {
+            let first_tick = system.now() + AUTO_REPEAT_DELAY;
+            match &self.repeat_timer {
+                Some(timer) => system.reset_timer_to(timer, first_tick),
+                None => {
+                    let timer = system.add_interval_at(
+                        first_tick,
+                        AUTO_REPEAT_INTERVAL,
+                        Self::auto_repeat_tick,
+                    );
+                    self.repeat_timer = Some(timer);
+                }
+            }
+        } else if let Some(timer) = &self.repeat_timer {
+            system.cancel_timer(timer);
+        }
+    }
+
+    /// Emits `triggered` for a button that is held down. Stops the timer
+    /// if `auto_repeat` has been turned off in the meantime.
+    fn auto_repeat_tick(&mut self, mut event: Event<'_, ()>) -> anyhow::Result<()> {
+        if self.is_pressed_by_mouse && self.auto_repeat() {
+            self.triggered.emit(());
+        } else if let Some(timer) = &self.repeat_timer {
+            event.system().cancel_timer(timer);
+        }
+        Ok(())
     }
 }
 
@@ -127,29 +173,29 @@ impl WidgetWithMouseEvents for Button {
         &mut self.mouse_events
     }
 
-    fn mouse_input(&mut self, event: Event<'_, MouseInputEvent>) -> anyhow::Result<bool> {
+    fn mouse_input(&mut self, mut event: Event<'_, MouseInputEvent>) -> anyhow::Result<bool> {
         let input = event.data();
         if input.button() == MouseButton::Left {
             match input.state() {
-                ElementState::Pressed => self.set_pressed(true, false),
+                ElementState::Pressed => self.set_pressed(true, false, event.system()),
                 ElementState::Released => {
                     self.was_pressed_but_moved_out = false;
-                    self.set_pressed(false, false);
+                    self.set_pressed(false, false, event.system());
                 }
             }
         }
         Ok(true)
     }
 
-    fn mouse_move(&mut self, event: Event<'_, MouseMoveEvent>) -> anyhow::Result<bool> {
+    fn mouse_move(&mut self, mut event: Event<'_, MouseMoveEvent>) -> anyhow::Result<bool> {
         if event.data().is_inside() {
             if self.was_pressed_but_moved_out {
                 self.was_pressed_but_moved_out = false;
-                self.set_pressed(true, true);
+                self.set_pressed(true, true, event.system());
             }
         } else if self.is_pressed_by_mouse && self.mouse_leave_sensitive() {
             self.was_pressed_but_moved_out = true;
-            self.set_pressed(false, true);
+            self.set_pressed(false, true, event.system());
         }
         Ok(true)
     }

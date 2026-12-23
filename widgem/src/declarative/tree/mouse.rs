@@ -345,7 +345,7 @@ impl Tree {
             self.restyle_queue.add(id);
             let data = MouseLeaveEvent::new();
             self.call_mouse_handler(system, id, touched, "mouse_leave", |widget, system| {
-                let result = widget.mouse_leave(Event::new(data.clone(), system));
+                let result = widget.mouse_leave(Event::new(data.clone(), system, id));
                 widget.mouse_events().mouse_leave.emit(data);
                 result
             });
@@ -482,7 +482,7 @@ impl Tree {
                 )
                 .with_modifiers(modifiers);
                 self.call_mouse_handler(system, id, touched, "mouse_input", |widget, system| {
-                    let result = widget.mouse_input(Event::new(data.clone(), system));
+                    let result = widget.mouse_input(Event::new(data.clone(), system, id));
                     widget.mouse_events().mouse_input.emit(data);
                     result
                 })
@@ -494,7 +494,7 @@ impl Tree {
             } => {
                 let data = MouseScrollEvent::new(device_id, delta, touch_phase, pos, pos_in_window);
                 self.call_mouse_handler(system, id, touched, "mouse_scroll", |widget, system| {
-                    let result = widget.mouse_scroll(Event::new(data.clone(), system));
+                    let result = widget.mouse_scroll(Event::new(data.clone(), system, id));
                     widget.mouse_events().mouse_scroll.emit(data);
                     result
                 })
@@ -512,7 +512,7 @@ impl Tree {
                         touched,
                         "mouse_enter",
                         |widget, system| {
-                            let result = widget.mouse_enter(Event::new(data.clone(), system));
+                            let result = widget.mouse_enter(Event::new(data.clone(), system, id));
                             widget.mouse_events().mouse_enter.emit(data);
                             result
                         },
@@ -520,7 +520,7 @@ impl Tree {
                 }
                 let data = MouseMoveEvent::new(device_id, pos, pos_in_window, is_inside);
                 self.call_mouse_handler(system, id, touched, "mouse_move", |widget, system| {
-                    let result = widget.mouse_move(Event::new(data.clone(), system));
+                    let result = widget.mouse_move(Event::new(data.clone(), system, id));
                     widget.mouse_events().mouse_move.emit(data);
                     result
                 })

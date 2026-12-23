@@ -105,7 +105,11 @@ impl Render for Counter {
 }
 
 impl Widget for Counter {
-    fn update(&mut self, new: &dyn Widget) -> Result<UpdateFlags, TypeMismatch> {
+    fn update(
+        &mut self,
+        new: &dyn Widget,
+        _event: Event<'_, ()>,
+    ) -> Result<UpdateFlags, TypeMismatch> {
         let Self {
             handlers,
             use_relay,
@@ -172,7 +176,7 @@ fn run(queue: &EventQueueReceiver, widget: &mut dyn Widget) -> Vec<WidgetId> {
 #[test]
 fn event_data() {
     let mut system = System::new();
-    let event = Event::new(5, &mut system);
+    let event = Event::new(5, &mut system, WidgetId::for_tests(0));
     assert_eq!(*event.data(), 5);
     assert_eq!(event.into_data(), 5);
 }
@@ -180,7 +184,7 @@ fn event_data() {
 #[test]
 fn event_gives_access_to_system() {
     let mut system = System::new();
-    let mut event = Event::new((), &mut system);
+    let mut event = Event::new((), &mut system, WidgetId::for_tests(0));
     event.system().add_css("Text { width: 1px }").unwrap();
     assert!(event.system().add_css("Text > { width: 1px }").is_err());
     assert_eq!(system.style_sheets().rules().len(), 1);

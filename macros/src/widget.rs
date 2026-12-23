@@ -471,6 +471,7 @@ pub fn expand(input: TokenStream) -> Result<TokenStream> {
             fn update(
                 &mut self,
                 new: &dyn #root::widget::Widget,
+                _event: #root::event::Event<'_, ()>,
             ) -> ::core::result::Result<
                 #root::widget::UpdateFlags,
                 #root::widget::TypeMismatch,

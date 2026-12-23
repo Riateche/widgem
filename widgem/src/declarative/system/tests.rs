@@ -163,7 +163,7 @@ fn clipboard_is_available_to_event_handlers() {
     use crate::declarative::event::Event;
 
     let mut system = System::new();
-    let mut event = Event::new((), &mut system);
+    let mut event = Event::new((), &mut system, WidgetId::for_tests(0));
     event.system().set_clipboard_text("copied").unwrap();
     assert_eq!(event.system().clipboard_text().unwrap(), "copied");
 }

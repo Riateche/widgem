@@ -12,6 +12,7 @@ pub mod render_output;
 pub mod style;
 mod surface;
 pub mod system;
+pub mod timer;
 pub mod tree;
 pub mod widget;
 pub mod widgets;

@@ -19,7 +19,7 @@ use {
     },
     anyhow::{Context, bail},
     cosmic_text::{FontSystem, fontdb},
-    std::{mem, path::PathBuf, sync::Arc},
+    std::{mem, path::PathBuf, sync::Arc, time::Instant},
     tracing::warn,
     winit::{
         event::{DeviceId, ElementState, MouseButton, MouseScrollDelta, TouchPhase},
@@ -485,9 +485,12 @@ impl App {
     }
 
     /// Calls the handlers of all pending events, including the events emitted by the handlers,
+    /// and the callbacks of the timers whose time has come (see `System::now`),
     /// then brings the tree up to date with the widgets that have handled an event
     /// and calculates the styles and the layout. In an event loop, it also brings
     /// the OS windows up to date.
+    ///
+    /// Each timer ticks at most once per call.
     pub fn process_events(&mut self) -> anyhow::Result<()> {
         self.handle_events_and_update(Vec::new())
     }
@@ -500,9 +503,32 @@ impl App {
     /// by the time the widgets are rendered again.
     fn handle_events_and_update(&mut self, touched: Vec<WidgetId>) -> anyhow::Result<()> {
         let result = self.handle_events_and_expand_changed(touched);
+        let timers_result = self.handle_timers();
         // Whatever was expanded successfully must be styled and arranged.
         let update_result = self.update_all();
-        result.and(update_result)
+        result.and(timers_result).and(update_result)
+    }
+
+    /// Calls the callbacks of the timers whose time has come, each timer at most once,
+    /// then handles the events they have emitted and brings the tree up to date
+    /// with the changed widgets.
+    ///
+    /// The timers are taken one by one, so a callback that resets or cancels
+    /// another timer always prevents its tick.
+    fn handle_timers(&mut self) -> anyhow::Result<()> {
+        let now = self.system.now();
+        self.system.timers_mut().start_pass();
+        let mut changed = Vec::new();
+        while let Some((id, callback)) = self.system.timers_mut().pop_ready(now) {
+            changed.extend(self.tree.handle_timer(&mut self.system, id, &*callback));
+        }
+        self.handle_events_and_expand_changed(changed)
+    }
+
+    /// Time of the earliest tick of a timer: `process_events` should be called then.
+    /// `None` if no timer is waiting for a tick.
+    pub fn next_timer_deadline(&self) -> Option<Instant> {
+        self.system.next_timer_deadline()
     }
 
     fn handle_events_and_expand_changed(

@@ -4,8 +4,8 @@ use {
         event::event_queue,
         style::WidgetWithStyle,
         test_widgets::{
-            Group, Label, LifecycleLog, Proxy, TestTree, Tracked, log_events, log_lifecycle,
-            new_tree, rendered_children, test_pixmap,
+            Group, Label, LifecycleLog, Proxy, TestTree, Tracked, UpdateForTests, log_events,
+            log_lifecycle, new_tree, rendered_children, test_pixmap,
         },
         widgets::{Image, Layout, Text, Window},
     },
@@ -49,7 +49,7 @@ fn reconcile_window_children(s: &mut Sample, items: Vec<(&str, WidgetArc)>) -> V
         window = window.with_child(key, widget).unwrap();
     }
     let persistent = s.tree.widget_mut(s.window).unwrap();
-    persistent.update(&window).unwrap();
+    persistent.update_for_tests(&window).unwrap();
     let children = s.tree.render_and_reconcile(s.window).unwrap();
     children.values().copied().collect()
 }
@@ -190,7 +190,7 @@ fn widget_mut() {
     s.tree
         .widget_mut(s.title)
         .unwrap()
-        .update(&Text::new("new title"))
+        .update_for_tests(&Text::new("new title"))
         .unwrap();
     assert_eq!(text(&s.tree, s.title), "new title");
 }

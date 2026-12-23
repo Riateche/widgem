@@ -4,7 +4,7 @@
 use {
     crate::declarative::{
         render_context::RenderContext,
-        system::System,
+        system::{System, SystemContext},
         tree::WidgetId,
         widget::{UpdateFlags, Widget},
     },
@@ -27,12 +27,16 @@ mod tests;
 #[derive(Debug)]
 pub struct Event<'a, E> {
     data: E,
-    system: &'a mut System,
+    system: SystemContext<'a>,
 }
 
 impl<'a, E> Event<'a, E> {
-    pub(crate) fn new(data: E, system: &'a mut System) -> Self {
-        Self { data, system }
+    /// Creates an event for the widget `widget_id`: the one whose handler receives it.
+    pub(crate) fn new(data: E, system: &'a mut System, widget_id: WidgetId) -> Self {
+        Self {
+            data,
+            system: SystemContext::new(system, widget_id),
+        }
     }
 
     /// Data sent by the emitter of the event.
@@ -45,9 +49,10 @@ impl<'a, E> Event<'a, E> {
         self.data
     }
 
-    /// Global state of the application.
-    pub fn system(&mut self) -> &mut System {
-        self.system
+    /// Global state of the application, together with the functions
+    /// that act on behalf of the widget that handles the event (e.g. `add_timer`).
+    pub fn system(&mut self) -> &mut SystemContext<'a> {
+        &mut self.system
     }
 }
 
@@ -212,7 +217,33 @@ impl Debug for EventQueueReceiver {
     }
 }
 
-type ReceiverFn<E> = dyn Fn(&mut dyn Widget, Event<'_, E>) + Send + Sync;
+/// A handler that can be called on any widget: it checks the type of the widget itself.
+pub(crate) type ReceiverFn<E> = dyn Fn(&mut dyn Widget, Event<'_, E>) + Send + Sync;
+
+/// Converts a handler of the widget `id`, which has the type `W`, into a function
+/// that can be called on any widget.
+///
+/// If the function is called on a widget of another type, an error is logged
+/// and the handler is not called. If the handler returns an error, it is logged
+/// as a warning.
+pub(crate) fn erase_handler<W: Widget, E: 'static>(
+    id: WidgetId,
+    handler: impl Handler<W, E>,
+) -> Arc<ReceiverFn<E>> {
+    Arc::new(move |widget: &mut dyn Widget, event: Event<'_, E>| {
+        let Some(widget) = widget.downcast_mut::<W>() else {
+            error!(
+                %id,
+                "event handler expects a widget of type {}, got {widget:?}",
+                type_name::<W>()
+            );
+            return;
+        };
+        if let Err(error) = handler(widget, event) {
+            warn!(%id, "event handler failed: {error:#}");
+        }
+    })
+}
 
 /// A registered event handler: what to call and on which widget.
 pub struct Receiver<E> {
@@ -225,8 +256,9 @@ impl<E: Send + 'static> Receiver<E> {
     fn send(&self, data: E) {
         let call = self.call.clone();
         // Only the data is queued. The event is created when the handler is called.
-        self.queue.push(self.target, move |widget, system| {
-            call(widget, Event::new(data, system))
+        let target = self.target;
+        self.queue.push(target, move |widget, system| {
+            call(widget, Event::new(data, system, target))
         });
     }
 }
@@ -273,23 +305,10 @@ impl<E> EventEmitter<E> {
         E: 'static,
     {
         let id = ctx.target();
-        let call = move |widget: &mut dyn Widget, event: Event<'_, E>| {
-            let Some(widget) = widget.downcast_mut::<W>() else {
-                error!(
-                    %id,
-                    "event handler expects a widget of type {}, got {widget:?}",
-                    type_name::<W>()
-                );
-                return;
-            };
-            if let Err(error) = handler(widget, event) {
-                warn!(%id, "event handler failed: {error:#}");
-            }
-        };
         self.receivers.push(Receiver {
             target: id,
             queue: ctx.queue().clone(),
-            call: Arc::new(call),
+            call: erase_handler(id, handler),
         });
     }
 

@@ -2,15 +2,21 @@
 
 use {
     crate::declarative::{
+        event::{Handler, erase_handler},
         event_loop::with_active_event_loop,
         style::sheet::{StyleSheet, StyleSheets},
+        timer::{Timer, Timers},
+        tree::WidgetId,
+        widget::Widget,
     },
     anyhow::{Context, bail},
     cosmic_text::{FontSystem, SwashCache, fontdb},
     std::{
         fmt::{self, Debug},
         mem,
+        ops::{Deref, DerefMut},
         sync::Arc,
+        time::{Duration, Instant},
     },
     tracing::debug,
     winit::window::WindowAttributes,
@@ -37,6 +43,28 @@ pub struct System {
     clipboard: Clipboard,
     /// Whether `cancel_ime_preedit` has been called and the tree has not handled it yet.
     ime_preedit_cancelled: bool,
+    clock: Clock,
+    timers: Timers,
+}
+
+/// Source of the current time.
+#[derive(Debug)]
+enum Clock {
+    /// The clock of the OS.
+    Real,
+    /// A clock that shows the same time until it's changed with `System::advance_clock`.
+    /// It's used in unit tests, so they don't depend on how fast they run.
+    Manual(Instant),
+}
+
+impl Default for Clock {
+    fn default() -> Self {
+        if cfg!(test) {
+            Self::Manual(Instant::now())
+        } else {
+            Self::Real
+        }
+    }
 }
 
 /// Access to the clipboard.
@@ -118,6 +146,8 @@ impl Default for System {
             fixed_scale: None,
             clipboard: Clipboard::default(),
             ime_preedit_cancelled: false,
+            clock: Clock::default(),
+            timers: Timers::new(),
         }
     }
 }
@@ -306,6 +336,64 @@ impl System {
         mem::take(&mut self.ime_preedit_cancelled)
     }
 
+    /// The current time, as the timers of the application see it.
+    pub fn now(&self) -> Instant {
+        match self.clock {
+            Clock::Real => Instant::now(),
+            Clock::Manual(now) => now,
+        }
+    }
+
+    /// Moves the clock used in unit tests forward. The timers don't tick until
+    /// the application processes the events (see `App::process_events`).
+    #[cfg(test)]
+    pub(crate) fn advance_clock(&mut self, duration: Duration) {
+        self.clock = Clock::Manual(self.now() + duration);
+    }
+
+    /// Makes the next tick of the timer happen after its duration, counting from now:
+    /// the duration it was created with or the one set with `set_interval`
+    /// (for a timer created with `SystemContext::add_timer_at`, the time that was left
+    /// until the tick when it was created).
+    ///
+    /// This also starts a timer that is not waiting for a tick: it has been cancelled,
+    /// or it has ticked and it's not repeating.
+    ///
+    /// Like all changes of a timer, this applies immediately: the timer cannot tick
+    /// earlier than requested. Nothing is done if the timer doesn't exist anymore
+    /// because its widget has been removed.
+    pub fn reset_timer(&mut self, timer: &Timer) {
+        let now = self.now();
+        self.timers.reset(timer, now);
+    }
+
+    /// Makes the next tick of the timer happen at `instant`. See `reset_timer`.
+    pub fn reset_timer_to(&mut self, timer: &Timer, instant: Instant) {
+        self.timers.reset_to(timer, instant);
+    }
+
+    /// Changes the duration of the timer (for a repeating timer, the time between
+    /// its ticks) and resets it, so its next tick happens after `duration`,
+    /// counting from now. See `reset_timer`.
+    pub fn set_interval(&mut self, timer: &Timer, duration: Duration) {
+        let now = self.now();
+        self.timers.set_interval(timer, duration, now);
+    }
+
+    /// Stops the timer: it doesn't tick again until it's reset (see `reset_timer`).
+    pub fn cancel_timer(&mut self, timer: &Timer) {
+        self.timers.cancel(timer);
+    }
+
+    pub(crate) fn timers_mut(&mut self) -> &mut Timers {
+        &mut self.timers
+    }
+
+    /// Time of the earliest tick of a timer. `None` if no timer is waiting for a tick.
+    pub(crate) fn next_timer_deadline(&self) -> Option<Instant> {
+        self.timers.next_deadline()
+    }
+
     pub(crate) fn set_fixed_scale(&mut self, scale: Option<f32>) {
         self.fixed_scale = scale;
     }
@@ -347,6 +435,106 @@ impl System {
         with_active_event_loop(|event_loop| event_loop.create_window(attributes))
             .transpose()
             .context("failed to create a window")
+    }
+}
+
+/// Global state of an application as it's available to a widget that handles an event
+/// (see `Event::system`).
+///
+/// It gives access to everything in `System` and adds the functions that need to know
+/// the widget they are called by, such as creating a timer.
+#[derive(Debug)]
+pub struct SystemContext<'a> {
+    system: &'a mut System,
+    widget_id: WidgetId,
+}
+
+impl<'a> SystemContext<'a> {
+    pub(crate) fn new(system: &'a mut System, widget_id: WidgetId) -> Self {
+        Self { system, widget_id }
+    }
+
+    /// The widget that handles the event.
+    pub fn widget_id(&self) -> WidgetId {
+        self.widget_id
+    }
+
+    /// Creates a timer that ticks once after `duration`: `callback` is called
+    /// on the widget that handles the event. `callback` is normally a method of the widget
+    /// (`Self::handler`, taking `Event<'_, ()>` and returning `anyhow::Result<()>`).
+    ///
+    /// The timer belongs to the widget and is removed together with it.
+    /// See `Timer` for how long it exists otherwise. The returned handle is only needed
+    /// to change the timer later.
+    pub fn add_timer<W: Widget>(
+        &mut self,
+        duration: Duration,
+        callback: impl Handler<W, ()>,
+    ) -> Timer {
+        let deadline = self.system.now() + duration;
+        self.add(deadline, duration, false, callback)
+    }
+
+    /// Creates a timer that ticks once at `instant`. See `add_timer`.
+    pub fn add_timer_at<W: Widget>(
+        &mut self,
+        instant: Instant,
+        callback: impl Handler<W, ()>,
+    ) -> Timer {
+        let duration = instant.saturating_duration_since(self.system.now());
+        self.add(instant, duration, false, callback)
+    }
+
+    /// Creates a timer that ticks repeatedly: for the first time after `duration`,
+    /// then every `duration` after the previous tick. See `add_timer`.
+    ///
+    /// If the application is late by a whole interval or more, the ticks
+    /// that should have happened in the meantime are skipped.
+    pub fn add_interval<W: Widget>(
+        &mut self,
+        duration: Duration,
+        callback: impl Handler<W, ()>,
+    ) -> Timer {
+        let deadline = self.system.now() + duration;
+        self.add(deadline, duration, true, callback)
+    }
+
+    /// Creates a timer that ticks repeatedly: for the first time at `instant`,
+    /// then every `duration` after the previous tick. See `add_interval`.
+    pub fn add_interval_at<W: Widget>(
+        &mut self,
+        instant: Instant,
+        duration: Duration,
+        callback: impl Handler<W, ()>,
+    ) -> Timer {
+        self.add(instant, duration, true, callback)
+    }
+
+    fn add<W: Widget>(
+        &mut self,
+        deadline: Instant,
+        duration: Duration,
+        is_repeating: bool,
+        callback: impl Handler<W, ()>,
+    ) -> Timer {
+        let callback = erase_handler(self.widget_id, callback);
+        self.system
+            .timers
+            .add(self.widget_id, deadline, duration, is_repeating, callback)
+    }
+}
+
+impl Deref for SystemContext<'_> {
+    type Target = System;
+
+    fn deref(&self) -> &System {
+        self.system
+    }
+}
+
+impl DerefMut for SystemContext<'_> {
+    fn deref_mut(&mut self) -> &mut System {
+        self.system
     }
 }
 

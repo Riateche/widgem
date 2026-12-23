@@ -234,7 +234,22 @@ impl ApplicationHandler<UserEvent> for Handler {
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
-        ACTIVE_EVENT_LOOP.set(event_loop, || self.update(event_loop))
+        ACTIVE_EVENT_LOOP.set(event_loop, || {
+            let is_timer_ready = self.app.as_ref().is_some_and(|app| {
+                app.next_timer_deadline()
+                    .is_some_and(|deadline| deadline <= app.system().now())
+            });
+            if is_timer_ready {
+                self.needs_update = true;
+            }
+            self.update(event_loop);
+            // The event loop wakes up for the next tick of a timer.
+            let deadline = self.app.as_ref().and_then(App::next_timer_deadline);
+            event_loop.set_control_flow(match deadline {
+                Some(deadline) => ControlFlow::WaitUntil(deadline),
+                None => ControlFlow::Wait,
+            });
+        })
     }
 
     fn exiting(&mut self, event_loop: &ActiveEventLoop) {

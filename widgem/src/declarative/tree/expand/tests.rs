@@ -4,7 +4,7 @@ use {
         key::KeyPath,
         test_widgets::{
             Broken, Clicker, Flaky, Group, IdLog, Label, LifecycleLog, Nest, Panel, Proxy,
-            TestTree, Tracked, log_renders, new_tree, test_pixmap,
+            TestTree, Tracked, UpdateForTests, log_renders, new_tree, test_pixmap,
         },
         tree::Tree,
         widget::{Widget, WidgetArc},
@@ -193,7 +193,10 @@ fn rendered_children_are_reconciled_by_key() {
         ("b", Label::new("B2").arc()),
         ("a", Label::new("A2").arc()),
     ]);
-    tree.widget_mut(root).unwrap().update(&new).unwrap();
+    tree.widget_mut(root)
+        .unwrap()
+        .update_for_tests(&new)
+        .unwrap();
     tree.expand(root).unwrap();
     assert_eq!(
         shape(&tree),

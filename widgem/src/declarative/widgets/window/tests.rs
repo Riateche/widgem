@@ -4,7 +4,7 @@ use {
         event::{Event, event_queue},
         input::MouseInputEvent,
         render_context::RenderContext,
-        test_widgets::{mouse_input_event, rendered_children},
+        test_widgets::{UpdateForTests, mouse_input_event, rendered_children},
         tree::WidgetId,
         widgets::{Layout, Text},
     },
@@ -36,7 +36,7 @@ fn update_overwrites_title_and_children() {
         .with_child("a", Text::new("a").arc())
         .unwrap();
     window
-        .update(
+        .update_for_tests(
             &Window::new("new")
                 .with_child("b", Text::new("b").arc())
                 .unwrap(),
@@ -51,7 +51,7 @@ fn update_rejects_other_type() {
     let mut window = Window::new("old")
         .with_child("a", Text::new("a").arc())
         .unwrap();
-    assert_eq!(window.update(&Layout::new()), Err(TypeMismatch));
+    assert_eq!(window.update_for_tests(&Layout::new()), Err(TypeMismatch));
     assert_eq!(window.title(), "old");
     assert_eq!(keys(&rendered_children(&window)), ["a"]);
 }
@@ -111,7 +111,7 @@ fn mouse_events_are_registered_and_replaced_by_update() {
     let mut persistent = Window::new("a");
     assert!(
         !persistent
-            .update(&Window::new("a").on_mouse_input(&ctx, handler))
+            .update_for_tests(&Window::new("a").on_mouse_input(&ctx, handler))
             .unwrap()
             .contains(UpdateFlags::data_modified)
     );
@@ -129,13 +129,13 @@ fn mouse_events_are_registered_and_replaced_by_update() {
     // Replacing or removing handlers does not modify the widget.
     assert!(
         !persistent
-            .update(&Window::new("a").on_mouse_input(&ctx, handler))
+            .update_for_tests(&Window::new("a").on_mouse_input(&ctx, handler))
             .unwrap()
             .contains(UpdateFlags::data_modified)
     );
     assert!(
         !persistent
-            .update(&Window::new("a"))
+            .update_for_tests(&Window::new("a"))
             .unwrap()
             .contains(UpdateFlags::data_modified)
     );
@@ -163,13 +163,13 @@ fn update_reports_modification() {
     let mut window = Window::new("a");
     assert!(
         !window
-            .update(&Window::new("a"))
+            .update_for_tests(&Window::new("a"))
             .unwrap()
             .contains(UpdateFlags::data_modified)
     );
     assert!(
         window
-            .update(&Window::new("b"))
+            .update_for_tests(&Window::new("b"))
             .unwrap()
             .contains(UpdateFlags::data_modified)
     );
@@ -178,19 +178,19 @@ fn update_reports_modification() {
         .unwrap();
     assert!(
         window
-            .update(&new)
+            .update_for_tests(&new)
             .unwrap()
             .contains(UpdateFlags::data_modified)
     );
     assert!(
         !window
-            .update(&new)
+            .update_for_tests(&new)
             .unwrap()
             .contains(UpdateFlags::data_modified)
     );
     assert!(
         window
-            .update(&Window::new("b"))
+            .update_for_tests(&Window::new("b"))
             .unwrap()
             .contains(UpdateFlags::data_modified)
     );
@@ -212,8 +212,11 @@ fn style_builders_and_update() {
 
     // A change of style doesn't require rendering the widget again.
     let new = Window::new("title").with_class("light");
-    assert_eq!(widget.update(&new), Ok(UpdateFlags::style_modified));
-    assert_eq!(widget.update(&new), Ok(UpdateFlags::empty()));
+    assert_eq!(
+        widget.update_for_tests(&new),
+        Ok(UpdateFlags::style_modified)
+    );
+    assert_eq!(widget.update_for_tests(&new), Ok(UpdateFlags::empty()));
     let properties = widget.as_widget_with_style().unwrap().style();
     assert!(!properties.has_class("dark"));
     assert!(properties.has_class("light"));
@@ -230,18 +233,18 @@ fn enabled_state_change_is_style_modification() {
     let mut widget = Window::new("title");
     assert!(widget.common().is_enabled());
     assert_eq!(
-        widget.update(&Window::new("title").with_enabled(false)),
+        widget.update_for_tests(&Window::new("title").with_enabled(false)),
         Ok(UpdateFlags::style_modified)
     );
     assert!(!widget.common().is_enabled());
     assert_eq!(
-        widget.update(&Window::new("title")),
+        widget.update_for_tests(&Window::new("title")),
         Ok(UpdateFlags::style_modified)
     );
     assert!(widget.common().is_enabled());
     // Nothing changes.
     assert_eq!(
-        widget.update(&Window::new("title")),
+        widget.update_for_tests(&Window::new("title")),
         Ok(UpdateFlags::empty())
     );
 }
@@ -252,7 +255,7 @@ fn update_keeps_scale() {
     assert_eq!(window.scale(), 1.0);
     window.set_scale(2.0);
     assert_eq!(
-        window.update(&Window::new("title")),
+        window.update_for_tests(&Window::new("title")),
         Ok(UpdateFlags::empty())
     );
     assert_eq!(window.scale(), 2.0);

@@ -7,7 +7,7 @@ use {
         render_context::RenderContext,
         style::InheritedStyle,
         system::System,
-        test_widgets::{mouse_input_event, rendered_children, test_pixmap},
+        test_widgets::{UpdateForTests, mouse_input_event, rendered_children, test_pixmap},
         tree::WidgetId,
         widget::{TypeMismatch, UpdateFlags},
         widgets::Text,
@@ -31,7 +31,7 @@ fn renders_nothing() {
 fn update_overwrites_pixmap() {
     let new = test_pixmap();
     let mut image = Image::new(test_pixmap());
-    image.update(&Image::new(new.clone())).unwrap();
+    image.update_for_tests(&Image::new(new.clone())).unwrap();
     assert_eq!(image.pixmap(), &new);
 }
 
@@ -39,7 +39,10 @@ fn update_overwrites_pixmap() {
 fn update_rejects_other_type() {
     let old = test_pixmap();
     let mut image = Image::new(old.clone());
-    assert_eq!(image.update(&Text::new("text")), Err(TypeMismatch));
+    assert_eq!(
+        image.update_for_tests(&Text::new("text")),
+        Err(TypeMismatch)
+    );
     assert_eq!(image.pixmap(), &old);
 }
 
@@ -70,7 +73,7 @@ fn mouse_events_are_registered_and_replaced_by_update() {
     let mut persistent = Image::new(pixmap.clone());
     assert!(
         !persistent
-            .update(&Image::new(pixmap.clone()).on_mouse_input(&ctx, handler))
+            .update_for_tests(&Image::new(pixmap.clone()).on_mouse_input(&ctx, handler))
             .unwrap()
             .contains(UpdateFlags::data_modified)
     );
@@ -88,13 +91,13 @@ fn mouse_events_are_registered_and_replaced_by_update() {
     // Replacing or removing handlers does not modify the widget.
     assert!(
         !persistent
-            .update(&Image::new(pixmap.clone()).on_mouse_input(&ctx, handler))
+            .update_for_tests(&Image::new(pixmap.clone()).on_mouse_input(&ctx, handler))
             .unwrap()
             .contains(UpdateFlags::data_modified)
     );
     assert!(
         !persistent
-            .update(&Image::new(pixmap.clone()))
+            .update_for_tests(&Image::new(pixmap.clone()))
             .unwrap()
             .contains(UpdateFlags::data_modified)
     );
@@ -125,19 +128,19 @@ fn update_reports_modification() {
     let mut image = Image::new(a.clone());
     assert!(
         !image
-            .update(&Image::new(a))
+            .update_for_tests(&Image::new(a))
             .unwrap()
             .contains(UpdateFlags::data_modified)
     );
     assert!(
         image
-            .update(&Image::new(b.clone()))
+            .update_for_tests(&Image::new(b.clone()))
             .unwrap()
             .contains(UpdateFlags::data_modified)
     );
     assert!(
         !image
-            .update(&Image::new(b))
+            .update_for_tests(&Image::new(b))
             .unwrap()
             .contains(UpdateFlags::data_modified)
     );
@@ -148,7 +151,7 @@ fn pixmaps_with_same_content_are_different() {
     let mut image = Image::new(test_pixmap());
     assert!(
         image
-            .update(&Image::new(test_pixmap()))
+            .update_for_tests(&Image::new(test_pixmap()))
             .unwrap()
             .contains(UpdateFlags::data_modified)
     );

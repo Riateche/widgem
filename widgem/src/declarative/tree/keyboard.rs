@@ -40,8 +40,8 @@ impl Tree {
             bail!("widget {id} does not have keyboard events");
         }
         Ok(
-            self.dispatch_to_delegates(system, id, "keyboard_input", |widget, system| {
-                let result = widget.keyboard_input(Event::new(input.clone(), system));
+            self.dispatch_to_delegates(system, id, "keyboard_input", |widget, system, id| {
+                let result = widget.keyboard_input(Event::new(input.clone(), system, id));
                 widget.key_events().keyboard_input.emit(input.clone());
                 result
             }),
@@ -71,8 +71,8 @@ impl Tree {
             bail!("widget {id} does not have keyboard events");
         }
         Ok(
-            self.dispatch_to_delegates(system, id, "input_method_event", |widget, system| {
-                let result = widget.input_method_event(Event::new(event.clone(), system));
+            self.dispatch_to_delegates(system, id, "input_method_event", |widget, system, id| {
+                let result = widget.input_method_event(Event::new(event.clone(), system, id));
                 widget.key_events().input_method_event.emit(event.clone());
                 result
             }),
@@ -90,7 +90,11 @@ impl Tree {
         system: &mut System,
         id: WidgetId,
         name: &str,
-        mut handler: impl FnMut(&mut dyn WidgetWithKeyEvents, &mut System) -> anyhow::Result<bool>,
+        mut handler: impl FnMut(
+            &mut dyn WidgetWithKeyEvents,
+            &mut System,
+            WidgetId,
+        ) -> anyhow::Result<bool>,
     ) -> (bool, Vec<WidgetId>) {
         let mut touched = Vec::new();
         let mut target = Some(id);
@@ -149,7 +153,7 @@ impl Tree {
         id: WidgetId,
         touched: &mut Vec<WidgetId>,
         name: &str,
-        handler: impl FnOnce(&mut dyn WidgetWithKeyEvents, &mut System) -> anyhow::Result<R>,
+        handler: impl FnOnce(&mut dyn WidgetWithKeyEvents, &mut System, WidgetId) -> anyhow::Result<R>,
     ) -> R {
         let Some(node) = self.nodes.get_mut(&id) else {
             return R::default();
@@ -157,7 +161,7 @@ impl Tree {
         let Some(widget) = node.widget.as_widget_with_key_events_mut() else {
             return R::default();
         };
-        let result = handler(widget, system);
+        let result = handler(widget, system, id);
         if system.take_ime_preedit_cancelled() {
             if let Some(window) = node.layout.window {
                 self.ime_reset_requests.insert(window);

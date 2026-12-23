@@ -11,8 +11,8 @@ use {
             style::Theme,
             system::System,
             test_widgets::{
-                Proxy, mouse_input_event, new_tree, rendered_children, shortcut_press,
-                test_app_builder, test_font_path, test_pixmap,
+                Proxy, UpdateForTests, advance_time, mouse_input_event, new_tree,
+                rendered_children, shortcut_press, test_app_builder, test_font_path, test_pixmap,
             },
             tree::WidgetId,
             widget::{TypeMismatch, UpdateFlags},
@@ -85,14 +85,17 @@ fn renders_nothing() {
 #[test]
 fn update_overwrites_text() {
     let mut text = Text::new("old");
-    text.update(&Text::new("new")).unwrap();
+    text.update_for_tests(&Text::new("new")).unwrap();
     assert_eq!(text.text(), "new");
 }
 
 #[test]
 fn update_rejects_other_type() {
     let mut text = Text::new("old");
-    assert_eq!(text.update(&Image::new(test_pixmap())), Err(TypeMismatch));
+    assert_eq!(
+        text.update_for_tests(&Image::new(test_pixmap())),
+        Err(TypeMismatch)
+    );
     assert_eq!(text.text(), "old");
 }
 
@@ -121,7 +124,7 @@ fn mouse_events_are_registered_and_replaced_by_update() {
     let mut persistent = Text::new("a");
     assert!(
         !persistent
-            .update(&Text::new("a").on_mouse_input(&ctx, handler))
+            .update_for_tests(&Text::new("a").on_mouse_input(&ctx, handler))
             .unwrap()
             .contains(UpdateFlags::data_modified)
     );
@@ -139,13 +142,13 @@ fn mouse_events_are_registered_and_replaced_by_update() {
     // Replacing or removing handlers does not modify the widget.
     assert!(
         !persistent
-            .update(&Text::new("a").on_mouse_input(&ctx, handler))
+            .update_for_tests(&Text::new("a").on_mouse_input(&ctx, handler))
             .unwrap()
             .contains(UpdateFlags::data_modified)
     );
     assert!(
         !persistent
-            .update(&Text::new("a"))
+            .update_for_tests(&Text::new("a"))
             .unwrap()
             .contains(UpdateFlags::data_modified)
     );
@@ -189,11 +192,11 @@ fn editing_properties() {
 fn update_overwrites_editing_properties() {
     let mut text = Text::new("a");
     let new = Text::new("a").with_editable(true).with_multiline(false);
-    let flags = text.update(&new).unwrap();
+    let flags = text.update_for_tests(&new).unwrap();
     assert!(flags.contains(UpdateFlags::data_modified));
     assert!(text.is_editable());
     assert!(!text.is_multiline());
-    assert!(text.update(&new).unwrap().is_empty());
+    assert!(text.update_for_tests(&new).unwrap().is_empty());
 }
 
 #[test]
@@ -212,18 +215,18 @@ fn update_reports_modification() {
     let mut text = Text::new("a");
     assert!(
         !text
-            .update(&Text::new("a"))
+            .update_for_tests(&Text::new("a"))
             .unwrap()
             .contains(UpdateFlags::data_modified)
     );
     assert!(
-        text.update(&Text::new("b"))
+        text.update_for_tests(&Text::new("b"))
             .unwrap()
             .contains(UpdateFlags::data_modified)
     );
     assert!(
         !text
-            .update(&Text::new("b"))
+            .update_for_tests(&Text::new("b"))
             .unwrap()
             .contains(UpdateFlags::data_modified)
     );
@@ -544,10 +547,14 @@ fn image_is_drawn_again_when_text_changes() {
     let mut app = window_app("Hello", "");
     let first = draw_window(&mut app);
     tamper(&mut app);
-    drawn_text(&mut app).update(&Text::new("Hello")).unwrap();
+    drawn_text(&mut app)
+        .update_for_tests(&Text::new("Hello"))
+        .unwrap();
     assert_eq!(pixel(&draw_window(&mut app), 0, 0), TAMPERED);
 
-    drawn_text(&mut app).update(&Text::new("World")).unwrap();
+    drawn_text(&mut app)
+        .update_for_tests(&Text::new("World"))
+        .unwrap();
     let pixmap = draw_window(&mut app);
     assert_ne!(pixel(&pixmap, 0, 0), TAMPERED);
     assert_ne!(pixmap.data(), first.data());
@@ -674,7 +681,11 @@ impl Render for Host {
 }
 
 impl Widget for Host {
-    fn update(&mut self, new: &dyn Widget) -> Result<UpdateFlags, TypeMismatch> {
+    fn update(
+        &mut self,
+        new: &dyn Widget,
+        _event: Event<'_, ()>,
+    ) -> Result<UpdateFlags, TypeMismatch> {
         let new = new.downcast_ref::<Self>().ok_or(TypeMismatch)?;
         *self = new.clone();
         Ok(UpdateFlags::data_modified)
@@ -817,6 +828,11 @@ impl Editing {
         let (tree, system) = self.app.tree_and_system_mut();
         tree.expand(system, root).unwrap();
         self.app.process_events().unwrap();
+    }
+
+    /// Moves the clock forward and lets the timers tick.
+    fn advance(&mut self, duration: Duration) {
+        advance_time(&mut self.app, duration);
     }
 
     fn draw(&mut self) -> Pixmap {
@@ -1397,6 +1413,137 @@ fn input_method_area_is_below_cursor_of_focused_editable_text() {
     assert_eq!(editing.app.tree().ime_cursor_area(window), None);
 }
 
+// Cursor blinking.
+
+/// Returns an empty text that has the focus, and the images of its window
+/// with the cursor and without it.
+fn blinking_text() -> (Editing, Pixmap, Pixmap) {
+    // There is nothing but the cursor to draw.
+    let mut editing = Editing::new(Host::new("").single_line());
+    let with_cursor = editing.draw();
+    editing.tab();
+    let without_cursor = editing.draw();
+    editing.tab();
+    assert_ne!(with_cursor.data(), without_cursor.data());
+    assert_eq!(editing.draw().data(), with_cursor.data());
+    (editing, with_cursor, without_cursor)
+}
+
+const TICK: Duration = Duration::from_millis(1);
+
+#[test]
+fn cursor_blinks_while_editable_text_has_focus() {
+    let (mut editing, with_cursor, without_cursor) = blinking_text();
+    editing.advance(CURSOR_BLINK_INTERVAL - TICK);
+    assert_eq!(editing.draw().data(), with_cursor.data());
+    editing.advance(TICK);
+    assert_eq!(editing.draw().data(), without_cursor.data());
+    editing.advance(CURSOR_BLINK_INTERVAL - TICK);
+    assert_eq!(editing.draw().data(), without_cursor.data());
+    editing.advance(TICK);
+    assert_eq!(editing.draw().data(), with_cursor.data());
+    editing.advance(CURSOR_BLINK_INTERVAL);
+    assert_eq!(editing.draw().data(), without_cursor.data());
+    // Nothing else is changed by the blinking.
+    assert_eq!(editing.edits(), [""; 0]);
+    assert_eq!(editing.focused(), EDITED);
+}
+
+#[test]
+fn input_shows_cursor_and_restarts_blinking() {
+    type Input = fn(&mut Editing);
+    let actions: [(&str, Input); 4] = [
+        ("key", |editing| {
+            editing.shortcut(&shortcuts().move_to_start_of_line)
+        }),
+        ("typing", |editing| editing.type_text("a")),
+        ("input method", |editing| {
+            editing.ime(Ime::Commit("b".into()))
+        }),
+        ("mouse", |editing| {
+            editing.move_mouse_to(0, 0);
+            editing.mouse_press();
+            editing.mouse_release();
+        }),
+    ];
+    for (name, action) in actions {
+        let (mut editing, _, _) = blinking_text();
+        editing.advance(CURSOR_BLINK_INTERVAL);
+        assert!(editing.widget().is_cursor_blinked_out, "{name}");
+        editing.advance(CURSOR_BLINK_INTERVAL / 2);
+        action(&mut editing);
+        assert!(!editing.widget().is_cursor_blinked_out, "{name}");
+        // The interval is counted from the input.
+        editing.advance(CURSOR_BLINK_INTERVAL - TICK);
+        assert!(!editing.widget().is_cursor_blinked_out, "{name}");
+        editing.advance(TICK);
+        assert!(editing.widget().is_cursor_blinked_out, "{name}");
+    }
+}
+
+#[test]
+fn key_release_does_not_restart_blinking() {
+    let (mut editing, _, _) = blinking_text();
+    editing.advance(CURSOR_BLINK_INTERVAL);
+    let release = KeyboardInput::new(KeyCode::Char('a'), input::Action::Up);
+    assert!(editing.press(release));
+    assert!(editing.widget().is_cursor_blinked_out);
+}
+
+#[test]
+fn cursor_does_not_blink_without_focus() {
+    let (mut editing, with_cursor, without_cursor) = blinking_text();
+    editing.advance(CURSOR_BLINK_INTERVAL);
+    // The other text has the focus.
+    editing.tab();
+    assert_eq!(editing.app.next_timer_deadline(), None);
+    for _ in 0..3 {
+        editing.advance(CURSOR_BLINK_INTERVAL);
+        assert_eq!(editing.draw().data(), without_cursor.data());
+    }
+
+    // The cursor is shown as soon as the focus returns.
+    editing.tab();
+    assert_eq!(editing.draw().data(), with_cursor.data());
+    editing.advance(CURSOR_BLINK_INTERVAL - TICK);
+    assert_eq!(editing.draw().data(), with_cursor.data());
+    editing.advance(TICK);
+    assert_eq!(editing.draw().data(), without_cursor.data());
+}
+
+#[test]
+fn cursor_blinks_only_while_text_is_editable() {
+    let (mut editing, with_cursor, without_cursor) = blinking_text();
+    editing.change_host(|host| host.is_editable = false);
+    assert!(editing.widget().is_focused);
+    assert_eq!(editing.app.next_timer_deadline(), None);
+    for _ in 0..3 {
+        editing.advance(CURSOR_BLINK_INTERVAL);
+        assert_eq!(editing.draw().data(), without_cursor.data());
+    }
+
+    editing.change_host(|host| host.is_editable = true);
+    assert_eq!(editing.draw().data(), with_cursor.data());
+    editing.advance(CURSOR_BLINK_INTERVAL);
+    assert_eq!(editing.draw().data(), without_cursor.data());
+    // The cursor is shown again if the text becomes editable in the hidden phase.
+    editing.change_host(|host| host.is_editable = false);
+    editing.change_host(|host| host.is_editable = true);
+    assert_eq!(editing.draw().data(), with_cursor.data());
+}
+
+#[test]
+fn text_that_is_not_editable_has_no_timer() {
+    let mut host = Host::new("abc");
+    host.is_editable = false;
+    let mut editing = Editing::new(host);
+    assert!(editing.widget().is_focused);
+    assert_eq!(editing.app.next_timer_deadline(), None);
+    editing.tab();
+    editing.tab();
+    assert_eq!(editing.app.next_timer_deadline(), None);
+}
+
 // Mouse.
 
 #[test]
@@ -1653,12 +1800,17 @@ fn mouse_cannot_be_used_without_fonts() {
     let (tree, system) = editing.app.tree_and_system_mut();
     let text = tree.widget_mut(id).unwrap().downcast_mut::<Text>().unwrap();
     let press = mouse_input_event(ElementState::Pressed);
-    let error = text.mouse_input(Event::new(press, system)).unwrap_err();
+    let error = text
+        .mouse_input(Event::new(press, system, WidgetId::for_tests(0)))
+        .unwrap_err();
     assert_eq!(error.to_string(), "no fonts are loaded");
     assert!(!text.is_selecting_with_mouse);
     // A release is consumed as usual.
     let release = mouse_input_event(ElementState::Released);
-    assert!(text.mouse_input(Event::new(release, system)).unwrap());
+    assert!(
+        text.mouse_input(Event::new(release, system, WidgetId::for_tests(0)))
+            .unwrap()
+    );
 }
 
 // Primary selection.

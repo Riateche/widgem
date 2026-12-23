@@ -32,6 +32,7 @@ use {
         ops::{Deref, DerefMut},
         path::PathBuf,
         sync::{Arc, Mutex},
+        time::Duration,
     },
     winit::{
         event::{DeviceId, ElementState, MouseButton},
@@ -466,7 +467,11 @@ impl Render for Proxy {
 }
 
 impl Widget for Proxy {
-    fn update(&mut self, new: &dyn Widget) -> Result<UpdateFlags, TypeMismatch> {
+    fn update(
+        &mut self,
+        new: &dyn Widget,
+        _event: Event<'_, ()>,
+    ) -> Result<UpdateFlags, TypeMismatch> {
         let Self { content, common } = new.downcast_ref::<Self>().ok_or(TypeMismatch)?;
         let mut flags = UpdateFlags::default();
         if !self.content.ptr_eq(content) {
@@ -529,7 +534,11 @@ impl Render for Group {
 }
 
 impl Widget for Group {
-    fn update(&mut self, new: &dyn Widget) -> Result<UpdateFlags, TypeMismatch> {
+    fn update(
+        &mut self,
+        new: &dyn Widget,
+        _event: Event<'_, ()>,
+    ) -> Result<UpdateFlags, TypeMismatch> {
         let Self { content, common } = new.downcast_ref::<Self>().ok_or(TypeMismatch)?;
         let mut flags = UpdateFlags::default();
         flags |= self.content.update(content);
@@ -649,7 +658,11 @@ impl Render for Flaky {
 }
 
 impl Widget for Flaky {
-    fn update(&mut self, new: &dyn Widget) -> Result<UpdateFlags, TypeMismatch> {
+    fn update(
+        &mut self,
+        new: &dyn Widget,
+        _event: Event<'_, ()>,
+    ) -> Result<UpdateFlags, TypeMismatch> {
         let Self { text, fail, common } = new.downcast_ref::<Self>().ok_or(TypeMismatch)?;
         let mut flags = UpdateFlags::default();
         flags |= update_field(&mut self.text, text);
@@ -844,7 +857,11 @@ impl Render for Tracked {
 }
 
 impl Widget for Tracked {
-    fn update(&mut self, new: &dyn Widget) -> Result<UpdateFlags, TypeMismatch> {
+    fn update(
+        &mut self,
+        new: &dyn Widget,
+        _event: Event<'_, ()>,
+    ) -> Result<UpdateFlags, TypeMismatch> {
         let Self {
             name,
             log,
@@ -934,7 +951,11 @@ impl Render for StyleTracked {
 }
 
 impl Widget for StyleTracked {
-    fn update(&mut self, new: &dyn Widget) -> Result<UpdateFlags, TypeMismatch> {
+    fn update(
+        &mut self,
+        new: &dyn Widget,
+        _event: Event<'_, ()>,
+    ) -> Result<UpdateFlags, TypeMismatch> {
         let Self {
             name,
             log,
@@ -969,4 +990,24 @@ impl Widget for StyleTracked {
     fn common_mut(&mut self) -> &mut WidgetCommon {
         &mut self.common
     }
+}
+
+/// Calls `Widget::update` outside of a tree.
+pub trait UpdateForTests {
+    /// Calls `Widget::update` with an event that gives access to a new `System`.
+    fn update_for_tests(&mut self, new: &dyn Widget) -> Result<UpdateFlags, TypeMismatch>;
+}
+
+impl<W: Widget + ?Sized> UpdateForTests for W {
+    fn update_for_tests(&mut self, new: &dyn Widget) -> Result<UpdateFlags, TypeMismatch> {
+        let mut system = System::new();
+        self.update(new, Event::new((), &mut system, WidgetId::for_tests(0)))
+    }
+}
+
+/// Moves the clock of the application forward, then processes all events:
+/// the timers whose time has come tick, each of them at most once.
+pub fn advance_time(app: &mut App, duration: Duration) {
+    app.system_mut().advance_clock(duration);
+    app.process_events().unwrap();
 }

@@ -262,8 +262,8 @@ impl Tree {
         event: FocusEvent,
         touched: &mut Vec<WidgetId>,
     ) {
-        self.call_key_handler(system, id, touched, "focus_event", |widget, system| {
-            widget.focus_event(Event::new(event, system))
+        self.call_key_handler(system, id, touched, "focus_event", |widget, system, id| {
+            widget.focus_event(Event::new(event, system, id))
         });
     }
 

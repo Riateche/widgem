@@ -650,7 +650,11 @@ impl Render for Liar {
 }
 
 impl Widget for Liar {
-    fn update(&mut self, new: &dyn Widget) -> Result<UpdateFlags, TypeMismatch> {
+    fn update(
+        &mut self,
+        new: &dyn Widget,
+        _event: Event<'_, ()>,
+    ) -> Result<UpdateFlags, TypeMismatch> {
         let Self { common } = new.downcast_ref::<Self>().ok_or(TypeMismatch)?;
         Ok(self.common.update(common))
     }

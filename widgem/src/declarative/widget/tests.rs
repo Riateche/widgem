@@ -5,7 +5,7 @@ use {
         property::Property,
         style::{PseudoClasses, Style},
         system::System,
-        test_widgets::{rendered_children, single_rendered, test_pixmap},
+        test_widgets::{UpdateForTests, rendered_children, single_rendered, test_pixmap},
         tree::WidgetId,
         widgets::{Image, Layout, Text},
     },
@@ -155,45 +155,57 @@ fn derived_setters_specify_properties() {
 #[test]
 fn derived_update_overwrites_required_properties() {
     let mut sample = Sample::example();
-    assert_eq!(sample.update(&Sample::example()), Ok(UpdateFlags::empty()));
+    assert_eq!(
+        sample.update_for_tests(&Sample::example()),
+        Ok(UpdateFlags::empty())
+    );
 
     let new = Sample::new("new", 2, Mode::Compact, Vec::new());
-    assert_eq!(sample.update(&new), Ok(UpdateFlags::data_modified));
+    assert_eq!(
+        sample.update_for_tests(&new),
+        Ok(UpdateFlags::data_modified)
+    );
     assert_eq!(sample.title(), "new");
     assert_eq!(sample.count(), 2);
     assert_eq!(sample.mode(), Mode::Compact);
     assert!(sample.tags().is_empty());
-    assert_eq!(sample.update(&new), Ok(UpdateFlags::empty()));
+    assert_eq!(sample.update_for_tests(&new), Ok(UpdateFlags::empty()));
 }
 
 #[test]
 fn derived_update_reconciles_optional_properties() {
     let mut sample = Sample::example();
     assert_eq!(
-        sample.update(&Sample::example().with_size(7)),
+        sample.update_for_tests(&Sample::example().with_size(7)),
         Ok(UpdateFlags::data_modified)
     );
     assert_eq!(sample.size(), 7);
     assert_eq!(
-        sample.update(&Sample::example().with_size(7)),
+        sample.update_for_tests(&Sample::example().with_size(7)),
         Ok(UpdateFlags::empty())
     );
 
     // A property that is no longer specified is reset to its default value.
     assert_eq!(
-        sample.update(&Sample::example()),
+        sample.update_for_tests(&Sample::example()),
         Ok(UpdateFlags::data_modified)
     );
     assert_eq!(sample.size(), 5);
 
     // An unspecified property keeps the value set by the widget itself.
     assert!(sample.size.set_if_unspecified(9));
-    assert_eq!(sample.update(&Sample::example()), Ok(UpdateFlags::empty()));
+    assert_eq!(
+        sample.update_for_tests(&Sample::example()),
+        Ok(UpdateFlags::empty())
+    );
     assert_eq!(sample.size(), 9);
 
     // All properties are updated, not only the first modified one.
     let new = Sample::example().with_icon("icon.png").with_note("note");
-    assert_eq!(sample.update(&new), Ok(UpdateFlags::data_modified));
+    assert_eq!(
+        sample.update_for_tests(&new),
+        Ok(UpdateFlags::data_modified)
+    );
     assert_eq!(sample.icon(), Some("icon.png"));
     assert_eq!(sample.note(), "note");
 }
@@ -204,7 +216,7 @@ fn derived_update_retains_hidden_state() {
     sample.clicks = 3;
     let mut new = Sample::example();
     new.clicks = 10;
-    assert_eq!(sample.update(&new), Ok(UpdateFlags::empty()));
+    assert_eq!(sample.update_for_tests(&new), Ok(UpdateFlags::empty()));
     assert_eq!(sample.clicks, 3);
 }
 
@@ -217,17 +229,20 @@ fn derived_update_replaces_event_handlers() {
     assert_eq!(new.changed.receiver_count(), 1);
 
     // Handlers do not count as a modification.
-    assert_eq!(sample.update(&new), Ok(UpdateFlags::empty()));
+    assert_eq!(sample.update_for_tests(&new), Ok(UpdateFlags::empty()));
     assert_eq!(sample.changed.receiver_count(), 1);
-    assert_eq!(sample.update(&Sample::example()), Ok(UpdateFlags::empty()));
+    assert_eq!(
+        sample.update_for_tests(&Sample::example()),
+        Ok(UpdateFlags::empty())
+    );
     assert_eq!(sample.changed.receiver_count(), 0);
 }
 
 #[test]
 fn derived_update_checks_type() {
     let mut sample = Sample::example();
-    assert_eq!(sample.update(&Optional::new()), Err(TypeMismatch));
-    assert_eq!(sample.update(&Text::new("a")), Err(TypeMismatch));
+    assert_eq!(sample.update_for_tests(&Optional::new()), Err(TypeMismatch));
+    assert_eq!(sample.update_for_tests(&Text::new("a")), Err(TypeMismatch));
     assert_eq!(sample.title(), "title");
 }
 
@@ -238,7 +253,11 @@ fn derived_forward_emits_same_event() {
     let mut sample = Sample::example().on_changed(&ctx, Sample::set_clicks);
 
     let forward = Sample::forward_changed();
-    forward(&mut sample, Event::new(7, &mut System::new())).unwrap();
+    forward(
+        &mut sample,
+        Event::new(7, &mut System::new(), WidgetId::for_tests(0)),
+    )
+    .unwrap();
     assert_eq!(sample.clicks, 0);
 
     let call = receiver.pop().unwrap();
@@ -296,14 +315,16 @@ fn downcast_mut() {
     let widget: &mut dyn Widget = &mut text;
     assert!(widget.downcast_mut::<Image>().is_none());
     let downcasted = widget.downcast_mut::<Text>().unwrap();
-    downcasted.update(&Text::new("b")).unwrap();
+    downcasted.update_for_tests(&Text::new("b")).unwrap();
     assert_eq!(text.text(), "b");
 }
 
 #[test]
 fn type_mismatch() {
     let mut text = Text::new("a");
-    let error = text.update(&Image::new(test_pixmap())).unwrap_err();
+    let error = text
+        .update_for_tests(&Image::new(test_pixmap()))
+        .unwrap_err();
     assert_eq!(error, TypeMismatch);
     assert_eq!(error.to_string(), "widget type mismatch");
 }
@@ -322,12 +343,12 @@ fn box_gives_access_to_widget() {
     assert!(widget.downcast_ref::<Image>().is_none());
 
     // A persistent widget is mutable.
-    widget.update(&Text::new("b")).unwrap();
+    widget.update_for_tests(&Text::new("b")).unwrap();
     assert_eq!(text_of(&*widget), "b");
     widget
         .downcast_mut::<Text>()
         .unwrap()
-        .update(&Text::new("c"))
+        .update_for_tests(&Text::new("c"))
         .unwrap();
     assert_eq!(text_of(&*widget), "c");
 }
@@ -336,7 +357,7 @@ fn box_gives_access_to_widget() {
 fn box_clone_is_independent() {
     let mut original = Text::new("a").boxed();
     let copy = original.clone();
-    original.update(&Text::new("b")).unwrap();
+    original.update_for_tests(&Text::new("b")).unwrap();
     assert_eq!(text_of(&*original), "b");
     assert_eq!(text_of(&*copy), "a");
 }
@@ -379,13 +400,13 @@ fn arc_debug_shows_inner_widget() {
 fn persistent_widget_is_created_from_rendered_one() {
     let rendered = Text::new("a").arc();
     let mut persistent = rendered.clone_box();
-    persistent.update(&Text::new("b")).unwrap();
+    persistent.update_for_tests(&Text::new("b")).unwrap();
     assert_eq!(text_of(&*persistent), "b");
     // The rendered widget is not affected.
     assert_eq!(text_of(&*rendered), "a");
 
     // A persistent widget is updated from a rendered one.
-    persistent.update(&*rendered).unwrap();
+    persistent.update_for_tests(&*rendered).unwrap();
     assert_eq!(text_of(&*persistent), "a");
 }
 
@@ -540,7 +561,10 @@ fn derived_pseudoclasses_follow_the_field() {
     );
 
     // The field is internal state: an update from a rendered widget retains it.
-    assert_eq!(widget.update(&Pressable::new()), Ok(UpdateFlags::empty()));
+    assert_eq!(
+        widget.update_for_tests(&Pressable::new()),
+        Ok(UpdateFlags::empty())
+    );
     assert_eq!(widget.pseudoclasses(), PseudoClasses::ACTIVE);
     widget.is_pressed = false;
     assert_eq!(widget.pseudoclasses(), PseudoClasses::empty());
@@ -581,26 +605,26 @@ fn common_mut_changes_a_persistent_widget() {
 fn derived_update_reports_change_of_common_data_as_style_modification() {
     let mut widget = Styled::new("title");
     assert_eq!(
-        widget.update(&Styled::new("title").with_enabled(false)),
+        widget.update_for_tests(&Styled::new("title").with_enabled(false)),
         Ok(UpdateFlags::style_modified)
     );
     assert!(!widget.common().is_enabled());
     assert_eq!(
-        widget.update(&Styled::new("title").with_enabled(false)),
+        widget.update_for_tests(&Styled::new("title").with_enabled(false)),
         Ok(UpdateFlags::empty())
     );
     assert_eq!(
-        widget.update(&Styled::new("title")),
+        widget.update_for_tests(&Styled::new("title")),
         Ok(UpdateFlags::style_modified)
     );
     assert!(widget.common().is_enabled());
     assert_eq!(
-        widget.update(&Styled::new("other").with_enabled(false)),
+        widget.update_for_tests(&Styled::new("other").with_enabled(false)),
         Ok(UpdateFlags::data_modified | UpdateFlags::style_modified)
     );
     assert!(!widget.common().is_enabled());
     assert_eq!(
-        widget.update(&Styled::new("title").with_enabled(false)),
+        widget.update_for_tests(&Styled::new("title").with_enabled(false)),
         Ok(UpdateFlags::data_modified)
     );
 }
@@ -645,20 +669,29 @@ fn derived_update_reports_change_of_style_as_style_modification() {
     let new = Styled::new("title")
         .with_class("new")
         .with_style("width: 1px");
-    assert_eq!(widget.update(&new), Ok(UpdateFlags::style_modified));
+    assert_eq!(
+        widget.update_for_tests(&new),
+        Ok(UpdateFlags::style_modified)
+    );
     let properties = widget.as_widget_with_style().unwrap().style();
     assert!(!properties.has_class("old"));
     assert!(properties.has_class("new"));
     assert_eq!(properties.inline(), "width: 1px");
-    assert_eq!(widget.update(&new), Ok(UpdateFlags::empty()));
+    assert_eq!(widget.update_for_tests(&new), Ok(UpdateFlags::empty()));
 
     // Only the inline style changes.
     let new = Styled::new("title")
         .with_class("new")
         .with_style("width: 2px");
-    assert_eq!(widget.update(&new), Ok(UpdateFlags::style_modified));
+    assert_eq!(
+        widget.update_for_tests(&new),
+        Ok(UpdateFlags::style_modified)
+    );
 
-    assert_eq!(widget.update(&Styled::new("other")), Ok(UpdateFlags::all()));
+    assert_eq!(
+        widget.update_for_tests(&Styled::new("other")),
+        Ok(UpdateFlags::all())
+    );
     assert!(
         !widget
             .as_widget_with_style()
@@ -667,7 +700,7 @@ fn derived_update_reports_change_of_style_as_style_modification() {
             .has_class("new")
     );
     assert_eq!(
-        widget.update(&Styled::new("title")),
+        widget.update_for_tests(&Styled::new("title")),
         Ok(UpdateFlags::data_modified)
     );
 }

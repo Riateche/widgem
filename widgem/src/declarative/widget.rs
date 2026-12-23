@@ -148,7 +148,14 @@ pub trait Widget: Render + Any + Debug + Send + Sync {
     /// calculated again.
     ///
     /// If `new` has a different type, an error is returned and `self` is unchanged.
-    fn update(&mut self, new: &dyn Widget) -> Result<UpdateFlags, TypeMismatch>;
+    ///
+    /// `event` gives access to the global state of the application, so the widget
+    /// can react to a change of its properties (e.g. start or stop a timer).
+    fn update(
+        &mut self,
+        new: &dyn Widget,
+        event: Event<'_, ()>,
+    ) -> Result<UpdateFlags, TypeMismatch>;
 
     /// Called when this persistent widget is added to the tree, before it is rendered
     /// for the first time.
