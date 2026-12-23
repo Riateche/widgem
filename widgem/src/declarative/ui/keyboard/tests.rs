@@ -51,7 +51,6 @@ struct Probe {
     key_events: KeyEvents,
     common: WidgetCommon,
     /// The widget that the last keyboard event was created for, according to the event.
-    /// It's the state of a persistent widget.
     handled_as: Option<WidgetId>,
 }
 

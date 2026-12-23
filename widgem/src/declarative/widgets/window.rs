@@ -81,9 +81,7 @@ pub struct Window {
     /// It's a state of a persistent widget: it's set by `added`.
     scale: f32,
     /// Whether the OS window is the active window of the OS.
-    /// It's a state of a persistent widget.
     is_active: bool,
-    /// It's a state of a persistent widget.
     native: NativeWindow,
 }
 

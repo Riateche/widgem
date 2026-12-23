@@ -323,14 +323,18 @@ impl Tree {
         Some(&mut self.nodes.get_mut(&id)?.widget)
     }
 
+    /// Gives mutable access to a widget. The widget is recorded as modified
+    /// (see `Change::Modified`), and it must be brought up to date with `expand_many`.
     pub fn widget_mut(&mut self, id: WidgetId) -> anyhow::Result<&mut WidgetBox> {
-        if self.contains(id) {
-            self.changes.push(Change::Modified {
-                id,
-                flags: UpdateFlags::all(),
-            });
-        }
-        Ok(&mut self.node_mut(id)?.widget)
+        let node = self
+            .nodes
+            .get_mut(&id)
+            .with_context(|| format!("widget {id} not found"))?;
+        self.changes.push(Change::Modified {
+            id,
+            flags: UpdateFlags::all(),
+        });
+        Ok(&mut node.widget)
     }
 
     /// Returns all `Window` widgets of the tree, ordered by id.

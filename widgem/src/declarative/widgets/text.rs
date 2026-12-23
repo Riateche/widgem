@@ -87,23 +87,20 @@ pub struct Text {
     style: Style,
     common: WidgetCommon,
     /// Whether the widget has the keyboard focus or is a key event delegate
-    /// of the widget that has it. It's the state of a persistent widget.
+    /// of the widget that has it.
     is_focused: bool,
     /// Whether the text is being selected with the left mouse button that is held.
-    /// It's the state of a persistent widget.
     is_selecting_with_mouse: bool,
     /// The selected text as it was when the primary selection was updated last.
-    /// It's the state of a persistent widget.
     published_selection: String,
     /// Shaped text. It exists only in a persistent widget: it's created by `added`.
     editor: Option<Editor<'static>>,
     /// Image of the text that was drawn last. It exists only in a persistent widget.
     image: Option<TextImage>,
     /// The timer that makes the cursor blink. It ticks while the widget is editable
-    /// and has the focus. It's the state of a persistent widget.
+    /// and has the focus.
     blink_timer: Option<Timer>,
     /// Whether the cursor is in the phase of blinking in which it's not shown.
-    /// It's the state of a persistent widget.
     is_cursor_blinked_out: bool,
 }
 
