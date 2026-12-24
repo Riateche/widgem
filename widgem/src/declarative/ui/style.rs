@@ -4,9 +4,9 @@ use {
     crate::declarative::{
         event::Event,
         style::{
-            ComputedStyle, ContainerStyle, InheritedStyle, ItemStyle, PseudoClasses, Style,
-            StyleChange, StyleComputer, StyleInput, cascade::Cascade, declaration::Declaration,
-            selector::Element, sheet::StyleSheets,
+            ComputedStyle, ContainerStyle, ImageStyle, InheritedStyle, ItemStyle, PseudoClasses,
+            Style, StyleChange, StyleComputer, StyleInput, StyleUrl, cascade::Cascade,
+            declaration::Declaration, selector::Element, sheet::StyleSheets,
         },
         system::System,
         tree::{Change, Node, Tree, WidgetId},
@@ -149,6 +149,12 @@ pub(super) struct StyleUpdate {
 }
 
 impl StyleSet {
+    /// The image specified by the style of an `Image`, if there is one.
+    fn image_content(&self) -> Option<&StyleUrl> {
+        let style = self.computed.as_ref()?.downcast_ref::<ImageStyle>()?;
+        style.content.as_ref()
+    }
+
     /// Returns what the layout has to do when the styles of a widget are replaced
     /// by these styles. `old` is `None` if the styles are calculated for the first time.
     fn layout_impact(&self, old: Option<&Self>) -> LayoutImpact {
@@ -174,7 +180,7 @@ impl StyleSet {
                 }
             }
             (None, None) => {
-                if affects_content_size {
+                if affects_content_size || self.image_content() != old.image_content() {
                     return LayoutImpact::Content;
                 }
             }

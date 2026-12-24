@@ -352,7 +352,10 @@ fn builds_icon_before_text() {
         [&Key::from("icon"), &Key::from("text")]
     );
     let icon = children.get(&Key::from("icon")).unwrap();
-    assert_eq!(icon.downcast_ref::<Image>().unwrap().pixmap(), &ok_icon());
+    assert_eq!(
+        icon.downcast_ref::<Image>().unwrap().pixmap(),
+        Some(&ok_icon())
+    );
     for (_key, child) in children.iter() {
         let style = child.as_widget_with_style().unwrap().as_ref();
         assert!(style.declarations().is_empty());
@@ -377,7 +380,7 @@ fn tree_shape() {
                 "triggered: EventEmitter { receivers: 1 }, mouse_events: [], key_events: [], style: Style, accessibility: Accessibility, is_active: false, ",
                 "is_pressed_by_mouse: false, was_pressed_but_moved_out: false, repeat_timer: None, common: WidgetCommon }",
             ),
-            ".0.button.icon Image { pixmap: Pixmap(Pixmap { data: \"...\", width: 1, height: 1 }), mouse_events: [], style: Style, common: WidgetCommon }",
+            ".0.button.icon Image { pixmap: Some(Pixmap(Pixmap { data: \"...\", width: 1, height: 1 })), mouse_events: [], style: Style, content: None, common: WidgetCommon }",
             ".0.button.text Text { text: \"OK\", mouse_events: [], style: Style, accessibility: Accessibility(disabled), common: WidgetCommon }",
         ]
     );

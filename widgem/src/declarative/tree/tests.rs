@@ -231,7 +231,7 @@ fn dump_shows_widget_debug() {
     assert_eq!(
         tree.dump(),
         "root Caption { text: \"root\", highlighted: Unspecified(false), clicks: 0, common: WidgetCommon }\n\
-         .0 Image { pixmap: Pixmap(Pixmap { data: \"...\", width: 1, height: 1 }), mouse_events: [], style: Style, common: WidgetCommon }\n"
+         .0 Image { pixmap: Some(Pixmap(Pixmap { data: \"...\", width: 1, height: 1 })), mouse_events: [], style: Style, content: None, common: WidgetCommon }\n"
     );
 }
 

@@ -26,6 +26,24 @@ impl Pixmap {
             .map(Self)
     }
 
+    /// Renders an SVG image. The size of the result is the size of the image
+    /// multiplied by `scale` and rounded up.
+    ///
+    /// Returns an error if `data` is not a valid SVG image or if the resulting size is not valid.
+    pub(crate) fn from_svg(data: &[u8], scale: f32) -> anyhow::Result<Self> {
+        let tree = usvg::Tree::from_data(data, &Default::default(), &Default::default())?;
+        let width = (tree.size().width() * scale).ceil() as u32;
+        let height = (tree.size().height() * scale).ceil() as u32;
+        let mut pixmap = tiny_skia::Pixmap::new(width, height)
+            .with_context(|| format!("invalid size of an image: {width}x{height}"))?;
+        resvg::render(
+            &tree,
+            tiny_skia::Transform::from_scale(scale, scale),
+            &mut pixmap.as_mut(),
+        );
+        Ok(pixmap.into())
+    }
+
     pub fn as_tiny_skia_ref(&self) -> tiny_skia::PixmapRef<'_> {
         (*self.0).as_ref()
     }

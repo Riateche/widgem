@@ -1,7 +1,7 @@
 //! Themes: the stylesheets that define the default look of the widgets.
 
 use {
-    super::sheet::StyleSheet,
+    super::{resource::ResourceOrigin, sheet::StyleSheet},
     std::sync::{Arc, LazyLock},
 };
 
@@ -19,8 +19,35 @@ pub struct Theme {
 
 static BUILT_IN: LazyLock<Arc<StyleSheet>> = LazyLock::new(|| {
     let css = include_str!("../../../themes/declarative/theme.css");
-    Arc::new(StyleSheet::parse(css).expect("built-in theme must be valid"))
+    let sheet = StyleSheet::parse(css).expect("built-in theme must be valid");
+    Arc::new(sheet.with_origin(built_in_resources()))
 });
+
+/// The files that the built-in theme can reference.
+fn built_in_resources() -> ResourceOrigin {
+    macro_rules! icon {
+        ($name:literal) => {
+            (
+                $name,
+                &include_bytes!(concat!("../../../themes/default/", $name))[..],
+            )
+        };
+    }
+    ResourceOrigin::bundle([
+        icon!("scroll_left.svg"),
+        icon!("scroll_left_disabled.svg"),
+        icon!("scroll_right.svg"),
+        icon!("scroll_right_disabled.svg"),
+        icon!("scroll_up.svg"),
+        icon!("scroll_up_disabled.svg"),
+        icon!("scroll_down.svg"),
+        icon!("scroll_down_disabled.svg"),
+        icon!("scroll_grip_x.svg"),
+        icon!("scroll_grip_x_disabled.svg"),
+        icon!("scroll_grip_y.svg"),
+        icon!("scroll_grip_y_disabled.svg"),
+    ])
+}
 
 impl Theme {
     /// A theme without any rules: only the initial values of the properties apply.

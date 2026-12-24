@@ -1,24 +1,27 @@
 use {
     super::*,
     crate::declarative::{
+        app::App,
         build_context::BuildContext,
         draw::Painter,
-        event::{Event, event_queue},
-        input::{MouseInputEvent, WidgetWithMouseEvents},
-        style::InheritedStyle,
-        system::System,
-        test_widgets::{UpdateForTests, built_children, mouse_input_event, test_pixmap},
+        event::event_queue,
+        input::MouseInputEvent,
+        style::{ResourceOrigin, StyleSheet, Theme},
+        test_widgets::{
+            UpdateForTests, built_children, mouse_input_event, test_app_builder, test_pixmap,
+        },
         tree::WidgetId,
-        widget::{TypeMismatch, UpdateFlags},
-        widgets::Text,
+        widgets::{Text, Window},
     },
+    std::sync::Arc,
+    tracing_test::traced_test,
     winit::event::ElementState,
 };
 
 #[test]
 fn new() {
     let pixmap = test_pixmap();
-    assert_eq!(Image::new(pixmap.clone()).pixmap(), &pixmap);
+    assert_eq!(Image::new(pixmap.clone()).pixmap(), Some(&pixmap));
 }
 
 #[test]
@@ -32,7 +35,7 @@ fn update_overwrites_pixmap() {
     let new = test_pixmap();
     let mut image = Image::new(test_pixmap());
     image.update_for_tests(&Image::new(new.clone())).unwrap();
-    assert_eq!(image.pixmap(), &new);
+    assert_eq!(image.pixmap(), Some(&new));
 }
 
 #[test]
@@ -43,14 +46,17 @@ fn update_rejects_other_type() {
         image.update_for_tests(&Text::new("text")),
         Err(TypeMismatch)
     );
-    assert_eq!(image.pixmap(), &old);
+    assert_eq!(image.pixmap(), Some(&old));
 }
 
 #[test]
 fn clone_box() {
     let pixmap = test_pixmap();
     let copy = Image::new(pixmap.clone()).clone_box();
-    assert_eq!(copy.downcast_ref::<Image>().unwrap().pixmap(), &pixmap);
+    assert_eq!(
+        copy.downcast_ref::<Image>().unwrap().pixmap(),
+        Some(&pixmap)
+    );
 }
 
 #[test]
@@ -242,4 +248,160 @@ fn pixmap_is_drawn_at_position_of_widget() {
 fn drawn_pixmap_is_scaled_by_zoom() {
     assert_eq!(draw(2.0), square(4));
     assert_eq!(draw(3.0), square(6));
+}
+
+// Images specified by a stylesheet.
+
+/// A red image of 4x2 pixels.
+const RED: &[u8] = br##"<svg xmlns="http://www.w3.org/2000/svg" width="4" height="2">
+    <rect width="4" height="2" fill="#ff0000"/>
+</svg>"##;
+/// A blue image of 3x5 pixels.
+const BLUE: &[u8] = br##"<svg xmlns="http://www.w3.org/2000/svg" width="3" height="5">
+    <rect width="3" height="5" fill="#0000ff"/>
+</svg>"##;
+
+fn sheet(css: &str) -> Arc<StyleSheet> {
+    let origin = ResourceOrigin::bundle([
+        ("red.svg", RED),
+        ("blue.svg", BLUE),
+        ("broken.svg", b"broken"),
+        ("a.png", b""),
+    ]);
+    Arc::new(StyleSheet::parse(css).unwrap().with_origin(origin))
+}
+
+/// Creates an application with `image` in a window and the specified stylesheet.
+fn styled_app(image: Image, css: &str) -> App {
+    let window = Window::new("window").with_child("image", image.arc());
+    test_app_builder(window.unwrap())
+        .with_theme(Theme::empty())
+        .with_style_sheet(sheet(css))
+        .build()
+        .unwrap()
+}
+
+fn add_css(app: &mut App, css: &str) {
+    app.system_mut().add_style_sheet(sheet(css));
+    app.process_events().unwrap();
+}
+
+fn size(app: &App) -> (i32, i32) {
+    let id = app.ui().find(&".image".parse().unwrap()).unwrap();
+    let size = app.ui().geometry(id).unwrap().unwrap().size;
+    (size.x().to_i32(), size.y().to_i32())
+}
+
+/// The loaded image specified by the stylesheet.
+fn content(app: &App) -> Option<Pixmap> {
+    let image = app.ui().widget_at::<Image>(&".image".parse().unwrap());
+    image.unwrap().css_content.as_ref()?.pixmap.clone()
+}
+
+/// Draws the window. Returns the number of red, blue and white pixels.
+fn count_pixels(app: &mut App) -> (usize, usize, usize) {
+    let mut pixmap = tiny_skia::Pixmap::new(20, 20).unwrap();
+    let root = app.ui().root();
+    app.draw_window(root, &mut pixmap).unwrap();
+    let count = |expected| {
+        let pixels = pixmap.pixels().iter();
+        pixels
+            .filter(|color| (color.red(), color.green(), color.blue()) == expected)
+            .count()
+    };
+    (
+        count((255, 0, 0)),
+        count((0, 0, 255)),
+        count((255, 255, 255)),
+    )
+}
+
+#[test]
+fn image_from_style_without_content_is_empty() {
+    let mut app = styled_app(Image::from_style(), "");
+    assert_eq!(size(&app), (0, 0));
+    assert_eq!(count_pixels(&mut app), (0, 0, 400));
+}
+
+#[test]
+fn content_is_displayed() {
+    let mut app = styled_app(Image::from_style(), "Image { content: url('red.svg') }");
+    assert_eq!(size(&app), (4, 2));
+    assert_eq!(count_pixels(&mut app), (8, 0, 392));
+}
+
+#[test]
+fn content_takes_priority_over_pixmap() {
+    let image = Image::new(test_pixmap());
+    let mut app = styled_app(image, "Image { content: url('red.svg') }");
+    assert_eq!(size(&app), (4, 2));
+    add_css(&mut app, "Image { content: unset }");
+    assert_eq!(size(&app), (1, 1));
+}
+
+#[test]
+fn content_is_rendered_with_scale() {
+    let mut app = styled_app(
+        Image::from_style(),
+        "Image { content: url('red.svg'); zoom: 1.5 }",
+    );
+    assert_eq!(size(&app), (6, 3));
+    assert_eq!(count_pixels(&mut app), (18, 0, 382));
+
+    let root = app.ui().root();
+    app.scale_factor_changed(root, 2.0).unwrap();
+    assert_eq!(content(&app).unwrap().size_x().to_i32(), 12);
+    assert_eq!(size(&app), (12, 6));
+    assert_eq!(count_pixels(&mut app), (72, 0, 328));
+}
+
+#[test]
+fn change_of_content_updates_layout() {
+    let mut app = styled_app(Image::from_style(), "Image { content: url('red.svg') }");
+    add_css(&mut app, "Image { content: url('blue.svg') }");
+    assert_eq!(size(&app), (3, 5));
+    assert_eq!(count_pixels(&mut app), (0, 15, 385));
+}
+
+#[test]
+fn content_is_loaded_again_only_when_needed() {
+    let mut app = styled_app(Image::from_style(), "Image { content: url('red.svg') }");
+    let old = content(&app).unwrap();
+    // Pixmaps are only equal if one is a clone of the other.
+    let id = app.ui().find(&".image".parse().unwrap()).unwrap();
+    let image = app.ui_mut().widget_mut(id).unwrap();
+    let image = image.downcast_mut::<Image>().unwrap();
+    AsMut::<Style>::as_mut(image).add_style("color: #ff0000");
+    app.process_events().unwrap();
+    assert_eq!(content(&app).unwrap(), old);
+}
+
+#[test]
+fn update_keeps_content() {
+    let mut app = styled_app(Image::from_style(), "Image { content: url('red.svg') }");
+    let id = app.ui().find(&".image".parse().unwrap()).unwrap();
+    let image = app.ui_mut().widget_mut(id).unwrap();
+    let image = image.downcast_mut::<Image>().unwrap();
+    image.update_for_tests(&Image::new(test_pixmap())).unwrap();
+    app.process_events().unwrap();
+    assert_eq!(size(&app), (4, 2));
+}
+
+#[traced_test]
+#[test]
+fn pixmap_is_displayed_if_content_cannot_be_loaded() {
+    let image = Image::new(test_pixmap());
+    let mut app = styled_app(image, "Image { content: url('none.svg') }");
+    assert_eq!(size(&app), (1, 1));
+    assert!(logs_contain(
+        "failed to load image \"none.svg\": no such file"
+    ));
+
+    add_css(&mut app, "Image { content: url('broken.svg') }");
+    assert_eq!(size(&app), (1, 1));
+    assert!(logs_contain("failed to load image \"broken.svg\""));
+
+    add_css(&mut app, "Image { content: url('a.png') }");
+    assert_eq!(size(&app), (1, 1));
+    assert!(logs_contain("only SVG images are supported"));
 }

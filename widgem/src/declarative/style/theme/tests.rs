@@ -1,4 +1,8 @@
-use {super::*, crate::declarative::style::sheet::StyleSheets, tracing_test::traced_test};
+use {
+    super::*,
+    crate::{declarative::style::sheet::StyleSheets, pixmap::Pixmap, types::PpxSuffix},
+    tracing_test::traced_test,
+};
 
 #[test]
 fn empty_theme_has_no_style_sheets() {
@@ -32,6 +36,21 @@ fn style_sheets_are_kept_in_order() {
     assert_eq!(theme.style_sheets().len(), 2);
     assert!(Arc::ptr_eq(&theme.style_sheets()[0], &first));
     assert!(Arc::ptr_eq(&theme.style_sheets()[1], &second));
+}
+
+#[test]
+fn built_in_theme_has_valid_icons() {
+    let theme = Theme::built_in();
+    let origin = theme.style_sheets()[0].origin().unwrap();
+    let ResourceOrigin::Bundle(files) = &**origin else {
+        panic!("expected a bundle, got {origin:?}");
+    };
+    assert_eq!(files.len(), 12);
+    for (name, data) in files {
+        let pixmap = Pixmap::from_svg(data, 1.0).unwrap();
+        assert!(pixmap.size_x() <= 8.ppx(), "{name}");
+        assert!(pixmap.size_y() <= 8.ppx(), "{name}");
+    }
 }
 
 /// Everything in the theme file must be supported.
