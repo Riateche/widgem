@@ -5,10 +5,10 @@ use crate::declarative::{
     },
     build_context::BuildContext,
     build_output::BuildOutput,
-    event::{Event, EventEmitter},
+    event::Event,
     input::{KeyEvents, WidgetWithKeyEvents},
     key::KeyPath,
-    property::Property,
+    property::ObservableProperty,
     style::Style,
     widget::{Build, Widget, WidgetCommon},
     widgets::Text,
@@ -28,17 +28,13 @@ mod tests;
 /// The `Text` also describes the widget to assistive technologies: its node
 /// has the bounds of this widget.
 ///
-/// When the user changes the text, emits `value_edited` with the new value.
-/// If `value` is not specified, the widget also keeps the new value itself.
-/// If it is specified, the value changes only when a new value is specified,
-/// normally by the handler of `value_edited`.
+/// When the user changes the text, the widget changes `value` or, if it's specified,
+/// emits `value_change_requested` (see `ObservableProperty`).
 #[derive(Debug, Clone, Default, Widget)]
 #[derive_extensions(WidgetWithItemStyle, WidgetWithBackground, WidgetWithLayoutStyle)]
 pub struct TextArea {
     /// The edited text.
-    value: Property<String>,
-    /// Emitted with the new value when the user edits the text.
-    value_edited: EventEmitter<String>,
+    value: ObservableProperty<String>,
     #[provide_extension]
     key_events: KeyEvents,
     #[derive_extension]
@@ -50,10 +46,8 @@ pub struct TextArea {
 
 impl TextArea {
     /// Handles the text changed by the user in the `Text`.
-    fn text_edited(&mut self, event: Event<'_, String>) -> anyhow::Result<()> {
-        let value = event.into_data();
-        self.value_edited.emit(value.clone());
-        self.value.set_if_unspecified(value);
+    fn text_change_requested(&mut self, event: Event<'_, String>) -> anyhow::Result<()> {
+        self.value.set_or_emit(event.into_data());
         Ok(())
     }
 }
@@ -91,7 +85,7 @@ impl Build for TextArea {
         let text = Text::new(self.value())
             .with_editable(true)
             .with_multiline(true)
-            .on_text_edited(ctx, Self::text_edited);
+            .on_text_change_requested(ctx, Self::text_change_requested);
         BuildOutput::new().with_child("text", text.arc())
     }
 }

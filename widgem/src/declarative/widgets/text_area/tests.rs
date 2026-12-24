@@ -19,12 +19,10 @@ use {
 };
 
 /// Builds a window with a text area whose value is specified (as `notes`)
-/// and with another one, and records the values reported by `value_edited`.
+/// and with another one, and records the values reported by `value_change_requested`.
 #[derive(Debug, Clone, Default, Widget)]
 struct Host {
-    #[hidden]
     notes: String,
-    #[hidden]
     edits: Vec<String>,
     common: WidgetCommon,
 }
@@ -42,7 +40,7 @@ impl Build for Host {
     fn build(&self, ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
         let notes = TextArea::new()
             .with_value(&self.notes)
-            .on_value_edited(ctx, Self::notes_edited);
+            .on_value_change_requested(ctx, Self::notes_edited);
         Ok(Window::new("window")
             .with_child("notes", notes.arc())?
             .with_child("other", TextArea::new().arc())?
@@ -98,7 +96,7 @@ fn update_takes_specified_value_and_retains_unspecified_one() {
     assert_eq!(area.value(), "new");
 
     let mut area = TextArea::new();
-    area.value.set_if_unspecified("typed".into());
+    area.value.set_or_emit("typed".into());
     assert!(area.update_for_tests(&TextArea::new()).unwrap().is_empty());
     assert_eq!(area.value(), "typed");
     assert_eq!(area.update_for_tests(&Text::new("a")), Err(TypeMismatch));

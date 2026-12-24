@@ -423,14 +423,14 @@ fn tree_shape() {
         button_lines,
         [
             concat!(
-                ".0.button Button { text: \"OK\", text_visible: Unspecified(true), ",
+                ".0.button Button { text: Specified(\"OK\"), text_visible: Unspecified(true), ",
                 "icon: Specified(Some(Pixmap(Pixmap { data: \"...\", width: 1, height: 1 }))), ",
                 "auto_repeat: Unspecified(false), trigger_on_press: Unspecified(false), ",
                 "mouse_leave_sensitive: Unspecified(true), ",
                 "triggered: EventEmitter { receivers: 1 }, mouse_events: [], key_events: [], style: Style, accessibility: Accessibility, is_active: false, ",
                 "is_pressed_by_mouse: false, was_pressed_but_moved_out: false, repeat_timer: None, common: WidgetCommon }",
             ),
-            ".0.button.icon Image { pixmap: Some(Pixmap(Pixmap { data: \"...\", width: 1, height: 1 })), mouse_events: [], style: Style, css_content: None, common: WidgetCommon }",
+            ".0.button.icon Image { pixmap: Specified(Some(Pixmap(Pixmap { data: \"...\", width: 1, height: 1 }))), mouse_events: [], style: Style, css_content: None, common: WidgetCommon }",
             ".0.button.text Text { text: \"OK\", mouse_events: [], style: Style, accessibility: Accessibility(disabled), common: WidgetCommon }",
         ]
     );

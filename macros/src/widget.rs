@@ -186,15 +186,14 @@ const WIDGET_PSEUDOCLASSES: &[&str] = &["active"];
 
 /// Role of a field of a widget struct.
 enum FieldKind {
-    Required {
-        copy: bool,
-    },
-    Optional {
-        /// `T` in `Property<T>`.
+    /// A field of type `Property<T>` or `ObservableProperty<T>`.
+    Property {
+        /// `T`.
         value_type: Type,
-        default: Option<Expr>,
-        copy: bool,
+        is_observable: bool,
+        args: PropertyArgs,
     },
+    /// Internal state of the widget: any field that doesn't have another role.
     Hidden {
         /// Pseudo-class that the widget has while the field is `true`.
         pseudoclass: Option<Ident>,
@@ -216,16 +215,19 @@ enum FieldKind {
 
 struct WidgetField {
     ident: Ident,
-    ty: Type,
     docs: Vec<Attribute>,
     kind: FieldKind,
 }
 
-/// Arguments of `#[required(..)]` and `#[property(..)]`.
+/// Arguments of `#[property(..)]`.
 #[derive(Default)]
 struct PropertyArgs {
+    /// Whether the value is an argument of `new`.
+    required: bool,
     copy: bool,
     default: Option<Expr>,
+    /// Whether the `with_` method is not generated.
+    skip_builder: bool,
 }
 
 /// Shape of a property type that determines the signatures of the generated functions.
@@ -270,7 +272,8 @@ pub fn expand(input: TokenStream) -> Result<TokenStream> {
         }
     };
 
-    let style_computer = parse_style_computer(&input.attrs)?;
+    let style_computer = parse_path_attribute(&input.attrs, "style_computer")?;
+    let custom_update = parse_path_attribute(&input.attrs, "custom_update")?;
     let mut extensions = parse_extensions(&input.attrs)?;
     let root = quote! { ::widgem::declarative };
     let name = &input.ident;
@@ -289,96 +292,106 @@ pub fn expand(input: TokenStream) -> Result<TokenStream> {
     let mut has_common = false;
 
     for field in &fields {
-        let WidgetField {
-            ident,
-            ty,
-            docs,
-            kind,
-        } = field;
+        let WidgetField { ident, docs, kind } = field;
         let new_value = format_ident!("__new_{}", ident);
         match kind {
-            FieldKind::Required { copy } => {
-                let shape = Shape::of(ty);
-                if let Shape::String = shape {
-                    new_args.push(quote! { #ident: impl ::core::convert::Into<#ty> });
-                    new_fields.push(quote! { #ident: ::core::convert::Into::into(#ident) });
-                } else {
-                    new_args.push(quote! { #ident: #ty });
-                    new_fields.push(quote! { #ident });
-                }
-                let (return_type, body) = getter(
-                    &shape,
-                    ty,
-                    *copy,
-                    quote! { &self.#ident },
-                    quote! { self.#ident },
-                    quote! { self.#ident },
-                );
-                methods.push(quote! {
-                    #(#docs)*
-                    pub fn #ident(&self) -> #return_type {
-                        #body
-                    }
-                });
-                update_patterns.push(quote! { #ident: #new_value });
-                updates.push(quote! {
-                    #root::widget::update_field(&mut self.#ident, #new_value)
-                });
-            }
-            FieldKind::Optional {
+            FieldKind::Property {
                 value_type,
-                default,
-                copy,
+                is_observable,
+                args,
             } => {
                 let shape = Shape::of(value_type);
-                new_fields.push(match default {
-                    Some(default) => quote! {
-                        #ident: #root::property::Property::unspecified(#default)
-                    },
-                    None => quote! { #ident: ::core::default::Default::default() },
-                });
-                let (return_type, body) = getter(
-                    &shape,
-                    value_type,
-                    *copy,
-                    quote! { self.#ident.get() },
-                    quote! { *self.#ident.get() },
-                    quote! { self.#ident.get() },
-                );
-                let (arg_type, value) = match &shape {
-                    Shape::String => (
-                        quote! { impl ::core::convert::Into<#value_type> },
-                        quote! { ::core::convert::Into::into(#ident) },
-                    ),
-                    Shape::OptionString(string) => (
-                        quote! { impl ::core::convert::Into<#string> },
-                        quote! {
-                            ::core::option::Option::Some(::core::convert::Into::into(#ident))
-                        },
-                    ),
-                    Shape::Option(inner) => (
-                        quote! { #inner },
-                        quote! { ::core::option::Option::Some(#ident) },
-                    ),
-                    Shape::Primitive | Shape::Other => (quote! { #value_type }, quote! { #ident }),
+                let property_type = if *is_observable {
+                    quote! { #root::property::ObservableProperty }
+                } else {
+                    quote! { #root::property::Property }
                 };
-                let setter = format_ident!("with_{}", ident);
+                if args.required {
+                    let (arg_type, value) = match shape {
+                        Shape::String => (
+                            quote! { impl ::core::convert::Into<#value_type> },
+                            quote! { ::core::convert::Into::into(#ident) },
+                        ),
+                        _ => (quote! { #value_type }, quote! { #ident }),
+                    };
+                    new_args.push(quote! { #ident: #arg_type });
+                    new_fields.push(quote! { #ident: #property_type::specified(#value) });
+                } else {
+                    new_fields.push(match &args.default {
+                        Some(default) => quote! {
+                            #ident: #property_type::unspecified(#default)
+                        },
+                        None => quote! { #ident: ::core::default::Default::default() },
+                    });
+                }
+                let (return_type, body) =
+                    getter(&shape, value_type, args.copy, quote! { self.#ident.get() });
                 methods.push(quote! {
                     #(#docs)*
                     pub fn #ident(&self) -> #return_type {
                         #body
                     }
-
-                    #(#docs)*
-                    pub fn #setter(mut self, #ident: #arg_type) -> Self {
-                        self.#ident = #root::property::Property::specified(#value);
-                        self
+                });
+                if !args.required && !args.skip_builder {
+                    let (arg_type, value) = match &shape {
+                        Shape::String => (
+                            quote! { impl ::core::convert::Into<#value_type> },
+                            quote! { ::core::convert::Into::into(#ident) },
+                        ),
+                        Shape::OptionString(string) => (
+                            quote! { impl ::core::convert::Into<#string> },
+                            quote! {
+                                ::core::option::Option::Some(::core::convert::Into::into(#ident))
+                            },
+                        ),
+                        Shape::Option(inner) => (
+                            quote! { #inner },
+                            quote! { ::core::option::Option::Some(#ident) },
+                        ),
+                        Shape::Primitive | Shape::Other => {
+                            (quote! { #value_type }, quote! { #ident })
+                        }
+                    };
+                    let setter = format_ident!("with_{}", ident);
+                    methods.push(quote! {
+                        #(#docs)*
+                        pub fn #setter(mut self, #ident: #arg_type) -> Self {
+                            self.#ident.specify(#value);
+                            self
+                        }
+                    });
+                }
+                if *is_observable {
+                    let changed_doc = format!(
+                        "Registers a handler of the event emitted when `{ident}` changes, \
+                         whatever the reason. It receives the new value."
+                    );
+                    let change_requested_doc = format!(
+                        "Registers a handler of the event emitted when the user wants to change \
+                         `{ident}` while it's specified. It receives the requested value. \
+                         `{ident}` only changes if the widget is built with another value."
+                    );
+                    for (event, doc) in [
+                        ("changed", changed_doc),
+                        ("change_requested", change_requested_doc),
+                    ] {
+                        let on = format_ident!("on_{}_{}", ident, event);
+                        let add_handler = format_ident!("add_{}_handler", event);
+                        methods.push(quote! {
+                            #[doc = #doc]
+                            pub fn #on<__W: #root::widget::Widget>(
+                                mut self,
+                                ctx: &#root::build_context::BuildContext<'_>,
+                                handler: impl #root::event::Handler<__W, #value_type>,
+                            ) -> Self {
+                                self.#ident.#add_handler(ctx, handler);
+                                self
+                            }
+                        });
                     }
-                });
+                }
                 update_patterns.push(quote! { #ident: #new_value });
-                updates.push(quote! {
-                    self.#ident.reconcile(::core::clone::Clone::clone(#new_value))
-                });
+                updates.push(quote! { self.#ident.update(#new_value) });
             }
             FieldKind::Hidden { pseudoclass } => {
                 new_fields.push(quote! { #ident: ::core::default::Default::default() });
@@ -540,6 +553,20 @@ pub fn expand(input: TokenStream) -> Result<TokenStream> {
         });
     }
 
+    let update_body = if let Some(custom_update) = custom_update {
+        quote! { #custom_update(self, new, event) }
+    } else {
+        quote! {
+            // Only a custom function uses the event.
+            let _ = event;
+            let Self { #(#update_patterns),* } = new
+                .downcast_ref::<Self>()
+                .ok_or(#root::widget::TypeMismatch)?;
+            let mut flags = #root::widget::UpdateFlags::empty();
+            #(flags |= #updates;)*
+            ::core::result::Result::Ok(flags)
+        }
+    };
     let new_doc = format!("Creates a new `{name}`.");
     Ok(quote! {
         #[allow(dead_code)]
@@ -556,17 +583,12 @@ pub fn expand(input: TokenStream) -> Result<TokenStream> {
             fn update(
                 &mut self,
                 new: &dyn #root::widget::Widget,
-                _event: #root::event::Event<'_, ()>,
+                event: #root::event::Event<'_, ()>,
             ) -> ::core::result::Result<
                 #root::widget::UpdateFlags,
                 #root::widget::TypeMismatch,
             > {
-                let Self { #(#update_patterns),* } = new
-                    .downcast_ref::<Self>()
-                    .ok_or(#root::widget::TypeMismatch)?;
-                let mut flags = #root::widget::UpdateFlags::empty();
-                #(flags |= #updates;)*
-                ::core::result::Result::Ok(flags)
+                #update_body
             }
 
             fn clone_box(&self) -> #root::widget::WidgetBox {
@@ -580,19 +602,19 @@ pub fn expand(input: TokenStream) -> Result<TokenStream> {
     })
 }
 
-/// Returns the function specified in the `#[style_computer(..)]` attribute of the struct.
-fn parse_style_computer(attrs: &[Attribute]) -> Result<Option<Path>> {
-    let mut style_computer = None;
+/// Returns the function specified in the `#[name(..)]` attribute of the struct.
+fn parse_path_attribute(attrs: &[Attribute], name: &str) -> Result<Option<Path>> {
+    let mut function = None;
     for attr in attrs {
-        if !attr.path().is_ident("style_computer") {
+        if !attr.path().is_ident(name) {
             continue;
         }
-        if style_computer.is_some() {
-            return Err(Error::new_spanned(attr, "duplicate `#[style_computer]`"));
+        if function.is_some() {
+            return Err(Error::new_spanned(attr, format!("duplicate `#[{name}]`")));
         }
-        style_computer = Some(attr.parse_args()?);
+        function = Some(attr.parse_args()?);
     }
-    Ok(style_computer)
+    Ok(function)
 }
 
 /// Returns the traits listed in the `#[derive_extensions(..)]` and
@@ -681,39 +703,35 @@ fn is_enabled(extensions: &[EnabledExtension], extension: &ExtensionTrait) -> bo
 }
 
 /// Returns the return type and the body of a property getter.
-///
-/// `by_ref` is an expression of type `&T`, `by_value` is a place expression of type `T`,
-/// `receiver` is an expression that can be used to call a `&self` method of `T`.
+/// `value` is an expression of type `&T`, where `T` is `ty`.
 fn getter(
     shape: &Shape<'_>,
     ty: &Type,
     copy: bool,
-    by_ref: TokenStream,
-    by_value: TokenStream,
-    receiver: TokenStream,
+    value: TokenStream,
 ) -> (TokenStream, TokenStream) {
     match shape {
-        Shape::String => (quote! { &str }, by_ref),
-        Shape::Primitive => (quote! { #ty }, by_value),
+        Shape::String => (quote! { &str }, value),
+        Shape::Primitive => (quote! { #ty }, quote! { *#value }),
         Shape::OptionString(_) => (
             quote! { ::core::option::Option<&str> },
-            quote! { #receiver.as_deref() },
+            quote! { #value.as_deref() },
         ),
         Shape::Option(inner) => {
             if copy || is_primitive(inner) {
-                (quote! { #ty }, by_value)
+                (quote! { #ty }, quote! { *#value })
             } else {
                 (
                     quote! { ::core::option::Option<&#inner> },
-                    quote! { #receiver.as_ref() },
+                    quote! { #value.as_ref() },
                 )
             }
         }
         Shape::Other => {
             if copy {
-                (quote! { #ty }, by_value)
+                (quote! { #ty }, quote! { *#value })
             } else {
-                (quote! { &#ty }, by_ref)
+                (quote! { &#ty }, value)
             }
         }
     }
@@ -739,8 +757,6 @@ impl<'a> Shape<'a> {
 
 fn parse_field(field: &Field) -> Result<WidgetField> {
     let ident = field.ident.clone().expect("named field has an ident");
-    let mut required = None;
-    let mut hidden = false;
     let mut property = None;
     let mut pseudoclass = None;
     let mut extension_mode = None;
@@ -749,24 +765,6 @@ fn parse_field(field: &Field) -> Result<WidgetField> {
         let path = attr.path();
         if path.is_ident("doc") {
             docs.push(attr.clone());
-        } else if path.is_ident("required") {
-            if required.is_some() {
-                return Err(Error::new_spanned(attr, "duplicate `#[required]`"));
-            }
-            let args = parse_property_args(attr)?;
-            if let Some(default) = &args.default {
-                return Err(Error::new_spanned(
-                    default,
-                    "a required property cannot have a default value",
-                ));
-            }
-            required = Some(args);
-        } else if path.is_ident("hidden") {
-            if hidden {
-                return Err(Error::new_spanned(attr, "duplicate `#[hidden]`"));
-            }
-            attr.meta.require_path_only()?;
-            hidden = true;
         } else if path.is_ident("property") {
             if property.is_some() {
                 return Err(Error::new_spanned(attr, "duplicate `#[property]`"));
@@ -801,126 +799,65 @@ fn parse_field(field: &Field) -> Result<WidgetField> {
         }
     }
     if let Some((attr, _)) = &pseudoclass {
-        if !hidden || !is_named(&field.ty, "bool") {
+        if !is_named(&field.ty, "bool") {
             return Err(Error::new_spanned(
                 attr,
-                "`#[pseudoclass]` can only be used on a `#[hidden]` field of type `bool`",
+                "`#[pseudoclass]` can only be used on a field of type `bool`",
             ));
         }
     }
 
-    let value_type = generic_argument(&field.ty, "Property");
+    let plain_type = generic_argument(&field.ty, "Property");
+    let observable_type = generic_argument(&field.ty, "ObservableProperty");
     let data_type = generic_argument(&field.ty, "EventEmitter");
     let state = EXTENSION_TRAITS.iter().find_map(|extension| {
         let state_type = extension.state_type?;
         is_named(&field.ty, state_type).then_some((extension, state_type))
     });
     if let Some((attr, _)) = &extension_mode {
-        if hidden || state.is_none() {
+        if state.is_none() {
             return Err(Error::new_spanned(
                 attr,
                 format!(
-                    "`#[derive_extension]` and `#[provide_extension]` can only be used on a field of type {} \
-                     that is not `#[hidden]`",
+                    "`#[derive_extension]` and `#[provide_extension]` can only be used on a field of type {}",
                     state_type_list()
                 ),
             ));
         }
     }
-    let is_common = is_named(&field.ty, COMMON_TYPE);
-    let kind = if hidden {
-        if required.is_some() {
-            return Err(Error::new_spanned(
-                &ident,
-                "a field cannot be both `#[required]` and `#[hidden]`",
-            ));
+    let kind = if let Some(value_type) = observable_type.or(plain_type) {
+        let args = property.map(|(_, args)| args).unwrap_or_default();
+        check_copy(value_type, args.copy)?;
+        FieldKind::Property {
+            value_type: value_type.clone(),
+            is_observable: observable_type.is_some(),
+            args,
         }
-        if let Some((attr, _)) = property {
-            return Err(Error::new_spanned(
-                attr,
-                "`#[property]` cannot be used on a `#[hidden]` field",
-            ));
+    } else if let Some((attr, _)) = property {
+        return Err(Error::new_spanned(
+            attr,
+            "`#[property]` can only be used on a field of type `Property<T>` \
+             or `ObservableProperty<T>`",
+        ));
+    } else if let Some(data_type) = data_type {
+        FieldKind::Event {
+            data_type: data_type.clone(),
         }
+    } else if let Some((extension, state_type)) = state {
+        FieldKind::State {
+            extension,
+            state_type,
+            mode: extension_mode.map(|(_, mode)| mode),
+        }
+    } else if is_named(&field.ty, COMMON_TYPE) {
+        FieldKind::Common
+    } else {
         FieldKind::Hidden {
             pseudoclass: pseudoclass.map(|(_, name)| name),
         }
-    } else if let Some(args) = required {
-        if value_type.is_some() {
-            return Err(Error::new_spanned(
-                &field.ty,
-                "a `Property` field is an optional property and cannot be `#[required]`",
-            ));
-        }
-        if data_type.is_some() {
-            return Err(Error::new_spanned(
-                &field.ty,
-                "an `EventEmitter` field is an event and cannot be `#[required]`",
-            ));
-        }
-        if let Some((_, state_type)) = state {
-            return Err(Error::new_spanned(
-                &field.ty,
-                format!("a `{state_type}` field cannot be `#[required]`"),
-            ));
-        }
-        if is_common {
-            return Err(Error::new_spanned(
-                &field.ty,
-                format!("a `{COMMON_TYPE}` field cannot be `#[required]`"),
-            ));
-        }
-        if let Some((attr, _)) = property {
-            return Err(Error::new_spanned(
-                attr,
-                "`#[property]` can only be used on a field of type `Property<T>`",
-            ));
-        }
-        check_copy(&field.ty, args.copy)?;
-        FieldKind::Required { copy: args.copy }
-    } else if let Some(value_type) = value_type {
-        let args = property.map(|(_, args)| args).unwrap_or_default();
-        check_copy(value_type, args.copy)?;
-        FieldKind::Optional {
-            value_type: value_type.clone(),
-            default: args.default,
-            copy: args.copy,
-        }
-    } else {
-        if let Some((attr, _)) = property {
-            return Err(Error::new_spanned(
-                attr,
-                "`#[property]` can only be used on a field of type `Property<T>`",
-            ));
-        }
-        if let Some(data_type) = data_type {
-            FieldKind::Event {
-                data_type: data_type.clone(),
-            }
-        } else if let Some((extension, state_type)) = state {
-            FieldKind::State {
-                extension,
-                state_type,
-                mode: extension_mode.map(|(_, mode)| mode),
-            }
-        } else if is_common {
-            FieldKind::Common
-        } else {
-            return Err(Error::new_spanned(
-                &ident,
-                "cannot determine the kind of the field: \
-                 annotate it with `#[required]` or `#[hidden]`, \
-                 or use `Property<T>`, `EventEmitter<E>`, `MouseEvents`, \
-                 `KeyEvents`, `Style`, `Accessibility` or `WidgetCommon` as its type",
-            ));
-        }
     };
 
-    Ok(WidgetField {
-        ident,
-        ty: field.ty.clone(),
-        docs,
-        kind,
-    })
+    Ok(WidgetField { ident, docs, kind })
 }
 
 /// Returns the types of the state required for extension traits, for an error message.
@@ -933,18 +870,30 @@ fn state_type_list() -> String {
     types.join(", ")
 }
 
-/// Parses `#[name]` or `#[name(copy, default = expr)]`.
+/// Parses `#[property]` or `#[property(required, copy, skip_builder, default = expr)]`.
 fn parse_property_args(attr: &Attribute) -> Result<PropertyArgs> {
     let mut args = PropertyArgs::default();
     if let Meta::Path(_) = &attr.meta {
         return Ok(args);
     }
     attr.parse_nested_meta(|meta| {
-        if meta.path.is_ident("copy") {
+        if meta.path.is_ident("required") {
+            if args.required {
+                return Err(meta.error("duplicate `required`"));
+            }
+            args.required = true;
+            Ok(())
+        } else if meta.path.is_ident("copy") {
             if args.copy {
                 return Err(meta.error("duplicate `copy`"));
             }
             args.copy = true;
+            Ok(())
+        } else if meta.path.is_ident("skip_builder") {
+            if args.skip_builder {
+                return Err(meta.error("duplicate `skip_builder`"));
+            }
+            args.skip_builder = true;
             Ok(())
         } else if meta.path.is_ident("default") {
             if args.default.is_some() {
@@ -953,9 +902,26 @@ fn parse_property_args(attr: &Attribute) -> Result<PropertyArgs> {
             args.default = Some(meta.value()?.parse()?);
             Ok(())
         } else {
-            Err(meta.error("unknown argument: expected `copy` or `default = <expression>`"))
+            Err(meta.error(
+                "unknown argument: expected `required`, `copy`, `skip_builder` \
+                 or `default = <expression>`",
+            ))
         }
     })?;
+    if args.required {
+        if let Some(default) = &args.default {
+            return Err(Error::new_spanned(
+                default,
+                "a required property cannot have a default value",
+            ));
+        }
+        if args.skip_builder {
+            return Err(Error::new_spanned(
+                attr,
+                "a required property doesn't have a builder method",
+            ));
+        }
+    }
     Ok(args)
 }
 

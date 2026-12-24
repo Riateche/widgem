@@ -48,6 +48,14 @@ pub fn test(_attr: TokenStream, item: TokenStream) -> TokenStream {
 /// e.g. `#[style_computer(TextStyle::compute)]`. Without the attribute the widget
 /// only has the inherited style.
 ///
+/// # Update
+///
+/// `#[custom_update(path)]` on the struct specifies a function that implements
+/// `Widget::update`, e.g. `#[custom_update(Self::update_fields)]`. It has the same arguments
+/// and the same return type as `Widget::update`. The function must update all fields
+/// that the generated implementation would update (see "Fields"): nothing is generated for them.
+/// It's useful if the values of some properties depend on each other.
+///
 /// # Extensions
 ///
 /// Widget extension traits are only supported by the widget if an attribute enables them.
@@ -100,14 +108,19 @@ pub fn test(_attr: TokenStream, item: TokenStream) -> TokenStream {
 ///
 /// Each field is one of the following:
 ///
-/// - **Required property**: a field marked with `#[required]`.
-///   It is an argument of `new` (in the order of the fields) and has a getter.
-///   `update` overwrites it; its type must implement `Clone` and `PartialEq`.
-/// - **Optional property**: a field of type `Property<T>`.
-///   It has a getter and a `with_<name>` builder method that specifies the value.
-///   The initial value is `T::default()`, or `expr` if the field is marked with
-///   `#[property(default = expr)]`. `update` reconciles it;
-///   `T` must implement `Clone` and `PartialEq`.
+/// - **Property**: a field of type `Property<T>` or `ObservableProperty<T>`.
+///   `ObservableProperty` is for the properties that can be changed by the user.
+///   A property has a getter. `update` updates it (see `Property::update`
+///   and `ObservableProperty::update`); `T` must implement `Clone` and `PartialEq`.
+///   - A **required** property is marked with `#[property(required)]`.
+///     It is an argument of `new` (in the order of the fields).
+///   - Any other property is **optional**. It has a `with_<name>` builder method
+///     that specifies the value. The initial value is `T::default()`, or `expr`
+///     if the field is marked with `#[property(default = expr)]`.
+///     `#[property(skip_builder)]` skips the generation of the `with_<name>` method,
+///     so it can be written by hand, e.g. to validate the value.
+///   - An `ObservableProperty` also has `on_<name>_changed` and `on_<name>_change_requested`
+///     builder methods that register handlers of its events.
 /// - **Event**: a field of type `EventEmitter<E>`.
 ///   It has an `on_<name>` builder method that registers a handler and
 ///   a `forward_<name>` function that returns a handler emitting the same event
@@ -125,16 +138,15 @@ pub fn test(_attr: TokenStream, item: TokenStream) -> TokenStream {
 ///   Every widget must have exactly one. `Widget::common` and `Widget::common_mut`
 ///   return the field. `update` replaces it; a change is reported
 ///   as `UpdateFlags::style_modified`.
-/// - **Hidden state**: a field marked with `#[hidden]`.
+/// - **Hidden state**: any other field.
 ///   It is initialized with `Default::default()` and gets no methods.
-///   `update` retains it. A hidden field of type `bool` can also be marked with
+///   `update` retains it. A hidden field of type `bool` can be marked with
 ///   `#[pseudoclass(active)]`: `Widget::pseudoclasses` then reports the `:active`
 ///   pseudo-class while the field is `true`.
 ///
-/// Any other field is an error: it must be marked with `#[required]` or `#[hidden]`.
-///
 /// Documentation comments of a field are copied to its getter,
-/// `with_<name>` and `on_<name>` methods.
+/// `with_<name>` and `on_<name>` methods. `on_<name>_changed` and
+/// `on_<name>_change_requested` have their own documentation.
 ///
 /// # Signatures
 ///
@@ -152,7 +164,7 @@ pub fn test(_attr: TokenStream, item: TokenStream) -> TokenStream {
 /// A `with_` method of an `Option` property takes the inner value and wraps it in `Some`.
 /// `new` takes a required `Option` property as is.
 ///
-/// For a type that implements `Copy`, `#[required(copy)]` or `#[property(copy)]`
+/// For a type that implements `Copy`, `#[property(copy)]`
 /// makes the getter return `T` (or `Option<U>`) by value.
 ///
 /// # Example
@@ -161,13 +173,13 @@ pub fn test(_attr: TokenStream, item: TokenStream) -> TokenStream {
 /// #[derive(Debug, Clone, Widget)]
 /// #[derive_extensions(WidgetWithItemStyle, WidgetWithBackground)]
 /// pub struct Button {
-///     #[required]
-///     text: String,
+///     #[property(required)]
+///     text: Property<String>,
 ///     icon: Property<Option<String>>,
+///     checked: ObservableProperty<bool>,
 ///     #[property(default = true)]
 ///     visible: Property<bool>,
 ///     triggered: EventEmitter<()>,
-///     #[hidden]
 ///     #[pseudoclass(active)]
 ///     is_active: bool,
 ///     #[derive_extension]
@@ -193,10 +205,9 @@ pub fn test(_attr: TokenStream, item: TokenStream) -> TokenStream {
     Widget,
     attributes(
         style_computer,
+        custom_update,
         derive_extensions,
         provide_extensions,
-        required,
-        hidden,
         property,
         pseudoclass,
         derive_extension,

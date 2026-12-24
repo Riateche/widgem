@@ -4,7 +4,7 @@ use {
         accessibility::{Accessibility, AccessibilityNodes, AccessibilityQuery, ActionRequest},
         event::{Event, EventEmitter, event_queue},
         input::{KeyEvents, MouseEvents},
-        property::Property,
+        property::{ObservableProperty, Property},
         style::{PseudoClasses, Style},
         system::System,
         test_widgets::{UpdateForTests, built_children, single_built, test_pixmap},
@@ -23,23 +23,22 @@ enum Mode {
 /// A widget with all kinds of fields supported by `#[derive(Widget)]`.
 #[derive(Debug, Clone, Widget)]
 struct Sample {
-    #[required]
-    title: String,
-    #[required]
-    count: u32,
-    #[required(copy)]
-    mode: Mode,
-    #[required]
-    tags: Vec<String>,
+    #[property(required)]
+    title: Property<String>,
+    #[property(required)]
+    count: Property<u32>,
+    #[property(required, copy)]
+    mode: Property<Mode>,
+    #[property(required)]
+    tags: Property<Vec<String>>,
     icon: Property<Option<String>>,
     #[property(default = 5)]
-    size: Property<u32>,
+    size: ObservableProperty<u32>,
     limit: Property<Option<u32>>,
     #[property(copy)]
     alt_mode: Property<Mode>,
     note: Property<String>,
     changed: EventEmitter<u32>,
-    #[hidden]
     clicks: u32,
     common: WidgetCommon,
 }
@@ -57,7 +56,7 @@ impl Sample {
 
 impl Build for Sample {
     fn build(&self, _ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
-        Ok(Text::new(format!("{} {}", self.title, self.clicks))
+        Ok(Text::new(format!("{} {}", self.title(), self.clicks))
             .arc()
             .into())
     }
@@ -182,7 +181,7 @@ fn derived_update_overwrites_required_properties() {
 }
 
 #[test]
-fn derived_update_reconciles_optional_properties() {
+fn derived_update_updates_optional_properties() {
     let mut sample = Sample::example();
     assert_eq!(
         sample.update_for_tests(&Sample::example().with_size(7)),
@@ -196,13 +195,18 @@ fn derived_update_reconciles_optional_properties() {
 
     // A property that is no longer specified is reset to its default value.
     assert_eq!(
+        sample.update_for_tests(&Sample::example().with_size(7).with_limit(3)),
+        Ok(UpdateFlags::data_modified)
+    );
+    assert_eq!(
         sample.update_for_tests(&Sample::example()),
         Ok(UpdateFlags::data_modified)
     );
     assert_eq!(sample.size(), 5);
+    assert_eq!(sample.limit(), None);
 
     // An unspecified property keeps the value set by the widget itself.
-    assert!(sample.size.set_if_unspecified(9));
+    sample.size.set_or_emit(9);
     assert_eq!(
         sample.update_for_tests(&Sample::example()),
         Ok(UpdateFlags::empty())
@@ -245,6 +249,26 @@ fn derived_update_replaces_event_handlers() {
         Ok(UpdateFlags::empty())
     );
     assert_eq!(sample.changed.receiver_count(), 0);
+}
+
+#[test]
+fn derived_observable_property_events() {
+    let (sender, receiver) = event_queue(10);
+    let ctx = BuildContext::new(WidgetId::for_tests(1), &sender);
+    let new = || {
+        Sample::example()
+            .on_size_changed(&ctx, |_: &mut Sample, _| Ok(()))
+            .on_size_change_requested(&ctx, |_: &mut Sample, _| Ok(()))
+    };
+    let mut sample = Sample::example();
+    assert_eq!(sample.update_for_tests(&new()), Ok(UpdateFlags::empty()));
+    // The order of the builder methods doesn't matter: the handlers are kept.
+    let specified = new().with_size(7);
+    sample.update_for_tests(&specified).unwrap();
+    assert_eq!(receiver.len(), 1);
+    sample.size.set_or_emit(8);
+    assert_eq!(receiver.len(), 2);
+    assert_eq!(sample.size(), 7);
 }
 
 #[test]
@@ -442,8 +466,8 @@ fn update_field_reports_modification() {
 /// A widget that can be styled.
 #[derive(Debug, Clone, Widget)]
 struct Styled {
-    #[required]
-    title: String,
+    #[property(required)]
+    title: Property<String>,
     #[derive_extension]
     style: Style,
     common: WidgetCommon,
@@ -451,14 +475,13 @@ struct Styled {
 
 impl Build for Styled {
     fn build(&self, _ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
-        Ok(Text::new(&self.title).arc().into())
+        Ok(Text::new(self.title()).arc().into())
     }
 }
 
 /// A widget with a generic argument.
 #[derive(Debug, Clone, Widget)]
 struct Generic<T: Debug + Clone + Default + Send + Sync + 'static> {
-    #[hidden]
     value: T,
     common: WidgetCommon,
 }
@@ -540,9 +563,7 @@ fn derived_style_and_builders() {
 #[derive_extensions(WidgetWithMouseEvents)]
 #[provide_extensions(WidgetWithKeyEvents)]
 struct Extended<T: Debug + Clone + Default + Send + Sync + 'static> {
-    #[hidden]
     value: T,
-    #[hidden]
     state: (MouseEvents,),
     key_events: KeyEvents,
     #[derive_extension]
@@ -629,7 +650,6 @@ fn attributes_enable_extension_traits() {
 /// A widget with a pseudo-class controlled by its state.
 #[derive(Debug, Clone, Widget)]
 struct Pressable {
-    #[hidden]
     #[pseudoclass(active)]
     is_pressed: bool,
     common: WidgetCommon,
@@ -814,6 +834,6 @@ fn style_is_not_shown_in_debug() {
         .with_style("width: 1px");
     assert_eq!(
         format!("{widget:?}"),
-        r#"Styled { title: "title", style: Style, common: WidgetCommon }"#
+        r#"Styled { title: Specified("title"), style: Style, common: WidgetCommon }"#
     );
 }

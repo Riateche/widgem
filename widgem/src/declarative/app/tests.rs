@@ -5,6 +5,7 @@ use {
         build_output::BuildOutput,
         event::{Event, event_queue_with_waker},
         input::{Action, KeyCode, MouseInputEvent},
+        property::Property,
         style::{ImageStyle, InheritedStyle, ResourceOrigin},
         test_widgets::{
             Broken, Caption, Clicker, IdLog, LifecycleLog, Panel, Proxy, Tracked, emit_mouse_input,
@@ -569,18 +570,17 @@ fn widgets_are_added_with_the_fonts_of_the_app() {
 /// or exits the application with `exit_status` if it's specified.
 #[derive(Debug, Clone, Widget)]
 struct Closable {
-    #[required]
-    with_extra: bool,
-    #[required]
-    exit_status: Option<i32>,
-    #[hidden]
+    #[property(required)]
+    with_extra: Property<bool>,
+    #[property(required)]
+    exit_status: Property<Option<i32>>,
     closed: bool,
     common: WidgetCommon,
 }
 
 impl Closable {
     fn close_requested(&mut self, mut event: Event<'_, ()>) -> anyhow::Result<()> {
-        if let Some(status) = self.exit_status {
+        if let Some(status) = self.exit_status() {
             event.system().exit(status);
         } else {
             self.closed = true;
@@ -596,7 +596,7 @@ impl Build for Closable {
             let window = Window::new("main").on_close_requested(ctx, Self::close_requested);
             layout = layout.with_child("main", window.arc())?;
         }
-        if self.with_extra {
+        if self.with_extra() {
             layout = layout.with_child("extra", Window::new("extra").arc())?;
         }
         Ok(layout.arc().into())

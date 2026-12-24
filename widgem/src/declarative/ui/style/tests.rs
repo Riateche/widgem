@@ -9,6 +9,7 @@ use {
             input::{Action, KeyCode, KeyboardInput, MouseInputEvent, WidgetWithMouseEvents},
             key::KeyPath,
             my_app::MyApp,
+            property::Property,
             style::{
                 ImageStyle, StyleComputer, TextStyle, Theme, WidgetWithBackground,
                 WidgetWithItemStyle, WidgetWithLayoutStyle, WidgetWithStyle,
@@ -1268,9 +1269,8 @@ fn equal_styles_keep_their_allocations() {
 /// to the application and remembers whether that succeeded.
 #[derive(Debug, Clone, Widget)]
 struct Themer {
-    #[required]
-    css: &'static str,
-    #[hidden]
+    #[property(required)]
+    css: Property<&'static str>,
     failures: u32,
     common: WidgetCommon,
 }
@@ -1280,7 +1280,7 @@ impl Themer {
         if event.data().state() != ElementState::Pressed {
             return Ok(());
         }
-        if event.system().add_css(self.css).is_err() {
+        if event.system().add_css(self.css()).is_err() {
             self.failures += 1;
         }
         Ok(())

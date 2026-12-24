@@ -6,8 +6,8 @@ use {
             key::KeyPath,
             style::Theme,
             test_widgets::{
-                accessibility_tree, advance_time, built_children, log_layouts, mouse_button,
-                test_app, test_app_builder, window_of,
+                UpdateForTests, accessibility_tree, advance_time, built_children, log_layouts,
+                mouse_button, test_app, test_app_builder, window_of,
             },
             tree::WidgetId,
             widgets::{
@@ -30,31 +30,31 @@ const BAR: &str = ".0.bar";
 /// Builds a window with a scroll bar and a widget next to it.
 #[derive(Debug, Clone, Default, Widget)]
 struct Host {
-    #[hidden]
     is_vertical: bool,
-    #[hidden]
     range: Option<RangeInclusive<i32>>,
     /// The specified value.
-    #[hidden]
     value: Option<i32>,
-    /// Whether the new values are not used for `value`.
-    #[hidden]
-    ignores_changes: bool,
-    #[hidden]
+    /// Whether the requested values are not used for `value`.
+    ignores_requests: bool,
     disabled: bool,
-    #[hidden]
     css: &'static str,
-    /// The values received from the scroll bar.
-    #[hidden]
+    /// The values received with `value_changed`.
     changes: Vec<i32>,
+    /// The values received with `value_change_requested`.
+    requests: Vec<i32>,
     common: WidgetCommon,
 }
 
 impl Host {
     fn value_changed(&mut self, event: Event<'_, i32>) -> anyhow::Result<()> {
+        self.changes.push(event.into_data());
+        Ok(())
+    }
+
+    fn value_change_requested(&mut self, event: Event<'_, i32>) -> anyhow::Result<()> {
         let value = event.into_data();
-        self.changes.push(value);
-        if self.value.is_some() && !self.ignores_changes {
+        self.requests.push(value);
+        if !self.ignores_requests {
             self.value = Some(value);
         }
         Ok(())
@@ -67,12 +67,13 @@ impl Build for Host {
         let mut bar = ScrollBar::new(axis)
             .with_enabled(!self.disabled)
             .with_style(self.css)
-            .on_value_changed(ctx, Self::value_changed);
+            .on_value_changed(ctx, Self::value_changed)
+            .on_value_change_requested(ctx, Self::value_change_requested);
         if let Some(range) = &self.range {
-            bar = bar.with_value_range(range.clone());
+            bar = bar.with_value_range(range.clone())?;
         }
         if let Some(value) = self.value {
-            bar = bar.with_value(value);
+            bar = bar.with_value(value)?;
         }
         Ok(Window::new("test")
             .with_child("bar", bar.arc())?
@@ -130,9 +131,16 @@ fn take_changes(app: &mut App) -> Vec<i32> {
     std::mem::take(&mut host.downcast_mut::<Host>().unwrap().changes)
 }
 
+/// The values that the owner of the scroll bar was asked to specify since the previous call.
+fn take_requests(app: &mut App) -> Vec<i32> {
+    let root = app.ui().root();
+    let host = app.ui_mut().widget_mut(root).unwrap();
+    std::mem::take(&mut host.downcast_mut::<Host>().unwrap().requests)
+}
+
 fn value(app: &App) -> i32 {
     let bar = app.ui().widget_at::<ScrollBar>(&path(BAR));
-    bar.unwrap().current_value()
+    bar.unwrap().value()
 }
 
 fn rect(app: &App, part: &str) -> Rect {
@@ -401,59 +409,208 @@ fn range_with_one_value_has_no_grip() {
     assert!(is_enabled(&app, PAGER));
 }
 
-#[traced_test]
 #[test]
-fn invalid_range_has_one_value() {
+fn builders_reject_invalid_values() {
     #[allow(clippy::reversed_empty_ranges)]
     let range = 10..=5;
-    let app = app(Host {
-        range: Some(range),
-        ..Host::default()
-    });
-    assert_eq!(value(&app), 10);
-    assert!(rect(&app, GRIP).is_empty());
-    assert!(logs_contain("invalid range of a scroll bar: 10..=5"));
+    let error = ScrollBar::new(Axis::X).with_value_range(range).unwrap_err();
+    assert_eq!(error.to_string(), "invalid range of a scroll bar: 10..=5");
+    for value in [-1, 101] {
+        let error = ScrollBar::new(Axis::X).with_value(value).unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            format!("value of a scroll bar is not in the range 0..=100: {value}")
+        );
+    }
+    for value in [0, 100] {
+        let bar = ScrollBar::new(Axis::X).with_value(value).unwrap();
+        assert_eq!(bar.value(), value);
+    }
 }
 
-#[traced_test]
 #[test]
-fn value_is_moved_to_the_range() {
+fn range_builder_moves_value_to_the_range() {
+    let with_range = |bar: ScrollBar, range| bar.with_value_range(range).unwrap();
+    // The value is still not specified.
+    let bar = with_range(ScrollBar::new(Axis::X), 10..=20);
+    assert_eq!(bar.value(), 10);
+    assert!(!bar.value.is_specified());
+    // The previous range doesn't matter.
+    assert_eq!(with_range(bar, 0..=100).value(), 0);
+    let bar = with_range(ScrollBar::new(Axis::X), -20..=-10);
+    assert_eq!(bar.value(), -10);
+    assert!(!bar.value.is_specified());
+
+    let bar = ScrollBar::new(Axis::X).with_value(50).unwrap();
+    assert_eq!(with_range(bar.clone(), 0..=50).value(), 50);
+    let bar = with_range(bar, 0..=40);
+    assert_eq!(bar.value(), 40);
+    assert!(bar.value.is_specified());
+}
+
+#[test]
+fn kept_value_is_moved_to_new_range() {
     let mut app = app(Host::default());
     press_key(&mut app, NamedKey::End);
     take_changes(&mut app);
     change_host(&mut app, |host| host.range = Some(0..=50));
     assert_eq!(value(&app), 50);
-    // It's not a change made by the user.
-    assert_eq!(take_changes(&mut app), [0; 0]);
-    assert!(!logs_contain("not in the range"));
+    // The grip is at the end.
+    assert_eq!(extent(&app, GRIP).1, 87);
+    assert!(!is_enabled(&app, INCREASE));
+    assert_eq!(take_changes(&mut app), [50]);
 
-    change_host(&mut app, |host| host.value = Some(60));
+    // The previous value is not restored.
+    change_host(&mut app, |host| host.range = None);
     assert_eq!(value(&app), 50);
-    assert!(logs_contain(
-        "value of a scroll bar is not in the range 0..=50: 60"
-    ));
-    // The step is counted from the displayed value.
-    press_key(&mut app, NamedKey::ArrowLeft);
-    assert_eq!(take_changes(&mut app), [45]);
+    assert_eq!(take_changes(&mut app), [0; 0]);
+    change_host(&mut app, |host| host.range = Some(60..=70));
+    assert_eq!(value(&app), 60);
+    assert_eq!(take_changes(&mut app), [60]);
+    press_key(&mut app, NamedKey::ArrowRight);
+    assert_eq!(take_changes(&mut app), [65]);
 }
 
 #[test]
-fn specified_value_is_changed_only_by_parent() {
+fn unspecified_value_is_never_requested() {
+    let mut app = app(Host::default());
+    press_key(&mut app, NamedKey::ArrowRight);
+    change_host(&mut app, |host| host.range = Some(50..=60));
+    assert_eq!(take_changes(&mut app), [5, 50]);
+    assert_eq!(take_requests(&mut app), [0; 0]);
+}
+
+#[test]
+fn value_changed_by_owner_is_reported() {
     let mut app = app(Host {
         value: Some(20),
-        ignores_changes: true,
+        ..Host::default()
+    });
+    // The initial value is not a change.
+    assert_eq!(take_changes(&mut app), [0; 0]);
+    change_host(&mut app, |host| host.value = Some(30));
+    assert_eq!(take_changes(&mut app), [30]);
+    change_host(&mut app, |host| host.range = Some(0..=50));
+    assert_eq!(take_changes(&mut app), [0; 0]);
+    assert_eq!(take_requests(&mut app), [0; 0]);
+
+    // The value and the range change at once.
+    change_host(&mut app, |host| {
+        host.value = Some(80);
+        host.range = Some(70..=90);
+    });
+    assert_eq!(take_changes(&mut app), [80]);
+
+    assert_eq!(take_requests(&mut app), [0; 0]);
+}
+
+#[test]
+fn value_is_reset_when_it_is_no_longer_specified() {
+    for (old_range, new_range, expected) in [
+        (0..=100, 0..=100, 0),
+        // The default value is not in the range: the closest value is used.
+        (0..=200, 100..=200, 100),
+        (-200..=200, -200..=-100, -100),
+        (50..=200, 50..=200, 50),
+    ] {
+        let mut app = app(Host {
+            value: Some(80),
+            range: Some(old_range),
+            ..Host::default()
+        });
+        change_host(&mut app, |host| {
+            host.value = None;
+            host.range = Some(new_range);
+        });
+        assert_eq!(value(&app), expected);
+        assert_eq!(take_changes(&mut app), [expected]);
+        assert_eq!(take_requests(&mut app), [0; 0]);
+
+        // The value is not specified: the user can change it.
+        let is_at_end = expected == -100;
+        let (key, delta) = if is_at_end {
+            (NamedKey::ArrowLeft, -5)
+        } else {
+            (NamedKey::ArrowRight, 5)
+        };
+        press_key(&mut app, key);
+        assert_eq!(value(&app), expected + delta);
+        assert_eq!(take_changes(&mut app), [expected + delta]);
+        assert_eq!(take_requests(&mut app), [0; 0]);
+    }
+
+    // The specified value is the same as the one it's reset to.
+    let mut app = app(Host {
+        value: Some(100),
+        range: Some(100..=200),
+        ..Host::default()
+    });
+    change_host(&mut app, |host| host.value = None);
+    assert_eq!(value(&app), 100);
+    assert_eq!(take_changes(&mut app), [0; 0]);
+}
+
+#[test]
+fn accepted_request_is_reported_as_one_change() {
+    let mut app = app(Host {
+        value: Some(30),
+        ..Host::default()
+    });
+    press_key(&mut app, NamedKey::ArrowRight);
+    assert_eq!(value(&app), 35);
+    assert_eq!(take_requests(&mut app), [35]);
+    assert_eq!(take_changes(&mut app), [35]);
+
+    // The same value can be requested again after the owner has changed it.
+    change_host(&mut app, |host| host.value = Some(30));
+    assert_eq!(take_changes(&mut app), [30]);
+    press_key(&mut app, NamedKey::ArrowRight);
+    assert_eq!(take_requests(&mut app), [35]);
+    assert_eq!(take_changes(&mut app), [35]);
+}
+
+#[test]
+fn update_of_each_property_is_reported() {
+    let bar = || ScrollBar::new(Axis::X);
+    for new in [
+        ScrollBar::new(Axis::Y),
+        bar().with_value_range(0..=10).unwrap(),
+        bar().with_value(1).unwrap(),
+        bar().with_step(1),
+    ] {
+        let mut persistent = bar();
+        let flags = persistent.update_for_tests(&new).unwrap();
+        assert_eq!(flags, UpdateFlags::data_modified, "{new:?}");
+        assert_eq!(persistent.axis, new.axis);
+        assert_eq!(persistent.value_range, new.value_range);
+        assert_eq!(persistent.value(), new.value());
+        assert_eq!(persistent.value.is_specified(), new.value.is_specified());
+        assert_eq!(persistent.step, new.step);
+        let flags = persistent.update_for_tests(&new).unwrap();
+        assert_eq!(flags, UpdateFlags::empty(), "{new:?}");
+    }
+    assert_eq!(bar().update_for_tests(&Button::new("a")), Err(TypeMismatch));
+}
+
+#[test]
+fn specified_value_is_changed_only_by_owner() {
+    let mut app = app(Host {
+        value: Some(20),
+        ignores_requests: true,
         ..Host::default()
     });
     let grip = extent(&app, GRIP);
     press_key(&mut app, NamedKey::ArrowRight);
     press_key(&mut app, NamedKey::ArrowRight);
-    assert_eq!(take_changes(&mut app), [25, 25]);
+    assert_eq!(take_requests(&mut app), [25, 25]);
+    assert_eq!(take_changes(&mut app), [0; 0]);
     assert_eq!(value(&app), 20);
     assert_eq!(extent(&app, GRIP), grip);
 
-    change_host(&mut app, |host| host.ignores_changes = false);
+    change_host(&mut app, |host| host.ignores_requests = false);
     press_key(&mut app, NamedKey::ArrowRight);
     press_key(&mut app, NamedKey::ArrowRight);
+    assert_eq!(take_requests(&mut app), [25, 30]);
     assert_eq!(take_changes(&mut app), [25, 30]);
     assert_eq!(value(&app), 30);
 }
@@ -794,7 +951,7 @@ fn drag_ends_when_grab_is_lost() {
 fn press_on_any_part_gives_focus() {
     let other = Button::new("other").with_style("width: 10px; height: 10px");
     for part in [DECREASE, PAGER, GRIP, INCREASE] {
-        let bar = ScrollBar::new(Axis::X).with_value(50);
+        let bar = ScrollBar::new(Axis::X).with_value(50).unwrap();
         let window = Window::new("window")
             .with_child("a", other.clone().arc())
             .unwrap()

@@ -6,6 +6,7 @@ use {
             event::event_queue,
             input::{Action, KeyCode, KeyboardInput},
             key::{Key, KeyPath},
+            property::Property,
             style::Theme,
             test_widgets::{
                 UpdateForTests, accessibility_tree, built_children, click_at, emit_mouse_input,
@@ -25,7 +26,8 @@ use {
     },
 };
 
-/// Builds a text input and records the values reported by `value_edited`.
+/// Builds a text input and records the values it reports: the requested ones
+/// if the value of the input is specified, the new ones otherwise.
 #[derive(Debug, Clone, Default)]
 struct Host {
     /// Whether the value of the input is specified (as `name`).
@@ -58,9 +60,13 @@ impl Host {
 
 impl Build for Host {
     fn build(&self, ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
-        let mut input = TextInput::new().on_value_edited(ctx, Self::name_edited);
+        let mut input = TextInput::new();
         if self.controlled {
-            input = input.with_value(&self.name);
+            input = input
+                .with_value(&self.name)
+                .on_value_change_requested(ctx, Self::name_edited);
+        } else {
+            input = input.on_value_changed(ctx, Self::name_edited);
         }
         Ok(input.arc().into())
     }
@@ -174,7 +180,7 @@ fn update_takes_specified_value() {
 #[test]
 fn update_retains_unspecified_value() {
     let mut input = TextInput::new();
-    input.value.set_if_unspecified("typed".into());
+    input.value.set_or_emit("typed".into());
     assert!(
         !input
             .update_for_tests(&TextInput::new())
@@ -194,6 +200,7 @@ fn update_resets_value_that_is_no_longer_specified() {
             .contains(UpdateFlags::data_modified)
     );
     assert_eq!(input.value(), "");
+    assert!(!input.value.is_specified());
 }
 
 #[test]
@@ -208,14 +215,14 @@ fn update_replaces_handlers_without_modification() {
     let (sender, queue) = event_queue(10);
     let ctx = BuildContext::new(WidgetId::for_tests(1), &sender);
     let mut input = TextInput::new();
-    let new = TextInput::new().on_value_edited(&ctx, Host::name_edited);
+    let new = TextInput::new().on_value_changed(&ctx, Host::name_edited);
     assert!(
         !input
             .update_for_tests(&new)
             .unwrap()
             .contains(UpdateFlags::data_modified)
     );
-    input.value_edited.emit("a".into());
+    input.value.set_or_emit("a".into());
     assert_eq!(queue.pop().unwrap().target(), WidgetId::for_tests(1));
 
     assert!(
@@ -224,7 +231,7 @@ fn update_replaces_handlers_without_modification() {
             .unwrap()
             .contains(UpdateFlags::data_modified)
     );
-    input.value_edited.emit("a".into());
+    input.value.set_or_emit("b".into());
     assert!(queue.is_empty());
 }
 
@@ -393,6 +400,8 @@ fn value_specified_by_parent_replaces_typed_value() {
     tree.expand(system, root).unwrap();
     assert_eq!(value(&app), "");
     assert_eq!(displayed(&app), "");
+    type_text(&mut app, "a");
+    assert_eq!(value(&app), "a");
 }
 
 #[test]
@@ -563,4 +572,82 @@ fn node_of_text_has_bounds_of_widget() {
          +1: TextRun value=\"\" bounds=4,4 1x16\n\
          focus=.a.text\n"
     );
+}
+
+// Two owners of the same input.
+
+/// Specifies the value of an input that it receives from its owner.
+/// Only accepts digits.
+#[derive(Debug, Clone, Widget)]
+struct DigitsOnly {
+    #[property(required)]
+    input: Property<Input>,
+    digits: String,
+    common: WidgetCommon,
+}
+
+/// `TextInput` that is never equal to another one.
+#[derive(Debug, Clone)]
+struct Input(TextInput);
+
+impl PartialEq for Input {
+    fn eq(&self, _other: &Self) -> bool {
+        false
+    }
+}
+
+impl Build for DigitsOnly {
+    fn build(&self, ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
+        let input = self.input().0.clone();
+        Ok(input
+            .with_value(&self.digits)
+            .on_value_change_requested(ctx, |this: &mut Self, event| {
+                this.digits = event.into_data();
+                this.digits.retain(|char| char.is_ascii_digit());
+                Ok(())
+            })
+            .arc()
+            .into())
+    }
+}
+
+/// Creates the input of `DigitsOnly` and observes its value.
+#[derive(Debug, Clone, Default, Widget)]
+struct Observer {
+    values: Vec<String>,
+    common: WidgetCommon,
+}
+
+impl Build for Observer {
+    fn build(&self, ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
+        let input = TextInput::new().on_value_changed(ctx, |this: &mut Self, event| {
+            this.values.push(event.into_data());
+            Ok(())
+        });
+        Ok(DigitsOnly::new(Input(input)).arc().into())
+    }
+}
+
+#[test]
+fn observer_only_receives_values_accepted_by_owner() {
+    let mut app = test_app_with_font(Observer::new());
+    // `a` is rejected twice: the input remains usable, and the text is restored each time.
+    for (char, expected) in [
+        ('1', "1"),
+        ('a', "1"),
+        ('a', "1"),
+        ('2', "12"),
+        ('b', "12"),
+        ('3', "123"),
+    ] {
+        app.keyboard_input(
+            &path(".0.0"),
+            KeyboardInput::new(KeyCode::Char(char), Action::Down),
+        )
+        .unwrap();
+        let input = app.ui().widget_at::<TextInput>(&path(".0.0")).unwrap();
+        assert_eq!(input.value(), expected, "{char}");
+    }
+    let observer = app.ui().widget_at::<Observer>(&path("root")).unwrap();
+    assert_eq!(observer.values, ["1", "12", "123"]);
 }

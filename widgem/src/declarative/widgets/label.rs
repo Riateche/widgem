@@ -7,6 +7,7 @@ use crate::declarative::{
     build_output::BuildOutput,
     event::Event,
     key::KeyPath,
+    property::Property,
     style::Style,
     widget::{Build, Widget, WidgetCommon},
     widgets::Text,
@@ -29,8 +30,8 @@ mod tests;
 #[derive_extensions(WidgetWithItemStyle, WidgetWithBackground, WidgetWithLayoutStyle)]
 pub struct Label {
     /// The text of the label.
-    #[required]
-    text: String,
+    #[property(required)]
+    text: Property<String>,
     #[derive_extension]
     style: Style,
     #[provide_extension]

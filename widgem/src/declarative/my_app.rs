@@ -26,9 +26,7 @@ pub const DARK_THEME_CSS: &str = "
 /// When the form requests the dark theme, the application switches to it.
 #[derive(Debug, Clone, Default, Widget)]
 pub struct MyApp {
-    #[hidden]
     submitted_name: Option<String>,
-    #[hidden]
     is_dark: bool,
     common: WidgetCommon,
 }
@@ -78,9 +76,7 @@ impl Build for MyApp {
 /// - `reset` is displayed after the first submission; it clears the name and the count.
 #[derive(Debug, Clone, Default, Widget)]
 pub struct MyForm {
-    #[hidden]
     name: String,
-    #[hidden]
     submit_count: u32,
     /// Emitted with the name when the form is submitted.
     submitted: EventEmitter<String>,
@@ -98,7 +94,7 @@ impl MyForm {
         self.submit_count
     }
 
-    fn name_edited(&mut self, event: Event<'_, String>) -> anyhow::Result<()> {
+    fn name_change_requested(&mut self, event: Event<'_, String>) -> anyhow::Result<()> {
         self.name = event.into_data();
         Ok(())
     }
@@ -131,7 +127,7 @@ impl Build for MyForm {
                 "name",
                 TextInput::new()
                     .with_value(&self.name)
-                    .on_value_edited(ctx, Self::name_edited)
+                    .on_value_change_requested(ctx, Self::name_change_requested)
                     .arc(),
             )?
             .with_child("comment", TextInput::new().arc())?

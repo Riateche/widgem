@@ -13,7 +13,7 @@ use {
                 WidgetWithMouseEvents,
             },
             key::{Key, KeyPath},
-            property::Property,
+            property::{ObservableProperty, Property},
             style::StyleChange,
             system::System,
             tree::{LifecycleAction, WidgetId},
@@ -670,11 +670,10 @@ impl Widget for Group {
 /// a required property, an optional property and internal state.
 #[derive(Debug, Clone, Widget)]
 pub struct Caption {
-    #[required]
-    pub text: String,
-    pub highlighted: Property<bool>,
+    #[property(required)]
+    pub text: Property<String>,
+    pub highlighted: ObservableProperty<bool>,
     /// Internal state: not controlled by the creator of the widget.
-    #[hidden]
     pub clicks: u32,
     common: WidgetCommon,
 }
@@ -683,9 +682,9 @@ impl Build for Caption {
     fn build(&self, _ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
         let text = format!(
             "{} clicks={} highlighted={}",
-            self.text,
+            self.text(),
             self.clicks,
-            self.highlighted.get()
+            self.highlighted()
         );
         Ok(Text::new(text).arc().into())
     }
@@ -695,14 +694,14 @@ impl Build for Caption {
 /// with `depth` reduced by one, down to a `Text` at depth 0.
 #[derive(Debug, Clone, Widget)]
 pub struct Nest {
-    #[required]
-    pub depth: usize,
+    #[property(required)]
+    pub depth: Property<usize>,
     common: WidgetCommon,
 }
 
 impl Build for Nest {
     fn build(&self, _ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
-        let Some(next_depth) = self.depth.checked_sub(1) else {
+        let Some(next_depth) = self.depth().checked_sub(1) else {
             return Ok(Text::new("leaf").arc().into());
         };
         Ok(Layout::new()
@@ -800,12 +799,10 @@ impl Widget for Flaky {
 /// the keyboard callback fail.
 #[derive(Debug, Clone, Widget)]
 pub struct Clicker {
-    #[required]
-    pub max_clicks: u32,
+    #[property(required)]
+    pub max_clicks: Property<u32>,
     pub clicked: EventEmitter<u32>,
-    #[hidden]
     pub clicks: u32,
-    #[hidden]
     pub typed: String,
     #[provide_extension]
     key_events: KeyEvents,
@@ -845,7 +842,7 @@ impl Build for Clicker {
     fn build(&self, ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
         let text = Text::new(format!("clicks={} typed={:?}", self.clicks, self.typed));
         let mut layout = Layout::new().with_child("text", text.arc())?;
-        if self.clicks < self.max_clicks {
+        if self.clicks < self.max_clicks() {
             layout = layout.on_mouse_input(ctx, Self::mouse_input);
         }
         Ok(layout.arc().into())
@@ -859,11 +856,8 @@ impl Build for Clicker {
 /// `build` fails while `fail` is set.
 #[derive(Debug, Clone, Default, Widget)]
 pub struct Panel {
-    #[hidden]
     pub clicker_clicks: u32,
-    #[hidden]
     pub clicker_hidden: bool,
-    #[hidden]
     pub fail: bool,
     #[provide_extension]
     key_events: KeyEvents,

@@ -623,7 +623,7 @@ fn text_is_wrapped_at_width_of_widget() {
 /// .0.z     another focusable `Text`
 /// ```
 ///
-/// It handles `text_edited` of the edited text: it adds the new text to `edits`
+/// It handles `text_change_requested` of the edited text: it adds the new text to `edits`
 /// and stores it in `value` unless `rejects_edits`.
 #[derive(Debug, Clone)]
 struct Host {
@@ -652,7 +652,7 @@ impl Host {
         self
     }
 
-    fn text_edited(&mut self, event: Event<'_, String>) -> anyhow::Result<()> {
+    fn text_change_requested(&mut self, event: Event<'_, String>) -> anyhow::Result<()> {
         self.edits.lock().unwrap().push(event.data().clone());
         if !self.rejects_edits {
             self.value = event.into_data();
@@ -667,7 +667,7 @@ impl Build for Host {
             .with_editable(self.is_editable)
             .with_multiline(self.is_multiline)
             .with_focusable(true)
-            .on_text_edited(ctx, Self::text_edited);
+            .on_text_change_requested(ctx, Self::text_change_requested);
         let other = Text::new("other").with_focusable(true);
         Ok(Window::new("window")
             .with_child("text", text.arc())?
@@ -778,7 +778,7 @@ impl Editing {
         host.downcast_ref::<Host>().unwrap().value.clone()
     }
 
-    /// The texts that `text_edited` was emitted with since the previous call.
+    /// The texts that `text_change_requested` was emitted with since the previous call.
     fn edits(&self) -> Vec<String> {
         mem::take(&mut *self.edits.lock().unwrap())
     }

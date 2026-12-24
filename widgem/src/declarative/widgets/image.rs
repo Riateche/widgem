@@ -7,14 +7,13 @@ use {
             event::Event,
             input::{MouseEvents, WidgetWithMouseEvents},
             layout::WidgetWithSizeHint,
+            property::Property,
             style::{
                 ImageStyle, InheritedStyle, Style, StyleChange, StyleComputer, StyleUrl,
                 WidgetWithItemStyle, WidgetWithStyle,
             },
             system::System,
-            widget::{
-                Build, TypeMismatch, UpdateFlags, Widget, WidgetBox, WidgetCommon, update_field,
-            },
+            widget::{Build, TypeMismatch, UpdateFlags, Widget, WidgetBox, WidgetCommon},
         },
         pixmap::Pixmap,
         types::{PhysicalPixels, Point, Size},
@@ -38,7 +37,7 @@ mod tests;
 /// so it doesn't take any space in the grid of the parent, unless its style specifies a size.
 #[derive(Debug, Clone)]
 pub struct Image {
-    pixmap: Option<Pixmap>,
+    pixmap: Property<Option<Pixmap>>,
     mouse_events: MouseEvents,
     style: Style,
     /// The image specified by the stylesheet. `None` if it's not specified.
@@ -85,7 +84,7 @@ impl Image {
     /// Creates a widget that displays `pixmap`, unless the stylesheet specifies another image.
     pub fn new(pixmap: Pixmap) -> Self {
         Self {
-            pixmap: Some(pixmap),
+            pixmap: Property::specified(Some(pixmap)),
             ..Self::from_style()
         }
     }
@@ -93,7 +92,7 @@ impl Image {
     /// Creates a widget that only displays the image specified by the stylesheet.
     pub fn from_style() -> Self {
         Self {
-            pixmap: None,
+            pixmap: Property::unspecified(None),
             mouse_events: MouseEvents::default(),
             style: Style::default(),
             css_content: None,
@@ -103,7 +102,7 @@ impl Image {
 
     /// The image specified by the widget. The stylesheet can replace it with another one.
     pub fn pixmap(&self) -> Option<&Pixmap> {
-        self.pixmap.as_ref()
+        self.pixmap.get().as_ref()
     }
 
     /// Returns the displayed image and the scale that it must be drawn with.
@@ -114,7 +113,7 @@ impl Image {
             // It's rendered with the right scale already.
             return Some((pixmap, 1.0));
         }
-        Some((self.pixmap.as_ref()?, style.total_scale()))
+        Some((self.pixmap()?, style.total_scale()))
     }
 }
 
@@ -134,7 +133,7 @@ impl Widget for Image {
             common,
         } = new.downcast_ref::<Self>().ok_or(TypeMismatch)?;
         let mut flags = UpdateFlags::default();
-        flags |= update_field(&mut self.pixmap, pixmap);
+        flags |= self.pixmap.update(pixmap);
         flags |= self.mouse_events.update(mouse_events);
         flags |= self.style.update(style);
         flags |= self.common.update(common);

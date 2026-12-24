@@ -43,8 +43,8 @@ mod tests;
 #[derive(Debug, Clone, Widget)]
 #[derive_extensions(WidgetWithItemStyle, WidgetWithBackground, WidgetWithLayoutStyle)]
 pub struct Button {
-    #[required]
-    text: String,
+    #[property(required)]
+    text: Property<String>,
     /// Whether the text is displayed. Default is `true`.
     /// Regardless of this setting, the text is still used as the label of the button
     /// for assistive technologies.
@@ -82,18 +82,14 @@ pub struct Button {
     style: Style,
     #[provide_extension]
     accessibility: Accessibility,
-    #[hidden]
     #[pseudoclass(active)]
     is_active: bool,
     /// Whether the button is pressed with the mouse.
-    #[hidden]
     is_pressed_by_mouse: bool,
     /// Whether the button was pressed with the mouse and stopped being pressed
     /// because the pointer left it.
-    #[hidden]
     was_pressed_but_moved_out: bool,
     /// The timer of `auto_repeat`. It ticks while the button is pressed with the mouse.
-    #[hidden]
     repeat_timer: Option<Timer>,
     common: WidgetCommon,
 }
@@ -160,7 +156,7 @@ impl Build for Button {
         let mut output = BuildOutput::new().with_child("icon", icon.arc())?;
         if self.text_visible() {
             // The button reports the text itself.
-            let text = Text::new(&self.text).with_accessibility_enabled(false);
+            let text = Text::new(self.text()).with_accessibility_enabled(false);
             output = output.with_child("text", text.arc())?;
         }
         Ok(output)
@@ -228,7 +224,7 @@ impl WidgetWithAccessibility for Button {
         _event: Event<'_, AccessibilityQuery>,
     ) -> anyhow::Result<Option<AccessibilityNodes>> {
         let mut node = accesskit::Node::new(accesskit::Role::Button);
-        node.set_label(self.text.as_str());
+        node.set_label(self.text());
         node.add_action(accesskit::Action::Click);
         Ok(Some(node.into()))
     }

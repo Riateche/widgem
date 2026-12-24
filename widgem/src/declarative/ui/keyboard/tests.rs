@@ -176,19 +176,14 @@ impl WidgetWithKeyEvents for Probe {
 /// ```
 #[derive(Debug, Clone, Default, Widget)]
 struct Scene {
-    #[hidden]
     log: Log,
     /// Names of the probes that consume the events.
-    #[hidden]
     consuming: Vec<&'static str>,
     /// Name of the probe whose callback fails.
-    #[hidden]
     failing: Option<&'static str>,
     /// Path, relative to the `host` probe, that it names as its delegate.
-    #[hidden]
     host_delegate: Option<&'static str>,
     /// Path, relative to the `inner` probe, that it names as its delegate.
-    #[hidden]
     inner_delegate: Option<&'static str>,
     common: WidgetCommon,
 }

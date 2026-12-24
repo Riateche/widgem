@@ -141,11 +141,11 @@ pub trait Build {
 /// A widget type implements `Build` by hand. `Widget` itself is normally implemented
 /// with `#[derive(Widget)]`, which also generates `new`, getters, `with_<property>`,
 /// `on_<event>` and `forward_<event>` functions from the fields of the struct.
-/// Widgets that need a custom `update` implement `Widget` by hand.
+/// A custom `update` can be specified with `#[custom_update(..)]`.
 pub trait Widget: Build + Any + Debug + Send + Sync {
     /// Updates this persistent widget from a newly built widget.
     ///
-    /// Required properties are overwritten, optional properties are reconciled,
+    /// Properties are updated (see `Property::update` and `ObservableProperty::update`),
     /// internal state is retained.
     ///
     /// Returns what was modified. `UpdateFlags::data_modified` means that `self` should be

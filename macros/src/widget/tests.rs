@@ -69,11 +69,13 @@ fn error(input: TokenStream) -> String {
 fn generates_functions_for_each_field_kind() {
     let signatures = signatures(quote! {
         struct Button {
-            #[required]
-            text: String,
+            #[property(required)]
+            text: Property<String>,
+            #[property(required)]
+            value: property::ObservableProperty<String>,
             icon: Property<Option<String>>,
+            checked: ObservableProperty<bool>,
             triggered: EventEmitter<()>,
-            #[hidden]
             pressed: bool,
             common: WidgetCommon,
         }
@@ -83,8 +85,15 @@ fn generates_functions_for_each_field_kind() {
         [
             "new",
             "text",
+            "value",
+            "on_value_changed",
+            "on_value_change_requested",
             "icon",
             "with_icon",
+            "checked",
+            "with_checked",
+            "on_checked_changed",
+            "on_checked_change_requested",
             "on_triggered",
             "forward_triggered",
             "update",
@@ -99,16 +108,15 @@ fn generates_functions_for_each_field_kind() {
 fn new_takes_required_properties_in_field_order() {
     let signatures = signatures(quote! {
         struct Sample {
-            #[required]
-            count: u32,
-            #[hidden]
+            #[property(required)]
+            count: Property<u32>,
             state: Vec<u8>,
-            #[required]
-            title: String,
-            #[required]
-            items: Vec<String>,
-            #[required]
-            icon: Option<String>,
+            #[property(required)]
+            title: Property<String>,
+            #[property(required)]
+            items: Property<Vec<String>>,
+            #[property(required)]
+            icon: Property<Option<String>>,
             common: WidgetCommon,
         }
     });
@@ -127,14 +135,14 @@ fn new_takes_required_properties_in_field_order() {
 fn getter_types() {
     let signatures = signatures(quote! {
         struct Sample {
-            #[required]
-            title: String,
-            #[required]
-            count: u32,
-            #[required]
-            items: Vec<String>,
-            #[required(copy)]
-            orientation: Orientation,
+            #[property(required)]
+            title: Property<String>,
+            #[property(required)]
+            count: Property<u32>,
+            #[property(required)]
+            items: Property<Vec<String>>,
+            #[property(required, copy)]
+            orientation: Property<Orientation>,
             icon: Property<Option<String>>,
             size: Property<Option<u32>>,
             font: Property<Option<Font>>,
@@ -205,6 +213,24 @@ fn property_default_is_used_in_new() {
 }
 
 #[test]
+fn skip_builder_only_skips_setter() {
+    let input = quote! {
+        struct Sample {
+            #[property(default = 5, skip_builder)]
+            size: Property<u32>,
+            common: WidgetCommon,
+        }
+    };
+    assert_eq!(
+        names(&signatures(input.clone())),
+        ["new", "size", "update", "clone_box", "common", "common_mut"]
+    );
+    let code = text(expand(input).unwrap());
+    assert!(code.contains("Property :: unspecified ( 5 )"), "{code}");
+    assert!(code.contains("self . size . update"), "{code}");
+}
+
+#[test]
 fn struct_with_only_common_field() {
     let signatures = signatures(quote! {
         struct Sample {
@@ -247,12 +273,7 @@ fn common_field_errors() {
     for input in [
         quote! { struct Sample; },
         quote! { struct Sample {} },
-        quote! {
-            struct Sample {
-                #[hidden]
-                common: WidgetCommon,
-            }
-        },
+        quote! { struct Sample { size: u32 } },
     ] {
         assert_eq!(
             error(input),
@@ -268,22 +289,12 @@ fn common_field_errors() {
         }),
         "a widget cannot have more than one `WidgetCommon` field"
     );
-    assert_eq!(
-        error(quote! {
-            struct Sample {
-                #[required]
-                common: WidgetCommon,
-            }
-        }),
-        "a `WidgetCommon` field cannot be `#[required]`"
-    );
 }
 
 #[test]
 fn pseudoclass_field() {
     let output = expand(quote! {
         struct Sample {
-            #[hidden]
             #[pseudoclass(active)]
             is_active: bool,
             common: WidgetCommon,
@@ -306,7 +317,6 @@ fn pseudoclass_field() {
     assert_eq!(
         names(&signatures(quote! {
             struct Sample {
-                #[hidden]
                 #[pseudoclass(active)]
                 is_active: bool,
                 common: WidgetCommon,
@@ -328,7 +338,6 @@ fn pseudoclasses_are_not_generated_by_default() {
     let code = text(
         expand(quote! {
             struct Sample {
-                #[hidden]
                 is_active: bool,
                 common: WidgetCommon,
             }
@@ -349,14 +358,12 @@ fn pseudoclass_attribute_errors() {
         },
         quote! {
             struct Sample {
-                #[required]
                 #[pseudoclass(active)]
-                is_active: bool,
+                is_active: Option<bool>,
             }
         },
         quote! {
             struct Sample {
-                #[hidden]
                 #[pseudoclass(active)]
                 is_active: u32,
             }
@@ -364,7 +371,7 @@ fn pseudoclass_attribute_errors() {
     ] {
         assert_eq!(
             error(input),
-            "`#[pseudoclass]` can only be used on a `#[hidden]` field of type `bool`"
+            "`#[pseudoclass]` can only be used on a field of type `bool`"
         );
     }
     for name in [
@@ -376,7 +383,6 @@ fn pseudoclass_attribute_errors() {
         assert_eq!(
             error(quote! {
                 struct Sample {
-                    #[hidden]
                     #[pseudoclass(#name)]
                     state: bool,
                 }
@@ -387,7 +393,6 @@ fn pseudoclass_attribute_errors() {
     assert_eq!(
         error(quote! {
             struct Sample {
-                #[hidden]
                 #[pseudoclass(active)]
                 #[pseudoclass(active)]
                 state: bool,
@@ -398,7 +403,6 @@ fn pseudoclass_attribute_errors() {
     assert!(
         expand(quote! {
             struct Sample {
-                #[hidden]
                 #[pseudoclass]
                 state: bool,
             }
@@ -412,8 +416,8 @@ fn generics_are_passed_through() {
     let code = text(
         expand(quote! {
             struct Sample<T: Item> where T: Clone {
-                #[required]
-                item: T,
+                #[property(required)]
+                item: Property<T>,
                 common: WidgetCommon,
             }
         })
@@ -448,106 +452,102 @@ fn field_docs_are_copied() {
 }
 
 #[test]
-fn plain_field_must_be_annotated() {
-    let error = error(quote! {
+fn plain_field_is_hidden_state() {
+    let input = quote! {
         struct Sample {
             text: String,
+            state: Option<Property<u32>>,
             common: WidgetCommon,
         }
-    });
-    assert!(
-        error.contains("annotate it with `#[required]` or `#[hidden]`"),
-        "{error}"
+    };
+    assert_eq!(
+        names(&signatures(input.clone())),
+        ["new", "update", "clone_box", "common", "common_mut"]
     );
+    let code = text(expand(input).unwrap());
+    assert!(
+        code.contains("text : :: core :: default :: Default :: default ( )"),
+        "{code}"
+    );
+    assert!(code.contains("text : _"), "{code}");
 }
 
 #[test]
-fn conflicting_attributes() {
-    assert_eq!(
-        error(quote! {
+fn property_types_are_used_in_new() {
+    let code = text(
+        expand(quote! {
             struct Sample {
-                #[required]
-                #[hidden]
-                text: String,
+                #[property(required)]
+                title: Property<String>,
+                #[property(required)]
+                value: ObservableProperty<u32>,
+                #[property(default = 5)]
+                size: ObservableProperty<u32>,
                 common: WidgetCommon,
             }
-        }),
-        "a field cannot be both `#[required]` and `#[hidden]`"
+        })
+        .unwrap(),
     );
-    assert_eq!(
-        error(quote! {
-            struct Sample {
-                #[required]
-                #[required]
-                text: String,
-                common: WidgetCommon,
-            }
-        }),
-        "duplicate `#[required]`"
-    );
-    assert_eq!(
-        error(quote! {
-            struct Sample {
-                #[required]
-                text: Property<String>,
-                common: WidgetCommon,
-            }
-        }),
-        "a `Property` field is an optional property and cannot be `#[required]`"
-    );
-    assert_eq!(
-        error(quote! {
-            struct Sample {
-                #[required]
-                clicked: EventEmitter<()>,
-                common: WidgetCommon,
-            }
-        }),
-        "an `EventEmitter` field is an event and cannot be `#[required]`"
-    );
+    let module = ":: widgem :: declarative :: property ::";
+    for field in [
+        format!(
+            "title : {module} Property :: specified ( :: core :: convert :: Into :: into ( title ) )"
+        ),
+        format!("value : {module} ObservableProperty :: specified ( value )"),
+        format!("size : {module} ObservableProperty :: unspecified ( 5 )"),
+    ] {
+        assert!(code.contains(&field), "{code}");
+    }
+}
+
+#[test]
+fn event_types_of_observable_property() {
+    let signatures = signatures(quote! {
+        struct Sample {
+            icon: ObservableProperty<Option<String>>,
+            common: WidgetCommon,
+        }
+    });
+    for name in ["on_icon_changed", "on_icon_change_requested"] {
+        assert_eq!(
+            signature(&signatures, name).args[2],
+            "impl :: widgem :: declarative :: event :: Handler < __W , Option < String > >"
+        );
+    }
 }
 
 #[test]
 fn property_attribute_requires_property_type() {
-    for input in [
-        quote! {
-            struct Sample {
-                #[property(copy)]
-                text: String,
-                common: WidgetCommon,
-            }
-        },
-        quote! {
-            struct Sample {
-                #[required]
-                #[property(copy)]
-                text: String,
-                common: WidgetCommon,
-            }
-        },
-        quote! {
-            struct Sample {
-                #[property(copy)]
-                clicked: EventEmitter<()>,
-                common: WidgetCommon,
-            }
-        },
+    for ty in [
+        quote! { String },
+        quote! { EventEmitter<()> },
+        quote! { KeyEvents },
+        quote! { WidgetCommon },
     ] {
-        assert_eq!(
-            error(input),
-            "`#[property]` can only be used on a field of type `Property<T>`"
-        );
+        for args in [quote! { required }, quote! { copy }] {
+            assert_eq!(
+                error(quote! {
+                    struct Sample {
+                        #[property(#args)]
+                        field: #ty,
+                        common: WidgetCommon,
+                    }
+                }),
+                "`#[property]` can only be used on a field of type `Property<T>` \
+                 or `ObservableProperty<T>`"
+            );
+        }
     }
     assert_eq!(
         error(quote! {
             struct Sample {
-                #[hidden]
                 #[property(copy)]
-                text: Property<String>,
+                #[property(copy)]
+                mode: Property<Mode>,
                 common: WidgetCommon,
             }
         }),
-        "`#[property]` cannot be used on a `#[hidden]` field"
+        "duplicate `#[property]`"
     );
 }
 
@@ -561,7 +561,7 @@ fn invalid_attribute_arguments() {
                 common: WidgetCommon,
             }
         }),
-        "unknown argument: expected `copy` or `default = <expression>`"
+        "unknown argument: expected `required`, `copy`, `skip_builder` or `default = <expression>`"
     );
     assert_eq!(
         error(quote! {
@@ -576,8 +576,28 @@ fn invalid_attribute_arguments() {
     assert_eq!(
         error(quote! {
             struct Sample {
-                #[required(default = 1)]
-                size: u32,
+                #[property(skip_builder, skip_builder)]
+                size: Property<u32>,
+                common: WidgetCommon,
+            }
+        }),
+        "duplicate `skip_builder`"
+    );
+    assert_eq!(
+        error(quote! {
+            struct Sample {
+                #[property(required, skip_builder)]
+                size: Property<u32>,
+                common: WidgetCommon,
+            }
+        }),
+        "a required property doesn't have a builder method"
+    );
+    assert_eq!(
+        error(quote! {
+            struct Sample {
+                #[property(required, default = 1)]
+                size: Property<u32>,
                 common: WidgetCommon,
             }
         }),
@@ -593,32 +613,15 @@ fn invalid_attribute_arguments() {
         }),
         "`copy` cannot be used with `String`"
     );
-    assert!(
-        expand(quote! {
+    assert_eq!(
+        error(quote! {
             struct Sample {
-                #[hidden(copy)]
-                size: u32,
+                #[property(required, required)]
+                size: Property<u32>,
                 common: WidgetCommon,
             }
-        })
-        .is_err()
-    );
-}
-
-#[test]
-fn hidden_overrides_type_detection() {
-    let signatures = signatures(quote! {
-        struct Sample {
-            #[hidden]
-            size: Property<u32>,
-            #[hidden]
-            clicked: EventEmitter<()>,
-            common: WidgetCommon,
-        }
-    });
-    assert_eq!(
-        names(&signatures),
-        ["new", "update", "clone_box", "common", "common_mut"]
+        }),
+        "duplicate `required`"
     );
 }
 
@@ -784,16 +787,6 @@ fn style_field() {
         }),
         "a widget cannot have more than one `Style` field"
     );
-    assert_eq!(
-        error(quote! {
-            struct Sample {
-                #[required]
-                style: Style,
-                common: WidgetCommon,
-            }
-        }),
-        "a `Style` field cannot be `#[required]`"
-    );
 }
 
 #[test]
@@ -809,43 +802,6 @@ fn extension_trait_field_errors() {
             }
         }),
         "a widget cannot have more than one `MouseEvents` field"
-    );
-    assert_eq!(
-        error(quote! {
-            struct Sample {
-                #[required]
-                keys: KeyEvents,
-                common: WidgetCommon,
-            }
-        }),
-        "a `KeyEvents` field cannot be `#[required]`"
-    );
-    assert_eq!(
-        error(quote! {
-            struct Sample {
-                #[property(copy)]
-                keys: KeyEvents,
-                common: WidgetCommon,
-            }
-        }),
-        "`#[property]` can only be used on a field of type `Property<T>`"
-    );
-}
-
-#[test]
-fn hidden_extension_trait_field_is_plain_state() {
-    let signatures = signatures(quote! {
-        struct Sample {
-            #[hidden]
-            first: MouseEvents,
-            #[hidden]
-            second: MouseEvents,
-            common: WidgetCommon,
-        }
-    });
-    assert_eq!(
-        names(&signatures),
-        ["new", "update", "clone_box", "common", "common_mut"]
     );
 }
 
@@ -1169,8 +1125,8 @@ fn derive_and_provide_field_attribute_errors() {
         quote! {
             struct Sample {
                 #[derive_extension]
-                #[required]
-                text: String,
+                #[property(required)]
+                text: Property<String>,
                 common: WidgetCommon,
             }
         },
@@ -1187,19 +1143,11 @@ fn derive_and_provide_field_attribute_errors() {
                 common: WidgetCommon,
             }
         },
-        quote! {
-            struct Sample {
-                #[derive_extension]
-                #[hidden]
-                style: Style,
-                common: WidgetCommon,
-            }
-        },
     ] {
         assert_eq!(
             error(input),
             "`#[derive_extension]` and `#[provide_extension]` can only be used on a field of type `MouseEvents`, \
-             `KeyEvents`, `Style`, `Accessibility` that is not `#[hidden]`"
+             `KeyEvents`, `Style`, `Accessibility`"
         );
     }
     for attrs in [
@@ -1242,7 +1190,6 @@ fn extension_impls_are_generic() {
             struct Sample<T: Item> where T: Clone {
                 #[derive_extension]
                 style: Style,
-                #[hidden]
                 item: T,
                 common: WidgetCommon,
             }
@@ -1426,12 +1373,41 @@ fn extensions_attribute_errors() {
 }
 
 #[test]
+fn custom_update_attribute() {
+    let code = text(
+        expand(quote! {
+            #[custom_update(Self::update_fields)]
+            struct Sample {
+                size: Property<u32>,
+                common: WidgetCommon,
+            }
+        })
+        .unwrap(),
+    );
+    assert!(
+        code.contains("{ Self :: update_fields ( self , new , event ) }"),
+        "{code}"
+    );
+    assert!(!code.contains("__new_size"), "{code}");
+    assert_eq!(
+        error(quote! {
+            #[custom_update(Self::update_fields)]
+            #[custom_update(Self::update_fields)]
+            struct Sample {
+                common: WidgetCommon,
+            }
+        }),
+        "duplicate `#[custom_update]`"
+    );
+}
+
+#[test]
 fn update_returns_flags() {
     let code = text(
         expand(quote! {
             struct Sample {
-                #[required]
-                title: String,
+                #[property(required)]
+                title: Property<String>,
                 size: Property<u32>,
                 #[derive_extension]
                 mouse: MouseEvents,
@@ -1452,10 +1428,8 @@ fn update_returns_flags() {
     assert!(
         code.contains(
             "let mut flags = :: widgem :: declarative :: widget :: UpdateFlags :: empty ( ) ; \
-             flags |= :: widgem :: declarative :: widget :: update_field ( & mut self . title , \
-             __new_title ) ; \
-             flags |= self . size . reconcile ( :: core :: clone :: Clone :: clone ( __new_size ) \
-             ) ; \
+             flags |= self . title . update ( __new_title ) ; \
+             flags |= self . size . update ( __new_size ) ; \
              flags |= self . mouse . update ( __new_mouse ) ; \
              flags |= self . style . update ( __new_style ) ; \
              flags |= self . common . update ( __new_common ) ; \

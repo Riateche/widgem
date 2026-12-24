@@ -230,8 +230,8 @@ fn dump_shows_widget_debug() {
         .unwrap();
     assert_eq!(
         tree.dump(),
-        "root Caption { text: \"root\", highlighted: Unspecified(false), clicks: 0, common: WidgetCommon }\n\
-         .0 Image { pixmap: Some(Pixmap(Pixmap { data: \"...\", width: 1, height: 1 })), mouse_events: [], style: Style, css_content: None, common: WidgetCommon }\n"
+        "root Caption { text: Specified(\"root\"), highlighted: Unspecified(false), clicks: 0, common: WidgetCommon }\n\
+         .0 Image { pixmap: Specified(Some(Pixmap(Pixmap { data: \"...\", width: 1, height: 1 }))), mouse_events: [], style: Style, css_content: None, common: WidgetCommon }\n"
     );
 }
 
@@ -340,7 +340,7 @@ fn built_children_are_kept_added_and_removed() {
         Some(s.form)
     );
     let form = s.tree.widget_at::<Caption>(&path(".0.form")).unwrap();
-    assert_eq!(form.text, "form 2");
+    assert_eq!(form.text(), "form 2");
     assert_eq!(s.tree.find(&path(".0.form.0.name")), Some(s.name));
 
     // "new" is added.
@@ -591,7 +591,7 @@ fn node() {
     let s = sample();
     let node = s.tree.node(s.form).unwrap();
     assert_eq!(
-        node.widget().downcast_ref::<Caption>().unwrap().text,
+        node.widget().downcast_ref::<Caption>().unwrap().text(),
         "form"
     );
     assert_eq!(node.parent(), Some(s.window));

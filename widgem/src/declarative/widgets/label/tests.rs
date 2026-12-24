@@ -168,10 +168,8 @@ fn plain_label_is_not_reported_as_a_label_of_anything() {
 #[derive(Debug, Clone, Default, Widget)]
 struct Form {
     /// Whether the label is not linked to `b`.
-    #[hidden]
     is_unlinked: bool,
     /// Whether `b` is disabled.
-    #[hidden]
     is_target_disabled: bool,
     common: WidgetCommon,
 }

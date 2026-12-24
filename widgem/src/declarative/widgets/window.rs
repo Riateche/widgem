@@ -11,13 +11,13 @@ use {
             event::{Event, EventEmitter, Handler},
             input::{MouseEvents, WidgetWithMouseEvents},
             key::Key,
+            property::Property,
             style::{
                 PseudoClasses, Style, WidgetWithBackground, WidgetWithLayoutStyle, WidgetWithStyle,
             },
             system::System,
             widget::{
                 Build, TypeMismatch, UpdateFlags, Widget, WidgetArc, WidgetBox, WidgetCommon,
-                update_field,
             },
         },
         types::{Rect, Size},
@@ -76,7 +76,7 @@ impl Clone for NativeWindow {
 /// of the OS: the one that receives the keyboard input.
 #[derive(Debug, Clone)]
 pub struct Window {
-    title: String,
+    title: Property<String>,
     children: Children,
     close_requested: EventEmitter<()>,
     mouse_events: MouseEvents,
@@ -94,7 +94,7 @@ pub struct Window {
 impl Window {
     pub fn new(title: impl Into<String>) -> Self {
         Self {
-            title: title.into(),
+            title: Property::specified(title.into()),
             children: Children::new(),
             close_requested: EventEmitter::default(),
             mouse_events: MouseEvents::default(),
@@ -224,7 +224,7 @@ impl Window {
             return Ok(false);
         }
         let attributes = WindowAttributes::default()
-            .with_title(self.title.clone())
+            .with_title(self.title())
             .with_inner_size(PhysicalSize::<u32>::from(size))
             .with_visible(false);
         let window = match system.create_window(attributes) {
@@ -263,7 +263,7 @@ impl Window {
     }
 
     pub fn title(&self) -> &str {
-        &self.title
+        self.title.get()
     }
 }
 
@@ -293,10 +293,10 @@ impl Widget for Window {
             native: _,
         } = new.downcast_ref::<Self>().ok_or(TypeMismatch)?;
         let mut flags = UpdateFlags::default();
-        let title_flags = update_field(&mut self.title, title);
+        let title_flags = self.title.update(title);
         if title_flags.contains(UpdateFlags::data_modified) {
             if let Some(window) = &self.native.window {
-                window.set_title(&self.title);
+                window.set_title(self.title.get());
             }
         }
         flags |= title_flags;
@@ -398,7 +398,7 @@ impl WidgetWithAccessibility for Window {
         _event: Event<'_, AccessibilityQuery>,
     ) -> anyhow::Result<Option<AccessibilityNodes>> {
         let mut node = accesskit::Node::new(accesskit::Role::Window);
-        node.set_label(self.title.as_str());
+        node.set_label(self.title());
         Ok(Some(node.into()))
     }
 

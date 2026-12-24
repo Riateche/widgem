@@ -121,7 +121,7 @@ const TEXT: &str = ".0.text";
 const WINDOW: &str = ".0";
 
 /// Builds a window with a focusable `Text` at `.0.text` that is 60px wide.
-/// Stores the texts reported by `text_edited` in `edits` and in `value`.
+/// Stores the texts reported by `text_change_requested` in `edits` and in `value`.
 #[derive(Debug, Clone)]
 struct Host {
     value: String,
@@ -152,7 +152,7 @@ impl Host {
         self
     }
 
-    fn text_edited(&mut self, event: Event<'_, String>) -> anyhow::Result<()> {
+    fn text_change_requested(&mut self, event: Event<'_, String>) -> anyhow::Result<()> {
         self.edits.lock().unwrap().push(event.data().clone());
         self.value = event.into_data();
         Ok(())
@@ -165,7 +165,7 @@ impl Build for Host {
             .with_editable(self.is_editable)
             .with_multiline(self.is_multiline)
             .with_focusable(true)
-            .on_text_edited(ctx, Self::text_edited);
+            .on_text_change_requested(ctx, Self::text_change_requested);
         Ok(Window::new("window")
             .with_child("text", text.arc())?
             .arc()

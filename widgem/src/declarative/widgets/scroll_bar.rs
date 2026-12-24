@@ -7,16 +7,16 @@ use {
             },
             build_context::BuildContext,
             build_output::BuildOutput,
-            event::{Event, EventEmitter},
+            event::Event,
             input::{
                 KeyEvents, KeyboardInput, MouseEvents, MouseGrabLostEvent, MouseInputEvent,
                 MouseMoveEvent, MouseScrollEvent, WidgetWithKeyEvents, WidgetWithMouseEvents,
             },
             key::Key,
             layout::{ArrangeContext, WidgetWithLayout},
-            property::Property,
+            property::{ObservableProperty, Property},
             style::{Style, WidgetWithItemStyle, WidgetWithStyle, values::SizePolicy},
-            widget::{Build, Widget, WidgetCommon},
+            widget::{Build, TypeMismatch, UpdateFlags, Widget, WidgetCommon},
             widgets::Button,
         },
         types::{Axis, PhysicalPixels, Point, Rect, Size},
@@ -26,7 +26,6 @@ use {
         cmp::{max, min},
         ops::RangeInclusive,
     },
-    tracing::warn,
     winit::{
         event::{ElementState, MouseButton, MouseScrollDelta},
         keyboard::{self, NamedKey},
@@ -63,10 +62,12 @@ const GRIP: &str = "4 grip";
 /// normally specified by the stylesheet, is its minimal length. If the range has only one value,
 /// there is no grip.
 ///
-/// When the user changes the value, emits `value_changed` with the new value.
-/// If `value` is not specified, the widget also keeps the new value itself.
-/// If it is specified, the value changes only when a new value is specified,
-/// normally by the handler of `value_changed`.
+/// When the user changes the value, the widget changes `value` or, if it's specified,
+/// emits `value_change_requested` (see `ObservableProperty`).
+///
+/// If `value` is not specified and the owner specifies a range that doesn't contain it,
+/// it's replaced with the closest value of the range. This also applies to the default value,
+/// which `value` is reset to when it's no longer specified.
 ///
 /// The parts have these CSS classes:
 ///
@@ -79,24 +80,20 @@ const GRIP: &str = "4 grip";
 #[derive(Debug, Clone, Widget)]
 #[derive_extensions(WidgetWithItemStyle, WidgetWithBackground)]
 #[provide_extensions(WidgetWithLayout)]
+#[custom_update(Self::update_fields)]
 pub struct ScrollBar {
     /// Direction of the scroll bar: `Axis::X` for a horizontal one.
-    #[required(copy)]
-    axis: Axis,
-    /// The values that can be selected. Default is `0..=100`.
-    ///
-    /// If the end is less than the start, a warning is logged, and the start
-    /// is the only value.
-    #[property(default = 0..=100)]
+    #[property(required, copy)]
+    axis: Property<Axis>,
+    /// The values that can be selected. The end is never less than the start.
+    #[property(default = 0..=100, skip_builder)]
     value_range: Property<RangeInclusive<i32>>,
-    /// The selected value. Default is 0. If it's not in `value_range`,
-    /// the closest value of the range is used.
-    value: Property<i32>,
+    /// The selected value. It's always in `value_range`.
+    #[property(skip_builder)]
+    value: ObservableProperty<i32>,
     /// How much the arrow buttons and the arrow keys change the value. Default is 5.
     #[property(default = 5)]
     step: Property<i32>,
-    /// Emitted with the new value when the user changes the value.
-    value_changed: EventEmitter<i32>,
     #[provide_extension]
     mouse_events: MouseEvents,
     #[provide_extension]
@@ -107,13 +104,10 @@ pub struct ScrollBar {
     accessibility: Accessibility,
     /// What was calculated when the parts were arranged last. Only for event handlers:
     /// `build` must not use it.
-    #[hidden]
     arranged: Arranged,
     /// Exists while the grip is held down with the mouse.
-    #[hidden]
     drag: Option<Drag>,
     /// Exists while the pager is held down with the mouse.
-    #[hidden]
     paging: Option<Paging>,
     common: WidgetCommon,
 }
@@ -187,16 +181,88 @@ fn rect_along(
 }
 
 impl ScrollBar {
+    /// The values that can be selected. Default is `0..=100`.
+    ///
+    /// If the current value is not in the range, it's replaced with the closest value
+    /// of the range. To specify both, call this function before `with_value`.
+    ///
+    /// Returns an error if the end of the range is less than the start.
+    pub fn with_value_range(mut self, value_range: RangeInclusive<i32>) -> anyhow::Result<Self> {
+        if value_range.start() > value_range.end() {
+            bail!("invalid range of a scroll bar: {value_range:?}");
+        }
+        self.value_range.specify(value_range);
+        if !self.value.is_specified() {
+            // The default could be replaced because of the previous range.
+            self.value.replace(i32::default());
+        }
+        self.value.replace(self.value_in_range());
+        Ok(self)
+    }
+
+    /// The selected value. Default is 0, or the closest value of `value_range`.
+    ///
+    /// Returns an error if the value is not in the current range (see `with_value_range`).
+    pub fn with_value(mut self, value: i32) -> anyhow::Result<Self> {
+        if !self.value_range().contains(&value) {
+            bail!(
+                "value of a scroll bar is not in the range {:?}: {value}",
+                self.value_range()
+            );
+        }
+        self.value.specify(value);
+        Ok(self)
+    }
+
+    /// Returns the value or, if it's not in the range, the closest value of the range.
+    fn value_in_range(&self) -> i32 {
+        let (start, end) = self.range();
+        self.value().clamp(start, end)
+    }
+
+    /// Implementation of `Widget::update`. Keeps the value in the range.
+    fn update_fields(
+        &mut self,
+        new: &dyn Widget,
+        _event: Event<'_, ()>,
+    ) -> Result<UpdateFlags, TypeMismatch> {
+        let Self {
+            axis,
+            value_range,
+            value,
+            step,
+            mouse_events,
+            key_events,
+            style,
+            accessibility,
+            arranged: _,
+            drag: _,
+            paging: _,
+            common,
+        } = new.downcast_ref::<Self>().ok_or(TypeMismatch)?;
+        let mut flags = UpdateFlags::default();
+        flags |= self.axis.update(axis);
+        flags |= self.value_range.update(value_range);
+        flags |= self.value.update(value);
+        flags |= self.step.update(step);
+        flags |= self.mouse_events.update(mouse_events);
+        flags |= self.key_events.update(key_events);
+        flags |= self.style.update(style);
+        flags |= self.accessibility.update(accessibility);
+        flags |= self.common.update(common);
+
+        // A value taken from `new` is in the range already. But if the value was not specified
+        // before either, it's retained, and the new range may not contain it.
+        if !self.value.is_specified() {
+            self.value.set_or_emit(self.value_in_range());
+        }
+        Ok(flags)
+    }
+
     /// Returns the start and the end of the range. The end is never less than the start.
     fn range(&self) -> (i32, i32) {
         let range = self.value_range();
-        (*range.start(), max(*range.start(), *range.end()))
-    }
-
-    /// The selected value: `value` moved to the range.
-    fn current_value(&self) -> i32 {
-        let (start, end) = self.range();
-        self.value().clamp(start, end)
+        (*range.start(), *range.end())
     }
 
     /// Changes the value as requested by the user. A value outside of the range
@@ -205,15 +271,12 @@ impl ScrollBar {
         let (start, end) = self.range();
         // The result is between two `i32` values.
         let value = value.clamp(start.into(), end.into()) as i32;
-        if value != self.current_value() {
-            self.value_changed.emit(value);
-            self.value.set_if_unspecified(value);
-        }
+        self.value.set_or_emit(value);
     }
 
     /// Changes the value as requested by the user by adding `delta` to it.
     fn change_value_by(&mut self, delta: i64) {
-        self.change_value(i64::from(self.current_value()).saturating_add(delta));
+        self.change_value(i64::from(self.value()).saturating_add(delta));
     }
 
     fn increase(&mut self) {
@@ -240,7 +303,8 @@ impl ScrollBar {
 
     /// The largest offset of the grip relative to the pager.
     fn max_grip_offset(&self) -> PhysicalPixels {
-        length(self.axis, self.arranged.pager.size()) - length(self.axis, self.arranged.grip.size())
+        length(self.axis(), self.arranged.pager.size())
+            - length(self.axis(), self.arranged.grip.size())
     }
 
     /// Moves the grip by a page if the pager is held down and the grip has not
@@ -251,10 +315,10 @@ impl ScrollBar {
         };
         let grip = self.arranged.grip;
         if paging.is_forward {
-            if paging.pointer >= along(self.axis, grip.bottom_right()) {
+            if paging.pointer >= along(self.axis(), grip.bottom_right()) {
                 self.page_forward();
             }
-        } else if paging.pointer < along(self.axis, grip.top_left()) {
+        } else if paging.pointer < along(self.axis(), grip.top_left()) {
             self.page_back();
         }
     }
@@ -284,10 +348,10 @@ impl ScrollBar {
         }
         match input.state() {
             ElementState::Pressed => {
-                let pointer = along(self.axis, self.arranged.pager.top_left() + input.pos());
+                let pointer = along(self.axis(), self.arranged.pager.top_left() + input.pos());
                 self.paging = Some(Paging {
                     pointer,
-                    is_forward: pointer >= along(self.axis, self.arranged.grip.bottom_right()),
+                    is_forward: pointer >= along(self.axis(), self.arranged.grip.bottom_right()),
                 });
                 self.page_to_pointer();
             }
@@ -299,7 +363,7 @@ impl ScrollBar {
     fn pager_mouse_moved(&mut self, event: Event<'_, MouseMoveEvent>) -> anyhow::Result<()> {
         if let Some(paging) = &mut self.paging {
             let pos = self.arranged.pager.top_left() + event.data().pos();
-            paging.pointer = along(self.axis, pos);
+            paging.pointer = along(*self.axis.get(), pos);
         }
         Ok(())
     }
@@ -317,10 +381,10 @@ impl ScrollBar {
         let grip = self.arranged.grip.top_left();
         self.drag = match input.state() {
             ElementState::Pressed => Some(Drag {
-                pointer: along(self.axis, grip + input.pos()),
-                grip_offset: along(self.axis, grip)
-                    - along(self.axis, self.arranged.pager.top_left()),
-                value: self.current_value(),
+                pointer: along(self.axis(), grip + input.pos()),
+                grip_offset: along(self.axis(), grip)
+                    - along(self.axis(), self.arranged.pager.top_left()),
+                value: self.value(),
             }),
             ElementState::Released => None,
         };
@@ -337,7 +401,7 @@ impl ScrollBar {
             return Ok(());
         }
         let pos = self.arranged.grip.top_left() + event.data().pos();
-        let offset = drag.grip_offset + along(self.axis, pos) - drag.pointer;
+        let offset = drag.grip_offset + along(self.axis(), pos) - drag.pointer;
         let offset = offset.clamp(PhysicalPixels::ZERO, max_offset);
         let value = if offset == drag.grip_offset {
             // Several values can have the same position of the grip.
@@ -366,7 +430,7 @@ impl ScrollBar {
             .with_focusable(false)
             .with_accessibility_enabled(false)
             .with_class(class);
-        match self.axis {
+        match self.axis() {
             Axis::X => button.with_grid_column(cell).with_grid_row(1),
             Axis::Y => button.with_grid_column(1).with_grid_row(cell),
         }
@@ -375,20 +439,10 @@ impl ScrollBar {
 
 impl Build for ScrollBar {
     fn build(&self, ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
-        if self.value_range().is_empty() {
-            warn!("invalid range of a scroll bar: {:?}", self.value_range());
-        }
-        let value = self.current_value();
-        if self.value.is_specified() && value != self.value() {
-            warn!(
-                "value of a scroll bar is not in the range {:?}: {}",
-                self.value_range(),
-                self.value()
-            );
-        }
+        let value = self.value();
         let (start, end) = self.range();
 
-        let (decrease, increase) = match self.axis {
+        let (decrease, increase) = match self.axis() {
             Axis::X => (
                 self.part("scroll left", "scroll_left", 1),
                 self.part("scroll right", "scroll_right", 3),
@@ -398,14 +452,14 @@ impl Build for ScrollBar {
                 self.part("scroll down", "scroll_down", 3),
             ),
         };
-        let (pager_class, grip_class) = match self.axis {
+        let (pager_class, grip_class) = match self.axis() {
             Axis::X => ("scroll_pager_x", "scroll_grip_x"),
             Axis::Y => ("scroll_pager_y", "scroll_grip_y"),
         };
         let pager = self
             .part("scroll pager", "scroll_pager", 2)
             .with_class(pager_class);
-        let pager = match self.axis {
+        let pager = match self.axis() {
             Axis::X => pager.with_size_policy_x(SizePolicy::Expanding),
             Axis::Y => pager.with_size_policy_y(SizePolicy::Expanding),
         };
@@ -448,7 +502,7 @@ impl WidgetWithLayout for ScrollBar {
     /// Places the grip over the pager according to the value,
     /// and gives all parts the same size across the axis.
     fn arrange(&mut self, ctx: &mut ArrangeContext<'_>) -> anyhow::Result<()> {
-        let axis = self.axis;
+        let axis = self.axis();
         self.arranged = Arranged {
             length: length(axis, ctx.size()),
             line_height: ctx
@@ -498,7 +552,7 @@ impl WidgetWithLayout for ScrollBar {
             let visible_ratio = bar_length / (bar_length + range);
             let grip_length = pager_length.mul_f32_round(visible_ratio as f32);
             let grip_length = min(max(grip_length, length(axis, grip_size)), pager_length);
-            let value_ratio = (f64::from(self.current_value()) - f64::from(start)) / range;
+            let value_ratio = (f64::from(self.value()) - f64::from(start)) / range;
             let grip_offset = (pager_length - grip_length).mul_f32_round(value_ratio as f32);
             let grip_start = along(axis, pager.top_left()) + grip_offset;
             let extent = (grip_start, grip_start + grip_length);
@@ -557,11 +611,11 @@ impl WidgetWithAccessibility for ScrollBar {
     ) -> anyhow::Result<Option<AccessibilityNodes>> {
         let (start, end) = self.range();
         let mut node = accesskit::Node::new(accesskit::Role::ScrollBar);
-        node.set_orientation(match self.axis {
+        node.set_orientation(match self.axis() {
             Axis::X => accesskit::Orientation::Horizontal,
             Axis::Y => accesskit::Orientation::Vertical,
         });
-        node.set_numeric_value(self.current_value().into());
+        node.set_numeric_value(self.value().into());
         node.set_min_numeric_value(start.into());
         node.set_max_numeric_value(end.into());
         node.set_numeric_value_step(self.step().into());

@@ -59,15 +59,10 @@ static IMAGE: LazyLock<Pixmap> = LazyLock::new(|| {
 /// Renders a window until the user requests to close it.
 #[derive(Debug, Clone, Default, Widget)]
 struct Root {
-    #[hidden]
     closed: bool,
-    #[hidden]
     triggers: usize,
-    #[hidden]
     name: String,
-    #[hidden]
     notes: String,
-    #[hidden]
     scroll_value: i32,
     common: WidgetCommon,
 }
@@ -78,17 +73,17 @@ impl Root {
         Ok(())
     }
 
-    fn name_edited(&mut self, event: Event<'_, String>) -> anyhow::Result<()> {
+    fn name_change_requested(&mut self, event: Event<'_, String>) -> anyhow::Result<()> {
         self.name = event.into_data();
         Ok(())
     }
 
-    fn notes_edited(&mut self, event: Event<'_, String>) -> anyhow::Result<()> {
+    fn notes_change_requested(&mut self, event: Event<'_, String>) -> anyhow::Result<()> {
         self.notes = event.into_data();
         Ok(())
     }
 
-    fn scroll_value_changed(&mut self, event: Event<'_, i32>) -> anyhow::Result<()> {
+    fn scroll_value_change_requested(&mut self, event: Event<'_, i32>) -> anyhow::Result<()> {
         self.scroll_value = event.into_data();
         Ok(())
     }
@@ -117,7 +112,7 @@ impl Build for Root {
                     TextInput::new()
                         .with_label(name)
                         .with_value(&self.name)
-                        .on_value_edited(ctx, Self::name_edited)
+                        .on_value_change_requested(ctx, Self::name_change_requested)
                         .arc(),
                 )?
                 .with_child("4 notes label", notes.label().arc())?
@@ -126,7 +121,7 @@ impl Build for Root {
                     TextArea::new()
                         .with_label(notes)
                         .with_value(&self.notes)
-                        .on_value_edited(ctx, Self::notes_edited)
+                        .on_value_change_requested(ctx, Self::notes_change_requested)
                         .arc(),
                 )?
                 .with_child(
@@ -154,9 +149,9 @@ impl Build for Root {
                 .with_child(
                     "8 scroll bar",
                     ScrollBar::new(Axis::X)
-                        .with_value(self.scroll_value)
-                        .with_value_range(0..=1000)
-                        .on_value_changed(ctx, Self::scroll_value_changed)
+                        .with_value_range(0..=1000)?
+                        .with_value(self.scroll_value)?
+                        .on_value_change_requested(ctx, Self::scroll_value_change_requested)
                         .arc(),
                 )?
                 .with_child(

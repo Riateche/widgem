@@ -7,6 +7,7 @@ use {
             build_output::BuildOutput,
             key::Key,
             layout::WidgetWithLayout,
+            property::Property,
             style::{Style, Theme, WidgetWithStyle},
             test_widgets::{
                 Group, IdLog, Nest, Proxy, SizeHintLog, log_layouts, log_size_hints, new_tree,
@@ -1584,12 +1585,11 @@ struct Arranged {
 #[derive(Debug, Clone, Widget)]
 #[provide_extensions(WidgetWithLayout)]
 struct Custom {
-    #[required]
-    shift: i32,
+    #[property(required)]
+    shift: Property<i32>,
     /// Makes `arrange` fail after it has moved the children.
-    #[required]
-    fail: bool,
-    #[hidden]
+    #[property(required)]
+    fail: Property<bool>,
     arranged: Option<Arranged>,
     common: WidgetCommon,
 }
@@ -1615,10 +1615,10 @@ impl WidgetWithLayout for Custom {
         for key in ["b", "c"] {
             let key = Key::from(key);
             let rect = ctx.rect(&key).unwrap();
-            let shift = Point::new(self.shift.ppx(), PhysicalPixels::ZERO);
+            let shift = Point::new(self.shift().ppx(), PhysicalPixels::ZERO);
             ctx.set_rect(&key, rect.translate(shift))?;
         }
-        if self.fail {
+        if self.fail() {
             let missing = Key::from("missing");
             assert_eq!(ctx.rect(&missing), None);
             assert_eq!(ctx.preferred_size(&missing), None);
