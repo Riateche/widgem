@@ -33,7 +33,7 @@ fn specified_and_unspecified() {
     assert_eq!(*property.get(), 5);
     assert!(!property.is_specified());
 
-    let property = ObservableProperty::specified(5);
+    let property = specified(5);
     assert_eq!(*property.get(), 5);
     assert!(property.is_specified());
     let property = ObservableProperty::unspecified(5);
@@ -60,10 +60,7 @@ fn debug() {
         format!("{:?}", Property::unspecified("a")),
         r#"Unspecified("a")"#
     );
-    assert_eq!(
-        format!("{:?}", ObservableProperty::specified(5)),
-        "Specified(5)"
-    );
+    assert_eq!(format!("{:?}", specified(5)), "Specified(5)");
     assert_eq!(
         format!("{:?}", ObservableProperty::unspecified("a")),
         r#"Unspecified("a")"#
@@ -86,6 +83,13 @@ fn update_of_property() {
         assert_eq!(property.update(&new), expected, "{new:?}");
         assert_eq!(property, new);
     }
+}
+
+/// Creates a specified observable property.
+fn specified<T>(value: T) -> ObservableProperty<T> {
+    let mut property = ObservableProperty::unspecified(value);
+    property.is_specified = true;
+    property
 }
 
 /// An event of `ObservableProperty`.
@@ -132,7 +136,7 @@ impl Log {
     }
 
     fn specified(&self, value: i32) -> ObservableProperty<i32> {
-        self.observe(ObservableProperty::specified(value))
+        self.observe(specified(value))
     }
 
     fn unspecified(&self, value: i32) -> ObservableProperty<i32> {

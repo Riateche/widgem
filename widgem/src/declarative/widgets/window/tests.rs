@@ -33,7 +33,7 @@ fn builders() {
     let window = window
         .with_child("content", Layout::new().arc())
         .unwrap()
-        .with_child("status", Text::new("ready").arc())
+        .with_child("status", Text::new().with_text("ready").arc())
         .unwrap();
     assert_eq!(keys(&built_children(&window)), ["content", "status"]);
 }
@@ -41,12 +41,12 @@ fn builders() {
 #[test]
 fn update_overwrites_title_and_children() {
     let mut window = Window::new("old")
-        .with_child("a", Text::new("a").arc())
+        .with_child("a", Text::new().with_text("a").arc())
         .unwrap();
     window
         .update_for_tests(
             &Window::new("new")
-                .with_child("b", Text::new("b").arc())
+                .with_child("b", Text::new().with_text("b").arc())
                 .unwrap(),
         )
         .unwrap();
@@ -57,7 +57,7 @@ fn update_overwrites_title_and_children() {
 #[test]
 fn update_rejects_other_type() {
     let mut window = Window::new("old")
-        .with_child("a", Text::new("a").arc())
+        .with_child("a", Text::new().with_text("a").arc())
         .unwrap();
     assert_eq!(window.update_for_tests(&Layout::new()), Err(TypeMismatch));
     assert_eq!(window.title(), "old");
@@ -67,7 +67,7 @@ fn update_rejects_other_type() {
 #[test]
 fn children_returns_shared_copy() {
     let widget = Window::new("title")
-        .with_child("a", Text::new("a").arc())
+        .with_child("a", Text::new().with_text("a").arc())
         .unwrap();
     let first = built_children(&widget);
     let second = built_children(&widget);
@@ -82,7 +82,7 @@ fn children_returns_shared_copy() {
 #[test]
 fn clone_box_copies_children() {
     let copy = Window::new("title")
-        .with_child("a", Text::new("a").arc())
+        .with_child("a", Text::new().with_text("a").arc())
         .unwrap()
         .clone_box();
     let copy = copy.downcast_ref::<Window>().unwrap();
@@ -93,9 +93,9 @@ fn clone_box_copies_children() {
 #[test]
 fn with_child_rejects_duplicate_key() {
     let error = Window::new("title")
-        .with_child("a", Text::new("first").arc())
+        .with_child("a", Text::new().with_text("first").arc())
         .unwrap()
-        .with_child("a", Text::new("second").arc())
+        .with_child("a", Text::new().with_text("second").arc())
         .unwrap_err();
     assert_eq!(error.to_string(), "duplicate child key a");
 }
@@ -179,7 +179,7 @@ fn update_reports_modification() {
             .contains(UpdateFlags::data_modified)
     );
     let new = Window::new("b")
-        .with_child("a", Text::new("a").arc())
+        .with_child("a", Text::new().with_text("a").arc())
         .unwrap();
     assert!(
         window

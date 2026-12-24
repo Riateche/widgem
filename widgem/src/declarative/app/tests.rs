@@ -49,7 +49,7 @@ fn new_expands_root() {
 
 #[test]
 fn new_with_text_root() {
-    let app = test_app(Text::new("only")).unwrap();
+    let app = test_app(Text::new().with_text("only")).unwrap();
     assert_eq!(
         app.ui().dump(),
         "root Text { text: \"only\", mouse_events: [], style: Style, common: WidgetCommon }\n"
@@ -324,7 +324,9 @@ fn input_at_unknown_path_is_an_error() {
 
 #[test]
 fn input_on_widget_without_events_is_an_error() {
-    let layout = Layout::new().with_child("a", Text::new("a").arc()).unwrap();
+    let layout = Layout::new()
+        .with_child("a", Text::new().with_text("a").arc())
+        .unwrap();
     let mut app = test_app(Proxy::new(layout.arc())).unwrap();
     let key = KeyboardInput::new(KeyCode::Space, Action::Down);
 
@@ -388,7 +390,7 @@ fn builder_style_sheets_take_priority_in_order_of_addition() {
     let theme = Theme::empty()
         .with_style_sheet(Arc::new(StyleSheet::parse("Text { width: 1px }").unwrap()));
     let build = |sheets: &[&str]| {
-        let mut builder = test_app_builder(Text::new("a")).with_theme(theme.clone());
+        let mut builder = test_app_builder(Text::new().with_text("a")).with_theme(theme.clone());
         for css in sheets {
             builder = builder.with_css(css).unwrap();
         }
@@ -406,7 +408,7 @@ fn builder_style_sheets_take_priority_in_order_of_addition() {
 
 #[test]
 fn css_added_later_takes_priority_over_builder_style_sheets() {
-    let mut app = test_app_builder(Text::new("a"))
+    let mut app = test_app_builder(Text::new().with_text("a"))
         .with_css("Text { width: 2px }")
         .unwrap()
         .build()
@@ -419,7 +421,7 @@ fn css_added_later_takes_priority_over_builder_style_sheets() {
 
 #[test]
 fn builder_rejects_invalid_css() {
-    let err = test_app_builder(Text::new("a"))
+    let err = test_app_builder(Text::new().with_text("a"))
         .with_css("Text > { width: 1px }")
         .unwrap_err();
     assert!(err.to_string().contains("invalid CSS"), "{err}");
@@ -456,7 +458,7 @@ fn font_families(app: &mut App) -> Vec<String> {
 
 #[test]
 fn builder_without_fonts() {
-    let mut app = App::builder(Text::new("a"))
+    let mut app = App::builder(Text::new().with_text("a"))
         .with_system_fonts(false)
         .build()
         .unwrap();
@@ -465,7 +467,7 @@ fn builder_without_fonts() {
 
 #[test]
 fn builder_loads_custom_font_and_makes_it_default() {
-    let mut app = App::builder(Text::new("a"))
+    let mut app = App::builder(Text::new().with_text("a"))
         .with_system_fonts(false)
         .with_font(test_font_path())
         .build()
@@ -483,7 +485,7 @@ fn builder_loads_custom_font_and_makes_it_default() {
 #[test]
 #[traced_test]
 fn builder_skips_missing_font_file() {
-    let mut app = App::builder(Text::new("a"))
+    let mut app = App::builder(Text::new().with_text("a"))
         .with_system_fonts(false)
         .with_font("/nonexistent/font.ttf")
         .with_font(test_font_path())
@@ -497,7 +499,7 @@ fn builder_skips_missing_font_file() {
 
 #[test]
 fn builder_keeps_custom_font_with_system_fonts() {
-    let mut app = App::builder(Text::new("a"))
+    let mut app = App::builder(Text::new().with_text("a"))
         .with_font(test_font_path())
         .build()
         .unwrap();
@@ -523,7 +525,7 @@ fn widgets_are_added_with_the_fonts_of_the_app() {
 
     impl Build for NeedsFonts {
         fn build(&self, _ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
-            Ok(Text::new("a").arc().into())
+            Ok(Text::new().with_text("a").arc().into())
         }
     }
 
@@ -668,7 +670,7 @@ fn unhandled_close_request_does_nothing() {
 
 #[test]
 fn no_exit_without_windows() {
-    let mut app = test_app(Text::new("only")).unwrap();
+    let mut app = test_app(Text::new().with_text("only")).unwrap();
     app.process_events().unwrap();
     assert_eq!(window_count(&app), 0);
     assert_eq!(app.exit_status(), None);

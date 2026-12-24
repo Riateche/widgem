@@ -206,7 +206,10 @@ fn update_resets_value_that_is_no_longer_specified() {
 #[test]
 fn update_rejects_other_type() {
     let mut input = TextInput::new().with_value("old");
-    assert_eq!(input.update_for_tests(&Text::new("new")), Err(TypeMismatch));
+    assert_eq!(
+        input.update_for_tests(&Text::new().with_text("new")),
+        Err(TypeMismatch)
+    );
     assert_eq!(input.value(), "old");
 }
 

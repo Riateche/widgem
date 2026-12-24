@@ -12,6 +12,7 @@ use {
         declarative::{
             accessibility::WidgetWithAccessibility,
             app::App,
+            bind::bind,
             build_context::BuildContext,
             build_output::BuildOutput,
             event::Event,
@@ -72,21 +73,6 @@ impl Root {
         self.closed = true;
         Ok(())
     }
-
-    fn name_change_requested(&mut self, event: Event<'_, String>) -> anyhow::Result<()> {
-        self.name = event.into_data();
-        Ok(())
-    }
-
-    fn notes_change_requested(&mut self, event: Event<'_, String>) -> anyhow::Result<()> {
-        self.notes = event.into_data();
-        Ok(())
-    }
-
-    fn scroll_value_change_requested(&mut self, event: Event<'_, i32>) -> anyhow::Result<()> {
-        self.scroll_value = event.into_data();
-        Ok(())
-    }
 }
 
 impl Build for Root {
@@ -96,7 +82,10 @@ impl Build for Root {
             let frame = Layout::new()
                 .with_class("frame")
                 .with_child("image", Image::new(IMAGE.clone()).arc())?
-                .with_child("text", Text::new("Close the window to quit").arc())?;
+                .with_child(
+                    "text",
+                    Text::new().with_text("Close the window to quit").arc(),
+                )?;
             let name = LabelSlot::new("Name:");
             let notes = LabelSlot::new(format!(
                 "Notes ({} lines, {} characters):",
@@ -111,8 +100,7 @@ impl Build for Root {
                     "3 name",
                     TextInput::new()
                         .with_label(name)
-                        .with_value(&self.name)
-                        .on_value_change_requested(ctx, Self::name_change_requested)
+                        .bind_value(ctx, bind!(self.name))
                         .arc(),
                 )?
                 .with_child("4 notes label", notes.label().arc())?
@@ -120,18 +108,18 @@ impl Build for Root {
                     "5 notes",
                     TextArea::new()
                         .with_label(notes)
-                        .with_value(&self.notes)
-                        .on_value_change_requested(ctx, Self::notes_change_requested)
+                        .bind_value(ctx, bind!(self.notes))
                         .arc(),
                 )?
                 .with_child(
                     "6 greeting",
-                    Text::new(if self.name.is_empty() {
-                        "Type a name, press Tab to move between the fields".into()
-                    } else {
-                        format!("Hello, {}!", self.name)
-                    })
-                    .arc(),
+                    Text::new()
+                        .with_text(if self.name.is_empty() {
+                            "Type a name, press Tab to move between the fields".into()
+                        } else {
+                            format!("Hello, {}!", self.name)
+                        })
+                        .arc(),
                 )?
                 .with_child(
                     "7 button",
@@ -149,13 +137,14 @@ impl Build for Root {
                 .with_child(
                     "8 scroll bar",
                     ScrollBar::new(Axis::X, 0..=1000)?
-                        .with_value(self.scroll_value)?
-                        .on_value_change_requested(ctx, Self::scroll_value_change_requested)
+                        .bind_value(ctx, bind!(self.scroll_value))?
                         .arc(),
                 )?
                 .with_child(
                     "9 scroll value",
-                    Text::new(format!("Scroll bar value: {}", self.scroll_value)).arc(),
+                    Text::new()
+                        .with_text(format!("Scroll bar value: {}", self.scroll_value))
+                        .arc(),
                 )?;
             layout = layout.with_child("window", window.arc())?;
         }

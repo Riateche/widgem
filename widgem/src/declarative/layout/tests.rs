@@ -72,7 +72,10 @@ fn resize(app: &mut App, width: i32, height: i32) {
 
 #[test]
 fn text_uses_font_of_theme() {
-    let app = app(window(vec![("t", Text::new("Submit").arc())]), "");
+    let app = app(
+        window(vec![("t", Text::new().with_text("Submit").arc())]),
+        "",
+    );
     let text = width(&app, ".t");
     assert!(text > 20, "{text}");
     assert_eq!(
@@ -248,15 +251,16 @@ fn text_input_follows_font_size() {
 #[test]
 fn form() {
     let form = layout(vec![
-        ("1", Text::new("User name:").arc()),
+        ("1", Text::new().with_text("User name:").arc()),
         ("2", TextInput::new().with_class("field").arc()),
         (
             "3",
-            Text::new("Multiline label\nSecond line")
+            Text::new()
+                .with_text("Multiline label\nSecond line")
                 .with_class("field")
                 .arc(),
         ),
-        ("4", Text::new("Comment:").arc()),
+        ("4", Text::new().with_text("Comment:").arc()),
         ("5", TextInput::new().with_class("field").arc()),
         ("6", Button::new("Submit").with_class("field").arc()),
     ]);
@@ -303,7 +307,7 @@ fn form() {
 #[test]
 fn form_shrinks_gaps_and_inputs() {
     let form = layout(vec![
-        ("1", Text::new("User name:").arc()),
+        ("1", Text::new().with_text("User name:").arc()),
         ("2", TextInput::new().with_class("field").arc()),
     ]);
     let mut app = app(

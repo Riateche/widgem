@@ -99,7 +99,10 @@ fn update_takes_specified_value_and_retains_unspecified_one() {
     area.value.set_or_emit("typed".into());
     assert!(area.update_for_tests(&TextArea::new()).unwrap().is_empty());
     assert_eq!(area.value(), "typed");
-    assert_eq!(area.update_for_tests(&Text::new("a")), Err(TypeMismatch));
+    assert_eq!(
+        area.update_for_tests(&Text::new().with_text("a")),
+        Err(TypeMismatch)
+    );
 }
 
 #[test]

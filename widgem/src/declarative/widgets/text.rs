@@ -5,6 +5,7 @@ use {
                 Accessibility, AccessibilityNodes, AccessibilityQuery, ActionData, ActionRequest,
                 TextSelection, WidgetWithAccessibility,
             },
+            bind::Bind,
             build_context::BuildContext,
             build_output::BuildOutput,
             draw::{DrawContext, WidgetWithDraw},
@@ -55,8 +56,9 @@ mod tests;
 ///
 /// An editable text handles the keyboard and input method events it receives:
 /// the keys that move the cursor, select and delete the text, the clipboard shortcuts
-/// and the input of a text. When the user changes the text, the widget shows
-/// the new text and emits `text_change_requested` with it, but its `text` stays as specified.
+/// and the input of a text. When the user changes the text, the widget shows the new text.
+/// If `text` is not specified, it changes as well. If it's specified, it stays as it is,
+/// and the widget emits `text_change_requested` with the new text (see `ObservableProperty`).
 /// The handler of `text_change_requested` is expected to build the widget with the new text.
 /// If the text that is specified is the text that the widget already shows, the cursor
 /// and the selection stay in place. Any other text replaces the shown text
@@ -155,10 +157,11 @@ fn to_cosmic_color(color: Color) -> cosmic_text::Color {
     cosmic_text::Color::rgba(color.red(), color.green(), color.blue(), color.alpha())
 }
 
-impl Text {
-    pub fn new(text: impl Into<String>) -> Self {
+/// Creates an empty text.
+impl Default for Text {
+    fn default() -> Self {
         Self {
-            text: ObservableProperty::specified(text.into()),
+            text: ObservableProperty::default(),
             editable: Property::unspecified(false),
             multiline: Property::unspecified(true),
             mouse_events: MouseEvents::default(),
@@ -174,6 +177,26 @@ impl Text {
             blink_timer: None,
             is_cursor_blinked_out: false,
         }
+    }
+}
+
+impl Text {
+    /// Creates an empty text. Use `with_text` to specify its content.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Specifies the text. It's empty by default.
+    pub fn with_text(mut self, text: impl Into<String>) -> Self {
+        self.text.specify(text.into());
+        self
+    }
+
+    /// Binds `text` to a place in the widget being built (see `bind!`): specifies
+    /// the text stored there and stores the text requested by the user there.
+    pub fn bind_text<W: Widget>(mut self, ctx: &BuildContext<'_>, bind: Bind<W, String>) -> Self {
+        self.text.bind(ctx, bind);
+        self
     }
 
     /// Sets whether the user can edit the text. A text is not editable by default.
@@ -192,8 +215,8 @@ impl Text {
         self
     }
 
-    /// Registers a handler of the event emitted when the user wants to change `text`.
-    /// It receives the new text.
+    /// Registers a handler of the event emitted when the user wants to change `text`
+    /// while it's specified. It receives the new text.
     pub fn on_text_change_requested<W: Widget>(
         mut self,
         ctx: &BuildContext<'_>,
@@ -203,8 +226,8 @@ impl Text {
         self
     }
 
-    /// Registers a handler of the event emitted when `text` changes: when the widget
-    /// is built with another text. It receives the new text.
+    /// Registers a handler of the event emitted when `text` changes, whatever the reason.
+    /// It receives the new text.
     pub fn on_text_changed<W: Widget>(
         mut self,
         ctx: &BuildContext<'_>,
@@ -214,7 +237,7 @@ impl Text {
         self
     }
 
-    /// The specified text. The changes made by the user are not a part of it until
+    /// The text. If it's specified, the changes made by the user are not a part of it until
     /// the widget is built with the changed text (see `on_text_change_requested`).
     pub fn text(&self) -> &str {
         self.text.get()
@@ -273,8 +296,8 @@ impl Text {
         Ok(())
     }
 
-    /// Emits `text_change_requested` if the text of the editor is not `old_text`,
-    /// which is the text it had before the user's action.
+    /// Changes `text` or emits `text_change_requested` if the text of the editor
+    /// is not `old_text`, which is the text it had before the user's action.
     fn report_edit(&mut self, old_text: &str) {
         let Some(editor) = &self.editor else {
             return;

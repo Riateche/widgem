@@ -3,6 +3,7 @@ use {
     crate::{
         declarative::{
             app::App,
+            bind::bind,
             build_context::BuildContext,
             draw::Painter,
             event::{Event, event_queue},
@@ -12,7 +13,7 @@ use {
             system::System,
             test_widgets::{
                 Proxy, UpdateForTests, advance_time, built_children, mouse_input_event, new_tree,
-                shortcut_press, test_app_builder, test_font_path, test_pixmap,
+                shortcut_press, test_app_builder, test_app_with_font, test_font_path, test_pixmap,
             },
             tree::WidgetId,
             widget::{TypeMismatch, UpdateFlags},
@@ -32,7 +33,7 @@ use {
 /// Creates an application with a font and a stylesheet whose root widget (a `Proxy`)
 /// builds a `Text`. The `Text` is at `.0`.
 fn app(text: &str, css: &str) -> App {
-    test_app_builder(Proxy::new(Text::new(text).arc()))
+    test_app_builder(Proxy::new(Text::new().with_text(text).arc()))
         .with_font(test_font_path())
         .with_theme(Theme::empty())
         .with_css(css)
@@ -60,7 +61,7 @@ fn set_text(app: &mut App, text: &str) {
     let (tree, system) = app.ui_and_system_mut();
     let root = tree.root();
     let proxy = tree.widget_mut(root).unwrap();
-    proxy.downcast_mut::<Proxy>().unwrap().content = Text::new(text).arc();
+    proxy.downcast_mut::<Proxy>().unwrap().content = Text::new().with_text(text).arc();
     tree.expand(system, root).unwrap();
     tree.update_styles(system);
 }
@@ -72,26 +73,27 @@ fn add_css(app: &mut App, css: &str) {
 
 #[test]
 fn new() {
-    assert_eq!(Text::new("hello").text(), "hello");
-    assert_eq!(Text::new(String::from("hello")).text(), "hello");
+    assert_eq!(Text::new().with_text("hello").text(), "hello");
+    assert_eq!(Text::new().with_text(String::from("hello")).text(), "hello");
 }
 
 #[test]
 fn builds_nothing() {
-    let text = Text::new("hello");
+    let text = Text::new().with_text("hello");
     assert!(built_children(&text).is_empty());
 }
 
 #[test]
 fn update_overwrites_text() {
-    let mut text = Text::new("old");
-    text.update_for_tests(&Text::new("new")).unwrap();
+    let mut text = Text::new().with_text("old");
+    text.update_for_tests(&Text::new().with_text("new"))
+        .unwrap();
     assert_eq!(text.text(), "new");
 }
 
 #[test]
 fn update_rejects_other_type() {
-    let mut text = Text::new("old");
+    let mut text = Text::new().with_text("old");
     assert_eq!(
         text.update_for_tests(&Image::new(test_pixmap())),
         Err(TypeMismatch)
@@ -101,7 +103,7 @@ fn update_rejects_other_type() {
 
 #[test]
 fn clone_box() {
-    let copy = Text::new("hello").clone_box();
+    let copy = Text::new().with_text("hello").clone_box();
     assert_eq!(copy.downcast_ref::<Text>().unwrap().text(), "hello");
 }
 
@@ -111,7 +113,8 @@ fn mouse_events_are_registered_and_replaced_by_update() {
     let ctx = BuildContext::new(WidgetId::for_tests(1), &sender);
     let handler = |_: &mut Text, _: Event<'_, MouseInputEvent>| Ok(());
     assert_eq!(
-        Text::new("a")
+        Text::new()
+            .with_text("a")
             .as_widget_with_mouse_events()
             .unwrap()
             .as_ref()
@@ -121,10 +124,10 @@ fn mouse_events_are_registered_and_replaced_by_update() {
     );
 
     // Registering a handler does not modify the widget.
-    let mut persistent = Text::new("a");
+    let mut persistent = Text::new().with_text("a");
     assert!(
         !persistent
-            .update_for_tests(&Text::new("a").on_mouse_input(&ctx, handler))
+            .update_for_tests(&Text::new().with_text("a").on_mouse_input(&ctx, handler))
             .unwrap()
             .contains(UpdateFlags::data_modified)
     );
@@ -139,13 +142,13 @@ fn mouse_events_are_registered_and_replaced_by_update() {
     // Replacing or removing handlers does not modify the widget.
     assert!(
         !persistent
-            .update_for_tests(&Text::new("a").on_mouse_input(&ctx, handler))
+            .update_for_tests(&Text::new().with_text("a").on_mouse_input(&ctx, handler))
             .unwrap()
             .contains(UpdateFlags::data_modified)
     );
     assert!(
         !persistent
-            .update_for_tests(&Text::new("a"))
+            .update_for_tests(&Text::new().with_text("a"))
             .unwrap()
             .contains(UpdateFlags::data_modified)
     );
@@ -162,21 +165,26 @@ fn mouse_events_are_registered_and_replaced_by_update() {
 
 #[test]
 fn supports_focus_but_is_not_focusable_by_default() {
-    let text = Text::new("a");
+    let text = Text::new().with_text("a");
     let with_key_events = text.as_widget_with_key_events().unwrap();
     assert!(!with_key_events.is_focusable());
     assert!(!with_key_events.accepts_input_method());
     assert!(with_key_events.key_event_delegate().is_none());
-    assert!(Text::new("a").with_focusable(true).is_focusable());
+    assert!(
+        Text::new()
+            .with_text("a")
+            .with_focusable(true)
+            .is_focusable()
+    );
     // An editable text is not focusable either: it's a delegate of another widget.
-    let text = Text::new("a").with_editable(true);
+    let text = Text::new().with_text("a").with_editable(true);
     assert!(!text.is_focusable());
     assert!(text.accepts_input_method());
 }
 
 #[test]
 fn editing_properties() {
-    let text = Text::new("a");
+    let text = Text::new().with_text("a");
     assert!(!text.is_editable());
     assert!(text.is_multiline());
     assert_eq!(text.selected_text(), None);
@@ -187,8 +195,11 @@ fn editing_properties() {
 
 #[test]
 fn update_overwrites_editing_properties() {
-    let mut text = Text::new("a");
-    let new = Text::new("a").with_editable(true).with_multiline(false);
+    let mut text = Text::new().with_text("a");
+    let new = Text::new()
+        .with_text("a")
+        .with_editable(true)
+        .with_multiline(false);
     let flags = text.update_for_tests(&new).unwrap();
     assert!(flags.contains(UpdateFlags::data_modified));
     assert!(text.is_editable());
@@ -198,7 +209,10 @@ fn update_overwrites_editing_properties() {
 
 #[test]
 fn debug_shows_editing_properties_that_are_not_default() {
-    let text = Text::new("a").with_editable(true).with_multiline(false);
+    let text = Text::new()
+        .with_text("a")
+        .with_editable(true)
+        .with_multiline(false);
     let debug = format!("{:?}", text.with_focusable(true));
     assert_eq!(
         debug,
@@ -209,21 +223,21 @@ fn debug_shows_editing_properties_that_are_not_default() {
 
 #[test]
 fn update_reports_modification() {
-    let mut text = Text::new("a");
+    let mut text = Text::new().with_text("a");
     assert!(
         !text
-            .update_for_tests(&Text::new("a"))
+            .update_for_tests(&Text::new().with_text("a"))
             .unwrap()
             .contains(UpdateFlags::data_modified)
     );
     assert!(
-        text.update_for_tests(&Text::new("b"))
+        text.update_for_tests(&Text::new().with_text("b"))
             .unwrap()
             .contains(UpdateFlags::data_modified)
     );
     assert!(
         !text
-            .update_for_tests(&Text::new("b"))
+            .update_for_tests(&Text::new().with_text("b"))
             .unwrap()
             .contains(UpdateFlags::data_modified)
     );
@@ -231,10 +245,10 @@ fn update_reports_modification() {
 
 #[test]
 fn debug_omits_editor() {
-    let mut tree = new_tree(Text::new("a").boxed());
+    let mut tree = new_tree(Text::new().with_text("a").boxed());
     let root = tree.root();
     let persistent = format!("{:?}", tree.widget(root).unwrap());
-    assert_eq!(persistent, format!("{:?}", Text::new("a")));
+    assert_eq!(persistent, format!("{:?}", Text::new().with_text("a")));
     assert!(persistent.starts_with("Text { text: \"a\", mouse_events: "));
     tree.update_styles();
     assert_eq!(format!("{:?}", tree.widget(root).unwrap()), persistent);
@@ -243,7 +257,8 @@ fn debug_omits_editor() {
 #[test]
 fn built_value_cannot_be_measured() {
     let mut system = System::new();
-    let error = Text::new("a")
+    let error = Text::new()
+        .with_text("a")
         .unrestricted_text_size(system.font_system_mut(), None)
         .unwrap_err();
     assert_eq!(error.to_string(), "Text is not added to a tree");
@@ -289,7 +304,7 @@ fn size_follows_text() {
 
 #[test]
 fn size_is_measured_before_styles_are_calculated() {
-    let mut tree = new_tree(Text::new("").boxed());
+    let mut tree = new_tree(Text::new().with_text("").boxed());
     let root = tree.root();
     let fonts = tree.system_mut().font_system_mut().db_mut();
     fonts.load_font_file(test_font_path()).unwrap();
@@ -409,7 +424,7 @@ fn size_hint_for_smaller_width_is_the_size_of_wrapped_text() {
 #[test]
 fn size_hint_fails_without_fonts() {
     let mut system = System::new();
-    let mut tree = new_tree(Text::new("Hello").boxed());
+    let mut tree = new_tree(Text::new().with_text("Hello").boxed());
     let root = tree.root();
     tree.update_styles();
     let style = tree.inherited_style(root).unwrap().clone();
@@ -425,7 +440,7 @@ fn size_hint_fails_without_fonts() {
 
 #[test]
 fn text_cannot_be_measured_without_fonts() {
-    let mut tree = new_tree(Text::new("Hello").boxed());
+    let mut tree = new_tree(Text::new().with_text("Hello").boxed());
     let root = tree.root();
     tree.update_styles();
     let error = tree.unrestricted_text_size(root, None).unwrap_err();
@@ -452,7 +467,7 @@ const TAMPERED: [u8; 4] = [0, 0, 255, 255];
 /// that contains a `Text` at `.text`.
 fn window_app(text: &str, css: &str) -> App {
     let window = Window::new("window")
-        .with_child("text", Text::new(text).arc())
+        .with_child("text", Text::new().with_text(text).arc())
         .unwrap();
     test_app_builder(window)
         .with_font(test_font_path())
@@ -511,7 +526,7 @@ fn widget_that_is_not_in_tree_is_not_drawn() {
         &style,
         Size::new(10.ppx(), 10.ppx()),
     );
-    let error = Text::new("Hello").draw(&mut ctx).unwrap_err();
+    let error = Text::new().with_text("Hello").draw(&mut ctx).unwrap_err();
     assert_eq!(error.to_string(), "Text is not added to a tree");
 }
 
@@ -545,12 +560,12 @@ fn image_is_drawn_again_when_text_changes() {
     let first = draw_window(&mut app);
     tamper(&mut app);
     drawn_text(&mut app)
-        .update_for_tests(&Text::new("Hello"))
+        .update_for_tests(&Text::new().with_text("Hello"))
         .unwrap();
     assert_eq!(pixel(&draw_window(&mut app), 0, 0), TAMPERED);
 
     drawn_text(&mut app)
-        .update_for_tests(&Text::new("World"))
+        .update_for_tests(&Text::new().with_text("World"))
         .unwrap();
     let pixmap = draw_window(&mut app);
     assert_ne!(pixel(&pixmap, 0, 0), TAMPERED);
@@ -663,12 +678,13 @@ impl Host {
 
 impl Build for Host {
     fn build(&self, ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
-        let text = Text::new(&self.value)
+        let text = Text::new()
+            .with_text(&self.value)
             .with_editable(self.is_editable)
             .with_multiline(self.is_multiline)
             .with_focusable(true)
             .on_text_change_requested(ctx, Self::text_change_requested);
-        let other = Text::new("other").with_focusable(true);
+        let other = Text::new().with_text("other").with_focusable(true);
         Ok(Window::new("window")
             .with_child("text", text.arc())?
             .with_child("z", other.arc())?
@@ -1947,4 +1963,92 @@ fn text_that_is_not_editable_ignores_middle_press() {
     editing.middle_click();
     assert_eq!(editing.text(), "abcd");
     assert_eq!(editing.mouse_grabber(), None);
+}
+
+// Owner of the text.
+
+/// Builds an editable text that keeps its content itself and another one
+/// bound to `bound`.
+#[derive(Debug, Clone, Default, Widget)]
+struct Owner {
+    bound: String,
+    changes: Vec<String>,
+    requests: Vec<String>,
+    common: WidgetCommon,
+}
+
+impl Build for Owner {
+    fn build(&self, ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
+        let own = Text::new()
+            .with_editable(true)
+            .with_focusable(true)
+            .on_text_changed(ctx, |this: &mut Self, event| {
+                this.changes.push(event.into_data());
+                Ok(())
+            })
+            .on_text_change_requested(ctx, |this: &mut Self, event| {
+                this.requests.push(event.into_data());
+                Ok(())
+            });
+        let bound = Text::new()
+            .bind_text(ctx, bind!(self.bound))
+            .with_editable(true)
+            .with_focusable(true);
+        Ok(Window::new("window")
+            .with_child("bound", bound.arc())?
+            .with_child("own", own.arc())?
+            .arc()
+            .into())
+    }
+}
+
+fn press_in(app: &mut App, path: &str, char: char) {
+    app.keyboard_input(&key_path(path), char_key(char)).unwrap();
+}
+
+/// Returns `text` of a widget. Checks that it's also the text it shows.
+fn shown_text(app: &App, path: &str) -> String {
+    let text = app.ui().widget_at::<Text>(&key_path(path)).unwrap();
+    let editor = text.editor.as_ref().unwrap();
+    assert_eq!(editor.with_buffer(text_without_preedit), text.text());
+    text.text().into()
+}
+
+fn width(app: &mut App, path: &str) -> i32 {
+    let id = app.ui().find(&key_path(path)).unwrap();
+    let (ui, system) = app.ui_and_system_mut();
+    let size = ui.unrestricted_text_size(system, id, None).unwrap();
+    size.x().to_i32()
+}
+
+fn owner(app: &App) -> &Owner {
+    app.ui().widget_at::<Owner>(&key_path("root")).unwrap()
+}
+
+#[test]
+fn unspecified_text_is_changed_by_user() {
+    let mut app = test_app_with_font(Owner::new());
+    let path = ".0.own";
+    assert_eq!(shown_text(&app, path), "");
+    press_in(&mut app, path, 'a');
+    let old_width = width(&mut app, path);
+    press_in(&mut app, path, 'b');
+    assert_eq!(shown_text(&app, path), "ab");
+    assert!(width(&mut app, path) > old_width);
+    assert_eq!(owner(&app).changes, ["a", "ab"]);
+    assert!(owner(&app).requests.is_empty());
+}
+
+#[test]
+fn text_is_bound() {
+    let mut app = test_app_with_font(Owner {
+        bound: "a".into(),
+        ..Owner::default()
+    });
+    let path = ".0.bound";
+    assert_eq!(shown_text(&app, path), "a");
+    press_in(&mut app, path, 'b');
+    press_in(&mut app, path, 'c');
+    assert_eq!(owner(&app).bound, "abc");
+    assert_eq!(shown_text(&app, path), "abc");
 }

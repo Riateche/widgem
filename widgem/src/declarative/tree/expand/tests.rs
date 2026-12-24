@@ -30,7 +30,7 @@ fn layout(children: Vec<(&str, WidgetArc)>) -> Layout {
 }
 
 fn text(text: &str) -> WidgetArc {
-    Text::new(text).arc()
+    Text::new().with_text(text).arc()
 }
 
 fn path(text: &str) -> KeyPath {
@@ -76,7 +76,7 @@ fn caption_mut<'a>(tree: &'a mut Ui, text: &str) -> &'a mut Caption {
 
 #[test]
 fn text_root() {
-    let tree = build(Text::new("root"));
+    let tree = build(Text::new().with_text("root"));
     assert_eq!(shape(&tree), ["root Text"]);
 }
 

@@ -298,7 +298,10 @@ fn update_reports_each_property() {
 #[test]
 fn update_rejects_other_type() {
     let mut button = Button::new("OK");
-    assert_eq!(button.update_for_tests(&Text::new("OK")), Err(TypeMismatch));
+    assert_eq!(
+        button.update_for_tests(&Text::new().with_text("OK")),
+        Err(TypeMismatch)
+    );
     assert_eq!(button.text(), "OK");
 }
 

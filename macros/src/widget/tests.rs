@@ -71,7 +71,6 @@ fn generates_functions_for_each_field_kind() {
         struct Button {
             #[property(required)]
             text: Property<String>,
-            #[property(required)]
             value: property::ObservableProperty<String>,
             icon: Property<Option<String>>,
             checked: ObservableProperty<bool>,
@@ -86,12 +85,15 @@ fn generates_functions_for_each_field_kind() {
             "new",
             "text",
             "value",
+            "with_value",
+            "bind_value",
             "on_value_changed",
             "on_value_change_requested",
             "icon",
             "with_icon",
             "checked",
             "with_checked",
+            "bind_checked",
             "on_checked_changed",
             "on_checked_change_requested",
             "on_triggered",
@@ -213,7 +215,7 @@ fn property_default_is_used_in_new() {
 }
 
 #[test]
-fn skip_builder_only_skips_setter() {
+fn skip_builder_only_skips_methods_that_specify_value() {
     let input = quote! {
         struct Sample {
             #[property(default = 5, skip_builder)]
@@ -228,6 +230,18 @@ fn skip_builder_only_skips_setter() {
     let code = text(expand(input).unwrap());
     assert!(code.contains("Property :: unspecified ( 5 )"), "{code}");
     assert!(code.contains("self . size . update"), "{code}");
+
+    let signatures = signatures(quote! {
+        struct Sample {
+            #[property(skip_builder)]
+            size: ObservableProperty<u32>,
+            common: WidgetCommon,
+        }
+    });
+    assert_eq!(
+        names(&signatures)[..4],
+        ["new", "size", "on_size_changed", "on_size_change_requested"]
+    );
 }
 
 #[test]
@@ -479,8 +493,6 @@ fn property_types_are_used_in_new() {
             struct Sample {
                 #[property(required)]
                 title: Property<String>,
-                #[property(required)]
-                value: ObservableProperty<u32>,
                 #[property(default = 5)]
                 size: ObservableProperty<u32>,
                 common: WidgetCommon,
@@ -493,7 +505,6 @@ fn property_types_are_used_in_new() {
         format!(
             "title : {module} Property :: specified ( :: core :: convert :: Into :: into ( title ) )"
         ),
-        format!("value : {module} ObservableProperty :: specified ( value )"),
         format!("size : {module} ObservableProperty :: unspecified ( 5 )"),
     ] {
         assert!(code.contains(&field), "{code}");
@@ -514,6 +525,10 @@ fn event_types_of_observable_property() {
             "impl :: widgem :: declarative :: event :: Handler < __W , Option < String > >"
         );
     }
+    assert_eq!(
+        signature(&signatures, "bind_icon").args[2],
+        ":: widgem :: declarative :: bind :: Bind < __W , Option < String > >"
+    );
 }
 
 #[test]
@@ -602,6 +617,16 @@ fn invalid_attribute_arguments() {
             }
         }),
         "a required property cannot have a default value"
+    );
+    assert_eq!(
+        error(quote! {
+            struct Sample {
+                #[property(required)]
+                size: ObservableProperty<u32>,
+                common: WidgetCommon,
+            }
+        }),
+        "an observable property cannot be required"
     );
     assert_eq!(
         error(quote! {

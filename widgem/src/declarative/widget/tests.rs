@@ -56,7 +56,8 @@ impl Sample {
 
 impl Build for Sample {
     fn build(&self, _ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
-        Ok(Text::new(format!("{} {}", self.title(), self.clicks))
+        Ok(Text::new()
+            .with_text(format!("{} {}", self.title(), self.clicks))
             .arc()
             .into())
     }
@@ -72,14 +73,19 @@ struct Optional {
 
 impl Build for Optional {
     fn build(&self, _ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
-        Ok(Text::new("optional").arc().into())
+        Ok(Text::new().with_text("optional").arc().into())
     }
 }
 
 #[test]
 fn widget_has_no_size_hint_by_default() {
     assert!(Layout::new().as_widget_with_size_hint().is_none());
-    assert!(Text::new("a").as_widget_with_size_hint().is_some());
+    assert!(
+        Text::new()
+            .with_text("a")
+            .as_widget_with_size_hint()
+            .is_some()
+    );
     // `#[provide_extensions(WidgetWithSizeHint)]`
     assert!(
         Image::new(test_pixmap())
@@ -98,7 +104,7 @@ fn widget_does_not_arrange_children_by_default() {
 #[test]
 fn widget_does_not_draw_by_default() {
     assert!(Layout::new().as_widget_with_draw().is_none());
-    assert!(Text::new("a").as_widget_with_draw().is_some());
+    assert!(Text::new().with_text("a").as_widget_with_draw().is_some());
     // `#[provide_extensions(WidgetWithDraw)]`
     assert!(Image::new(test_pixmap()).as_widget_with_draw().is_some());
 }
@@ -275,7 +281,10 @@ fn derived_observable_property_events() {
 fn derived_update_checks_type() {
     let mut sample = Sample::example();
     assert_eq!(sample.update_for_tests(&Optional::new()), Err(TypeMismatch));
-    assert_eq!(sample.update_for_tests(&Text::new("a")), Err(TypeMismatch));
+    assert_eq!(
+        sample.update_for_tests(&Text::new().with_text("a")),
+        Err(TypeMismatch)
+    );
     assert_eq!(sample.title(), "title");
 }
 
@@ -329,7 +338,7 @@ fn text_of(widget: &dyn Widget) -> &str {
 
 #[test]
 fn is() {
-    let widget: &dyn Widget = &Text::new("a");
+    let widget: &dyn Widget = &Text::new().with_text("a");
     assert!(widget.is::<Text>());
     assert!(!widget.is::<Image>());
     assert!(!widget.is::<Layout>());
@@ -337,24 +346,26 @@ fn is() {
 
 #[test]
 fn downcast_ref() {
-    let widget: &dyn Widget = &Text::new("a");
+    let widget: &dyn Widget = &Text::new().with_text("a");
     assert_eq!(widget.downcast_ref::<Text>().unwrap().text(), "a");
     assert!(widget.downcast_ref::<Image>().is_none());
 }
 
 #[test]
 fn downcast_mut() {
-    let mut text = Text::new("a");
+    let mut text = Text::new().with_text("a");
     let widget: &mut dyn Widget = &mut text;
     assert!(widget.downcast_mut::<Image>().is_none());
     let downcasted = widget.downcast_mut::<Text>().unwrap();
-    downcasted.update_for_tests(&Text::new("b")).unwrap();
+    downcasted
+        .update_for_tests(&Text::new().with_text("b"))
+        .unwrap();
     assert_eq!(text.text(), "b");
 }
 
 #[test]
 fn type_mismatch() {
-    let mut text = Text::new("a");
+    let mut text = Text::new().with_text("a");
     let error = text
         .update_for_tests(&Image::new(test_pixmap()))
         .unwrap_err();
@@ -364,40 +375,44 @@ fn type_mismatch() {
 
 #[test]
 fn leaf_widgets_build_nothing() {
-    assert!(built_children(&Text::new("a")).is_empty());
+    assert!(built_children(&Text::new().with_text("a")).is_empty());
     assert!(built_children(&Image::new(test_pixmap())).is_empty());
 }
 
 #[test]
 fn box_gives_access_to_widget() {
-    let mut widget = Text::new("a").boxed();
+    let mut widget = Text::new().with_text("a").boxed();
     assert!(widget.is::<Text>());
     assert_eq!(text_of(&*widget), "a");
     assert!(widget.downcast_ref::<Image>().is_none());
 
     // A persistent widget is mutable.
-    widget.update_for_tests(&Text::new("b")).unwrap();
+    widget
+        .update_for_tests(&Text::new().with_text("b"))
+        .unwrap();
     assert_eq!(text_of(&*widget), "b");
     widget
         .downcast_mut::<Text>()
         .unwrap()
-        .update_for_tests(&Text::new("c"))
+        .update_for_tests(&Text::new().with_text("c"))
         .unwrap();
     assert_eq!(text_of(&*widget), "c");
 }
 
 #[test]
 fn box_clone_is_independent() {
-    let mut original = Text::new("a").boxed();
+    let mut original = Text::new().with_text("a").boxed();
     let copy = original.clone();
-    original.update_for_tests(&Text::new("b")).unwrap();
+    original
+        .update_for_tests(&Text::new().with_text("b"))
+        .unwrap();
     assert_eq!(text_of(&*original), "b");
     assert_eq!(text_of(&*copy), "a");
 }
 
 #[test]
 fn box_debug_shows_inner_widget() {
-    let text = Text::new("a");
+    let text = Text::new().with_text("a");
     let expected = format!("{text:?}");
     assert_eq!(format!("{:?}", text.boxed()), expected);
     assert!(expected.starts_with("Text"));
@@ -405,7 +420,7 @@ fn box_debug_shows_inner_widget() {
 
 #[test]
 fn arc_gives_access_to_widget() {
-    let widget = Text::new("a").arc();
+    let widget = Text::new().with_text("a").arc();
     assert!(widget.is::<Text>());
     assert_eq!(text_of(&*widget), "a");
     assert!(widget.downcast_ref::<Image>().is_none());
@@ -413,27 +428,29 @@ fn arc_gives_access_to_widget() {
 
 #[test]
 fn arc_clone_refers_to_same_widget() {
-    let original = Text::new("a").arc();
+    let original = Text::new().with_text("a").arc();
     let copy = original.clone();
     assert!(copy.ptr_eq(&original));
     assert_eq!(text_of(&*copy), "a");
 
     // Equal but separately created widgets are different.
-    assert!(!Text::new("a").arc().ptr_eq(&original));
+    assert!(!Text::new().with_text("a").arc().ptr_eq(&original));
 }
 
 #[test]
 fn arc_debug_shows_inner_widget() {
-    let text = Text::new("a");
+    let text = Text::new().with_text("a");
     let expected = format!("{text:?}");
     assert_eq!(format!("{:?}", text.arc()), expected);
 }
 
 #[test]
 fn persistent_widget_is_created_from_built_one() {
-    let built = Text::new("a").arc();
+    let built = Text::new().with_text("a").arc();
     let mut persistent = built.clone_box();
-    persistent.update_for_tests(&Text::new("b")).unwrap();
+    persistent
+        .update_for_tests(&Text::new().with_text("b"))
+        .unwrap();
     assert_eq!(text_of(&*persistent), "b");
     // The built widget is not affected.
     assert_eq!(text_of(&*built), "a");
@@ -475,7 +492,7 @@ struct Styled {
 
 impl Build for Styled {
     fn build(&self, _ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
-        Ok(Text::new(self.title()).arc().into())
+        Ok(Text::new().with_text(self.title()).arc().into())
     }
 }
 
@@ -488,14 +505,17 @@ struct Generic<T: Debug + Clone + Default + Send + Sync + 'static> {
 
 impl<T: Debug + Clone + Default + Send + Sync + 'static> Build for Generic<T> {
     fn build(&self, _ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
-        Ok(Text::new(format!("{:?}", self.value)).arc().into())
+        Ok(Text::new()
+            .with_text(format!("{:?}", self.value))
+            .arc()
+            .into())
     }
 }
 
 #[test]
 fn tag_is_type_name_without_module_path() {
     assert_eq!(Sample::example().tag(), "Sample");
-    assert_eq!(Text::new("text").tag(), "Text");
+    assert_eq!(Text::new().with_text("text").tag(), "Text");
     assert_eq!(Image::new(test_pixmap()).tag(), "Image");
 }
 
@@ -503,7 +523,7 @@ fn tag_is_type_name_without_module_path() {
 fn tag_of_type_erased_widget() {
     let boxed: WidgetBox = Sample::example().boxed();
     assert_eq!(boxed.tag(), "Sample");
-    let arc: WidgetArc = Text::new("text").arc();
+    let arc: WidgetArc = Text::new().with_text("text").arc();
     assert_eq!(arc.tag(), "Text");
     let widget: &dyn Widget = &*arc;
     assert_eq!(widget.tag(), "Text");
@@ -618,7 +638,10 @@ impl<T: Debug + Clone + Default + Send + Sync + 'static> WidgetWithAccessibility
 
 impl<T: Debug + Clone + Default + Send + Sync + 'static> Build for Extended<T> {
     fn build(&self, _ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
-        Ok(Text::new(format!("{:?}", self.value)).arc().into())
+        Ok(Text::new()
+            .with_text(format!("{:?}", self.value))
+            .arc()
+            .into())
     }
 }
 
@@ -657,7 +680,7 @@ struct Pressable {
 
 impl Build for Pressable {
     fn build(&self, _ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
-        Ok(Text::new("pressable").arc().into())
+        Ok(Text::new().with_text("pressable").arc().into())
     }
 }
 
@@ -666,7 +689,7 @@ fn pseudoclasses_are_empty_by_default() {
     assert_eq!(Sample::example().pseudoclasses(), PseudoClasses::empty());
     assert_eq!(Styled::new("title").pseudoclasses(), PseudoClasses::empty());
     assert_eq!(
-        Text::new("text").arc().pseudoclasses(),
+        Text::new().with_text("text").arc().pseudoclasses(),
         PseudoClasses::empty()
     );
 }
@@ -698,7 +721,7 @@ fn derived_pseudoclasses_follow_the_field() {
 fn widget_is_enabled_by_default() {
     assert!(WidgetCommon::default().is_enabled());
     assert!(Sample::example().common().is_enabled());
-    assert!(Text::new("text").common().is_enabled());
+    assert!(Text::new().with_text("text").common().is_enabled());
     assert!(Image::new(test_pixmap()).arc().common().is_enabled());
 }
 
@@ -708,7 +731,7 @@ fn with_enabled_sets_the_explicit_state() {
     assert!(!disabled.common().is_enabled());
     assert!(disabled.with_enabled(true).common().is_enabled());
 
-    let boxed = Text::new("text").with_enabled(false).boxed();
+    let boxed = Text::new().with_text("text").with_enabled(false).boxed();
     assert!(!boxed.common().is_enabled());
     let arc = Sample::example().with_enabled(false).arc();
     assert!(!arc.common().is_enabled());

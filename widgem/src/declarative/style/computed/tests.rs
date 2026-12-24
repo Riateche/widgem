@@ -911,7 +911,7 @@ fn style_type(computer: Option<StyleComputer>) -> Option<&'static str> {
 #[test]
 fn widgets_with_specific_styles_have_style_computers() {
     assert_eq!(
-        style_type(Text::new("a").style_computer()),
+        style_type(Text::new().with_text("a").style_computer()),
         Some("TextStyle")
     );
     assert_eq!(
@@ -920,7 +920,7 @@ fn widgets_with_specific_styles_have_style_computers() {
     );
     // Type-erased widgets.
     assert_eq!(
-        style_type(Text::new("a").arc().style_computer()),
+        style_type(Text::new().with_text("a").arc().style_computer()),
         Some("TextStyle")
     );
     assert_eq!(

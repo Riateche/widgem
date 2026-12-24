@@ -60,7 +60,7 @@ impl WidgetWithAccessibility for Label {
 
 impl Build for Label {
     fn build(&self, _ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
-        BuildOutput::new().with_child("text", Text::new(self.text()).arc())
+        BuildOutput::new().with_child("text", Text::new().with_text(self.text()).arc())
     }
 }
 

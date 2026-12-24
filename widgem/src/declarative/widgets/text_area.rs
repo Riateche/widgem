@@ -82,7 +82,8 @@ impl WidgetWithAccessibility for TextArea {
 
 impl Build for TextArea {
     fn build(&self, ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
-        let text = Text::new(self.value())
+        let text = Text::new()
+            .with_text(self.value())
             .with_editable(true)
             .with_multiline(true)
             .on_text_change_requested(ctx, Self::text_change_requested);

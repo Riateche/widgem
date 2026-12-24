@@ -671,7 +671,7 @@ fn image_has_the_size_of_its_pixmap() {
 
 #[test]
 fn text_has_the_size_of_its_content() {
-    let text = Text::new("Hello world hello world").arc();
+    let text = Text::new().with_text("Hello world hello world").arc();
     let mut app = app(window(vec![("t", text)]), "");
     let hints = hints(&mut app, ".t", None);
     assert_eq!(hints.min, hints.preferred);
@@ -689,7 +689,7 @@ fn text_has_the_size_of_its_content() {
 
 #[test]
 fn text_is_wrapped_when_its_width_is_smaller() {
-    let text = Text::new("Hello world hello world").arc();
+    let text = Text::new().with_text("Hello world hello world").arc();
     let mut app = app(window(vec![("t", text)]), "Text { width: 80px }");
     let hints = hints(&mut app, ".t", None);
     assert_eq!(hints.min.x(), 80.ppx());
@@ -702,7 +702,7 @@ fn text_is_wrapped_when_its_width_is_smaller() {
 
 #[test]
 fn text_is_not_wrapped_when_its_width_is_larger() {
-    let text = Text::new("Hello").arc();
+    let text = Text::new().with_text("Hello").arc();
     let mut app = app(window(vec![("t", text)]), "Text { width: 300px }");
     // The width is also used as the minimal width.
     assert_eq!(hints(&mut app, ".t", None), fixed_hints(300, 16));
@@ -710,7 +710,7 @@ fn text_is_not_wrapped_when_its_width_is_larger() {
 
 #[test]
 fn text_is_wrapped_when_it_shrinks_to_its_minimal_width() {
-    let text = Text::new("Hello world hello world").arc();
+    let text = Text::new().with_text("Hello world hello world").arc();
     let mut app = app(
         window(vec![("t", text)]),
         "
@@ -733,7 +733,7 @@ fn text_is_wrapped_when_it_shrinks_to_its_minimal_width() {
 #[test]
 #[traced_test]
 fn text_has_no_size_without_fonts() {
-    let mut tree = new_tree(window(vec![("t", Text::new("Hello").arc())]).boxed());
+    let mut tree = new_tree(window(vec![("t", Text::new().with_text("Hello").arc())]).boxed());
     let root = tree.root();
     tree.expand(root).unwrap();
     tree.update_styles();
@@ -753,7 +753,7 @@ fn text_has_no_size_without_fonts() {
 
 #[test]
 fn size_hint_for_width() {
-    let text = Text::new("Hello world hello world").arc();
+    let text = Text::new().with_text("Hello world hello world").arc();
     let mut app = app(
         window(vec![("t", text)]),
         "
@@ -975,7 +975,10 @@ fn assert_same_as_full_layout(app: &mut App, context: &str) {
 #[test]
 fn nothing_is_calculated_when_nothing_changes() {
     let mut app = app(
-        window(vec![("a", sized("a")), ("t", Text::new("Hello").arc())]),
+        window(vec![
+            ("a", sized("a")),
+            ("t", Text::new().with_text("Hello").arc()),
+        ]),
         "",
     );
     let (hints, layouts) = logs(&mut app);
@@ -989,7 +992,10 @@ fn nothing_is_calculated_when_nothing_changes() {
 #[test]
 fn style_change_that_only_affects_painting_calculates_nothing() {
     let mut app = app(
-        window(vec![("a", sized("a")), ("t", Text::new("Hello").arc())]),
+        window(vec![
+            ("a", sized("a")),
+            ("t", Text::new().with_text("Hello").arc()),
+        ]),
         "Window { border: 1px solid black }",
     );
     let dump = app.ui().layout_dump();
@@ -1013,7 +1019,13 @@ fn style_change_that_only_affects_painting_calculates_nothing() {
 
 #[test]
 fn text_change_with_the_same_size_stops_at_the_text() {
-    let content = |text: &str| window(vec![("t", Text::new(text).arc()), ("a", sized("a"))]).arc();
+    let content = |text: &str| {
+        window(vec![
+            ("t", Text::new().with_text(text).arc()),
+            ("a", sized("a")),
+        ])
+        .arc()
+    };
     let mut app = app(Proxy::new(content("Hello")), "Text { width: 50px }");
     let dump = app.ui().layout_dump();
     let (hints, layouts) = logs(&mut app);
@@ -1027,7 +1039,10 @@ fn text_change_with_the_same_size_stops_at_the_text() {
 fn text_change_with_another_size_updates_only_its_ancestors() {
     let content = |text: &str| {
         window(vec![
-            ("x", layout(vec![("t", Text::new(text).arc())]).arc()),
+            (
+                "x",
+                layout(vec![("t", Text::new().with_text(text).arc())]).arc(),
+            ),
             ("y", layout(vec![("a", sized("a"))]).arc()),
         ])
         .arc()
@@ -1045,7 +1060,10 @@ fn text_change_with_another_size_updates_only_its_ancestors() {
 #[test]
 fn font_size_change_updates_text() {
     let mut app = app(
-        window(vec![("t", Text::new("Hello").arc()), ("a", sized("a"))]),
+        window(vec![
+            ("t", Text::new().with_text("Hello").arc()),
+            ("a", sized("a")),
+        ]),
         "",
     );
     assert_eq!(hints(&mut app, ".t", None).preferred.y(), 16.ppx());
@@ -1249,7 +1267,10 @@ fn size_hint_is_up_to_date_before_layout_is_updated() {
 #[test]
 fn access_to_widget_updates_its_hints() {
     let mut app = app(
-        window(vec![("t", Text::new("Hello").arc()), ("a", sized("a"))]),
+        window(vec![
+            ("t", Text::new().with_text("Hello").arc()),
+            ("a", sized("a")),
+        ]),
         "",
     );
     let (hint_log, layouts) = logs(&mut app);
@@ -1291,8 +1312,11 @@ fn incremental_layout_is_the_same_as_full_layout() {
             (format!("{index}"), widget)
         }));
         let form = layout(vec![
-            ("label", Text::new(texts[0]).arc()),
-            ("value", Text::new(texts[1]).with_class("value").arc()),
+            ("label", Text::new().with_text(texts[0]).arc()),
+            (
+                "value",
+                Text::new().with_text(texts[1]).with_class("value").arc(),
+            ),
             ("list", list.arc()),
         ])
         .with_class(class)
@@ -1303,7 +1327,7 @@ fn incremental_layout_is_the_same_as_full_layout() {
         ])
         .with_class("side")
         .arc();
-        let popup = window(vec![("text", Text::new(texts[1]).arc())]).arc();
+        let popup = window(vec![("text", Text::new().with_text(texts[1]).arc())]).arc();
         window(vec![("form", form), ("side", side), ("popup", popup)])
             .with_class("main")
             .arc()
@@ -1506,7 +1530,7 @@ fn changing_scale_of_window_updates_layout() {
 #[test]
 fn text_is_measured_again_when_scale_changes() {
     let mut app = app(
-        window(vec![("text", Text::new("some text").arc())]),
+        window(vec![("text", Text::new().with_text("some text").arc())]),
         "Text { font-size: 10px; line-height: 12px }",
     );
     let old_size = geometry_size(&app, ".text");

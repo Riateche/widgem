@@ -523,7 +523,7 @@ fn widget_of_other_type_is_logged_as_error() {
     let (sender, queue) = new_queue();
     let emitter = emitter(&sender, &[7]);
     emitter.emit(5);
-    let mut text = Text::new("a");
+    let mut text = Text::new().with_text("a");
     queue.pop().unwrap().invoke(&mut text, &mut System::new());
     assert_eq!(text.text(), "a");
 

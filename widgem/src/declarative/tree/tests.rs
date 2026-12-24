@@ -80,14 +80,14 @@ fn sample() -> Sample {
         .reconcile_built(root, &Window::new("window").arc())
         .unwrap();
     let title = tree
-        .add_child(window, "title", Text::new("title").boxed())
+        .add_child(window, "title", Text::new().with_text("title").boxed())
         .unwrap();
     let form = tree
         .add_child(window, "form", Caption::new("form").boxed())
         .unwrap();
     let form_layout = tree.reconcile_built(form, &Layout::new().arc()).unwrap();
     let name = tree
-        .add_child(form_layout, "name", Text::new("name").boxed())
+        .add_child(form_layout, "name", Text::new().with_text("name").boxed())
         .unwrap();
     tree.add_child(form_layout, "icon", Image::new(test_pixmap()).boxed())
         .unwrap();
@@ -104,7 +104,7 @@ fn sample() -> Sample {
 
 #[test]
 fn new_contains_only_root() {
-    let tree = new_tree(Text::new("root").boxed());
+    let tree = new_tree(Text::new().with_text("root").boxed());
     let root = tree.root();
     assert_eq!(tree.len(), 1);
     assert!(!tree.is_empty());
@@ -190,7 +190,7 @@ fn widget_mut() {
     s.tree
         .widget_mut(s.title)
         .unwrap()
-        .update_for_tests(&Text::new("new title"))
+        .update_for_tests(&Text::new().with_text("new title"))
         .unwrap();
     assert_eq!(text(&s.tree, s.title), "new title");
 }
@@ -240,7 +240,7 @@ fn add_child_rejects_duplicate_key() {
     let mut s = sample();
     let error = s
         .tree
-        .add_child(s.window, "title", Text::new("other").boxed())
+        .add_child(s.window, "title", Text::new().with_text("other").boxed())
         .unwrap_err();
     assert_eq!(error.to_string(), "duplicate child key title");
     assert_eq!(s.tree.len(), 7);
@@ -287,7 +287,7 @@ fn removed_ids_are_not_reused() {
     s.tree.remove_subtree(s.title).unwrap();
     let new_title = s
         .tree
-        .add_child(s.window, "title", Text::new("title").boxed())
+        .add_child(s.window, "title", Text::new().with_text("title").boxed())
         .unwrap();
     assert_ne!(new_title, s.title);
     assert!(s.tree.widget(s.title).is_err());
@@ -324,7 +324,7 @@ fn built_children_are_kept_added_and_removed() {
     let ids = reconcile_window_children(
         &mut s,
         vec![
-            ("new", Text::new("new").arc()),
+            ("new", Text::new().with_text("new").arc()),
             ("form", Caption::new("form 2").arc()),
         ],
     );
@@ -363,8 +363,8 @@ fn built_child_of_another_type_is_replaced() {
     let ids = reconcile_window_children(
         &mut s,
         vec![
-            ("title", Text::new("title 2").arc()),
-            ("form", Text::new("not a label").arc()),
+            ("title", Text::new().with_text("title 2").arc()),
+            ("form", Text::new().with_text("not a label").arc()),
         ],
     );
     assert_eq!(child_ids(&s.tree, s.window), ids);
@@ -416,7 +416,7 @@ fn reconcile_built_replaces_widget_of_another_type() {
     let mut s = sample();
     let id = s
         .tree
-        .reconcile_built(s.form, &Text::new("plain").arc())
+        .reconcile_built(s.form, &Text::new().with_text("plain").arc())
         .unwrap();
     assert_ne!(id, s.form_layout);
     assert_eq!(child_ids(&s.tree, s.form), [id]);
@@ -434,7 +434,7 @@ fn reconcile_built_adds_missing_child() {
     let mut tree = new_tree(Caption::new("root").boxed());
     let root = tree.root();
     let id = tree
-        .reconcile_built(root, &Text::new("leaf").arc())
+        .reconcile_built(root, &Text::new().with_text("leaf").arc())
         .unwrap();
     assert_eq!(child_ids(&tree, root), [id]);
     assert_eq!(tree.key(id).unwrap(), Some(&Key::from(0)));
@@ -465,8 +465,8 @@ fn reconcile_built_with_multiple_widgets() {
         &mut tree,
         root,
         vec![
-            ("b", Text::new("second").arc()),
-            ("a", Text::new("first").arc()),
+            ("b", Text::new().with_text("second").arc()),
+            ("a", Text::new().with_text("first").arc()),
         ],
     );
     assert_eq!(child_keys(&tree, root), ["a", "b"]);
@@ -483,8 +483,8 @@ fn reconcile_built_with_multiple_widgets() {
         &mut tree,
         root,
         vec![
-            ("c", Text::new("third").arc()),
-            ("b", Text::new("second 2").arc()),
+            ("c", Text::new().with_text("third").arc()),
+            ("b", Text::new().with_text("second 2").arc()),
         ],
     );
     assert_eq!(child_keys(&tree, root), ["b", "c"]);
@@ -501,12 +501,15 @@ fn reconcile_built_with_multiple_widgets() {
 
 #[test]
 fn reconcile_built_works_for_any_widget() {
-    let mut tree = new_tree(Text::new("root").boxed());
+    let mut tree = new_tree(Text::new().with_text("root").boxed());
     let root = tree.root();
     let ids = reconcile_output(
         &mut tree,
         root,
-        vec![("a", Text::new("first").arc()), ("b", Group::empty().arc())],
+        vec![
+            ("a", Text::new().with_text("first").arc()),
+            ("b", Group::empty().arc()),
+        ],
     );
     assert_eq!(child_keys(&tree, root), ["a", "b"]);
     assert_eq!(child_ids(&tree, root), ids);
@@ -561,7 +564,10 @@ fn building_again_changes_nothing() {
     let mut s = sample();
     let ids = reconcile_window_children(
         &mut s,
-        vec![("a", Text::new("a").arc()), ("b", Caption::new("b").arc())],
+        vec![
+            ("a", Text::new().with_text("a").arc()),
+            ("b", Caption::new("b").arc()),
+        ],
     );
     let before = s.tree.dump();
 
@@ -580,7 +586,7 @@ fn widget_that_builds_nothing_loses_its_children() {
     assert_eq!(s.tree.len(), 2);
 
     // A widget that builds nothing has nothing to reconcile.
-    let mut tree = new_tree(Text::new("leaf").boxed());
+    let mut tree = new_tree(Text::new().with_text("leaf").boxed());
     let root = tree.root();
     assert!(tree.build_and_reconcile(root).unwrap().is_empty());
     assert_eq!(tree.len(), 1);
@@ -696,7 +702,7 @@ fn on_lifecycle_reports_added_and_removed_widgets() {
     let actions = log_lifecycle(&mut s.tree);
     let extra = s
         .tree
-        .add_child(s.window, "extra", Text::new("extra").boxed())
+        .add_child(s.window, "extra", Text::new().with_text("extra").boxed())
         .unwrap();
     assert_eq!(actions.take(), [(extra, LifecycleAction::Added)]);
 
@@ -743,7 +749,9 @@ fn on_lifecycle_replaces_previous_hook() {
     let root = tree.root();
     let old_actions = log_lifecycle(&mut tree);
     let actions = log_lifecycle(&mut tree);
-    let a = tree.add_child(root, "a", Text::new("a").boxed()).unwrap();
+    let a = tree
+        .add_child(root, "a", Text::new().with_text("a").boxed())
+        .unwrap();
     assert_eq!(old_actions.take(), []);
     assert_eq!(actions.take(), [(a, LifecycleAction::Added)]);
 }
@@ -776,7 +784,8 @@ fn rejected_child_is_not_notified() {
     let log = LifecycleLog::default();
     let mut tree = new_tree(Layout::new().boxed());
     let root = tree.root();
-    tree.add_child(root, "a", Text::new("a").boxed()).unwrap();
+    tree.add_child(root, "a", Text::new().with_text("a").boxed())
+        .unwrap();
     let duplicate = Tracked::new("duplicate", &log).boxed();
     assert!(tree.add_child(root, "a", duplicate).is_err());
     assert_eq!(log.take(), [] as [&str; 0]);
@@ -786,7 +795,7 @@ fn rejected_child_is_not_notified() {
 
 #[test]
 fn unrestricted_text_size_requires_text_widget() {
-    let mut tree = new_tree(Proxy::new(Text::new("a").arc()).boxed());
+    let mut tree = new_tree(Proxy::new(Text::new().with_text("a").arc()).boxed());
     let root = tree.root();
     tree.expand(root).unwrap();
     assert_eq!(
@@ -870,7 +879,12 @@ fn changes_are_recorded_for_added_modified_and_removed_widgets() {
         .add_child(&mut system, root, "w", Window::new("window").boxed())
         .unwrap();
     let text = tree
-        .add_child(&mut system, window, "t", Text::new("text").boxed())
+        .add_child(
+            &mut system,
+            window,
+            "t",
+            Text::new().with_text("text").boxed(),
+        )
         .unwrap();
     assert_eq!(
         tree.take_changes(),
@@ -981,10 +995,10 @@ fn changes_are_recorded_for_reconciled_widgets() {
         let children = tree.reconcile_built(&mut system, root, &output).unwrap();
         *children.values().next().unwrap()
     };
-    let text = reconcile(&mut tree, Text::new("a").arc());
+    let text = reconcile(&mut tree, Text::new().with_text("a").arc());
     tree.take_changes();
 
-    assert_eq!(reconcile(&mut tree, Text::new("b").arc()), text);
+    assert_eq!(reconcile(&mut tree, Text::new().with_text("b").arc()), text);
     assert_eq!(
         tree.take_changes(),
         [Change::Modified {
@@ -992,7 +1006,7 @@ fn changes_are_recorded_for_reconciled_widgets() {
             flags: UpdateFlags::data_modified,
         }]
     );
-    assert_eq!(reconcile(&mut tree, Text::new("b").arc()), text);
+    assert_eq!(reconcile(&mut tree, Text::new().with_text("b").arc()), text);
     assert_eq!(
         tree.take_changes(),
         [Change::Modified {

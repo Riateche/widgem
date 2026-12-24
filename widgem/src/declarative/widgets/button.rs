@@ -156,7 +156,9 @@ impl Build for Button {
         let mut output = BuildOutput::new().with_child("icon", icon.arc())?;
         if self.text_visible() {
             // The button reports the text itself.
-            let text = Text::new(self.text()).with_accessibility_enabled(false);
+            let text = Text::new()
+                .with_text(self.text())
+                .with_accessibility_enabled(false);
             output = output.with_child("text", text.arc())?;
         }
         Ok(output)

@@ -369,6 +369,25 @@ pub fn expand(input: TokenStream) -> Result<TokenStream> {
                         }
                     });
                 }
+                if *is_observable && !args.skip_builder {
+                    let bind = format_ident!("bind_{}", ident);
+                    let bind_doc = format!(
+                        "Binds `{ident}` to a place in the widget being built (see `bind!`): \
+                         sets the widget's property to the current value of the place \
+                         and updates the place when the value is edited by the user."
+                    );
+                    methods.push(quote! {
+                        #[doc = #bind_doc]
+                        pub fn #bind<__W: #root::widget::Widget>(
+                            mut self,
+                            ctx: &#root::build_context::BuildContext<'_>,
+                            bind: #root::bind::Bind<__W, #value_type>,
+                        ) -> Self {
+                            self.#ident.bind(ctx, bind);
+                            self
+                        }
+                    });
+                }
                 if *is_observable {
                     let changed_doc = format!(
                         "Registers a handler of the event emitted when `{ident}` changes, \
@@ -862,6 +881,12 @@ fn parse_field(field: &Field) -> Result<WidgetField> {
     let kind = if let Some(value_type) = observable_type.or(plain_type) {
         let args = property.map(|(_, args)| args).unwrap_or_default();
         check_copy(value_type, args.copy)?;
+        if observable_type.is_some() && args.required {
+            return Err(Error::new_spanned(
+                &field.ty,
+                "an observable property cannot be required",
+            ));
+        }
         FieldKind::Property {
             value_type: value_type.clone(),
             is_observable: observable_type.is_some(),

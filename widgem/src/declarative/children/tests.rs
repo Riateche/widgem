@@ -9,10 +9,12 @@ use {
 
 fn sample() -> Children {
     let mut children = Children::new();
-    children.add("b", Text::new("first").arc()).unwrap();
+    children
+        .add("b", Text::new().with_text("first").arc())
+        .unwrap();
     children.add("a", Image::new(test_pixmap()).arc()).unwrap();
     children
-        .add(String::from("c"), Text::new("third").arc())
+        .add(String::from("c"), Text::new().with_text("third").arc())
         .unwrap();
     children
 }
@@ -70,9 +72,15 @@ fn contains_key() {
 #[test]
 fn add_rejects_duplicate_key() {
     let mut children = Children::new();
-    children.add("a", Text::new("first").arc()).unwrap();
-    children.add("b", Text::new("other").arc()).unwrap();
-    let error = children.add("a", Text::new("second").arc()).unwrap_err();
+    children
+        .add("a", Text::new().with_text("first").arc())
+        .unwrap();
+    children
+        .add("b", Text::new().with_text("other").arc())
+        .unwrap();
+    let error = children
+        .add("a", Text::new().with_text("second").arc())
+        .unwrap_err();
     assert_eq!(error.to_string(), "duplicate child key a");
 
     // The existing children are unchanged.
@@ -88,7 +96,8 @@ fn clone_shares_storage_until_modified() {
     assert!(copy.ptr_eq(&original));
 
     // Adding a child copies the storage; the original is not affected.
-    copy.add("d", Text::new("fourth").arc()).unwrap();
+    copy.add("d", Text::new().with_text("fourth").arc())
+        .unwrap();
     assert!(!copy.ptr_eq(&original));
     assert_eq!(keys(&copy), ["a", "b", "c", "d"]);
     assert_eq!(keys(&original), ["a", "b", "c"]);
@@ -98,7 +107,8 @@ fn clone_shares_storage_until_modified() {
 fn rejected_child_does_not_affect_clones() {
     let original = sample();
     let mut copy = original.clone();
-    copy.add("a", Text::new("duplicate").arc()).unwrap_err();
+    copy.add("a", Text::new().with_text("duplicate").arc())
+        .unwrap_err();
     assert_eq!(keys(&copy), ["a", "b", "c"]);
     assert_eq!(keys(&original), ["a", "b", "c"]);
 }
@@ -112,7 +122,9 @@ fn separate_values_do_not_share_storage() {
 fn clone_is_independent() {
     let mut original = sample();
     let copy = original.clone();
-    original.add("d", Text::new("fourth").arc()).unwrap();
+    original
+        .add("d", Text::new().with_text("fourth").arc())
+        .unwrap();
     assert_eq!(original.len(), 4);
     assert_eq!(keys(&copy), ["a", "b", "c"]);
     assert!(!copy.contains_key(&Key::from("d")));
@@ -122,8 +134,12 @@ fn clone_is_independent() {
 fn debug() {
     assert_eq!(format!("{:?}", Children::new()), "{}");
     let mut children = Children::new();
-    children.add("b", Text::new("first").arc()).unwrap();
-    children.add("a", Text::new("second").arc()).unwrap();
+    children
+        .add("b", Text::new().with_text("first").arc())
+        .unwrap();
+    children
+        .add("a", Text::new().with_text("second").arc())
+        .unwrap();
     assert_eq!(
         format!("{children:?}"),
         r#"{ a: Text { text: "second", mouse_events: [], style: Style, common: WidgetCommon }, b: Text { text: "first", mouse_events: [], style: Style, common: WidgetCommon } }"#
@@ -136,7 +152,7 @@ fn update_replaces_children_with_other_storage() {
     assert_eq!(children.update(&Children::new()), UpdateFlags::empty());
 
     let mut new = Children::new();
-    new.add("a", Text::new("a").arc()).unwrap();
+    new.add("a", Text::new().with_text("a").arc()).unwrap();
     assert_eq!(children.update(&new), UpdateFlags::data_modified);
     assert!(children.ptr_eq(&new));
     assert_eq!(children.update(&new), UpdateFlags::empty());
@@ -144,7 +160,7 @@ fn update_replaces_children_with_other_storage() {
 
     // Equal children with separate storage are not compared.
     let mut equal = Children::new();
-    equal.add("a", Text::new("a").arc()).unwrap();
+    equal.add("a", Text::new().with_text("a").arc()).unwrap();
     assert_eq!(children.update(&equal), UpdateFlags::data_modified);
     assert!(children.ptr_eq(&equal));
 

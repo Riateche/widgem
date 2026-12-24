@@ -161,7 +161,8 @@ impl Host {
 
 impl Build for Host {
     fn build(&self, ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
-        let text = Text::new(&self.value)
+        let text = Text::new()
+            .with_text(&self.value)
             .with_editable(self.is_editable)
             .with_multiline(self.is_multiline)
             .with_focusable(true)

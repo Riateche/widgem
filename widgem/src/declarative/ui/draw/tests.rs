@@ -458,7 +458,7 @@ fn text_is_drawn_in_its_rect_with_its_color() {
     let mut app = app(
         window(vec![
             ("a", sized("a").arc()),
-            ("text", Text::new("Hello").arc()),
+            ("text", Text::new().with_text("Hello").arc()),
         ]),
         "Text { color: #ff0000 }",
     );
@@ -489,7 +489,7 @@ fn text_is_drawn_in_its_rect_with_its_color() {
 
 #[test]
 fn text_is_cut_off_by_its_parent() {
-    let outer = layout(vec![("text", Text::new("__________").arc())]).with_class("b");
+    let outer = layout(vec![("text", Text::new().with_text("__________").arc())]).with_class("b");
     let mut app = app(
         window(vec![("outer", outer.arc()), ("space", sized("b").arc())]),
         "Text { position: absolute; left: 20px; top: 0px }",
@@ -508,7 +508,7 @@ fn text_is_cut_off_by_its_parent() {
 fn text_is_not_drawn_without_fonts() {
     let mut app = test_app_builder(window(vec![
         ("a", sized("a").arc()),
-        ("text", Text::new("Hello").arc()),
+        ("text", Text::new().with_text("Hello").arc()),
     ]))
     .with_theme(Theme::empty())
     .build()
@@ -520,7 +520,7 @@ fn text_is_not_drawn_without_fonts() {
 #[test]
 fn drawing_again_gives_the_same_result() {
     let outer = layout(vec![
-        ("text", Text::new("Hello").arc()),
+        ("text", Text::new().with_text("Hello").arc()),
         ("image", image(8, 6).arc()),
     ])
     .with_class("outer");

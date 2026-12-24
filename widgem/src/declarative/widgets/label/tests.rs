@@ -55,7 +55,10 @@ fn text_change_is_data_modified() {
         label.update_for_tests(&Label::new("new")),
         Ok(UpdateFlags::empty())
     );
-    assert_eq!(label.update_for_tests(&Text::new("new")), Err(TypeMismatch));
+    assert_eq!(
+        label.update_for_tests(&Text::new().with_text("new")),
+        Err(TypeMismatch)
+    );
 }
 
 #[test]

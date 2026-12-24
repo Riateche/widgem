@@ -43,7 +43,7 @@ fn update_rejects_other_type() {
     let old = test_pixmap();
     let mut image = Image::new(old.clone());
     assert_eq!(
-        image.update_for_tests(&Text::new("text")),
+        image.update_for_tests(&Text::new().with_text("text")),
         Err(TypeMismatch)
     );
     assert_eq!(image.pixmap(), Some(&old));

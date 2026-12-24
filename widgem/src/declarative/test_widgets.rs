@@ -686,7 +686,7 @@ impl Build for Caption {
             self.clicks,
             self.highlighted()
         );
-        Ok(Text::new(text).arc().into())
+        Ok(Text::new().with_text(text).arc().into())
     }
 }
 
@@ -702,7 +702,7 @@ pub struct Nest {
 impl Build for Nest {
     fn build(&self, _ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
         let Some(next_depth) = self.depth().checked_sub(1) else {
-            return Ok(Text::new("leaf").arc().into());
+            return Ok(Text::new().with_text("leaf").arc().into());
         };
         Ok(Layout::new()
             .with_child("next", Nest::new(next_depth).arc())?
@@ -720,8 +720,8 @@ pub struct Broken {
 impl Build for Broken {
     fn build(&self, _ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
         Ok(Layout::new()
-            .with_child("a", Text::new("first").arc())?
-            .with_child("a", Text::new("second").arc())?
+            .with_child("a", Text::new().with_text("first").arc())?
+            .with_child("a", Text::new().with_text("second").arc())?
             .arc()
             .into())
     }
@@ -759,7 +759,7 @@ impl Build for Flaky {
         if self.fail {
             bail!("cannot build {:?}", self.text);
         }
-        Ok(Text::new(&self.text).arc().into())
+        Ok(Text::new().with_text(&self.text).arc().into())
     }
 }
 
@@ -840,7 +840,7 @@ impl WidgetWithKeyEvents for Clicker {
 
 impl Build for Clicker {
     fn build(&self, ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
-        let text = Text::new(format!("clicks={} typed={:?}", self.clicks, self.typed));
+        let text = Text::new().with_text(format!("clicks={} typed={:?}", self.clicks, self.typed));
         let mut layout = Layout::new().with_child("text", text.arc())?;
         if self.clicks < self.max_clicks() {
             layout = layout.on_mouse_input(ctx, Self::mouse_input);
@@ -886,7 +886,7 @@ impl Build for Panel {
         if self.fail {
             bail!("panel failed");
         }
-        let summary = Text::new(format!("clicker clicks={}", self.clicker_clicks));
+        let summary = Text::new().with_text(format!("clicker clicks={}", self.clicker_clicks));
         let mut layout = Layout::new().with_child("summary", summary.arc())?;
         if !self.clicker_hidden {
             let clicker = Clicker::new(10).on_clicked(ctx, Self::clicker_clicked);
@@ -936,7 +936,7 @@ impl Build for Tracked {
     fn build(&self, _ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
         match &self.content {
             Some(content) => Ok(content.clone().into()),
-            None => Ok(Text::new(&self.name).arc().into()),
+            None => Ok(Text::new().with_text(&self.name).arc().into()),
         }
     }
 }
@@ -1031,7 +1031,7 @@ impl StyleTracked {
 
 impl Build for StyleTracked {
     fn build(&self, _ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
-        Ok(Text::new(&self.name).arc().into())
+        Ok(Text::new().with_text(&self.name).arc().into())
     }
 }
 

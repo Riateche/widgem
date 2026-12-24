@@ -347,7 +347,8 @@ impl Ticker {
 
 impl Build for Ticker {
     fn build(&self, _ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
-        Ok(Text::new(format!("{} ticks={}", self.label, self.ticks))
+        Ok(Text::new()
+            .with_text(format!("{} ticks={}", self.label, self.ticks))
             .arc()
             .into())
     }
@@ -413,7 +414,7 @@ impl Build for Host {
         match self.child {
             Child::Ticker => output.with_child("child", Ticker::new("first").arc()),
             Child::RenamedTicker => output.with_child("child", Ticker::new("second").arc()),
-            Child::Text => output.with_child("child", Text::new("text").arc()),
+            Child::Text => output.with_child("child", Text::new().with_text("text").arc()),
             Child::Nothing => Ok(output),
         }
     }

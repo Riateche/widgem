@@ -2,6 +2,7 @@
 
 use {
     crate::declarative::{
+        bind::Bind,
         build_context::BuildContext,
         event::{EventEmitter, Handler},
         widget::{UpdateFlags, Widget},
@@ -92,9 +93,9 @@ impl<T> Property<T> {
 
 /// A property of a widget that can be changed by the user.
 ///
-/// It's *specified* if its value was set by the code that builds the widget (the owner):
-/// with an argument of `new` if the property is required, or using a `with_` method
-/// if it's optional. The value of a specified property is controlled by the owner:
+/// It's always optional. It's *specified* if its value was set by the code
+/// that builds the widget (the owner) using a `with_` or `bind_` method.
+/// The value of a specified property is controlled by the owner:
 /// it only changes when the owner builds the widget with another value.
 /// An *unspecified* property starts with its default value and may be changed
 /// by the widget itself. A property that is no longer specified is reset
@@ -109,6 +110,10 @@ impl<T> Property<T> {
 ///   The value has not changed yet: the owner may specify the requested value, another value,
 ///   or keep the current one. It allows the owner to be the source of truth for the value.
 ///   This event is never emitted for an unspecified property.
+///
+/// If the owner stores the value and accepts all changes, it can use the generated
+/// `bind_<property>` method (see `bind!`). It specifies the value and handles
+/// `<property>_change_requested`.
 #[derive(Clone)]
 pub struct ObservableProperty<T> {
     value: T,
@@ -136,14 +141,6 @@ impl<T: Default> Default for ObservableProperty<T> {
 }
 
 impl<T> ObservableProperty<T> {
-    /// Creates a property with a value set by the widget's creator.
-    pub fn specified(value: T) -> Self {
-        Self {
-            is_specified: true,
-            ..Self::unspecified(value)
-        }
-    }
-
     /// Creates a property that was not set by the widget's creator.
     /// `value` is the default value of the property.
     pub fn unspecified(value: T) -> Self {
@@ -192,6 +189,16 @@ impl<T> ObservableProperty<T> {
         T: 'static,
     {
         self.change_requested.add_handler(ctx, handler);
+    }
+
+    /// Specifies the value stored in the widget being built and registers a handler
+    /// of `change_requested` that stores the requested value there.
+    pub fn bind<W: Widget>(&mut self, ctx: &BuildContext<'_>, bind: Bind<W, T>)
+    where
+        T: Clone + 'static,
+    {
+        self.specify(bind.value().clone());
+        self.add_change_requested_handler(ctx, bind.into_handler());
     }
 }
 

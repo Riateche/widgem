@@ -265,7 +265,7 @@ mod sealed {
 /// ```compile_fail
 /// use widgem::declarative::{style::WidgetWithItemStyle, widgets::Text};
 ///
-/// let _ = Text::new("a").with_grid_rows(2..);
+/// let _ = Text::new().with_text("a").with_grid_rows(2..);
 /// ```
 pub trait GridRange: sealed::Sealed {
     /// Returns the numbers of the grid lines where the range starts and ends.

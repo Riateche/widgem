@@ -3,6 +3,7 @@ use {
     crate::{
         declarative::{
             app::App,
+            bind::bind,
             key::KeyPath,
             style::Theme,
             test_widgets::{
@@ -1115,4 +1116,52 @@ fn accessibility_actions() {
     action(&mut app, accesskit::Action::Click, None);
     assert!(logs_contain("unsupported action of a scroll bar: Click"));
     assert_eq!(value(&app), 100);
+}
+
+// Binding.
+
+/// Builds a scroll bar bound to its field.
+#[derive(Debug, Clone, Default, Widget)]
+struct Bound {
+    value: i32,
+    common: WidgetCommon,
+}
+
+impl Build for Bound {
+    fn build(&self, ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
+        let bar = horizontal_bar().bind_value(ctx, bind!(self.value))?;
+        Ok(Window::new("test")
+            .with_child("bar", bar.arc())?
+            .arc()
+            .into())
+    }
+}
+
+#[test]
+fn value_is_bound() {
+    let mut app = test_app(Bound {
+        value: 30,
+        ..Bound::default()
+    })
+    .unwrap();
+    assert_eq!(value(&app), 30);
+    press_key(&mut app, NamedKey::ArrowRight);
+    assert_eq!(value(&app), 35);
+    let root = app.ui().root();
+    let bound = app.ui().widget(root).unwrap().downcast_ref::<Bound>();
+    assert_eq!(bound.unwrap().value, 35);
+}
+
+#[traced_test]
+#[test]
+fn bound_value_out_of_range_is_rejected() {
+    let bound = Bound {
+        value: 101,
+        ..Bound::default()
+    };
+    let app = test_app(bound).unwrap();
+    assert!(app.ui().find(&path(BAR)).is_none());
+    assert!(logs_contain(
+        "value of a scroll bar is not in the range 0..=100: 101"
+    ));
 }

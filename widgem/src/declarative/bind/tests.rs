@@ -1,0 +1,94 @@
+use crate::declarative::{
+    app::App,
+    bind::bind,
+    build_context::BuildContext,
+    build_output::BuildOutput,
+    input::{Action, KeyCode, KeyboardInput},
+    key::KeyPath,
+    test_widgets::test_app_with_font,
+    widget::{Build, Widget, WidgetCommon},
+    widgets::{Layout, TextInput},
+};
+
+#[derive(Debug, Clone, Default)]
+struct Address {
+    city: String,
+}
+
+/// Builds inputs bound to different places.
+#[derive(Debug, Clone, Default, Widget)]
+struct Form {
+    name: String,
+    address: Address,
+    items: Vec<String>,
+    common: WidgetCommon,
+}
+
+impl Build for Form {
+    fn build(&self, ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
+        let input = TextInput::new;
+        let mut layout = Layout::new()
+            .with_child("name", input().bind_value(ctx, bind!(self.name)).arc())?
+            // Another view of the same value.
+            .with_child("same", input().bind_value(ctx, bind!(self.name)).arc())?
+            .with_child(
+                "city",
+                input().bind_value(ctx, bind!(self.address.city)).arc(),
+            )?;
+        for index in 0..self.items.len() {
+            let item = input().bind_value(ctx, bind!(self.items[index]));
+            layout = layout.with_child(index, item.arc())?;
+        }
+        Ok(layout.arc().into())
+    }
+}
+
+fn path(path: &str) -> KeyPath {
+    path.parse().unwrap()
+}
+
+fn form(app: &App) -> &Form {
+    app.ui().widget_at::<Form>(&path("root")).unwrap()
+}
+
+fn value<'a>(app: &'a App, input: &str) -> &'a str {
+    app.ui()
+        .widget_at::<TextInput>(&path(input))
+        .unwrap()
+        .value()
+}
+
+fn press(app: &mut App, input: &str, char: char) {
+    let key = KeyboardInput::new(KeyCode::Char(char), Action::Down);
+    app.keyboard_input(&path(input), key).unwrap();
+}
+
+#[test]
+fn binding_works_in_both_directions() {
+    let mut app = test_app_with_font(Form {
+        name: "a".into(),
+        ..Form::default()
+    });
+    assert_eq!(value(&app, ".0.name"), "a");
+    press(&mut app, ".0.name", 'b');
+    assert_eq!(form(&app).name, "ab");
+    assert_eq!(value(&app, ".0.name"), "ab");
+    assert_eq!(value(&app, ".0.same"), "ab");
+    press(&mut app, ".0.same", 'c');
+    assert_eq!(form(&app).name, "abc");
+    assert_eq!(value(&app, ".0.name"), "abc");
+}
+
+#[test]
+fn place_can_be_nested() {
+    let mut app = test_app_with_font(Form {
+        items: vec!["x".into(), "y".into()],
+        ..Form::default()
+    });
+    press(&mut app, ".0.city", 'a');
+    press(&mut app, ".0.1", 'b');
+    let form = form(&app);
+    assert_eq!(form.address.city, "a");
+    assert_eq!(form.items, ["x", "yb"]);
+    assert_eq!(form.name, "");
+}

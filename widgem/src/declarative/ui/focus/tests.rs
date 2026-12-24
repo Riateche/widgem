@@ -297,7 +297,7 @@ impl Build for Scene {
             }
             window = window.with_child("box", layout.arc())?;
         }
-        window = window.with_child("label", Text::new("label").arc())?;
+        window = window.with_child("label", Text::new().with_text("label").arc())?;
         if !self.removed.contains(&"popup") {
             let mut popup = Window::new("popup");
             if let Some(p) = self.probe("p") {

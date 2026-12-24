@@ -175,7 +175,7 @@ fn app_calculates_styles_of_all_widgets() {
 
 #[test]
 fn style_is_not_available_before_calculation() {
-    let mut tree = new_tree(Proxy::new(Text::new("a").arc()).boxed());
+    let mut tree = new_tree(Proxy::new(Text::new().with_text("a").arc()).boxed());
     let root = tree.root();
     tree.expand(root).unwrap();
     let text = tree.find(&path(".0")).unwrap();
@@ -211,7 +211,7 @@ fn style_is_not_available_before_calculation() {
 
 #[test]
 fn typed_style_errors() {
-    let app = app(Text::new("a"), "");
+    let app = app(Text::new().with_text("a"), "");
     let tree = app.ui();
     let root = tree.root();
     let text = id(&app, ".0");
@@ -245,9 +245,12 @@ fn typed_style_errors() {
 fn widgets_have_styles_according_to_their_roles() {
     let content = layout(vec![
         ("image", Image::new(test_pixmap()).arc()),
-        ("text", Text::new("a").arc()),
+        ("text", Text::new().with_text("a").arc()),
         ("window", Window::new("b").arc()),
-        ("group", Group::new([("c", Text::new("c").arc())]).arc()),
+        (
+            "group",
+            Group::new([("c", Text::new().with_text("c").arc())]).arc(),
+        ),
         ("button", Button::new("d").arc()),
     ]);
     let app = app(content, "* { width: 5px; background: #ff0000 }");
@@ -297,7 +300,7 @@ fn widgets_have_styles_according_to_their_roles() {
 
 #[test]
 fn stylesheet_applies_after_update() {
-    let mut app = test_app(Proxy::new(Text::new("a").arc())).unwrap();
+    let mut app = test_app(Proxy::new(Text::new().with_text("a").arc())).unwrap();
     let sheet = Arc::new(StyleSheet::parse("Text { width: 5px }").unwrap());
     app.system_mut().add_style_sheet(sheet);
     assert_eq!(width(&app, ".0"), None);
@@ -307,7 +310,10 @@ fn stylesheet_applies_after_update() {
 
 #[test]
 fn later_stylesheet_takes_priority() {
-    let mut app = app(Text::new("a"), "Text { width: 5px; height: 1px }");
+    let mut app = app(
+        Text::new().with_text("a"),
+        "Text { width: 5px; height: 1px }",
+    );
     add_css(&mut app, "Text { width: 6px }");
     assert_eq!(width(&app, ".0"), Some(6));
     assert_eq!(item_style(&app, ".0").height, Some(1.ppx()));
@@ -317,7 +323,10 @@ fn later_stylesheet_takes_priority() {
 
 #[test]
 fn variables_from_later_stylesheet_apply_to_earlier_one() {
-    let mut app = app(Text::new("a"), "Text { width: var(--size, 1px) }");
+    let mut app = app(
+        Text::new().with_text("a"),
+        "Text { width: var(--size, 1px) }",
+    );
     assert_eq!(width(&app, ".0"), Some(1));
     add_css(&mut app, ":root { --size: 8px }");
     assert_eq!(width(&app, ".0"), Some(8));
@@ -367,15 +376,19 @@ fn root_selector_matches_the_root_widget() {
 #[test]
 fn classes_are_used_in_selectors() {
     let content = layout(vec![
-        ("a", Text::new("a").with_class("big").arc()),
+        ("a", Text::new().with_text("a").with_class("big").arc()),
         (
             "b",
-            Text::new("b").with_class("big").with_class("red").arc(),
+            Text::new()
+                .with_text("b")
+                .with_class("big")
+                .with_class("red")
+                .arc(),
         ),
-        ("c", Text::new("c").arc()),
+        ("c", Text::new().with_text("c").arc()),
         (
             "d",
-            layout(vec![("e", Text::new("e").arc())])
+            layout(vec![("e", Text::new().with_text("e").arc())])
                 .with_class("panel")
                 .arc(),
         ),
@@ -418,18 +431,31 @@ fn inline_style() {
     let content = layout(vec![
         (
             "a",
-            Text::new("a")
+            Text::new()
+                .with_text("a")
                 .with_style("width: 1px; color: #ff0000")
                 .arc(),
         ),
-        ("b", Text::new("b").with_style("width: var(--size)").arc()),
+        (
+            "b",
+            Text::new()
+                .with_text("b")
+                .with_style("width: var(--size)")
+                .arc(),
+        ),
         (
             "c",
-            Text::new("c").with_style("width: 1px !important").arc(),
+            Text::new()
+                .with_text("c")
+                .with_style("width: 1px !important")
+                .arc(),
         ),
         (
             "d",
-            Text::new("d").with_style("width: 1px; float: left").arc(),
+            Text::new()
+                .with_text("d")
+                .with_style("width: 1px; float: left")
+                .arc(),
         ),
         ("e", Button::new("e").with_style("color: #00ff00").arc()),
     ]);
@@ -453,8 +479,17 @@ fn inline_style() {
 #[test]
 fn inline_style_wins_over_stylesheet() {
     let content = layout(vec![
-        ("a", Text::new("a").with_style("width: 1px").arc()),
-        ("b", Text::new("b").with_style("width: var(--size)").arc()),
+        (
+            "a",
+            Text::new().with_text("a").with_style("width: 1px").arc(),
+        ),
+        (
+            "b",
+            Text::new()
+                .with_text("b")
+                .with_style("width: var(--size)")
+                .arc(),
+        ),
     ])
     .with_style("padding: 2px; padding-left: 3px");
     let app = app(
@@ -588,13 +623,13 @@ fn explicitly_disabled_widget_disables_descendants() {
         (
             "c",
             layout(vec![
-                ("d", Text::new("d").with_enabled(true).arc()),
-                ("e", Text::new("e").arc()),
+                ("d", Text::new().with_text("d").with_enabled(true).arc()),
+                ("e", Text::new().with_text("e").arc()),
             ])
             .with_enabled(false)
             .arc(),
         ),
-        ("f", Text::new("f").with_enabled(false).arc()),
+        ("f", Text::new().with_text("f").with_enabled(false).arc()),
     ]);
     let app = app(
         content,
@@ -625,7 +660,7 @@ fn explicitly_disabled_widget_disables_descendants() {
 #[test]
 fn enabled_state_follows_the_built_widget() {
     let mut app = app(
-        layout(vec![("a", Text::new("a").arc())]).with_enabled(false),
+        layout(vec![("a", Text::new().with_text("a").arc())]).with_enabled(false),
         "Text:disabled { width: 2px }",
     );
     let text = id(&app, ".0.a");
@@ -636,7 +671,7 @@ fn enabled_state_follows_the_built_widget() {
     let root = tree.root();
     let proxy = tree.widget_mut(root).unwrap();
     proxy.downcast_mut::<Proxy>().unwrap().content =
-        layout(vec![("a", Text::new("a").arc())]).arc();
+        layout(vec![("a", Text::new().with_text("a").arc())]).arc();
     tree.expand(system, root).unwrap();
     tree.update_styles(system);
     assert_eq!(id(&app, ".0.a"), text);
@@ -712,12 +747,15 @@ fn widget_is_the_parent_of_all_widgets_it_builds_for_selectors() {
         (
             "group",
             Group::new([
-                ("a", Text::new("a").arc()),
-                ("inner", Group::new([("b", Text::new("b").arc())]).arc()),
+                ("a", Text::new().with_text("a").arc()),
+                (
+                    "inner",
+                    Group::new([("b", Text::new().with_text("b").arc())]).arc(),
+                ),
             ])
             .arc(),
         ),
-        ("c", Text::new("c").arc()),
+        ("c", Text::new().with_text("c").arc()),
     ]);
     let app = app(
         content,
@@ -746,11 +784,14 @@ fn disabled_widget_disables_all_widgets_it_builds() {
     let content = layout(vec![
         (
             "group",
-            Group::new([("a", Text::new("a").arc()), ("b", Text::new("b").arc())])
-                .with_enabled(false)
-                .arc(),
+            Group::new([
+                ("a", Text::new().with_text("a").arc()),
+                ("b", Text::new().with_text("b").arc()),
+            ])
+            .with_enabled(false)
+            .arc(),
         ),
-        ("c", Text::new("c").arc()),
+        ("c", Text::new().with_text("c").arc()),
     ]);
     let app = app(content, "Text:disabled { width: 2px }");
     assert!(!is_enabled(&app, ".0.group"));
@@ -769,7 +810,8 @@ fn set_properties_are_applied() {
     let content = layout(vec![
         (
             "a",
-            Text::new("a")
+            Text::new()
+                .with_text("a")
                 .with_width(7.lpx())
                 .with_grid_rows(1..3)
                 .unwrap()
@@ -777,7 +819,7 @@ fn set_properties_are_applied() {
                 .with_color(red())
                 .arc(),
         ),
-        ("b", Text::new("b").with_visible(false).arc()),
+        ("b", Text::new().with_text("b").with_visible(false).arc()),
         // A widget passes inherited properties on.
         ("c", Button::new("c").with_font_size(20.lpx()).arc()),
     ])
@@ -815,9 +857,9 @@ fn set_properties_are_applied() {
 #[test]
 fn set_properties_win_over_stylesheet_and_lose_to_inline_style() {
     let content = layout(vec![
-        ("a", Text::new("a").with_width(1.lpx()).arc()),
-        ("b", Text::new("b").with_visible(true).arc()),
-        ("c", Text::new("c").arc()),
+        ("a", Text::new().with_text("a").with_width(1.lpx()).arc()),
+        ("b", Text::new().with_text("b").with_visible(true).arc()),
+        ("c", Text::new().with_text("c").arc()),
     ])
     // The order of the calls doesn't matter.
     .with_style("padding-top: 5px")
@@ -845,7 +887,10 @@ fn set_properties_win_over_stylesheet_and_lose_to_inline_style() {
 
 #[test]
 fn important_declaration_wins_over_set_property() {
-    let content = layout(vec![("a", Text::new("a").with_height(1.lpx()).arc())]);
+    let content = layout(vec![(
+        "a",
+        Text::new().with_text("a").with_height(1.lpx()).arc(),
+    )]);
     let app = app(content, "Text { height: 7px !important }");
     assert_eq!(item_style(&app, ".0.a").height, Some(7.ppx()));
 }
@@ -853,9 +898,9 @@ fn important_declaration_wins_over_set_property() {
 #[test]
 fn set_properties_are_not_shared_between_similar_widgets() {
     let content = layout(vec![
-        ("a", Text::new("a").with_width(1.lpx()).arc()),
-        ("b", Text::new("b").with_width(2.lpx()).arc()),
-        ("c", Text::new("c").arc()),
+        ("a", Text::new().with_text("a").with_width(1.lpx()).arc()),
+        ("b", Text::new().with_text("b").with_width(2.lpx()).arc()),
+        ("c", Text::new().with_text("c").arc()),
     ]);
     let app = app(content, "Text { width: 9px }");
     assert_eq!(width(&app, ".0.a"), Some(1));
@@ -865,8 +910,9 @@ fn set_properties_are_not_shared_between_similar_widgets() {
 
 #[test]
 fn set_property_change_restyles_one_widget() {
-    let content =
-        |padding: i32| layout(vec![("a", Text::new("a").arc())]).with_padding(padding.lpx());
+    let content = |padding: i32| {
+        layout(vec![("a", Text::new().with_text("a").arc())]).with_padding(padding.lpx())
+    };
     let mut app = app(content(1), "");
     let log = log_styles(app.ui_mut());
     set_content(&mut app, content(2));
@@ -901,12 +947,16 @@ fn changed_class_and_inline_style_are_applied() {
     let content = |class: &'static str, style: &'static str| {
         layout(vec![(
             "a",
-            Text::new("a").with_class(class).with_style(style).arc(),
+            Text::new()
+                .with_text("a")
+                .with_class(class)
+                .with_style(style)
+                .arc(),
         )])
         .arc()
     };
     let mut app = app(
-        Text::new("placeholder"),
+        Text::new().with_text("placeholder"),
         ".x { width: 1px } \
         .y { width: 2px }",
     );
@@ -962,8 +1012,11 @@ fn restyled(app: &App, log: &IdLog) -> Vec<String> {
 /// A layout with a class that contains a text and a nested layout with a text.
 fn nested(class: &'static str) -> Layout {
     layout(vec![
-        ("a", Text::new("a").arc()),
-        ("b", layout(vec![("c", Text::new("c").arc())]).arc()),
+        ("a", Text::new().with_text("a").arc()),
+        (
+            "b",
+            layout(vec![("c", Text::new().with_text("c").arc())]).arc(),
+        ),
     ])
     .with_class(class)
 }
@@ -1121,7 +1174,9 @@ fn restyling_stops_at_unchanged_inherited_style() {
 
 #[test]
 fn inline_style_change_restyles_one_widget() {
-    let content = |style: &'static str| layout(vec![("a", Text::new("a").arc())]).with_style(style);
+    let content = |style: &'static str| {
+        layout(vec![("a", Text::new().with_text("a").arc())]).with_style(style)
+    };
     let mut app = app(content("padding: 1px"), "");
     let log = log_styles(app.ui_mut());
     set_content(&mut app, content("padding: 2px"));
@@ -1225,7 +1280,7 @@ fn forced_restyle_passes_through_widget() {
     let content = |class: &'static str| {
         layout(vec![(
             "group",
-            Group::new([("a", Text::new("a").arc())]).arc(),
+            Group::new([("a", Text::new().with_text("a").arc())]).arc(),
         )])
         .with_class(class)
     };
@@ -1238,7 +1293,12 @@ fn forced_restyle_passes_through_widget() {
 
 #[test]
 fn new_variables_apply_to_inline_style() {
-    let mut app = app(Text::new("a").with_style("width: var(--size, 1px)"), "");
+    let mut app = app(
+        Text::new()
+            .with_text("a")
+            .with_style("width: var(--size, 1px)"),
+        "",
+    );
     assert_eq!(width(&app, ".0"), Some(1));
     add_css(&mut app, ":root { --size: 5px }");
     assert_eq!(width(&app, ".0"), Some(5));
@@ -1293,7 +1353,9 @@ impl Build for Themer {
             .on_mouse_input(ctx, Self::mouse_input)
             .with_child(
                 "text",
-                Text::new(format!("failures={}", self.failures)).arc(),
+                Text::new()
+                    .with_text(format!("failures={}", self.failures))
+                    .arc(),
             )?
             .arc()
             .into())
@@ -1362,7 +1424,7 @@ fn same_text_style(app: &App, first: &str, second: &str) -> bool {
 }
 
 fn text(class: &'static str) -> WidgetArc {
-    Text::new("a").with_class(class).arc()
+    Text::new().with_text("a").with_class(class).arc()
 }
 
 #[test]
@@ -1370,9 +1432,16 @@ fn similar_siblings_share_styles() {
     let content = layout(vec![
         ("a", text("x")),
         ("b", text("x")),
-        ("c", Text::new("a").with_class("x").with_class("y").arc()),
-        ("d", Text::new("a").arc()),
-        ("e", Text::new("a").arc()),
+        (
+            "c",
+            Text::new()
+                .with_text("a")
+                .with_class("x")
+                .with_class("y")
+                .arc(),
+        ),
+        ("d", Text::new().with_text("a").arc()),
+        ("e", Text::new().with_text("a").arc()),
     ]);
     let css = ".x { width: 1px; color: #ff0000 }
                .y { height: 2px }";
@@ -1410,9 +1479,15 @@ fn sharing_does_not_skip_restyle_hook() {
 #[test]
 fn widgets_with_inline_style_do_not_share_styles() {
     let content = layout(vec![
-        ("a", Text::new("a").with_style("width: 1px").arc()),
-        ("b", Text::new("a").with_style("width: 2px").arc()),
-        ("c", Text::new("a").arc()),
+        (
+            "a",
+            Text::new().with_text("a").with_style("width: 1px").arc(),
+        ),
+        (
+            "b",
+            Text::new().with_text("a").with_style("width: 2px").arc(),
+        ),
+        ("c", Text::new().with_text("a").arc()),
     ]);
     let app = app(content, "Text { height: 5px }");
     assert_eq!(width(&app, ".0.a"), Some(1));
@@ -1423,7 +1498,7 @@ fn widgets_with_inline_style_do_not_share_styles() {
 #[test]
 fn widgets_with_different_parents_do_not_share_styles() {
     let group = |class: &'static str| {
-        layout(vec![("t", Text::new("a").arc())])
+        layout(vec![("t", Text::new().with_text("a").arc())])
             .with_class(class)
             .arc()
     };
@@ -1441,9 +1516,9 @@ fn widgets_with_different_parents_do_not_share_styles() {
 #[test]
 fn widgets_with_different_pseudoclasses_do_not_share_styles() {
     let content = layout(vec![
-        ("a", Text::new("a").arc()),
-        ("b", Text::new("a").with_enabled(false).arc()),
-        ("c", Text::new("a").arc()),
+        ("a", Text::new().with_text("a").arc()),
+        ("b", Text::new().with_text("a").with_enabled(false).arc()),
+        ("c", Text::new().with_text("a").arc()),
     ]);
     let app = app(content, "Text:disabled { width: 1px }");
     assert_eq!(width(&app, ".0.a"), None);
@@ -1455,7 +1530,7 @@ fn widgets_with_different_pseudoclasses_do_not_share_styles() {
 #[test]
 fn widgets_with_different_types_do_not_share_styles() {
     let content = layout(vec![
-        ("a", Text::new("a").arc()),
+        ("a", Text::new().with_text("a").arc()),
         ("b", Image::new(test_pixmap()).arc()),
         ("c", Layout::new().arc()),
     ]);

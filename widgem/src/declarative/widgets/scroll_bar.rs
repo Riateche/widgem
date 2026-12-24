@@ -5,6 +5,7 @@ use {
                 Accessibility, AccessibilityNodes, AccessibilityQuery, ActionData, ActionRequest,
                 WidgetWithAccessibility,
             },
+            bind::Bind,
             build_context::BuildContext,
             build_output::BuildOutput,
             event::Event,
@@ -220,6 +221,20 @@ impl ScrollBar {
         }
         self.value.specify(value);
         Ok(self)
+    }
+
+    /// Binds `value` to a place in the widget being built (see `bind!`): specifies
+    /// the value stored there and stores the value requested by the user there.
+    ///
+    /// Returns an error if the value is not in `value_range`.
+    pub fn bind_value<W: Widget>(
+        self,
+        ctx: &BuildContext<'_>,
+        bind: Bind<W, i32>,
+    ) -> anyhow::Result<Self> {
+        Ok(self
+            .with_value(*bind.value())?
+            .on_value_change_requested(ctx, bind.into_handler()))
     }
 
     /// Returns the value or, if it's not in the range, the closest value of the range.

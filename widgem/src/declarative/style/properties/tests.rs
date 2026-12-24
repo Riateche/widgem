@@ -221,14 +221,21 @@ fn inherited_property_methods() {
 
 #[test]
 fn visible_resets_display() {
-    let text = Text::new("a").with_visible(false).with_visible(true);
+    let text = Text::new()
+        .with_text("a")
+        .with_visible(false)
+        .with_visible(true);
     assert_eq!(declarations(&text), [(Property::Display, Value::Unset)]);
 }
 
 #[test]
 #[traced_test]
 fn invalid_zoom_is_ignored() {
-    let text = Text::new("a").with_zoom(2.0).with_zoom(0.0).with_zoom(-1.0);
+    let text = Text::new()
+        .with_text("a")
+        .with_zoom(2.0)
+        .with_zoom(0.0)
+        .with_zoom(-1.0);
     assert_eq!(declarations(&text), [(Property::Zoom, Value::Number(2.0))]);
     assert!(logs_contain("ignored zoom 0: zoom must be positive"));
     assert!(logs_contain("ignored zoom -1: zoom must be positive"));
@@ -236,7 +243,8 @@ fn invalid_zoom_is_ignored() {
 
 #[test]
 fn item_property_methods() {
-    let text = Text::new("a")
+    let text = Text::new()
+        .with_text("a")
         .with_width(10.lpx())
         .with_height(2.em())
         .with_size_policy_x(SizePolicy::Expanding)
@@ -316,7 +324,8 @@ fn containers_and_windows_have_layout_methods() {
 
 #[test]
 fn grid_methods() {
-    let text = Text::new("a")
+    let text = Text::new()
+        .with_text("a")
         .with_grid_rows(1..3)
         .unwrap()
         .with_grid_columns(2..5)
@@ -332,7 +341,8 @@ fn grid_methods() {
     );
 
     // An inclusive range contains numbers of rows or columns.
-    let text = Text::new("a")
+    let text = Text::new()
+        .with_text("a")
         .with_grid_rows(1..=2)
         .unwrap()
         .with_grid_columns(3..=3)
@@ -359,7 +369,8 @@ fn grid_methods() {
         ]
     );
 
-    let text = Text::new("a")
+    let text = Text::new()
+        .with_text("a")
         .with_grid_row_start(1)
         .with_grid_row_end(2)
         .with_grid_column_start(3)
@@ -565,8 +576,13 @@ fn invalid_grid_ranges() {
 #[test]
 #[allow(clippy::reversed_empty_ranges)]
 fn invalid_grid_range_is_rejected_by_methods() {
-    assert!(Text::new("a").with_grid_rows(0..2).is_err());
-    assert!(Text::new("a").with_grid_rows(2..=1).is_err());
-    assert!(Text::new("a").with_grid_columns(-2..=-1).is_err());
-    assert!(Text::new("a").with_grid_columns(3..1).is_err());
+    assert!(Text::new().with_text("a").with_grid_rows(0..2).is_err());
+    assert!(Text::new().with_text("a").with_grid_rows(2..=1).is_err());
+    assert!(
+        Text::new()
+            .with_text("a")
+            .with_grid_columns(-2..=-1)
+            .is_err()
+    );
+    assert!(Text::new().with_text("a").with_grid_columns(3..1).is_err());
 }

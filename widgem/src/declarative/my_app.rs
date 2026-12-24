@@ -1,6 +1,7 @@
 //! Example application used by the end-to-end tests.
 
 use crate::declarative::{
+    bind::bind,
     build_context::BuildContext,
     build_output::BuildOutput,
     event::{Event, EventEmitter},
@@ -94,11 +95,6 @@ impl MyForm {
         self.submit_count
     }
 
-    fn name_change_requested(&mut self, event: Event<'_, String>) -> anyhow::Result<()> {
-        self.name = event.into_data();
-        Ok(())
-    }
-
     fn submit_triggered(&mut self, _event: Event<'_, ()>) -> anyhow::Result<()> {
         self.submit_count += 1;
         self.submitted.emit(self.name.clone());
@@ -125,10 +121,7 @@ impl Build for MyForm {
         let mut layout = Layout::new()
             .with_child(
                 "name",
-                TextInput::new()
-                    .with_value(&self.name)
-                    .on_value_change_requested(ctx, Self::name_change_requested)
-                    .arc(),
+                TextInput::new().bind_value(ctx, bind!(self.name)).arc(),
             )?
             .with_child("comment", TextInput::new().arc())?
             .with_child(
@@ -140,10 +133,12 @@ impl Build for MyForm {
             )?
             .with_child(
                 "status",
-                Text::new(format!("Submitted {} times", self.submit_count)).arc(),
+                Text::new()
+                    .with_text(format!("Submitted {} times", self.submit_count))
+                    .arc(),
             )?;
         if !self.name.is_empty() {
-            let greeting = Text::new(format!("Hello, {}!", self.name));
+            let greeting = Text::new().with_text(format!("Hello, {}!", self.name));
             layout = layout.with_child("greeting", greeting.arc())?;
         }
         if self.submit_count > 0 {

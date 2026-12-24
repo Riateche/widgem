@@ -1,5 +1,6 @@
 pub mod accessibility;
 pub mod app;
+pub mod bind;
 pub mod build_context;
 pub mod build_output;
 pub mod children;
