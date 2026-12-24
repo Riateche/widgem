@@ -170,7 +170,7 @@ fn handler_is_not_called_after_it_is_no_longer_registered() {
         layout
             .as_widget_with_mouse_events()
             .unwrap()
-            .mouse_events()
+            .as_ref()
             .mouse_input
             .receiver_count(),
         0
@@ -271,7 +271,7 @@ fn event_for_removed_widget_is_discarded() {
     let mouse_events = layout
         .as_widget_with_mouse_events()
         .unwrap()
-        .mouse_events()
+        .as_ref()
         .clone();
     press(&mut s.app, "root", KeyCode::Space);
     assert!(!s.app.ui().contains(s.clicker));

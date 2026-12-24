@@ -241,7 +241,8 @@ pub enum FocusEvent {
 /// the `WidgetWithKeyEvents` extension trait.
 ///
 /// Widgets that handle the keyboard store this in a field and implement
-/// `WidgetWithKeyEvents`. `#[derive(Widget)]` does the latter for a field of this type.
+/// `WidgetWithKeyEvents`. `#[derive(Widget)]` does the latter for a field of this type
+/// marked with `#[derive_extension]`.
 #[derive(Clone, Default)]
 pub struct KeyEvents {
     pub keyboard_input: EventEmitter<KeyboardInput>,
@@ -298,13 +299,15 @@ impl Debug for KeyEvents {
 /// Widget extension trait for widgets that handle the keyboard.
 /// It adds the builder methods that register handlers of keyboard events.
 ///
-/// The widget stores the state required for this trait (`KeyEvents`) in a field.
-/// An implementation provides access to that field and can override the callbacks.
+/// The widget stores the state required for this trait (`KeyEvents`) in a field
+/// and provides access to it with `AsRef` and `AsMut`.
+/// An implementation of the trait can override the callbacks.
 /// `Widget::as_widget_with_key_events` and `Widget::as_widget_with_key_events_mut`
 /// of the widget must return `Some(self)`, and `Widget::update` must update the field
 /// with `KeyEvents::update`. `#[derive(Widget)]` does all of this
-/// for a field of type `KeyEvents`. To override the callbacks, list `WidgetWithKeyEvents`
-/// in the `#[extensions(..)]` attribute and implement the trait by hand.
+/// and implements the trait for a field of type `KeyEvents` marked with `#[derive_extension]`.
+/// To override the callbacks, mark the field with `#[provide_extension]` instead
+/// and implement the trait by hand.
 ///
 /// A widget that implements this trait *supports focus*. It is *focusable* unless
 /// `with_focusable(false)` is used (or `is_focusable_by_default` is overridden).
@@ -314,13 +317,7 @@ impl Debug for KeyEvents {
 /// registered by the parent with `on_...` are called as well. If the callback
 /// doesn't consume the event, the event is dispatched in the same way to the descendant
 /// returned by `key_event_delegate`, if any.
-pub trait WidgetWithKeyEvents: Widget {
-    /// Returns the state required for this trait.
-    fn key_events(&self) -> &KeyEvents;
-
-    /// Returns the state required for this trait.
-    fn key_events_mut(&mut self) -> &mut KeyEvents;
-
+pub trait WidgetWithKeyEvents: Widget + AsRef<KeyEvents> + AsMut<KeyEvents> {
     /// Called when a key is pressed or released and the event is dispatched to this widget.
     ///
     /// Returns whether the widget has consumed the event. An event that is not consumed
@@ -360,7 +357,7 @@ pub trait WidgetWithKeyEvents: Widget {
     ///
     /// Not to be overridden.
     fn is_focusable(&self) -> bool {
-        self.key_events()
+        self.as_ref()
             .is_focusable()
             .unwrap_or_else(|| self.is_focusable_by_default())
     }
@@ -387,7 +384,7 @@ pub trait WidgetWithKeyEvents: Widget {
     where
         Self: Sized,
     {
-        self.key_events_mut().set_focusable(focusable);
+        self.as_mut().set_focusable(focusable);
         self
     }
 
@@ -400,9 +397,7 @@ pub trait WidgetWithKeyEvents: Widget {
     where
         Self: Sized,
     {
-        self.key_events_mut()
-            .keyboard_input
-            .add_handler(ctx, handler);
+        self.as_mut().keyboard_input.add_handler(ctx, handler);
         self
     }
 
@@ -415,9 +410,7 @@ pub trait WidgetWithKeyEvents: Widget {
     where
         Self: Sized,
     {
-        self.key_events_mut()
-            .input_method_event
-            .add_handler(ctx, handler);
+        self.as_mut().input_method_event.add_handler(ctx, handler);
         self
     }
 }

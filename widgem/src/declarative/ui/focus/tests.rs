@@ -154,25 +154,33 @@ impl Widget for Probe {
     }
 }
 
-impl WidgetWithStyle for Probe {
-    fn style(&self) -> &Style {
+impl AsRef<Style> for Probe {
+    fn as_ref(&self) -> &Style {
         &self.style
     }
+}
 
-    fn style_mut(&mut self) -> &mut Style {
+impl AsMut<Style> for Probe {
+    fn as_mut(&mut self) -> &mut Style {
         &mut self.style
     }
 }
 
-impl WidgetWithKeyEvents for Probe {
-    fn key_events(&self) -> &KeyEvents {
+impl WidgetWithStyle for Probe {}
+
+impl AsRef<KeyEvents> for Probe {
+    fn as_ref(&self) -> &KeyEvents {
         &self.key_events
     }
+}
 
-    fn key_events_mut(&mut self) -> &mut KeyEvents {
+impl AsMut<KeyEvents> for Probe {
+    fn as_mut(&mut self) -> &mut KeyEvents {
         &mut self.key_events
     }
+}
 
+impl WidgetWithKeyEvents for Probe {
     fn keyboard_input(&mut self, event: Event<'_, KeyboardInput>) -> anyhow::Result<bool> {
         self.report(format!("key {:?}", event.data().action()));
         Ok(self.consume)

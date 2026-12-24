@@ -27,7 +27,7 @@ mod tests;
 ///
 /// `Widget::as_widget_with_size_hint` of the widget must return the widget.
 /// `#[derive(Widget)]` does it if the struct has
-/// the `#[extensions(WidgetWithSizeHint)]` attribute.
+/// the `#[provide_extensions(WidgetWithSizeHint)]` attribute.
 pub trait WidgetWithSizeHint {
     /// Returns the size that the content of the widget takes, in physical pixels.
     ///

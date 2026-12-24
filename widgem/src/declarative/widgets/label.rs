@@ -7,7 +7,7 @@ use crate::declarative::{
     build_output::BuildOutput,
     event::Event,
     key::KeyPath,
-    style::{Style, WidgetWithBackground, WidgetWithItemStyle, WidgetWithLayoutStyle},
+    style::Style,
     widget::{Build, Widget, WidgetCommon},
     widgets::Text,
 };
@@ -26,25 +26,19 @@ mod tests;
 /// labelled by the slot: their nodes report the node of the label as `labelled_by`,
 /// and a mouse press on the label gives the keyboard focus to the labelled widget.
 #[derive(Debug, Clone, Widget)]
-#[extensions(WidgetWithAccessibility)]
+#[derive_extensions(WidgetWithItemStyle, WidgetWithBackground, WidgetWithLayoutStyle)]
 pub struct Label {
     /// The text of the label.
     #[required]
     text: String,
+    #[derive_extension]
     style: Style,
+    #[provide_extension]
     accessibility: Accessibility,
     common: WidgetCommon,
 }
 
 impl WidgetWithAccessibility for Label {
-    fn accessibility(&self) -> &Accessibility {
-        &self.accessibility
-    }
-
-    fn accessibility_mut(&mut self) -> &mut Accessibility {
-        &mut self.accessibility
-    }
-
     /// Returns no nodes: the widget is described by the node of its `Text`.
     fn accessibility_nodes(
         &mut self,
@@ -68,10 +62,6 @@ impl Build for Label {
         BuildOutput::new().with_child("text", Text::new(self.text()).arc())
     }
 }
-
-impl WidgetWithItemStyle for Label {}
-impl WidgetWithBackground for Label {}
-impl WidgetWithLayoutStyle for Label {}
 
 /// Links a label to the widget that it describes, e.g. to a text input.
 ///

@@ -136,15 +136,19 @@ impl Widget for Probe {
     }
 }
 
-impl WidgetWithKeyEvents for Probe {
-    fn key_events(&self) -> &KeyEvents {
+impl AsRef<KeyEvents> for Probe {
+    fn as_ref(&self) -> &KeyEvents {
         &self.key_events
     }
+}
 
-    fn key_events_mut(&mut self) -> &mut KeyEvents {
+impl AsMut<KeyEvents> for Probe {
+    fn as_mut(&mut self) -> &mut KeyEvents {
         &mut self.key_events
     }
+}
 
+impl WidgetWithKeyEvents for Probe {
     fn keyboard_input(&mut self, mut event: Event<'_, KeyboardInput>) -> anyhow::Result<bool> {
         self.log
             .push(format!("{} key {:?}", self.name, event.data().action()));

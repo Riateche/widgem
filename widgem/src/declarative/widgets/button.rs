@@ -13,7 +13,7 @@ use {
                 MouseMoveEvent, WidgetWithKeyEvents, WidgetWithMouseEvents,
             },
             property::Property,
-            style::{Style, WidgetWithBackground, WidgetWithItemStyle, WidgetWithLayoutStyle},
+            style::Style,
             system::SystemContext,
             timer::Timer,
             widget::{Build, Widget, WidgetCommon},
@@ -42,7 +42,7 @@ mod tests;
 /// Assistive technologies see it as a button with the text as its label
 /// and can trigger it.
 #[derive(Debug, Clone, Widget)]
-#[extensions(WidgetWithMouseEvents, WidgetWithKeyEvents, WidgetWithAccessibility)]
+#[derive_extensions(WidgetWithItemStyle, WidgetWithBackground, WidgetWithLayoutStyle)]
 pub struct Button {
     #[required]
     text: String,
@@ -67,9 +67,13 @@ pub struct Button {
     mouse_leave_sensitive: Property<bool>,
     /// Emitted when the button is triggered.
     triggered: EventEmitter<()>,
+    #[provide_extension]
     mouse_events: MouseEvents,
+    #[provide_extension]
     key_events: KeyEvents,
+    #[derive_extension]
     style: Style,
+    #[provide_extension]
     accessibility: Accessibility,
     #[hidden]
     #[pseudoclass(active)]
@@ -151,14 +155,6 @@ impl Build for Button {
 }
 
 impl WidgetWithKeyEvents for Button {
-    fn key_events(&self) -> &KeyEvents {
-        &self.key_events
-    }
-
-    fn key_events_mut(&mut self) -> &mut KeyEvents {
-        &mut self.key_events
-    }
-
     fn keyboard_input(&mut self, event: Event<'_, KeyboardInput>) -> anyhow::Result<bool> {
         let input = event.data();
         if input.key() != Some(KeyCode::Space) {
@@ -176,14 +172,6 @@ impl WidgetWithKeyEvents for Button {
 }
 
 impl WidgetWithMouseEvents for Button {
-    fn mouse_events(&self) -> &MouseEvents {
-        &self.mouse_events
-    }
-
-    fn mouse_events_mut(&mut self) -> &mut MouseEvents {
-        &mut self.mouse_events
-    }
-
     fn mouse_input(&mut self, mut event: Event<'_, MouseInputEvent>) -> anyhow::Result<bool> {
         let input = event.data();
         if input.button() == MouseButton::Left {
@@ -213,14 +201,6 @@ impl WidgetWithMouseEvents for Button {
 }
 
 impl WidgetWithAccessibility for Button {
-    fn accessibility(&self) -> &Accessibility {
-        &self.accessibility
-    }
-
-    fn accessibility_mut(&mut self) -> &mut Accessibility {
-        &mut self.accessibility
-    }
-
     /// Returns a node with the role of a button and the text as its label.
     fn accessibility_nodes(
         &mut self,
@@ -247,7 +227,3 @@ impl WidgetWithAccessibility for Button {
         Ok(())
     }
 }
-
-impl WidgetWithItemStyle for Button {}
-impl WidgetWithBackground for Button {}
-impl WidgetWithLayoutStyle for Button {}

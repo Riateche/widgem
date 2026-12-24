@@ -940,15 +940,19 @@ impl Widget for Text {
     }
 }
 
-impl WidgetWithMouseEvents for Text {
-    fn mouse_events(&self) -> &MouseEvents {
+impl AsRef<MouseEvents> for Text {
+    fn as_ref(&self) -> &MouseEvents {
         &self.mouse_events
     }
+}
 
-    fn mouse_events_mut(&mut self) -> &mut MouseEvents {
+impl AsMut<MouseEvents> for Text {
+    fn as_mut(&mut self) -> &mut MouseEvents {
         &mut self.mouse_events
     }
+}
 
+impl WidgetWithMouseEvents for Text {
     /// Puts the cursor of an editable text at the pointer when the left button
     /// is pressed. With Shift, the text between the cursor and the pointer is selected.
     /// A double click selects the word at the pointer, a triple click selects the line.
@@ -1023,15 +1027,19 @@ impl WidgetWithMouseEvents for Text {
     }
 }
 
-impl WidgetWithKeyEvents for Text {
-    fn key_events(&self) -> &KeyEvents {
+impl AsRef<KeyEvents> for Text {
+    fn as_ref(&self) -> &KeyEvents {
         &self.key_events
     }
+}
 
-    fn key_events_mut(&mut self) -> &mut KeyEvents {
+impl AsMut<KeyEvents> for Text {
+    fn as_mut(&mut self) -> &mut KeyEvents {
         &mut self.key_events
     }
+}
 
+impl WidgetWithKeyEvents for Text {
     /// Edits the text if it's editable.
     ///
     /// A press of a key is consumed if it's one of the standard shortcuts
@@ -1201,27 +1209,35 @@ impl WidgetWithKeyEvents for Text {
     }
 }
 
-impl WidgetWithStyle for Text {
-    fn style(&self) -> &Style {
+impl AsRef<Style> for Text {
+    fn as_ref(&self) -> &Style {
         &self.style
     }
+}
 
-    fn style_mut(&mut self) -> &mut Style {
+impl AsMut<Style> for Text {
+    fn as_mut(&mut self) -> &mut Style {
         &mut self.style
     }
 }
 
+impl WidgetWithStyle for Text {}
+
 impl WidgetWithItemStyle for Text {}
 
-impl WidgetWithAccessibility for Text {
-    fn accessibility(&self) -> &Accessibility {
+impl AsRef<Accessibility> for Text {
+    fn as_ref(&self) -> &Accessibility {
         &self.accessibility
     }
+}
 
-    fn accessibility_mut(&mut self) -> &mut Accessibility {
+impl AsMut<Accessibility> for Text {
+    fn as_mut(&mut self) -> &mut Accessibility {
         &mut self.accessibility
     }
+}
 
+impl WidgetWithAccessibility for Text {
     /// Returns a node with the text as its value: a label, or a text input
     /// (of a single line or of many lines) if the text is editable. An editable text
     /// can be replaced and selected by an assistive technology.

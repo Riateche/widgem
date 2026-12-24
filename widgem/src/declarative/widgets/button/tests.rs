@@ -340,7 +340,7 @@ fn builds_text() {
     let text = children.get(&Key::from("text")).unwrap();
     assert_eq!(text.downcast_ref::<Text>().unwrap().text(), "OK");
     // The appearance comes from the theme.
-    let style = text.as_widget_with_style().unwrap().style();
+    let style = text.as_widget_with_style().unwrap().as_ref();
     assert!(style.declarations().is_empty());
 }
 
@@ -354,7 +354,7 @@ fn builds_icon_before_text() {
     let icon = children.get(&Key::from("icon")).unwrap();
     assert_eq!(icon.downcast_ref::<Image>().unwrap().pixmap(), &ok_icon());
     for (_key, child) in children.iter() {
-        let style = child.as_widget_with_style().unwrap().style();
+        let style = child.as_widget_with_style().unwrap().as_ref();
         assert!(style.declarations().is_empty());
     }
 }
@@ -767,7 +767,7 @@ fn style_builders() {
     let button = Button::new("OK")
         .with_class("primary")
         .with_style("color: #ff0000");
-    let properties = button.as_widget_with_style().unwrap().style();
+    let properties = button.as_widget_with_style().unwrap().as_ref();
     assert!(properties.has_class("primary"));
     assert_eq!(properties.inline(), "color: #ff0000");
     assert_eq!(button.tag(), "Button");

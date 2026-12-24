@@ -76,7 +76,7 @@ pub fn emit_mouse_input(
         .widget(id)?
         .as_widget_with_mouse_events()
         .with_context(|| format!("widget at {path} does not have mouse events"))?;
-    widget.mouse_events().mouse_input.emit(event);
+    widget.as_ref().mouse_input.emit(event);
     app.process_events()
 }
 
@@ -799,7 +799,6 @@ impl Widget for Flaky {
 /// Keys pressed on the clicker itself are typed; the Enter key makes
 /// the keyboard callback fail.
 #[derive(Debug, Clone, Widget)]
-#[extensions(WidgetWithKeyEvents)]
 pub struct Clicker {
     #[required]
     pub max_clicks: u32,
@@ -808,6 +807,7 @@ pub struct Clicker {
     pub clicks: u32,
     #[hidden]
     pub typed: String,
+    #[provide_extension]
     key_events: KeyEvents,
     common: WidgetCommon,
 }
@@ -823,14 +823,6 @@ impl Clicker {
 }
 
 impl WidgetWithKeyEvents for Clicker {
-    fn key_events(&self) -> &KeyEvents {
-        &self.key_events
-    }
-
-    fn key_events_mut(&mut self) -> &mut KeyEvents {
-        &mut self.key_events
-    }
-
     fn keyboard_input(&mut self, event: Event<'_, KeyboardInput>) -> anyhow::Result<bool> {
         let input = event.data();
         if input.action() != Action::Down {
@@ -866,7 +858,6 @@ impl Build for Clicker {
 /// A key press on the panel itself hides the clicker, the next one shows it again.
 /// `build` fails while `fail` is set.
 #[derive(Debug, Clone, Default, Widget)]
-#[extensions(WidgetWithKeyEvents)]
 pub struct Panel {
     #[hidden]
     pub clicker_clicks: u32,
@@ -874,6 +865,7 @@ pub struct Panel {
     pub clicker_hidden: bool,
     #[hidden]
     pub fail: bool,
+    #[provide_extension]
     key_events: KeyEvents,
     common: WidgetCommon,
 }
@@ -886,14 +878,6 @@ impl Panel {
 }
 
 impl WidgetWithKeyEvents for Panel {
-    fn key_events(&self) -> &KeyEvents {
-        &self.key_events
-    }
-
-    fn key_events_mut(&mut self) -> &mut KeyEvents {
-        &mut self.key_events
-    }
-
     fn keyboard_input(&mut self, event: Event<'_, KeyboardInput>) -> anyhow::Result<bool> {
         if event.data().action() != Action::Down {
             return Ok(false);

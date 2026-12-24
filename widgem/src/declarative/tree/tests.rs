@@ -2,7 +2,7 @@ use {
     super::*,
     crate::declarative::{
         event::event_queue,
-        style::WidgetWithStyle,
+        style::{Style, WidgetWithStyle},
         test_widgets::{
             Caption, Group, LifecycleLog, Proxy, TestTree, Tracked, UpdateForTests, built_children,
             log_events, log_lifecycle, new_tree, test_pixmap,
@@ -405,7 +405,7 @@ fn reconcile_built_updates_widget_of_same_type() {
     assert_eq!(id, s.form_layout);
     assert_eq!(child_ids(&s.tree, s.form), [s.form_layout]);
     let layout = s.tree.widget_at::<Layout>(&path(".0.form.0")).unwrap();
-    assert!(layout.style().has_class("row"));
+    assert!(AsRef::<Style>::as_ref(layout).has_class("row"));
     // The subtree is intact.
     assert_eq!(s.tree.find(&path(".0.form.0.name")), Some(s.name));
     assert_eq!(s.tree.len(), 7);

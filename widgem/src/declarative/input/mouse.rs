@@ -233,7 +233,8 @@ impl MouseLeaveEvent {
 /// the `WidgetWithMouseEvents` extension trait.
 ///
 /// Widgets that are visible store this in a field and implement
-/// `WidgetWithMouseEvents`. `#[derive(Widget)]` does the latter for a field of this type.
+/// `WidgetWithMouseEvents`. `#[derive(Widget)]` does the latter for a field of this type
+/// marked with `#[derive_extension]`.
 #[derive(Clone, Default)]
 pub struct MouseEvents {
     pub mouse_input: EventEmitter<MouseInputEvent>,
@@ -284,19 +285,15 @@ impl Debug for MouseEvents {
 /// for the handlers that the parent of the widget has registered with the builder methods
 /// (`on_mouse_input` etc.). The handlers don't affect the propagation of the event.
 ///
-/// The widget stores the state required for this trait (`MouseEvents`) in a field.
+/// The widget stores the state required for this trait (`MouseEvents`) in a field
+/// and provides access to it with `AsRef` and `AsMut`.
 /// `Widget::as_widget_with_mouse_events` and `Widget::as_widget_with_mouse_events_mut`
 /// of the widget must return `Some(self)`, and `Widget::update` must update the field
 /// with `MouseEvents::update`. `#[derive(Widget)]` does all of this
-/// for a field of type `MouseEvents`. To handle the events in the widget itself,
-/// add `#[extensions(WidgetWithMouseEvents)]` to the struct and implement the trait by hand.
-pub trait WidgetWithMouseEvents: Widget {
-    /// Returns the state required for this trait.
-    fn mouse_events(&self) -> &MouseEvents;
-
-    /// Returns the state required for this trait.
-    fn mouse_events_mut(&mut self) -> &mut MouseEvents;
-
+/// and implements the trait for a field of type `MouseEvents` marked with `#[derive_extension]`.
+/// To handle the events in the widget itself, mark the field with `#[provide_extension]` instead
+/// and implement the trait by hand.
+pub trait WidgetWithMouseEvents: Widget + AsRef<MouseEvents> + AsMut<MouseEvents> {
     /// Called when a mouse button is pressed or released.
     ///
     /// The event is offered to the widgets under the mouse pointer: to the topmost
@@ -357,9 +354,7 @@ pub trait WidgetWithMouseEvents: Widget {
     where
         Self: Sized,
     {
-        self.mouse_events_mut()
-            .mouse_input
-            .add_handler(ctx, handler);
+        self.as_mut().mouse_input.add_handler(ctx, handler);
         self
     }
 
@@ -373,9 +368,7 @@ pub trait WidgetWithMouseEvents: Widget {
     where
         Self: Sized,
     {
-        self.mouse_events_mut()
-            .mouse_scroll
-            .add_handler(ctx, handler);
+        self.as_mut().mouse_scroll.add_handler(ctx, handler);
         self
     }
 
@@ -388,9 +381,7 @@ pub trait WidgetWithMouseEvents: Widget {
     where
         Self: Sized,
     {
-        self.mouse_events_mut()
-            .mouse_enter
-            .add_handler(ctx, handler);
+        self.as_mut().mouse_enter.add_handler(ctx, handler);
         self
     }
 
@@ -403,7 +394,7 @@ pub trait WidgetWithMouseEvents: Widget {
     where
         Self: Sized,
     {
-        self.mouse_events_mut().mouse_move.add_handler(ctx, handler);
+        self.as_mut().mouse_move.add_handler(ctx, handler);
         self
     }
 
@@ -416,9 +407,7 @@ pub trait WidgetWithMouseEvents: Widget {
     where
         Self: Sized,
     {
-        self.mouse_events_mut()
-            .mouse_leave
-            .add_handler(ctx, handler);
+        self.as_mut().mouse_leave.add_handler(ctx, handler);
         self
     }
 }

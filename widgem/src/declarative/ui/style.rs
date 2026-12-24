@@ -213,7 +213,7 @@ fn own_pseudoclasses(node: &Node, entry: &StyleEntry) -> PseudoClasses {
 /// of the widget, if it can be styled.
 fn widget_style(node: &Node) -> Option<&Style> {
     let widget = node.widget().as_widget_with_style()?;
-    Some(widget.style())
+    Some(widget.as_ref())
 }
 
 fn same_arc<T: ?Sized>(first: Option<&Arc<T>>, second: Option<&Arc<T>>) -> bool {

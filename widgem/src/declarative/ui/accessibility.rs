@@ -338,7 +338,7 @@ fn refresh_entry(
     let is_requested = state.requery.remove(&id);
     let has_nodes = cx.tree.get(id).is_some_and(|node| {
         let widget = node.widget().as_widget_with_accessibility();
-        widget.is_some_and(|widget| widget.accessibility().is_enabled())
+        widget.is_some_and(|widget| widget.as_ref().is_enabled())
     });
     let is_shown = cx.styles.inherited(id).is_ok_and(|style| !style.is_hidden);
     let size = cx.layout.geometry(id).map(|geometry| geometry.size);
@@ -406,7 +406,7 @@ fn refresh_entry(
 fn accessibility_delegate(tree: &Tree, id: WidgetId) -> Option<WidgetId> {
     let node = tree.get(id)?;
     let widget = node.widget().as_widget_with_accessibility()?;
-    if !widget.accessibility().is_enabled() {
+    if !widget.as_ref().is_enabled() {
         return None;
     }
     let path = widget.accessibility_delegate()?;

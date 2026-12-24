@@ -18,95 +18,147 @@ const PRIMITIVES: &[&str] = &[
     "isize", "f32", "f64",
 ];
 
-/// A widget extension trait that is implemented for a widget
-/// when the state required for the trait is used as the type of a field.
-///
-/// If the trait is listed in the `#[extensions(..)]` attribute of the struct,
-/// the widget implements it by hand, e.g. to override its provided functions.
-/// Everything else is still generated.
-struct ExtensionTraitWithState {
-    /// Name of the type of the state required for the trait.
-    state_type: &'static str,
+/// A widget extension trait.
+struct ExtensionTrait {
+    /// Name of the trait.
+    trait_name: &'static str,
     /// Module of `::widgem::declarative` that contains the trait and its state.
     module: &'static str,
-    /// Name of the trait.
-    trait_name: &'static str,
-    /// Method of the trait that returns a shared reference to the state.
-    /// The method that returns a mutable reference has the `_mut` suffix.
-    accessor: &'static str,
-    /// Method of `Widget` that returns the widget as an implementation of the trait.
-    cast_method: &'static str,
-    /// Whether `Widget` also has such a method for a mutable reference,
-    /// with the `_mut` suffix.
-    has_cast_method_mut: bool,
-    /// Whether the trait has functions that the widget must provide, so it cannot be
-    /// implemented for the widget automatically: the trait must be listed
-    /// in the `#[extensions(..)]` attribute.
-    is_always_manual: bool,
+    /// Name of the type of the state required for the trait. The trait accesses the state
+    /// with `AsRef` and `AsMut`. `None` if the trait has no required state.
+    state_type: Option<&'static str>,
+    /// Methods of `Widget` that return the widget as an implementation of the trait.
+    /// Empty if the system doesn't need access to the implementation: the trait only
+    /// has builder methods.
+    cast_methods: &'static [CastMethod],
+    /// Whether the implementation of the trait can be generated. It's not possible
+    /// if the trait has functions that the widget must provide.
+    is_derivable: bool,
 }
 
-const EXTENSION_TRAITS_WITH_STATE: &[ExtensionTraitWithState] = &[
-    ExtensionTraitWithState {
-        state_type: "MouseEvents",
-        module: "input",
-        trait_name: "WidgetWithMouseEvents",
-        accessor: "mouse_events",
-        cast_method: "as_widget_with_mouse_events",
-        has_cast_method_mut: true,
-        is_always_manual: false,
-    },
-    ExtensionTraitWithState {
-        state_type: "KeyEvents",
-        module: "input",
-        trait_name: "WidgetWithKeyEvents",
-        accessor: "key_events",
-        cast_method: "as_widget_with_key_events",
-        has_cast_method_mut: true,
-        is_always_manual: false,
-    },
-    ExtensionTraitWithState {
-        state_type: "Style",
-        module: "style",
-        trait_name: "WidgetWithStyle",
-        accessor: "style",
-        cast_method: "as_widget_with_style",
-        has_cast_method_mut: false,
-        is_always_manual: false,
-    },
-    ExtensionTraitWithState {
-        state_type: "Accessibility",
-        module: "accessibility",
-        trait_name: "WidgetWithAccessibility",
-        accessor: "accessibility",
-        cast_method: "as_widget_with_accessibility",
-        has_cast_method_mut: true,
-        is_always_manual: true,
-    },
-];
-
-/// A widget extension trait that has no required state. The widget implements it by hand
-/// and lists it in the `#[extensions(..)]` attribute of the struct.
-struct ExtensionTrait {
-    /// Module of `::widgem::declarative` that contains the trait.
-    module: &'static str,
-    /// Name of the trait.
-    trait_name: &'static str,
-    /// Method of `Widget` that returns the widget as an implementation of the trait.
-    cast_method: &'static str,
+/// A method of `Widget` that returns the widget as an implementation of an extension trait.
+struct CastMethod {
+    name: &'static str,
+    /// Whether the method takes and returns a mutable reference.
+    is_mut: bool,
 }
 
 const EXTENSION_TRAITS: &[ExtensionTrait] = &[
     ExtensionTrait {
-        module: "layout",
-        trait_name: "WidgetWithSizeHint",
-        cast_method: "as_widget_with_size_hint",
+        trait_name: "WidgetWithMouseEvents",
+        module: "input",
+        state_type: Some("MouseEvents"),
+        cast_methods: &[
+            CastMethod {
+                name: "as_widget_with_mouse_events",
+                is_mut: false,
+            },
+            CastMethod {
+                name: "as_widget_with_mouse_events_mut",
+                is_mut: true,
+            },
+        ],
+        is_derivable: true,
     },
     ExtensionTrait {
-        module: "draw",
+        trait_name: "WidgetWithKeyEvents",
+        module: "input",
+        state_type: Some("KeyEvents"),
+        cast_methods: &[
+            CastMethod {
+                name: "as_widget_with_key_events",
+                is_mut: false,
+            },
+            CastMethod {
+                name: "as_widget_with_key_events_mut",
+                is_mut: true,
+            },
+        ],
+        is_derivable: true,
+    },
+    ExtensionTrait {
+        trait_name: "WidgetWithStyle",
+        module: "style",
+        state_type: Some("Style"),
+        cast_methods: &[CastMethod {
+            name: "as_widget_with_style",
+            is_mut: false,
+        }],
+        is_derivable: true,
+    },
+    ExtensionTrait {
+        trait_name: "WidgetWithAccessibility",
+        module: "accessibility",
+        state_type: Some("Accessibility"),
+        cast_methods: &[
+            CastMethod {
+                name: "as_widget_with_accessibility",
+                is_mut: false,
+            },
+            CastMethod {
+                name: "as_widget_with_accessibility_mut",
+                is_mut: true,
+            },
+        ],
+        is_derivable: false,
+    },
+    ExtensionTrait {
+        trait_name: "WidgetWithSizeHint",
+        module: "layout",
+        state_type: None,
+        cast_methods: &[CastMethod {
+            name: "as_widget_with_size_hint",
+            is_mut: true,
+        }],
+        is_derivable: false,
+    },
+    ExtensionTrait {
         trait_name: "WidgetWithDraw",
-        cast_method: "as_widget_with_draw",
+        module: "draw",
+        state_type: None,
+        cast_methods: &[CastMethod {
+            name: "as_widget_with_draw",
+            is_mut: true,
+        }],
+        is_derivable: false,
+    },
+    ExtensionTrait {
+        trait_name: "WidgetWithItemStyle",
+        module: "style",
+        state_type: None,
+        cast_methods: &[],
+        is_derivable: true,
+    },
+    ExtensionTrait {
+        trait_name: "WidgetWithBackground",
+        module: "style",
+        state_type: None,
+        cast_methods: &[],
+        is_derivable: true,
+    },
+    ExtensionTrait {
+        trait_name: "WidgetWithLayoutStyle",
+        module: "style",
+        state_type: None,
+        cast_methods: &[],
+        is_derivable: true,
     },
 ];
+
+/// Who implements an extension trait that is enabled by an attribute.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ExtensionMode {
+    /// The implementation is generated (`#[derive_extensions(..)]`, `#[derive_extension]`).
+    Derive,
+    /// The implementation is written by hand (`#[provide_extensions(..)]`, `#[provide_extension]`).
+    Provide,
+}
+
+/// An extension trait enabled by an attribute of the struct or of a field.
+struct EnabledExtension {
+    extension: &'static ExtensionTrait,
+    mode: ExtensionMode,
+}
 
 /// Type of the state required for the `Widget` trait. Every widget must have a field
 /// of this type.
@@ -136,7 +188,12 @@ enum FieldKind {
         data_type: Type,
     },
     /// State required for a widget extension trait.
-    Extension(&'static ExtensionTraitWithState),
+    State {
+        extension: &'static ExtensionTrait,
+        state_type: &'static str,
+        /// Specified by `#[derive_extension]` or `#[provide_extension]`. `None` if the field has neither.
+        mode: Option<ExtensionMode>,
+    },
     /// State required for the `Widget` trait: the field of type `WidgetCommon`.
     Common,
 }
@@ -198,7 +255,7 @@ pub fn expand(input: TokenStream) -> Result<TokenStream> {
     };
 
     let style_computer = parse_style_computer(&input.attrs)?;
-    let extensions = parse_extensions(&input.attrs)?;
+    let mut extensions = parse_extensions(&input.attrs)?;
     let root = quote! { ::widgem::declarative };
     let name = &input.ident;
     let (impl_generics, type_generics, where_clause) = input.generics.split_for_impl();
@@ -210,7 +267,7 @@ pub fn expand(input: TokenStream) -> Result<TokenStream> {
     // Expressions that update a field and return `UpdateFlags`.
     let mut updates = Vec::new();
     let mut widget_methods = Vec::new();
-    let mut used_extensions = Vec::new();
+    let mut state_types = Vec::new();
     let mut extension_impls = Vec::new();
     let mut pseudoclasses = Vec::new();
     let mut has_common = false;
@@ -346,68 +403,52 @@ pub fn expand(input: TokenStream) -> Result<TokenStream> {
                 update_patterns.push(quote! { #ident: #new_value });
                 updates.push(quote! { self.#ident.update(#new_value) });
             }
-            FieldKind::Extension(extension) => {
-                let state_type = extension.state_type;
-                if used_extensions.contains(&state_type) {
+            FieldKind::State {
+                extension,
+                state_type,
+                mode,
+            } => {
+                if state_types.contains(state_type) {
                     return Err(Error::new_spanned(
                         ident,
                         format!("a widget cannot have more than one `{state_type}` field"),
                     ));
                 }
-                used_extensions.push(state_type);
-                let module = format_ident!("{}", extension.module);
-                let state_type = format_ident!("{}", state_type);
-                let trait_name = format_ident!("{}", extension.trait_name);
-                let accessor = format_ident!("{}", extension.accessor);
-                let accessor_mut = format_ident!("{}_mut", extension.accessor);
-                let cast_method = format_ident!("{}", extension.cast_method);
-                new_fields.push(quote! { #ident: ::core::default::Default::default() });
-                let is_manual = extensions
-                    .manual_with_state
-                    .iter()
-                    .any(|manual| manual.trait_name == extension.trait_name);
-                if !is_manual && extension.is_always_manual {
-                    return Err(Error::new_spanned(
-                        ident,
-                        format!(
-                            "a `{}` field requires `#[extensions({})]`: \
-                             the widget implements the trait by hand",
-                            extension.state_type, extension.trait_name
-                        ),
-                    ));
-                }
-                if !is_manual {
+                state_types.push(*state_type);
+                if let Some(mode) = mode {
+                    enable_extension(&mut extensions, extension, *mode, ident)?;
+                    let module = format_ident!("{}", extension.module);
+                    let state_type = format_ident!("{}", state_type);
                     extension_impls.push(quote! {
-                        impl #impl_generics #root::#module::#trait_name
+                        impl #impl_generics ::core::convert::AsRef<#root::#module::#state_type>
                             for #name #type_generics #where_clause
                         {
-                            fn #accessor(&self) -> &#root::#module::#state_type {
+                            fn as_ref(&self) -> &#root::#module::#state_type {
                                 &self.#ident
                             }
+                        }
 
-                            fn #accessor_mut(&mut self) -> &mut #root::#module::#state_type {
+                        impl #impl_generics ::core::convert::AsMut<#root::#module::#state_type>
+                            for #name #type_generics #where_clause
+                        {
+                            fn as_mut(&mut self) -> &mut #root::#module::#state_type {
                                 &mut self.#ident
                             }
                         }
                     });
+                } else if !is_enabled(&extensions, extension) {
+                    let trait_name = extension.trait_name;
+                    return Err(Error::new_spanned(
+                        ident,
+                        format!(
+                            "a `{state_type}` field must be annotated with `#[derive_extension]` or \
+                             `#[provide_extension]`, or `{trait_name}` must be listed in \
+                             `#[derive_extensions(..)]` or `#[provide_extensions(..)]` \
+                             of the struct"
+                        ),
+                    ));
                 }
-                widget_methods.push(quote! {
-                    fn #cast_method(&self)
-                        -> ::core::option::Option<&dyn #root::#module::#trait_name>
-                    {
-                        ::core::option::Option::Some(self)
-                    }
-                });
-                if extension.has_cast_method_mut {
-                    let cast_method_mut = format_ident!("{}_mut", extension.cast_method);
-                    widget_methods.push(quote! {
-                        fn #cast_method_mut(&mut self)
-                            -> ::core::option::Option<&mut dyn #root::#module::#trait_name>
-                        {
-                            ::core::option::Option::Some(self)
-                        }
-                    });
-                }
+                new_fields.push(quote! { #ident: ::core::default::Default::default() });
                 update_patterns.push(quote! { #ident: #new_value });
                 updates.push(quote! { self.#ident.update(#new_value) });
             }
@@ -448,28 +489,30 @@ pub fn expand(input: TokenStream) -> Result<TokenStream> {
             }
         });
     }
-    for extension in &extensions.manual_with_state {
-        if !used_extensions.contains(&extension.state_type) {
-            return Err(Error::new_spanned(
-                &input.ident,
-                format!(
-                    "extension `{}` requires a field of type `{}`",
-                    extension.trait_name, extension.state_type
-                ),
-            ));
-        }
-    }
-    for extension in extensions.without_state {
+    for EnabledExtension { extension, mode } in &extensions {
         let module = format_ident!("{}", extension.module);
         let trait_name = format_ident!("{}", extension.trait_name);
-        let cast_method = format_ident!("{}", extension.cast_method);
-        widget_methods.push(quote! {
-            fn #cast_method(&mut self)
-                -> ::core::option::Option<&mut dyn #root::#module::#trait_name>
-            {
-                ::core::option::Option::Some(self)
-            }
-        });
+        for method in extension.cast_methods {
+            let method_name = format_ident!("{}", method.name);
+            let reference = if method.is_mut {
+                quote! { &mut }
+            } else {
+                quote! { & }
+            };
+            widget_methods.push(quote! {
+                fn #method_name(#reference self)
+                    -> ::core::option::Option<#reference dyn #root::#module::#trait_name>
+                {
+                    ::core::option::Option::Some(self)
+                }
+            });
+        }
+        if *mode == ExtensionMode::Derive {
+            extension_impls.push(quote! {
+                impl #impl_generics #root::#module::#trait_name
+                    for #name #type_generics #where_clause {}
+            });
+        }
     }
     if !pseudoclasses.is_empty() {
         widget_methods.push(quote! {
@@ -536,49 +579,27 @@ fn parse_style_computer(attrs: &[Attribute]) -> Result<Option<Path>> {
     Ok(style_computer)
 }
 
-/// Traits listed in the `#[extensions(..)]` attributes of the struct:
-/// the extension traits that the widget implements by hand.
-#[derive(Default)]
-struct Extensions {
-    without_state: Vec<&'static ExtensionTrait>,
-    manual_with_state: Vec<&'static ExtensionTraitWithState>,
-}
-
-/// Returns the traits listed in the `#[extensions(..)]` attributes of the struct.
-fn parse_extensions(attrs: &[Attribute]) -> Result<Extensions> {
-    let mut extensions = Extensions::default();
-    let mut names: Vec<Ident> = Vec::new();
+/// Returns the traits listed in the `#[derive_extensions(..)]` and
+/// `#[provide_extensions(..)]` attributes of the struct.
+fn parse_extensions(attrs: &[Attribute]) -> Result<Vec<EnabledExtension>> {
+    let mut extensions = Vec::new();
     for attr in attrs {
-        if !attr.path().is_ident("extensions") {
+        let mode = if attr.path().is_ident("derive_extensions") {
+            ExtensionMode::Derive
+        } else if attr.path().is_ident("provide_extensions") {
+            ExtensionMode::Provide
+        } else {
             continue;
-        }
-        let new_names = attr.parse_args_with(Punctuated::<Ident, Token![,]>::parse_terminated)?;
-        for name in new_names {
-            if names.contains(&name) {
-                return Err(Error::new_spanned(
-                    &name,
-                    format!("duplicate extension `{name}`"),
-                ));
-            }
-            let without_state = EXTENSION_TRAITS
+        };
+        let names = attr.parse_args_with(Punctuated::<Ident, Token![,]>::parse_terminated)?;
+        for name in names {
+            let extension = EXTENSION_TRAITS
                 .iter()
                 .find(|extension| name == extension.trait_name);
-            let with_state = EXTENSION_TRAITS_WITH_STATE
-                .iter()
-                .find(|extension| name == extension.trait_name);
-            if let Some(extension) = without_state {
-                extensions.without_state.push(extension);
-            } else if let Some(extension) = with_state {
-                extensions.manual_with_state.push(extension);
-            } else {
+            let Some(extension) = extension else {
                 let supported: Vec<&str> = EXTENSION_TRAITS
                     .iter()
                     .map(|extension| extension.trait_name)
-                    .chain(
-                        EXTENSION_TRAITS_WITH_STATE
-                            .iter()
-                            .map(|extension| extension.trait_name),
-                    )
                     .collect();
                 return Err(Error::new_spanned(
                     &name,
@@ -587,11 +608,60 @@ fn parse_extensions(attrs: &[Attribute]) -> Result<Extensions> {
                         supported.join("`, `")
                     ),
                 ));
-            }
-            names.push(name);
+            };
+            enable_extension(&mut extensions, extension, mode, &name)?;
         }
     }
     Ok(extensions)
+}
+
+/// Adds an extension trait to `extensions`. `source` is the part of the input
+/// that enables the trait; errors refer to it.
+fn enable_extension(
+    extensions: &mut Vec<EnabledExtension>,
+    extension: &'static ExtensionTrait,
+    mode: ExtensionMode,
+    source: &Ident,
+) -> Result<()> {
+    let trait_name = extension.trait_name;
+    if is_enabled(extensions, extension) {
+        return Err(Error::new_spanned(
+            source,
+            format!("duplicate extension `{trait_name}`"),
+        ));
+    }
+    if mode == ExtensionMode::Derive && !extension.is_derivable {
+        let alternative = if extension.state_type.is_some() {
+            format!("`#[provide_extension]` or `#[provide_extensions({trait_name})]`")
+        } else {
+            format!("`#[provide_extensions({trait_name})]`")
+        };
+        return Err(Error::new_spanned(
+            source,
+            format!(
+                "`{trait_name}` cannot be derived because it has required functions: \
+                 use {alternative} and implement the trait by hand"
+            ),
+        ));
+    }
+    if mode == ExtensionMode::Provide && extension.cast_methods.is_empty() {
+        return Err(Error::new_spanned(
+            source,
+            format!(
+                "`#[provide_extensions({trait_name})]` has no effect: \
+                 use `#[derive_extensions({trait_name})]` or implement the trait by hand \
+                 without an attribute"
+            ),
+        ));
+    }
+    extensions.push(EnabledExtension { extension, mode });
+    Ok(())
+}
+
+fn is_enabled(extensions: &[EnabledExtension], extension: &ExtensionTrait) -> bool {
+    extensions
+        .iter()
+        .any(|enabled| enabled.extension.trait_name == extension.trait_name)
 }
 
 /// Returns the return type and the body of a property getter.
@@ -657,6 +727,7 @@ fn parse_field(field: &Field) -> Result<WidgetField> {
     let mut hidden = false;
     let mut property = None;
     let mut pseudoclass = None;
+    let mut extension_mode = None;
     let mut docs = Vec::new();
     for attr in &field.attrs {
         let path = attr.path();
@@ -697,6 +768,20 @@ fn parse_field(field: &Field) -> Result<WidgetField> {
                 ));
             }
             pseudoclass = Some((attr, name));
+        } else if path.is_ident("derive_extension") || path.is_ident("provide_extension") {
+            if extension_mode.is_some() {
+                return Err(Error::new_spanned(
+                    attr,
+                    "a field can only have one `#[derive_extension]` or `#[provide_extension]` attribute",
+                ));
+            }
+            attr.meta.require_path_only()?;
+            let mode = if path.is_ident("derive_extension") {
+                ExtensionMode::Derive
+            } else {
+                ExtensionMode::Provide
+            };
+            extension_mode = Some((attr, mode));
         }
     }
     if let Some((attr, _)) = &pseudoclass {
@@ -710,9 +795,22 @@ fn parse_field(field: &Field) -> Result<WidgetField> {
 
     let value_type = generic_argument(&field.ty, "Property");
     let data_type = generic_argument(&field.ty, "EventEmitter");
-    let extension = EXTENSION_TRAITS_WITH_STATE
-        .iter()
-        .find(|extension| is_named(&field.ty, extension.state_type));
+    let state = EXTENSION_TRAITS.iter().find_map(|extension| {
+        let state_type = extension.state_type?;
+        is_named(&field.ty, state_type).then_some((extension, state_type))
+    });
+    if let Some((attr, _)) = &extension_mode {
+        if hidden || state.is_none() {
+            return Err(Error::new_spanned(
+                attr,
+                format!(
+                    "`#[derive_extension]` and `#[provide_extension]` can only be used on a field of type {} \
+                     that is not `#[hidden]`",
+                    state_type_list()
+                ),
+            ));
+        }
+    }
     let is_common = is_named(&field.ty, COMMON_TYPE);
     let kind = if hidden {
         if required.is_some() {
@@ -743,10 +841,10 @@ fn parse_field(field: &Field) -> Result<WidgetField> {
                 "an `EventEmitter` field is an event and cannot be `#[required]`",
             ));
         }
-        if let Some(extension) = extension {
+        if let Some((_, state_type)) = state {
             return Err(Error::new_spanned(
                 &field.ty,
-                format!("a `{}` field cannot be `#[required]`", extension.state_type),
+                format!("a `{state_type}` field cannot be `#[required]`"),
             ));
         }
         if is_common {
@@ -782,8 +880,12 @@ fn parse_field(field: &Field) -> Result<WidgetField> {
             FieldKind::Event {
                 data_type: data_type.clone(),
             }
-        } else if let Some(extension) = extension {
-            FieldKind::Extension(extension)
+        } else if let Some((extension, state_type)) = state {
+            FieldKind::State {
+                extension,
+                state_type,
+                mode: extension_mode.map(|(_, mode)| mode),
+            }
         } else if is_common {
             FieldKind::Common
         } else {
@@ -803,6 +905,16 @@ fn parse_field(field: &Field) -> Result<WidgetField> {
         docs,
         kind,
     })
+}
+
+/// Returns the types of the state required for extension traits, for an error message.
+fn state_type_list() -> String {
+    let types: Vec<String> = EXTENSION_TRAITS
+        .iter()
+        .filter_map(|extension| extension.state_type)
+        .map(|state_type| format!("`{state_type}`"))
+        .collect();
+    types.join(", ")
 }
 
 /// Parses `#[name]` or `#[name(copy, default = expr)]`.

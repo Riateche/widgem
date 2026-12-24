@@ -129,7 +129,7 @@ fn px(value: f32) -> Value {
 
 /// Individually set properties as pairs, in the order of increasing priority.
 fn declarations(widget: &impl WidgetWithStyle) -> Vec<(Property, Value)> {
-    let declarations = widget.style().declarations().iter();
+    let declarations = widget.as_ref().declarations().iter();
     declarations
         .map(|declaration| {
             assert!(!declaration.important);
@@ -506,8 +506,11 @@ fn set_properties_are_independent_of_classes_and_inline_style() {
         .with_class("a")
         .with_style("gap: 3px");
     assert_eq!(declarations(&layout).len(), 4);
-    assert_eq!(layout.style().inline(), "padding: 1px;gap: 3px");
-    assert!(layout.style().has_class("a"));
+    assert_eq!(
+        AsRef::<Style>::as_ref(&layout).inline(),
+        "padding: 1px;gap: 3px"
+    );
+    assert!(AsRef::<Style>::as_ref(&layout).has_class("a"));
 }
 
 #[test]

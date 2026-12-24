@@ -63,7 +63,7 @@ fn mouse_events_are_registered_and_replaced_by_update() {
         Image::new(pixmap.clone())
             .as_widget_with_mouse_events()
             .unwrap()
-            .mouse_events()
+            .as_ref()
             .mouse_input
             .receiver_count(),
         0
@@ -77,10 +77,7 @@ fn mouse_events_are_registered_and_replaced_by_update() {
             .unwrap()
             .contains(UpdateFlags::data_modified)
     );
-    let events = persistent
-        .as_widget_with_mouse_events()
-        .unwrap()
-        .mouse_events();
+    let events = persistent.as_widget_with_mouse_events().unwrap().as_ref();
     assert_ne!(events.mouse_input.receiver_count(), 0);
     // Emitting schedules a call of the handler on the widget of the context.
     events
@@ -105,7 +102,7 @@ fn mouse_events_are_registered_and_replaced_by_update() {
         persistent
             .as_widget_with_mouse_events()
             .unwrap()
-            .mouse_events()
+            .as_ref()
             .mouse_input
             .receiver_count(),
         0

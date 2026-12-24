@@ -6,7 +6,7 @@ use {
             draw::{DrawContext, WidgetWithDraw},
             input::MouseEvents,
             layout::WidgetWithSizeHint,
-            style::{ImageStyle, InheritedStyle, Style, WidgetWithItemStyle},
+            style::{ImageStyle, InheritedStyle, Style},
             system::System,
             widget::{Build, Widget, WidgetCommon},
         },
@@ -21,14 +21,17 @@ mod tests;
 
 /// A widget that displays an image.
 #[derive(Debug, Clone, Widget)]
+#[derive_extensions(WidgetWithItemStyle)]
 #[style_computer(ImageStyle::compute)]
-#[extensions(WidgetWithSizeHint, WidgetWithDraw)]
+#[provide_extensions(WidgetWithSizeHint, WidgetWithDraw)]
 pub struct Image {
     /// The image to display. The widget is modified by an update only if the new pixmap
     /// is not a clone of the current one (see `Pixmap`).
     #[required]
     pixmap: Pixmap,
+    #[derive_extension]
     mouse_events: MouseEvents,
+    #[derive_extension]
     style: Style,
     common: WidgetCommon,
 }
@@ -70,5 +73,3 @@ impl WidgetWithDraw for Image {
         Ok(())
     }
 }
-
-impl WidgetWithItemStyle for Image {}

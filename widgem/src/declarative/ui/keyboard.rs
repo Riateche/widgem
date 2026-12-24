@@ -30,7 +30,7 @@ pub(super) fn keyboard_input(
         "keyboard_input",
         |widget, system, id| {
             let result = widget.keyboard_input(Event::new(input.clone(), system, id));
-            widget.key_events().keyboard_input.emit(input.clone());
+            widget.as_ref().keyboard_input.emit(input.clone());
             result
         },
     ))
@@ -49,7 +49,7 @@ pub(super) fn input_method_event(
         "input_method_event",
         |widget, system, id| {
             let result = widget.input_method_event(Event::new(event.clone(), system, id));
-            widget.key_events().input_method_event.emit(event.clone());
+            widget.as_ref().input_method_event.emit(event.clone());
             result
         },
     ))

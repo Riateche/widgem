@@ -23,7 +23,7 @@ fn keys(children: &Children) -> Vec<String> {
 fn new_uses_defaults() {
     let layout = Layout::new();
     assert!(built_children(&layout).is_empty());
-    assert!(layout.style().declarations().is_empty());
+    assert!(layout.style.declarations().is_empty());
 }
 
 #[test]
@@ -111,7 +111,7 @@ fn clone_box_copies_children() {
         .unwrap();
     let copy = layout.clone_box();
     let copy = copy.downcast_ref::<Layout>().unwrap();
-    assert!(copy.style().has_class("row"));
+    assert!(copy.style.has_class("row"));
     assert_eq!(keys(&built_children(copy)), ["a"]);
 }
 
@@ -134,7 +134,7 @@ fn mouse_events_are_registered_and_replaced_by_update() {
         Layout::new()
             .as_widget_with_mouse_events()
             .unwrap()
-            .mouse_events()
+            .as_ref()
             .mouse_input
             .receiver_count(),
         0
@@ -148,10 +148,7 @@ fn mouse_events_are_registered_and_replaced_by_update() {
             .unwrap()
             .contains(UpdateFlags::data_modified)
     );
-    let events = persistent
-        .as_widget_with_mouse_events()
-        .unwrap()
-        .mouse_events();
+    let events = persistent.as_widget_with_mouse_events().unwrap().as_ref();
     assert_ne!(events.mouse_input.receiver_count(), 0);
     // Emitting schedules a call of the handler on the widget of the context.
     events
@@ -176,7 +173,7 @@ fn mouse_events_are_registered_and_replaced_by_update() {
         persistent
             .as_widget_with_mouse_events()
             .unwrap()
-            .mouse_events()
+            .as_ref()
             .mouse_input
             .receiver_count(),
         0
@@ -239,14 +236,14 @@ fn update_reports_new_children_as_modification() {
 #[test]
 fn style_builders_and_update() {
     let plain = Layout::new();
-    let properties = plain.as_widget_with_style().unwrap().style();
+    let properties = plain.as_widget_with_style().unwrap().as_ref();
     assert!(!properties.has_class("dark"));
     assert_eq!(properties.inline(), "");
 
     let mut widget = Layout::new()
         .with_class("dark")
         .with_style("color: #ffffff");
-    let properties = widget.as_widget_with_style().unwrap().style();
+    let properties = widget.as_widget_with_style().unwrap().as_ref();
     assert!(properties.has_class("dark"));
     assert_eq!(properties.inline(), "color: #ffffff");
 
@@ -257,7 +254,7 @@ fn style_builders_and_update() {
         Ok(UpdateFlags::style_modified)
     );
     assert_eq!(widget.update_for_tests(&new), Ok(UpdateFlags::empty()));
-    let properties = widget.as_widget_with_style().unwrap().style();
+    let properties = widget.as_widget_with_style().unwrap().as_ref();
     assert!(!properties.has_class("dark"));
     assert!(properties.has_class("light"));
     assert_eq!(properties.inline(), "");
@@ -266,7 +263,7 @@ fn style_builders_and_update() {
 #[test]
 fn direction_is_a_style_property() {
     let row = Layout::new().with_grid_auto_flow(GridAutoFlow::Column);
-    let declarations = row.style().declarations();
+    let declarations = row.style.declarations();
     assert_eq!(declarations.len(), 1);
     assert_eq!(declarations[0].property, Property::GridAutoFlow);
     assert_eq!(

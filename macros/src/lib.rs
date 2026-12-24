@@ -33,9 +33,9 @@ pub fn test(_attr: TokenStream, item: TokenStream) -> TokenStream {
 }
 
 /// Generates the boilerplate of a declarative widget: the `new` function,
-/// property getters and setters, event methods, the implementation of the `Widget` trait
-/// (`update`, `clone_box`, `common` and `common_mut`) and the implementations
-/// of widget extension traits.
+/// property getters and setters, event methods and the implementation of the `Widget` trait
+/// (`update`, `clone_box`, `common` and `common_mut`).
+/// Nothing else is implemented unless an attribute requests it (see "Extensions").
 ///
 /// The type must be a struct with named fields. It must implement
 /// `Debug`, `Clone` and `Build` (`Build::build` is the part of a widget
@@ -50,18 +50,50 @@ pub fn test(_attr: TokenStream, item: TokenStream) -> TokenStream {
 ///
 /// # Extensions
 ///
-/// `#[extensions(..)]` on the struct lists the widget extension traits without
-/// required state that are implemented for the widget by hand,
-/// e.g. `#[extensions(WidgetWithSizeHint)]`. The corresponding method of `Widget`
-/// (`as_widget_with_size_hint`) returns the widget. `WidgetWithSizeHint`
-/// and `WidgetWithDraw` are such traits.
+/// Widget extension traits are only supported by the widget if an attribute enables them.
+/// `Widget` has methods that return the widget as an implementation of each trait
+/// (e.g. `as_widget_with_key_events` and `as_widget_with_key_events_mut`).
+/// All attributes described here implement these methods for the traits they enable.
+/// The traits that only have builder methods (e.g. `WidgetWithItemStyle`)
+/// don't have methods of `Widget`.
 ///
-/// An extension trait with required state (described below) can be listed too,
-/// e.g. `#[extensions(WidgetWithMouseEvents)]`. Then the trait is implemented
-/// for the widget by hand, which allows to override its provided functions,
-/// and everything else is still generated.
-/// `WidgetWithAccessibility` has functions that the widget must provide,
-/// so it's always listed and implemented by hand.
+/// Some of the traits require state (e.g. `KeyEvents` for `WidgetWithKeyEvents`) and access it
+/// with `AsRef` and `AsMut`.
+///
+/// Attributes of the struct:
+///
+/// - `#[derive_extensions(WidgetWithKeyEvents, WidgetWithMouseEvents)]`
+///   also implements the listed traits. If a trait requires state,
+///   `AsRef` and `AsMut` must be implemented by hand.
+/// - `#[provide_extensions(WidgetWithKeyEvents, WidgetWithMouseEvents)]`
+///   doesn't implement anything else. The listed traits must be implemented by hand,
+///   as well as `AsRef` and `AsMut` if a trait requires state.
+///
+/// Attributes of a field that stores the state required for a trait.
+/// The trait is determined by the type of the field:
+///
+/// - `#[derive_extension]` also implements the trait, `AsRef` and `AsMut`.
+/// - `#[provide_extension]` also implements `AsRef` and `AsMut`. The trait must be
+///   implemented by hand, which allows to override its provided functions.
+///
+/// | Trait                     | State           | Can be derived |
+/// |---------------------------|-----------------|----------------|
+/// | `WidgetWithMouseEvents`   | `MouseEvents`   | yes            |
+/// | `WidgetWithKeyEvents`     | `KeyEvents`     | yes            |
+/// | `WidgetWithStyle`         | `Style`         | yes            |
+/// | `WidgetWithAccessibility` | `Accessibility` | no             |
+/// | `WidgetWithSizeHint`      |                 | no             |
+/// | `WidgetWithDraw`          |                 | no             |
+/// | `WidgetWithItemStyle`     |                 | yes            |
+/// | `WidgetWithBackground`    |                 | yes            |
+/// | `WidgetWithLayoutStyle`   |                 | yes            |
+///
+/// A trait that cannot be derived has functions that the widget must provide.
+/// Each trait can only be enabled once.
+///
+/// `WidgetWithItemStyle`, `WidgetWithBackground` and `WidgetWithLayoutStyle` set CSS properties
+/// that are only supported by some widgets. They are based on `WidgetWithStyle`,
+/// so it must be implemented as well. They can only be listed in `#[derive_extensions(..)]`.
 ///
 /// # Fields
 ///
@@ -81,29 +113,13 @@ pub fn test(_attr: TokenStream, item: TokenStream) -> TokenStream {
 ///   of this widget, for passing an event of a child on.
 ///   `update` replaces the handlers.
 /// - **State required for a widget extension trait**: a field of type `MouseEvents`,
-///   `KeyEvents` or `Style`. The widget implements the corresponding extension trait
-///   (`WidgetWithMouseEvents`, `WidgetWithKeyEvents` or `WidgetWithStyle`),
-///   which provides builder methods (`on_mouse_input`; `on_keyboard_input` and
-///   `with_focusable`; or `with_class`, `with_style` and the methods that set
-///   inherited CSS properties, like `with_color`). The corresponding method of `Widget`
-///   (`as_widget_with_mouse_events`, `as_widget_with_key_events` or `as_widget_with_style`)
-///   returns the widget. `update` replaces the handlers, the focusable setting
-///   of `KeyEvents` and the content of `Style`;
-///   a change of `Style` is reported as `UpdateFlags::style_modified`.
-///   A widget with a `KeyEvents` field supports the keyboard focus
-///   (see `WidgetWithKeyEvents`).
+///   `KeyEvents`, `Style` or `Accessibility`. It must be marked with `#[derive_extension]`
+///   or `#[provide_extension]`, or the trait must be listed in an attribute of the struct
+///   (see "Extensions"). `update` replaces the handlers, the focusable setting
+///   of `KeyEvents` and the content of `Style` and `Accessibility`;
+///   a change is reported as `UpdateFlags::style_modified` for `Style`
+///   and as `UpdateFlags::accessibility_modified` for `Accessibility`.
 ///   A widget cannot have more than one field of each of these types.
-///   The traits that set other CSS properties (`WidgetWithItemStyle`,
-///   `WidgetWithBackground`, `WidgetWithLayoutStyle`) are implemented by hand
-///   for the widgets that support these properties.
-/// - **State required for `WidgetWithAccessibility`**: a field of type `Accessibility`.
-///   The struct must also have `#[extensions(WidgetWithAccessibility)]`, and the trait
-///   is implemented by hand. `Widget::as_widget_with_accessibility` and
-///   `Widget::as_widget_with_accessibility_mut` return the widget. `update` replaces
-///   the field; a change is reported as `UpdateFlags::accessibility_modified`.
-///   The field also holds the label slots of the widget (see `LabelSlot`), so the widget
-///   gets `WidgetWithAccessibility::with_label`.
-///   A widget cannot have more than one such field.
 /// - **State required for the `Widget` trait**: a field of type `WidgetCommon`.
 ///   Every widget must have exactly one. `Widget::common` and `Widget::common_mut`
 ///   return the field. `update` replaces it; a change is reported
@@ -142,6 +158,7 @@ pub fn test(_attr: TokenStream, item: TokenStream) -> TokenStream {
 ///
 /// ```ignore
 /// #[derive(Debug, Clone, Widget)]
+/// #[derive_extensions(WidgetWithItemStyle, WidgetWithBackground)]
 /// pub struct Button {
 ///     #[required]
 ///     text: String,
@@ -152,7 +169,17 @@ pub fn test(_attr: TokenStream, item: TokenStream) -> TokenStream {
 ///     #[hidden]
 ///     #[pseudoclass(active)]
 ///     is_active: bool,
+///     #[derive_extension]
+///     style: Style,
+///     #[provide_extension]
+///     key_events: KeyEvents,
 ///     common: WidgetCommon,
+/// }
+///
+/// impl WidgetWithKeyEvents for Button {
+///     fn keyboard_input(&mut self, event: Event<'_, KeyboardInput>) -> anyhow::Result<bool> {
+///         // ...
+///     }
 /// }
 ///
 /// impl Build for Button {
@@ -163,7 +190,17 @@ pub fn test(_attr: TokenStream, item: TokenStream) -> TokenStream {
 /// ```
 #[proc_macro_derive(
     Widget,
-    attributes(style_computer, extensions, required, hidden, property, pseudoclass)
+    attributes(
+        style_computer,
+        derive_extensions,
+        provide_extensions,
+        required,
+        hidden,
+        property,
+        pseudoclass,
+        derive_extension,
+        provide_extension
+    )
 )]
 pub fn derive_widget(input: TokenStream) -> TokenStream {
     widget::expand(input.into())

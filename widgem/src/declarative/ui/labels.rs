@@ -116,7 +116,7 @@ impl Labels {
         let accessibility = tree
             .get(id)
             .and_then(|node| node.widget().as_widget_with_accessibility())
-            .map(|widget| widget.accessibility());
+            .map(|widget| widget.as_ref());
         let slots = match accessibility {
             Some(accessibility) => WidgetSlots {
                 label_for: accessibility.label_for(),

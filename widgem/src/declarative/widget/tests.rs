@@ -1,7 +1,9 @@
 use {
     super::*,
     crate::declarative::{
+        accessibility::{Accessibility, AccessibilityNodes, AccessibilityQuery, ActionRequest},
         event::{Event, EventEmitter, event_queue},
+        input::{KeyEvents, MouseEvents},
         property::Property,
         style::{PseudoClasses, Style},
         system::System,
@@ -79,7 +81,7 @@ impl Build for Optional {
 fn widget_has_no_size_hint_by_default() {
     assert!(Layout::new().as_widget_with_size_hint().is_none());
     assert!(Text::new("a").as_widget_with_size_hint().is_some());
-    // `#[extensions(WidgetWithSizeHint)]`
+    // `#[provide_extensions(WidgetWithSizeHint)]`
     assert!(
         Image::new(test_pixmap())
             .as_widget_with_size_hint()
@@ -91,7 +93,7 @@ fn widget_has_no_size_hint_by_default() {
 fn widget_does_not_draw_by_default() {
     assert!(Layout::new().as_widget_with_draw().is_none());
     assert!(Text::new("a").as_widget_with_draw().is_some());
-    // `#[extensions(WidgetWithDraw)]`
+    // `#[provide_extensions(WidgetWithDraw)]`
     assert!(Image::new(test_pixmap()).as_widget_with_draw().is_some());
 }
 
@@ -435,6 +437,7 @@ fn update_field_reports_modification() {
 struct Styled {
     #[required]
     title: String,
+    #[derive_extension]
     style: Style,
     common: WidgetCommon,
 }
@@ -500,7 +503,7 @@ fn style_is_absent_by_default() {
 #[test]
 fn derived_style_and_builders() {
     let plain = Styled::new("title");
-    let properties = plain.as_widget_with_style().unwrap().style();
+    let properties = plain.as_widget_with_style().unwrap().as_ref();
     assert!(!properties.has_class("big"));
     assert_eq!(properties.inline(), "");
 
@@ -509,7 +512,7 @@ fn derived_style_and_builders() {
         .with_class(String::from("red"))
         .with_style("width: 1px")
         .with_style(String::from("height: 2px"));
-    let properties = styled.as_widget_with_style().unwrap().style();
+    let properties = styled.as_widget_with_style().unwrap().as_ref();
     assert!(properties.has_class("big"));
     assert!(properties.has_class("red"));
     assert_eq!(properties.inline(), "width: 1px;height: 2px");
@@ -519,9 +522,101 @@ fn derived_style_and_builders() {
         boxed
             .as_widget_with_style()
             .unwrap()
-            .style()
+            .as_ref()
             .has_class("big")
     );
+}
+
+/// A generic widget with extension traits enabled by all kinds of attributes.
+/// `state` contains the state that the macro doesn't know about.
+#[derive(Debug, Clone, Widget)]
+#[derive_extensions(WidgetWithMouseEvents)]
+#[provide_extensions(WidgetWithKeyEvents)]
+struct Extended<T: Debug + Clone + Default + Send + Sync + 'static> {
+    #[hidden]
+    value: T,
+    #[hidden]
+    state: (MouseEvents,),
+    key_events: KeyEvents,
+    #[derive_extension]
+    style: Style,
+    #[provide_extension]
+    accessibility: Accessibility,
+    common: WidgetCommon,
+}
+
+impl<T: Debug + Clone + Default + Send + Sync + 'static> AsRef<MouseEvents> for Extended<T> {
+    fn as_ref(&self) -> &MouseEvents {
+        &self.state.0
+    }
+}
+
+impl<T: Debug + Clone + Default + Send + Sync + 'static> AsMut<MouseEvents> for Extended<T> {
+    fn as_mut(&mut self) -> &mut MouseEvents {
+        &mut self.state.0
+    }
+}
+
+impl<T: Debug + Clone + Default + Send + Sync + 'static> AsRef<KeyEvents> for Extended<T> {
+    fn as_ref(&self) -> &KeyEvents {
+        &self.key_events
+    }
+}
+
+impl<T: Debug + Clone + Default + Send + Sync + 'static> AsMut<KeyEvents> for Extended<T> {
+    fn as_mut(&mut self) -> &mut KeyEvents {
+        &mut self.key_events
+    }
+}
+
+impl<T: Debug + Clone + Default + Send + Sync + 'static> WidgetWithKeyEvents for Extended<T> {
+    fn is_focusable_by_default(&self) -> bool {
+        false
+    }
+}
+
+impl<T: Debug + Clone + Default + Send + Sync + 'static> WidgetWithAccessibility for Extended<T> {
+    fn accessibility_nodes(
+        &mut self,
+        _event: Event<'_, AccessibilityQuery>,
+    ) -> anyhow::Result<Option<AccessibilityNodes>> {
+        Ok(None)
+    }
+
+    fn action_request(&mut self, _event: Event<'_, ActionRequest>) -> anyhow::Result<()> {
+        anyhow::bail!("unsupported action")
+    }
+}
+
+impl<T: Debug + Clone + Default + Send + Sync + 'static> Build for Extended<T> {
+    fn build(&self, _ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
+        Ok(Text::new(format!("{:?}", self.value)).arc().into())
+    }
+}
+
+#[test]
+fn attributes_enable_extension_traits() {
+    let mut widget = Extended::<u32>::new().with_class("big").boxed();
+    assert!(widget.as_widget_with_mouse_events().is_some());
+    assert!(widget.as_widget_with_mouse_events_mut().is_some());
+    assert!(widget.as_widget_with_key_events_mut().is_some());
+    assert!(widget.as_widget_with_accessibility_mut().is_some());
+    assert!(widget.as_widget_with_size_hint().is_none());
+    assert!(widget.as_widget_with_draw().is_none());
+    let style: &Style = widget.as_widget_with_style().unwrap().as_ref();
+    assert!(style.has_class("big"));
+    let accessibility: &Accessibility = widget.as_widget_with_accessibility().unwrap().as_ref();
+    assert!(accessibility.is_enabled());
+    // The implementation written by hand is used.
+    assert!(!widget.as_widget_with_key_events().unwrap().is_focusable());
+
+    // The state field without an attribute is updated too.
+    let new = Extended::<u32>::new().with_focusable(true);
+    assert_eq!(
+        widget.update_for_tests(&new),
+        Ok(UpdateFlags::style_modified)
+    );
+    assert!(widget.as_widget_with_key_events().unwrap().is_focusable());
 }
 
 /// A widget with a pseudo-class controlled by its state.
@@ -673,7 +768,7 @@ fn derived_update_reports_change_of_style_as_style_modification() {
         widget.update_for_tests(&new),
         Ok(UpdateFlags::style_modified)
     );
-    let properties = widget.as_widget_with_style().unwrap().style();
+    let properties = widget.as_widget_with_style().unwrap().as_ref();
     assert!(!properties.has_class("old"));
     assert!(properties.has_class("new"));
     assert_eq!(properties.inline(), "width: 1px");
@@ -696,7 +791,7 @@ fn derived_update_reports_change_of_style_as_style_modification() {
         !widget
             .as_widget_with_style()
             .unwrap()
-            .style()
+            .as_ref()
             .has_class("new")
     );
     assert_eq!(

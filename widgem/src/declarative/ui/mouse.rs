@@ -128,7 +128,7 @@ impl MouseState {
             let data = MouseLeaveEvent::new();
             call_mouse_handler(cx, id, "mouse_leave", |widget, system| {
                 let result = widget.mouse_leave(Event::new(data.clone(), system, id));
-                widget.mouse_events().mouse_leave.emit(data);
+                widget.as_ref().mouse_leave.emit(data);
                 result
             });
         }
@@ -213,7 +213,7 @@ impl MouseState {
                 .with_modifiers(modifiers);
                 call_mouse_handler(cx, id, "mouse_input", |widget, system| {
                     let result = widget.mouse_input(Event::new(data.clone(), system, id));
-                    widget.mouse_events().mouse_input.emit(data);
+                    widget.as_ref().mouse_input.emit(data);
                     result
                 })
             }
@@ -225,7 +225,7 @@ impl MouseState {
                 let data = MouseScrollEvent::new(device_id, delta, touch_phase, pos, pos_in_window);
                 call_mouse_handler(cx, id, "mouse_scroll", |widget, system| {
                     let result = widget.mouse_scroll(Event::new(data.clone(), system, id));
-                    widget.mouse_events().mouse_scroll.emit(data);
+                    widget.as_ref().mouse_scroll.emit(data);
                     result
                 })
             }
@@ -237,14 +237,14 @@ impl MouseState {
                     let data = MouseEnterEvent::new(device_id, pos);
                     call_mouse_handler(cx, id, "mouse_enter", |widget, system| {
                         let result = widget.mouse_enter(Event::new(data.clone(), system, id));
-                        widget.mouse_events().mouse_enter.emit(data);
+                        widget.as_ref().mouse_enter.emit(data);
                         result
                     });
                 }
                 let data = MouseMoveEvent::new(device_id, pos, pos_in_window, is_inside);
                 call_mouse_handler(cx, id, "mouse_move", |widget, system| {
                     let result = widget.mouse_move(Event::new(data.clone(), system, id));
-                    widget.mouse_events().mouse_move.emit(data);
+                    widget.as_ref().mouse_move.emit(data);
                     result
                 })
             }

@@ -181,15 +181,19 @@ impl Widget for Item {
     }
 }
 
-impl WidgetWithKeyEvents for Item {
-    fn key_events(&self) -> &KeyEvents {
+impl AsRef<KeyEvents> for Item {
+    fn as_ref(&self) -> &KeyEvents {
         &self.key_events
     }
+}
 
-    fn key_events_mut(&mut self) -> &mut KeyEvents {
+impl AsMut<KeyEvents> for Item {
+    fn as_mut(&mut self) -> &mut KeyEvents {
         &mut self.key_events
     }
+}
 
+impl WidgetWithKeyEvents for Item {
     fn focus_event(&mut self, event: Event<'_, FocusEvent>) -> anyhow::Result<()> {
         if let FocusEvent::In(reason) = event.data() {
             self.focus_reasons.push(*reason);
@@ -207,25 +211,33 @@ impl WidgetWithKeyEvents for Item {
     }
 }
 
-impl WidgetWithStyle for Item {
-    fn style(&self) -> &Style {
+impl AsRef<Style> for Item {
+    fn as_ref(&self) -> &Style {
         &self.style
     }
+}
 
-    fn style_mut(&mut self) -> &mut Style {
+impl AsMut<Style> for Item {
+    fn as_mut(&mut self) -> &mut Style {
         &mut self.style
     }
 }
 
-impl WidgetWithAccessibility for Item {
-    fn accessibility(&self) -> &Accessibility {
+impl WidgetWithStyle for Item {}
+
+impl AsRef<Accessibility> for Item {
+    fn as_ref(&self) -> &Accessibility {
         &self.accessibility
     }
+}
 
-    fn accessibility_mut(&mut self) -> &mut Accessibility {
+impl AsMut<Accessibility> for Item {
+    fn as_mut(&mut self) -> &mut Accessibility {
         &mut self.accessibility
     }
+}
 
+impl WidgetWithAccessibility for Item {
     fn accessibility_nodes(
         &mut self,
         event: Event<'_, AccessibilityQuery>,

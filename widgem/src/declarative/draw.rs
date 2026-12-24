@@ -32,7 +32,7 @@ mod tests;
 ///
 /// `Widget::as_widget_with_draw` of the widget must return the widget.
 /// `#[derive(Widget)]` does it if the struct has
-/// the `#[extensions(WidgetWithDraw)]` attribute.
+/// the `#[provide_extensions(WidgetWithDraw)]` attribute.
 pub trait WidgetWithDraw {
     /// Draws the content of the widget.
     ///

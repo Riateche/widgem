@@ -309,12 +309,15 @@ fn widget_with_key_events_is_focusable_by_default() {
     let button = Button::new("a");
     assert!(button.is_focusable_by_default());
     assert!(button.is_focusable());
-    assert_eq!(button.key_events().is_focusable(), None);
+    assert_eq!(AsRef::<KeyEvents>::as_ref(&button).is_focusable(), None);
 
     let button = button.with_focusable(false);
     assert!(button.is_focusable_by_default());
     assert!(!button.is_focusable());
-    assert_eq!(button.key_events().is_focusable(), Some(false));
+    assert_eq!(
+        AsRef::<KeyEvents>::as_ref(&button).is_focusable(),
+        Some(false)
+    );
     assert!(button.with_focusable(true).is_focusable());
 }
 
@@ -338,7 +341,7 @@ fn methods_macros_define_builders() {
         .on_mouse_enter(&ctx, |_: &mut Layout, _: Event<'_, MouseEnterEvent>| Ok(()))
         .on_mouse_move(&ctx, |_: &mut Layout, _: Event<'_, MouseMoveEvent>| Ok(()))
         .on_mouse_leave(&ctx, |_: &mut Layout, _: Event<'_, MouseLeaveEvent>| Ok(()));
-    let mouse_events = layout.as_widget_with_mouse_events().unwrap().mouse_events();
+    let mouse_events = layout.as_widget_with_mouse_events().unwrap().as_ref();
     assert_eq!(
         format!("{mouse_events:?}"),
         "[mouse_input, mouse_scroll, mouse_enter, mouse_move, mouse_leave]"
@@ -350,7 +353,7 @@ fn methods_macros_define_builders() {
             &ctx,
             |_: &mut Layout, _: Event<'_, InputMethodEvent>| Ok(()),
         );
-    let key_events = button.as_widget_with_key_events().unwrap().key_events();
+    let key_events = button.as_widget_with_key_events().unwrap().as_ref();
     assert_eq!(
         format!("{key_events:?}"),
         "[keyboard_input, input_method_event]"

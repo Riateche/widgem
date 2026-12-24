@@ -109,7 +109,7 @@ fn mouse_events_are_registered_and_replaced_by_update() {
         Window::new("a")
             .as_widget_with_mouse_events()
             .unwrap()
-            .mouse_events()
+            .as_ref()
             .mouse_input
             .receiver_count(),
         0
@@ -123,10 +123,7 @@ fn mouse_events_are_registered_and_replaced_by_update() {
             .unwrap()
             .contains(UpdateFlags::data_modified)
     );
-    let events = persistent
-        .as_widget_with_mouse_events()
-        .unwrap()
-        .mouse_events();
+    let events = persistent.as_widget_with_mouse_events().unwrap().as_ref();
     assert_ne!(events.mouse_input.receiver_count(), 0);
     // Emitting schedules a call of the handler on the widget of the context.
     events
@@ -151,7 +148,7 @@ fn mouse_events_are_registered_and_replaced_by_update() {
         persistent
             .as_widget_with_mouse_events()
             .unwrap()
-            .mouse_events()
+            .as_ref()
             .mouse_input
             .receiver_count(),
         0
@@ -207,14 +204,14 @@ fn update_reports_modification() {
 #[test]
 fn style_builders_and_update() {
     let plain = Window::new("title");
-    let properties = plain.as_widget_with_style().unwrap().style();
+    let properties = plain.as_widget_with_style().unwrap().as_ref();
     assert!(!properties.has_class("dark"));
     assert_eq!(properties.inline(), "");
 
     let mut widget = Window::new("title")
         .with_class("dark")
         .with_style("color: #ffffff");
-    let properties = widget.as_widget_with_style().unwrap().style();
+    let properties = widget.as_widget_with_style().unwrap().as_ref();
     assert!(properties.has_class("dark"));
     assert_eq!(properties.inline(), "color: #ffffff");
 
@@ -225,7 +222,7 @@ fn style_builders_and_update() {
         Ok(UpdateFlags::style_modified)
     );
     assert_eq!(widget.update_for_tests(&new), Ok(UpdateFlags::empty()));
-    let properties = widget.as_widget_with_style().unwrap().style();
+    let properties = widget.as_widget_with_style().unwrap().as_ref();
     assert!(!properties.has_class("dark"));
     assert!(properties.has_class("light"));
     assert_eq!(properties.inline(), "");
@@ -428,14 +425,14 @@ fn accessibility_node_is_window_with_title() {
 #[test]
 fn accessibility_can_be_turned_off() {
     let window = Window::new("title");
-    assert!(window.accessibility().is_enabled());
+    assert!(window.accessibility.is_enabled());
     let mut window = window.with_accessibility_enabled(false);
-    assert!(!window.accessibility().is_enabled());
+    assert!(!window.accessibility.is_enabled());
     assert_eq!(
         window.update_for_tests(&Window::new("title")),
         Ok(UpdateFlags::accessibility_modified)
     );
-    assert!(window.accessibility().is_enabled());
+    assert!(window.accessibility.is_enabled());
     assert!(window.as_widget_with_accessibility().is_some());
     assert!(window.as_widget_with_accessibility_mut().is_some());
 }

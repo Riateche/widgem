@@ -9,7 +9,7 @@ use crate::declarative::{
     input::{KeyEvents, WidgetWithKeyEvents},
     key::KeyPath,
     property::Property,
-    style::{Style, WidgetWithBackground, WidgetWithItemStyle, WidgetWithLayoutStyle},
+    style::Style,
     widget::{Build, Widget, WidgetCommon},
     widgets::Text,
 };
@@ -32,14 +32,17 @@ mod tests;
 /// If it is specified, the value changes only when a new value is specified,
 /// normally by the handler of `value_edited`.
 #[derive(Debug, Clone, Default, Widget)]
-#[extensions(WidgetWithKeyEvents, WidgetWithAccessibility)]
+#[derive_extensions(WidgetWithItemStyle, WidgetWithBackground, WidgetWithLayoutStyle)]
 pub struct TextInput {
     /// The edited text.
     value: Property<String>,
     /// Emitted with the new value when the user edits the text.
     value_edited: EventEmitter<String>,
+    #[provide_extension]
     key_events: KeyEvents,
+    #[derive_extension]
     style: Style,
+    #[provide_extension]
     accessibility: Accessibility,
     common: WidgetCommon,
 }
@@ -55,28 +58,12 @@ impl TextInput {
 }
 
 impl WidgetWithKeyEvents for TextInput {
-    fn key_events(&self) -> &KeyEvents {
-        &self.key_events
-    }
-
-    fn key_events_mut(&mut self) -> &mut KeyEvents {
-        &mut self.key_events
-    }
-
     fn key_event_delegate(&self) -> Option<KeyPath> {
         Some(KeyPath::root().child("text"))
     }
 }
 
 impl WidgetWithAccessibility for TextInput {
-    fn accessibility(&self) -> &Accessibility {
-        &self.accessibility
-    }
-
-    fn accessibility_mut(&mut self) -> &mut Accessibility {
-        &mut self.accessibility
-    }
-
     /// Returns no nodes: the widget is described by the node of its `Text`.
     fn accessibility_nodes(
         &mut self,
@@ -107,7 +94,3 @@ impl Build for TextInput {
         BuildOutput::new().with_child("text", text.arc())
     }
 }
-
-impl WidgetWithItemStyle for TextInput {}
-impl WidgetWithBackground for TextInput {}
-impl WidgetWithLayoutStyle for TextInput {}

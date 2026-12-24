@@ -90,25 +90,33 @@ impl Widget for Layout {
     }
 }
 
-impl WidgetWithMouseEvents for Layout {
-    fn mouse_events(&self) -> &MouseEvents {
+impl AsRef<MouseEvents> for Layout {
+    fn as_ref(&self) -> &MouseEvents {
         &self.mouse_events
     }
+}
 
-    fn mouse_events_mut(&mut self) -> &mut MouseEvents {
+impl AsMut<MouseEvents> for Layout {
+    fn as_mut(&mut self) -> &mut MouseEvents {
         &mut self.mouse_events
     }
 }
 
-impl WidgetWithStyle for Layout {
-    fn style(&self) -> &Style {
+impl WidgetWithMouseEvents for Layout {}
+
+impl AsRef<Style> for Layout {
+    fn as_ref(&self) -> &Style {
         &self.style
     }
+}
 
-    fn style_mut(&mut self) -> &mut Style {
+impl AsMut<Style> for Layout {
+    fn as_mut(&mut self) -> &mut Style {
         &mut self.style
     }
 }
+
+impl WidgetWithStyle for Layout {}
 
 impl WidgetWithItemStyle for Layout {}
 impl WidgetWithBackground for Layout {}

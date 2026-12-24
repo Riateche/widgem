@@ -271,19 +271,13 @@ pub enum ActionData {
 /// A widget that doesn't implement the trait is not visible to assistive technologies,
 /// but the widgets inside it can be.
 ///
-/// The widget stores the state required for this trait (`Accessibility`) in a field.
+/// The widget stores the state required for this trait (`Accessibility`) in a field
+/// and provides access to it with `AsRef` and `AsMut`.
 /// `Widget::as_widget_with_accessibility` and `Widget::as_widget_with_accessibility_mut`
 /// of the widget must return `Some(self)`, and `Widget::update` must update the field
-/// with `Accessibility::update`. `#[derive(Widget)]` does this for a field of type
-/// `Accessibility` if the struct has the `#[extensions(WidgetWithAccessibility)]`
-/// attribute; the trait itself is always implemented by hand.
-pub trait WidgetWithAccessibility: Widget {
-    /// Returns the state required for this trait.
-    fn accessibility(&self) -> &Accessibility;
-
-    /// Returns the state required for this trait.
-    fn accessibility_mut(&mut self) -> &mut Accessibility;
-
+/// with `Accessibility::update`. `#[derive(Widget)]` does all of this for a field of type
+/// `Accessibility` marked with `#[provide_extension]`; the trait itself is always implemented by hand.
+pub trait WidgetWithAccessibility: Widget + AsRef<Accessibility> + AsMut<Accessibility> {
     /// Returns the accessibility nodes of the widget. `Ok(None)` means
     /// that the widget is not visible to assistive technologies.
     ///
@@ -360,7 +354,7 @@ pub trait WidgetWithAccessibility: Widget {
     where
         Self: Sized,
     {
-        self.accessibility_mut().set_enabled(enabled);
+        self.as_mut().set_enabled(enabled);
         self
     }
 
@@ -377,7 +371,7 @@ pub trait WidgetWithAccessibility: Widget {
     where
         Self: Sized,
     {
-        self.accessibility_mut().set_labelled_by(Some(slot.into()));
+        self.as_mut().set_labelled_by(Some(slot.into()));
         self
     }
 }

@@ -638,7 +638,9 @@ fn unsupported_items() {
 fn extension_trait_fields() {
     let output = expand(quote! {
         struct Sample {
+            #[derive_extension]
             mouse: MouseEvents,
+            #[derive_extension]
             keys: input::KeyEvents,
             common: WidgetCommon,
         }
@@ -647,26 +649,31 @@ fn extension_trait_fields() {
     let code = text(&output);
     assert!(
         code.contains(
-            "impl :: widgem :: declarative :: input :: WidgetWithMouseEvents for Sample { \
-             fn mouse_events ( & self ) -> & :: widgem :: declarative :: input :: MouseEvents { \
-             & self . mouse } \
-             fn mouse_events_mut ( & mut self ) -> & mut :: widgem :: declarative :: input :: \
-             MouseEvents { \
+            "impl :: core :: convert :: AsRef < :: widgem :: declarative :: input :: MouseEvents > \
+             for Sample { \
+             fn as_ref ( & self ) -> & :: widgem :: declarative :: input :: MouseEvents { \
+             & self . mouse } } \
+             impl :: core :: convert :: AsMut < :: widgem :: declarative :: input :: MouseEvents > \
+             for Sample { \
+             fn as_mut ( & mut self ) -> & mut :: widgem :: declarative :: input :: MouseEvents { \
              & mut self . mouse } }"
         ),
         "{code}"
     );
     assert!(
         code.contains(
-            "impl :: widgem :: declarative :: input :: WidgetWithKeyEvents for Sample { \
-             fn key_events ( & self ) -> & :: widgem :: declarative :: input :: KeyEvents { \
-             & self . keys } \
-             fn key_events_mut ( & mut self ) -> & mut :: widgem :: declarative :: input :: \
-             KeyEvents { \
-             & mut self . keys } }"
+            "impl :: core :: convert :: AsRef < :: widgem :: declarative :: input :: KeyEvents > \
+             for Sample { \
+             fn as_ref ( & self ) -> & :: widgem :: declarative :: input :: KeyEvents { \
+             & self . keys } }"
         ),
         "{code}"
     );
+    for trait_name in ["WidgetWithMouseEvents", "WidgetWithKeyEvents"] {
+        let trait_impl =
+            format!("impl :: widgem :: declarative :: input :: {trait_name} for Sample {{ }}");
+        assert!(code.contains(&trait_impl), "{code}");
+    }
     assert!(
         code.contains("flags |= self . mouse . update ( __new_mouse ) ;"),
         "{code}"
@@ -729,6 +736,7 @@ fn extension_trait_fields() {
 fn style_field() {
     let output = expand(quote! {
         struct Sample {
+            #[derive_extension]
             style: Style,
             common: WidgetCommon,
         }
@@ -737,12 +745,15 @@ fn style_field() {
     let code = text(&output);
     assert!(
         code.contains(
-            "impl :: widgem :: declarative :: style :: WidgetWithStyle for Sample { \
-             fn style ( & self ) -> & :: widgem :: declarative :: style :: Style { \
-             & self . style } \
-             fn style_mut ( & mut self ) -> & mut :: widgem :: declarative :: style :: Style { \
-             & mut self . style } }"
+            "impl :: core :: convert :: AsRef < :: widgem :: declarative :: style :: Style > \
+             for Sample { \
+             fn as_ref ( & self ) -> & :: widgem :: declarative :: style :: Style { \
+             & self . style } }"
         ),
+        "{code}"
+    );
+    assert!(
+        code.contains("impl :: widgem :: declarative :: style :: WidgetWithStyle for Sample { }"),
         "{code}"
     );
     assert!(
@@ -764,7 +775,9 @@ fn style_field() {
     assert_eq!(
         error(quote! {
             struct Sample {
+                #[derive_extension]
                 first: Style,
+                #[derive_extension]
                 second: style::Style,
                 common: WidgetCommon,
             }
@@ -788,7 +801,9 @@ fn extension_trait_field_errors() {
     assert_eq!(
         error(quote! {
             struct Sample {
+                #[derive_extension]
                 first: MouseEvents,
+                #[provide_extension]
                 second: MouseEvents,
                 common: WidgetCommon,
             }
@@ -899,10 +914,10 @@ fn style_computer_attribute_errors() {
 }
 
 #[test]
-fn extensions_attribute() {
+fn provide_extensions_attribute() {
     let code = text(
         expand(quote! {
-            #[extensions(WidgetWithSizeHint)]
+            #[provide_extensions(WidgetWithSizeHint)]
             struct Sample {
                 common: WidgetCommon,
             }
@@ -924,10 +939,10 @@ fn extensions_attribute() {
 }
 
 #[test]
-fn extensions_attribute_with_many_traits() {
+fn provide_extensions_with_many_traits() {
     let code = text(
         expand(quote! {
-            #[extensions(WidgetWithSizeHint, WidgetWithDraw)]
+            #[provide_extensions(WidgetWithSizeHint, WidgetWithDraw)]
             struct Sample {
                 common: WidgetCommon,
             }
@@ -948,23 +963,23 @@ fn extensions_attribute_with_many_traits() {
     assert!(!code.contains("WidgetWithDraw for"), "{code}");
 }
 
-#[test]
-fn extensions_attribute_with_trait_with_state() {
-    let code = text(
-        expand(quote! {
-            #[extensions(WidgetWithMouseEvents)]
-            struct Sample {
-                mouse: MouseEvents,
-                keys: KeyEvents,
-                common: WidgetCommon,
-            }
-        })
-        .unwrap(),
+/// Checks which parts of the support of `WidgetWithMouseEvents` are generated.
+#[track_caller]
+fn check_mouse_events(input: TokenStream, has_accessors: bool, has_trait: bool) {
+    let code = text(expand(input).unwrap());
+    let state = ":: widgem :: declarative :: input :: MouseEvents";
+    for accessor in ["AsRef", "AsMut"] {
+        let accessor_impl = format!("impl :: core :: convert :: {accessor} < {state} > for Sample");
+        assert_eq!(code.contains(&accessor_impl), has_accessors, "{code}");
+    }
+    assert_eq!(
+        code.contains(
+            "impl :: widgem :: declarative :: input :: WidgetWithMouseEvents for Sample { }"
+        ),
+        has_trait,
+        "{code}"
     );
-    // The trait itself is implemented by hand.
-    assert!(!code.contains("WidgetWithMouseEvents for"), "{code}");
-    assert!(!code.contains("fn mouse_events"), "{code}");
-    // Everything else is still generated.
+    // The rest is always generated.
     assert!(
         code.contains(
             "fn as_widget_with_mouse_events ( & self ) -> :: core :: option :: Option < \
@@ -985,37 +1000,250 @@ fn extensions_attribute_with_trait_with_state() {
         code.contains("flags |= self . mouse . update ( __new_mouse ) ;"),
         "{code}"
     );
-    assert!(code.contains("WidgetWithKeyEvents for Sample"), "{code}");
+}
+
+#[test]
+fn attributes_select_generated_impls() {
+    check_mouse_events(
+        quote! {
+            struct Sample {
+                #[derive_extension]
+                mouse: MouseEvents,
+                common: WidgetCommon,
+            }
+        },
+        true,
+        true,
+    );
+    check_mouse_events(
+        quote! {
+            struct Sample {
+                #[provide_extension]
+                mouse: MouseEvents,
+                common: WidgetCommon,
+            }
+        },
+        true,
+        false,
+    );
+    check_mouse_events(
+        quote! {
+            #[derive_extensions(WidgetWithMouseEvents)]
+            struct Sample {
+                mouse: MouseEvents,
+                common: WidgetCommon,
+            }
+        },
+        false,
+        true,
+    );
+    check_mouse_events(
+        quote! {
+            #[provide_extensions(WidgetWithMouseEvents)]
+            struct Sample {
+                mouse: MouseEvents,
+                common: WidgetCommon,
+            }
+        },
+        false,
+        false,
+    );
+}
+
+#[test]
+fn struct_attributes_do_not_require_state_field() {
+    let code = text(
+        expand(quote! {
+            #[derive_extensions(WidgetWithKeyEvents, WidgetWithMouseEvents)]
+            #[provide_extensions(WidgetWithStyle)]
+            struct Sample {
+                common: WidgetCommon,
+            }
+        })
+        .unwrap(),
+    );
+    assert!(
+        code.contains("WidgetWithKeyEvents for Sample { }"),
+        "{code}"
+    );
+    assert!(
+        code.contains("WidgetWithMouseEvents for Sample { }"),
+        "{code}"
+    );
+    assert!(code.contains("fn as_widget_with_style"), "{code}");
+    assert!(!code.contains("WidgetWithStyle for"), "{code}");
+    assert!(!code.contains("AsRef"), "{code}");
+    assert!(!code.contains("AsMut"), "{code}");
+}
+
+#[test]
+fn builder_only_traits() {
+    let names = [
+        "WidgetWithItemStyle",
+        "WidgetWithBackground",
+        "WidgetWithLayoutStyle",
+    ];
+    let idents = names.map(|name| format_ident!("{name}"));
+    let code = text(
+        expand(quote! {
+            #[derive_extensions(#(#idents),*)]
+            struct Sample {
+                common: WidgetCommon,
+            }
+        })
+        .unwrap(),
+    );
+    for name in names {
+        let trait_impl =
+            format!("impl :: widgem :: declarative :: style :: {name} for Sample {{ }}");
+        assert!(code.contains(&trait_impl), "{code}");
+    }
+    assert!(!code.contains("as_widget_with"), "{code}");
+    for (name, ident) in names.iter().zip(&idents) {
+        assert_eq!(
+            error(quote! {
+                #[provide_extensions(#ident)]
+                struct Sample {
+                    common: WidgetCommon,
+                }
+            }),
+            format!(
+                "`#[provide_extensions({name})]` has no effect: \
+                 use `#[derive_extensions({name})]` or implement the trait by hand \
+                 without an attribute"
+            )
+        );
+    }
+}
+
+#[test]
+fn state_field_must_be_enabled_by_attribute() {
+    assert_eq!(
+        error(quote! {
+            #[derive_extensions(WidgetWithKeyEvents)]
+            struct Sample {
+                mouse: MouseEvents,
+                common: WidgetCommon,
+            }
+        }),
+        "a `MouseEvents` field must be annotated with `#[derive_extension]` or `#[provide_extension]`, \
+         or `WidgetWithMouseEvents` must be listed in `#[derive_extensions(..)]` or \
+         `#[provide_extensions(..)]` of the struct"
+    );
+}
+
+#[test]
+fn derive_and_provide_field_attribute_errors() {
+    for input in [
+        quote! {
+            struct Sample {
+                #[derive_extension]
+                #[required]
+                text: String,
+                common: WidgetCommon,
+            }
+        },
+        quote! {
+            struct Sample {
+                #[provide_extension]
+                size: Property<u32>,
+                common: WidgetCommon,
+            }
+        },
+        quote! {
+            struct Sample {
+                #[derive_extension]
+                common: WidgetCommon,
+            }
+        },
+        quote! {
+            struct Sample {
+                #[derive_extension]
+                #[hidden]
+                style: Style,
+                common: WidgetCommon,
+            }
+        },
+    ] {
+        assert_eq!(
+            error(input),
+            "`#[derive_extension]` and `#[provide_extension]` can only be used on a field of type `MouseEvents`, \
+             `KeyEvents`, `Style`, `Accessibility` that is not `#[hidden]`"
+        );
+    }
+    for attrs in [
+        quote! { #[derive_extension] #[derive_extension] },
+        quote! { #[derive_extension] #[provide_extension] },
+        quote! { #[provide_extension] #[provide_extension] },
+    ] {
+        assert_eq!(
+            error(quote! {
+                struct Sample {
+                    #attrs
+                    style: Style,
+                    common: WidgetCommon,
+                }
+            }),
+            "a field can only have one `#[derive_extension]` or `#[provide_extension]` attribute"
+        );
+    }
+    for attr in [
+        quote! { #[derive_extension(WidgetWithStyle)] },
+        quote! { #[provide_extension(WidgetWithStyle)] },
+    ] {
+        assert!(
+            expand(quote! {
+                struct Sample {
+                    #attr
+                    style: Style,
+                    common: WidgetCommon,
+                }
+            })
+            .is_err()
+        );
+    }
+}
+
+#[test]
+fn extension_impls_are_generic() {
+    let code = text(
+        expand(quote! {
+            struct Sample<T: Item> where T: Clone {
+                #[derive_extension]
+                style: Style,
+                #[hidden]
+                item: T,
+                common: WidgetCommon,
+            }
+        })
+        .unwrap(),
+    );
+    for trait_name in [
+        ":: core :: convert :: AsRef < :: widgem :: declarative :: style :: Style >",
+        ":: core :: convert :: AsMut < :: widgem :: declarative :: style :: Style >",
+        ":: widgem :: declarative :: style :: WidgetWithStyle",
+    ] {
+        let header = format!("impl < T : Item > {trait_name} for Sample < T > where T : Clone {{");
+        assert!(code.contains(&header), "{code}");
+    }
 }
 
 #[test]
 fn accessibility_field() {
     let code = text(
         expand(quote! {
-            #[extensions(WidgetWithAccessibility)]
             struct Sample {
+                #[provide_extension]
                 accessibility: Accessibility,
                 common: WidgetCommon,
             }
         })
         .unwrap(),
     );
-    // The trait has required functions, so it's always implemented by hand.
     assert!(!code.contains("WidgetWithAccessibility for"), "{code}");
+    assert!(code.contains("fn as_widget_with_accessibility ("), "{code}");
     assert!(
-        code.contains(
-            "fn as_widget_with_accessibility ( & self ) -> :: core :: option :: Option < \
-             & dyn :: widgem :: declarative :: accessibility :: WidgetWithAccessibility > { \
-             :: core :: option :: Option :: Some ( self ) }"
-        ),
-        "{code}"
-    );
-    assert!(
-        code.contains(
-            "fn as_widget_with_accessibility_mut ( & mut self ) -> :: core :: option :: \
-             Option < & mut dyn :: widgem :: declarative :: accessibility :: \
-             WidgetWithAccessibility > { :: core :: option :: Option :: Some ( self ) }"
-        ),
+        code.contains("fn as_widget_with_accessibility_mut ("),
         "{code}"
     );
     assert!(
@@ -1025,33 +1253,53 @@ fn accessibility_field() {
 }
 
 #[test]
-fn accessibility_field_requires_manual_implementation() {
-    assert_eq!(
-        error(quote! {
+fn traits_with_required_functions_cannot_be_derived() {
+    for input in [
+        quote! {
+            struct Sample {
+                #[derive_extension]
+                accessibility: Accessibility,
+                common: WidgetCommon,
+            }
+        },
+        quote! {
+            #[derive_extensions(WidgetWithAccessibility)]
             struct Sample {
                 accessibility: Accessibility,
                 common: WidgetCommon,
             }
-        }),
-        "a `Accessibility` field requires `#[extensions(WidgetWithAccessibility)]`: \
-         the widget implements the trait by hand"
-    );
-    assert_eq!(
-        error(quote! {
-            #[extensions(WidgetWithAccessibility)]
-            struct Sample {
-                common: WidgetCommon,
-            }
-        }),
-        "extension `WidgetWithAccessibility` requires a field of type `Accessibility`"
-    );
+        },
+    ] {
+        assert_eq!(
+            error(input),
+            "`WidgetWithAccessibility` cannot be derived because it has required functions: \
+             use `#[provide_extension]` or `#[provide_extensions(WidgetWithAccessibility)]` \
+             and implement the trait by hand"
+        );
+    }
+    for name in ["WidgetWithSizeHint", "WidgetWithDraw"] {
+        let ident = format_ident!("{name}");
+        assert_eq!(
+            error(quote! {
+                #[derive_extensions(#ident)]
+                struct Sample {
+                    common: WidgetCommon,
+                }
+            }),
+            format!(
+                "`{name}` cannot be derived because it has required functions: \
+                 use `#[provide_extensions({name})]` and implement the trait by hand"
+            )
+        );
+    }
 }
 
 #[test]
 fn extensions_are_not_generated_by_default() {
     let code = text(
         expand(quote! {
-            #[extensions()]
+            #[derive_extensions()]
+            #[provide_extensions()]
             struct Sample {
                 common: WidgetCommon,
             }
@@ -1067,7 +1315,7 @@ fn extensions_are_not_generated_by_default() {
 fn extensions_attribute_errors() {
     assert_eq!(
         error(quote! {
-            #[extensions(WidgetWithSizeHint, WidgetWithSizeHint)]
+            #[provide_extensions(WidgetWithSizeHint, WidgetWithSizeHint)]
             struct Sample {
                 common: WidgetCommon,
             }
@@ -1076,8 +1324,8 @@ fn extensions_attribute_errors() {
     );
     assert_eq!(
         error(quote! {
-            #[extensions(WidgetWithSizeHint)]
-            #[extensions(WidgetWithSizeHint)]
+            #[provide_extensions(WidgetWithSizeHint)]
+            #[provide_extensions(WidgetWithSizeHint)]
             struct Sample {
                 common: WidgetCommon,
             }
@@ -1086,7 +1334,7 @@ fn extensions_attribute_errors() {
     );
     assert_eq!(
         error(quote! {
-            #[extensions(WidgetWithMouseEvents, WidgetWithMouseEvents)]
+            #[provide_extensions(WidgetWithMouseEvents, WidgetWithMouseEvents)]
             struct Sample {
                 mouse: MouseEvents,
                 common: WidgetCommon,
@@ -1094,36 +1342,49 @@ fn extensions_attribute_errors() {
         }),
         "duplicate extension `WidgetWithMouseEvents`"
     );
-    // Traits with required state are enabled by a field.
     assert_eq!(
         error(quote! {
-            #[extensions(WidgetWithStyle)]
+            #[derive_extensions(WidgetWithMouseEvents)]
+            #[provide_extensions(WidgetWithMouseEvents)]
             struct Sample {
+                mouse: MouseEvents,
                 common: WidgetCommon,
             }
         }),
-        "extension `WidgetWithStyle` requires a field of type `Style`"
+        "duplicate extension `WidgetWithMouseEvents`"
     );
     assert_eq!(
         error(quote! {
-            #[extensions(WidgetWithFocus)]
+            #[provide_extensions(WidgetWithMouseEvents)]
+            struct Sample {
+                #[derive_extension]
+                mouse: MouseEvents,
+                common: WidgetCommon,
+            }
+        }),
+        "duplicate extension `WidgetWithMouseEvents`"
+    );
+    assert_eq!(
+        error(quote! {
+            #[provide_extensions(WidgetWithFocus)]
             struct Sample {
                 common: WidgetCommon,
             }
         }),
-        "unknown extension `WidgetWithFocus` (supported: `WidgetWithSizeHint`, \
-         `WidgetWithDraw`, `WidgetWithMouseEvents`, `WidgetWithKeyEvents`, `WidgetWithStyle`, \
-         `WidgetWithAccessibility`)"
+        "unknown extension `WidgetWithFocus` (supported: `WidgetWithMouseEvents`, \
+         `WidgetWithKeyEvents`, `WidgetWithStyle`, `WidgetWithAccessibility`, \
+         `WidgetWithSizeHint`, `WidgetWithDraw`, `WidgetWithItemStyle`, \
+         `WidgetWithBackground`, `WidgetWithLayoutStyle`)"
     );
     for input in [
         quote! {
-            #[extensions]
+            #[provide_extensions]
             struct Sample {
                 common: WidgetCommon,
             }
         },
         quote! {
-            #[extensions(layout::WidgetWithSizeHint)]
+            #[provide_extensions(layout::WidgetWithSizeHint)]
             struct Sample {
                 common: WidgetCommon,
             }
@@ -1141,7 +1402,9 @@ fn update_returns_flags() {
                 #[required]
                 title: String,
                 size: Property<u32>,
+                #[derive_extension]
                 mouse: MouseEvents,
+                #[derive_extension]
                 style: Style,
                 common: WidgetCommon,
             }

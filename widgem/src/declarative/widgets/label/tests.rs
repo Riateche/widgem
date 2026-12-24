@@ -24,6 +24,10 @@ fn id(app: &App, at: &str) -> WidgetId {
     app.ui().find(&path(at)).unwrap()
 }
 
+fn accessibility(widget: &impl AsRef<Accessibility>) -> &Accessibility {
+    widget.as_ref()
+}
+
 // Properties.
 
 #[test]
@@ -57,8 +61,8 @@ fn text_change_is_data_modified() {
 #[test]
 fn plain_label_has_no_slot() {
     let label = Label::new("Name");
-    assert_eq!(label.accessibility().label_for(), None);
-    assert_eq!(label.accessibility().labelled_by(), None);
+    assert_eq!(accessibility(&label).label_for(), None);
+    assert_eq!(accessibility(&label).labelled_by(), None);
     assert_eq!(label.accessibility_delegate(), Some(path(".text")));
 }
 
@@ -71,15 +75,15 @@ fn slot_label_carries_text_and_slot() {
 
     let label = slot.label();
     assert_eq!(label.text(), "Name");
-    assert_eq!(label.accessibility().label_for(), Some(slot.id()));
-    assert_eq!(label.accessibility().labelled_by(), None);
+    assert_eq!(accessibility(&label).label_for(), Some(slot.id()));
+    assert_eq!(accessibility(&label).labelled_by(), None);
 
     let by_reference = TextInput::new().with_label(&slot);
-    assert_eq!(by_reference.accessibility().labelled_by(), Some(slot.id()));
-    assert_eq!(by_reference.accessibility().label_for(), None);
+    assert_eq!(accessibility(&by_reference).labelled_by(), Some(slot.id()));
+    assert_eq!(accessibility(&by_reference).label_for(), None);
     let id = slot.id();
     let by_value = TextInput::new().with_label(slot);
-    assert_eq!(by_value.accessibility().labelled_by(), Some(id));
+    assert_eq!(accessibility(&by_value).labelled_by(), Some(id));
 }
 
 #[test]
@@ -90,14 +94,14 @@ fn slot_change_does_not_rebuild_label_or_input() {
         label.update_for_tests(&new.label()),
         Ok(UpdateFlags::accessibility_modified)
     );
-    assert_eq!(label.accessibility().label_for(), Some(new.id()));
+    assert_eq!(accessibility(&label).label_for(), Some(new.id()));
 
     let mut input = TextInput::new().with_label(LabelSlot::new("Name"));
     assert_eq!(
         input.update_for_tests(&TextInput::new().with_label(&new)),
         Ok(UpdateFlags::accessibility_modified)
     );
-    assert_eq!(input.accessibility().labelled_by(), Some(new.id()));
+    assert_eq!(accessibility(&input).labelled_by(), Some(new.id()));
 }
 
 // Accessibility.
@@ -266,7 +270,7 @@ fn rebuild_with_new_slot_ids_only_checks_the_slots() {
     assert!(tree.contains(" labelled_by=[.0.form.label.text] "));
     let slot = |app: &App| {
         let label = app.ui().widget_at::<Label>(&path(".0.form.label"));
-        label.unwrap().accessibility().label_for().unwrap()
+        accessibility(label.unwrap()).label_for().unwrap()
     };
     let old_slot = slot(&app);
 
@@ -284,7 +288,7 @@ fn rebuild_with_new_slot_ids_only_checks_the_slots() {
     assert_ne!(slot(&app), old_slot);
     let input = app.ui().widget_at::<TextInput>(&path(".0.form.b"));
     assert_eq!(
-        input.unwrap().accessibility().labelled_by(),
+        accessibility(input.unwrap()).labelled_by(),
         Some(slot(&app))
     );
     // Only the widgets whose built widgets are compared with the new ones are built

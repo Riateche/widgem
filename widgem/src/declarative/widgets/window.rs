@@ -364,25 +364,33 @@ impl Widget for Window {
     }
 }
 
-impl WidgetWithMouseEvents for Window {
-    fn mouse_events(&self) -> &MouseEvents {
+impl AsRef<MouseEvents> for Window {
+    fn as_ref(&self) -> &MouseEvents {
         &self.mouse_events
     }
+}
 
-    fn mouse_events_mut(&mut self) -> &mut MouseEvents {
+impl AsMut<MouseEvents> for Window {
+    fn as_mut(&mut self) -> &mut MouseEvents {
         &mut self.mouse_events
     }
 }
 
-impl WidgetWithAccessibility for Window {
-    fn accessibility(&self) -> &Accessibility {
+impl WidgetWithMouseEvents for Window {}
+
+impl AsRef<Accessibility> for Window {
+    fn as_ref(&self) -> &Accessibility {
         &self.accessibility
     }
+}
 
-    fn accessibility_mut(&mut self) -> &mut Accessibility {
+impl AsMut<Accessibility> for Window {
+    fn as_mut(&mut self) -> &mut Accessibility {
         &mut self.accessibility
     }
+}
 
+impl WidgetWithAccessibility for Window {
     /// Returns a node with the role of a window and the title as its label.
     /// It's the root of the accessibility tree of the window.
     fn accessibility_nodes(
@@ -400,15 +408,19 @@ impl WidgetWithAccessibility for Window {
     }
 }
 
-impl WidgetWithStyle for Window {
-    fn style(&self) -> &Style {
+impl AsRef<Style> for Window {
+    fn as_ref(&self) -> &Style {
         &self.style
     }
+}
 
-    fn style_mut(&mut self) -> &mut Style {
+impl AsMut<Style> for Window {
+    fn as_mut(&mut self) -> &mut Style {
         &mut self.style
     }
 }
+
+impl WidgetWithStyle for Window {}
 
 impl WidgetWithBackground for Window {}
 impl WidgetWithLayoutStyle for Window {}

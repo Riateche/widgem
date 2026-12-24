@@ -223,7 +223,7 @@ fn accessibility_delegate_is_text() {
     assert_eq!(widget.accessibility_delegate(), Some(path(".text")));
     assert!(widget.as_widget_with_accessibility().is_some());
     assert!(widget.as_widget_with_accessibility_mut().is_some());
-    assert!(widget.accessibility().is_enabled());
+    assert!(widget.accessibility.is_enabled());
 }
 
 #[test]
