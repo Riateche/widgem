@@ -8,7 +8,7 @@ use {
         draw::WidgetWithDraw,
         event::Event,
         input::{WidgetWithKeyEvents, WidgetWithMouseEvents},
-        layout::WidgetWithSizeHint,
+        layout::{WidgetWithLayout, WidgetWithSizeHint},
         style::{PseudoClasses, StyleChange, StyleComputer, WidgetWithStyle},
     },
     bitflags::bitflags,
@@ -132,7 +132,7 @@ pub trait Build {
 ///
 /// Every widget has a field of type `WidgetCommon`: the state required for this trait.
 /// *Widget extension traits* (`WidgetWithStyle`, `WidgetWithMouseEvents`,
-/// `WidgetWithKeyEvents`, `WidgetWithSizeHint`, `WidgetWithDraw`,
+/// `WidgetWithKeyEvents`, `WidgetWithSizeHint`, `WidgetWithLayout`, `WidgetWithDraw`,
 /// `WidgetWithAccessibility`) add optional functionality to a widget.
 /// Each of them has a method of `Widget` (`as_widget_with_style` etc.) that gives
 /// the system access to the implementation. Most of them have their own required state
@@ -288,6 +288,23 @@ pub trait Widget: Build + Any + Debug + Send + Sync {
     /// `#[derive(Widget)]` returns the widget if the struct has
     /// the `#[provide_extensions(WidgetWithSizeHint)]` attribute.
     fn as_widget_with_size_hint(&mut self) -> Option<&mut dyn WidgetWithSizeHint> {
+        None
+    }
+
+    /// Returns this widget as an implementation of the `WidgetWithLayout` extension trait.
+    ///
+    /// Must return `Some(self)` if the widget implements the trait and `None` otherwise.
+    /// Only widgets that change how the widgets they contain are arranged implement it.
+    /// `#[derive(Widget)]` returns the widget if the struct has
+    /// the `#[provide_extensions(WidgetWithLayout)]` attribute.
+    fn as_widget_with_layout(&self) -> Option<&dyn WidgetWithLayout> {
+        None
+    }
+
+    /// Returns this widget as an implementation of the `WidgetWithLayout` extension trait.
+    ///
+    /// Must return `Some(self)` if the widget implements the trait and `None` otherwise.
+    fn as_widget_with_layout_mut(&mut self) -> Option<&mut dyn WidgetWithLayout> {
         None
     }
 

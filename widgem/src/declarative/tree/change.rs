@@ -21,6 +21,9 @@ pub enum Change {
         /// Whether the widget can contain other widgets: it doesn't have content
         /// of its own (see `WidgetWithSizeHint`).
         is_container: bool,
+        /// Whether the widget takes part in arranging the widgets it contains
+        /// (see `WidgetWithLayout`).
+        has_layout_extension: bool,
     },
     /// The widget was modified or could have been modified.
     Modified {

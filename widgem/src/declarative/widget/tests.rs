@@ -90,6 +90,13 @@ fn widget_has_no_size_hint_by_default() {
 }
 
 #[test]
+fn widget_does_not_arrange_children_by_default() {
+    let mut layout = Layout::new();
+    assert!(layout.as_widget_with_layout().is_none());
+    assert!(layout.as_widget_with_layout_mut().is_none());
+}
+
+#[test]
 fn widget_does_not_draw_by_default() {
     assert!(Layout::new().as_widget_with_draw().is_none());
     assert!(Text::new("a").as_widget_with_draw().is_some());

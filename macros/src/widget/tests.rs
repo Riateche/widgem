@@ -963,6 +963,37 @@ fn provide_extensions_with_many_traits() {
     assert!(!code.contains("WidgetWithDraw for"), "{code}");
 }
 
+#[test]
+fn provide_layout_extension() {
+    let code = text(
+        expand(quote! {
+            #[provide_extensions(WidgetWithLayout)]
+            struct Sample {
+                common: WidgetCommon,
+            }
+        })
+        .unwrap(),
+    );
+    assert!(
+        code.contains(
+            "fn as_widget_with_layout ( & self ) -> :: core :: option :: Option < \
+             & dyn :: widgem :: declarative :: layout :: WidgetWithLayout > { \
+             :: core :: option :: Option :: Some ( self ) }"
+        ),
+        "{code}"
+    );
+    assert!(
+        code.contains(
+            "fn as_widget_with_layout_mut ( & mut self ) -> :: core :: option :: Option < \
+             & mut dyn :: widgem :: declarative :: layout :: WidgetWithLayout > { \
+             :: core :: option :: Option :: Some ( self ) }"
+        ),
+        "{code}"
+    );
+    // The trait itself is implemented by hand.
+    assert!(!code.contains("WidgetWithLayout for"), "{code}");
+}
+
 /// Checks which parts of the support of `WidgetWithMouseEvents` are generated.
 #[track_caller]
 fn check_mouse_events(input: TokenStream, has_accessors: bool, has_trait: bool) {
@@ -1277,7 +1308,7 @@ fn traits_with_required_functions_cannot_be_derived() {
              and implement the trait by hand"
         );
     }
-    for name in ["WidgetWithSizeHint", "WidgetWithDraw"] {
+    for name in ["WidgetWithSizeHint", "WidgetWithLayout", "WidgetWithDraw"] {
         let ident = format_ident!("{name}");
         assert_eq!(
             error(quote! {
@@ -1373,7 +1404,7 @@ fn extensions_attribute_errors() {
         }),
         "unknown extension `WidgetWithFocus` (supported: `WidgetWithMouseEvents`, \
          `WidgetWithKeyEvents`, `WidgetWithStyle`, `WidgetWithAccessibility`, \
-         `WidgetWithSizeHint`, `WidgetWithDraw`, `WidgetWithItemStyle`, \
+         `WidgetWithSizeHint`, `WidgetWithLayout`, `WidgetWithDraw`, `WidgetWithItemStyle`, \
          `WidgetWithBackground`, `WidgetWithLayoutStyle`)"
     );
     for input in [

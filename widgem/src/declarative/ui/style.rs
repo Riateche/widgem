@@ -127,6 +127,10 @@ impl StyleSet {
 pub(super) enum LayoutImpact {
     /// The styles that the layout uses are the same.
     None,
+    /// The widget can contain other widgets, and its font size, line height or scale
+    /// has changed. It's only important for a widget that takes part in arranging
+    /// the widgets it contains (see `WidgetWithLayout`).
+    Inherited,
     /// The size of the content of the widget could have changed.
     Content,
     /// The widget could have changed as an item of the layout or as a container,
@@ -156,6 +160,8 @@ impl StyleSet {
         {
             return LayoutImpact::Structure;
         }
+        let affects_content_size = !Arc::ptr_eq(&self.inherited, &old.inherited)
+            && self.inherited.affects_content_size(&old.inherited);
         match (&self.container, &old.container) {
             (Some(container), Some(old_container)) => {
                 // A change of how the widget is painted is not important.
@@ -163,11 +169,12 @@ impl StyleSet {
                 {
                     return LayoutImpact::Structure;
                 }
+                if affects_content_size {
+                    return LayoutImpact::Inherited;
+                }
             }
             (None, None) => {
-                if !Arc::ptr_eq(&self.inherited, &old.inherited)
-                    && self.inherited.affects_content_size(&old.inherited)
-                {
+                if affects_content_size {
                     return LayoutImpact::Content;
                 }
             }

@@ -83,6 +83,7 @@ pub fn test(_attr: TokenStream, item: TokenStream) -> TokenStream {
 /// | `WidgetWithStyle`         | `Style`         | yes            |
 /// | `WidgetWithAccessibility` | `Accessibility` | no             |
 /// | `WidgetWithSizeHint`      |                 | no             |
+/// | `WidgetWithLayout`        |                 | no             |
 /// | `WidgetWithDraw`          |                 | no             |
 /// | `WidgetWithItemStyle`     |                 | yes            |
 /// | `WidgetWithBackground`    |                 | yes            |

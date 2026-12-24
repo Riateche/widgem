@@ -3,12 +3,16 @@ use {
     crate::{
         declarative::{
             app::App,
-            style::{Theme, WidgetWithStyle},
+            build_context::BuildContext,
+            build_output::BuildOutput,
+            key::Key,
+            layout::WidgetWithLayout,
+            style::{Style, Theme, WidgetWithStyle},
             test_widgets::{
                 Group, IdLog, Nest, Proxy, SizeHintLog, log_layouts, log_size_hints, new_tree,
                 test_app_builder, test_font_path,
             },
-            widget::{Widget, WidgetArc},
+            widget::{Build, Widget, WidgetArc, WidgetCommon},
             widgets::{Image, Layout, Text, Window},
         },
         types::PpxSuffix,
@@ -1495,4 +1499,185 @@ fn scale_can_only_be_set_for_window() {
     let a = id(&app, ".a");
     let error = app.scale_factor_changed(a, 2.0).unwrap_err();
     assert_eq!(error.to_string(), format!("widget {a} is not a Window"));
+}
+
+// Widgets that arrange their children.
+
+/// What `Custom` has learned about its geometry.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Arranged {
+    size: Size,
+    a: Rect,
+    a_preferred: Size,
+    scale: f32,
+}
+
+/// Contains the widgets `a`, `b` and `c`. `c` has `position: absolute`.
+/// Moves `b` and `c` to the right by `shift`.
+#[derive(Debug, Clone, Widget)]
+#[provide_extensions(WidgetWithLayout)]
+struct Custom {
+    #[required]
+    shift: i32,
+    /// Makes `arrange` fail after it has moved the children.
+    #[required]
+    fail: bool,
+    #[hidden]
+    arranged: Option<Arranged>,
+    common: WidgetCommon,
+}
+
+impl Build for Custom {
+    fn build(&self, _ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
+        BuildOutput::new()
+            .with_child("a", sized("a"))?
+            .with_child("b", sized("b"))?
+            .with_child("c", Layout::new().with_class("a").with_class("c").arc())
+    }
+}
+
+impl WidgetWithLayout for Custom {
+    fn arrange(&mut self, ctx: &mut ArrangeContext<'_>) -> anyhow::Result<()> {
+        let a = Key::from("a");
+        self.arranged = Some(Arranged {
+            size: ctx.size(),
+            a: ctx.rect(&a).unwrap(),
+            a_preferred: ctx.preferred_size(&a).unwrap(),
+            scale: ctx.style().total_scale(),
+        });
+        for key in ["b", "c"] {
+            let key = Key::from(key);
+            let rect = ctx.rect(&key).unwrap();
+            let shift = Point::new(self.shift.ppx(), PhysicalPixels::ZERO);
+            ctx.set_rect(&key, rect.translate(shift))?;
+        }
+        if self.fail {
+            let missing = Key::from("missing");
+            assert_eq!(ctx.rect(&missing), None);
+            assert_eq!(ctx.preferred_size(&missing), None);
+            ctx.set_rect(&missing, Rect::default())?;
+        }
+        Ok(())
+    }
+}
+
+const CUSTOM_CSS: &str = ".c { position: absolute; left: 1px; top: 2px }";
+
+/// Creates a window with `Custom` (`.p.0`) in a `Proxy`.
+fn custom_app(shift: i32, fail: bool) -> App {
+    let proxy = Proxy::new(Custom::new(shift, fail).arc()).arc();
+    app(window(vec![("p", proxy)]), CUSTOM_CSS)
+}
+
+fn arranged(app: &App) -> Arranged {
+    let custom = app.ui().widget_at::<Custom>(&".p.0".parse().unwrap());
+    custom.unwrap().arranged.unwrap()
+}
+
+#[test]
+fn widget_changes_rects_of_its_children() {
+    let mut app = custom_app(5, false);
+    assert_eq!(
+        app.ui().layout_dump(),
+        "\
+        root 0,0 50x30\n\
+        .p 0,0 50x30\n\
+        .p.0 0,0 50x30\n\
+        .p.0.a 0,0 30x10\n\
+        .p.0.b 5,10 50x20 (shown: 5,10 45x20)\n\
+        .p.0.c 6,2 30x10\n"
+    );
+    // The size hint is not affected.
+    assert_eq!(hints(&mut app, ".p.0", None), fixed_hints(50, 30));
+    assert_eq!(
+        arranged(&app),
+        Arranged {
+            size: size(50, 30),
+            a: rect(0, 0, 30, 10),
+            a_preferred: size(30, 10),
+            scale: 1.0,
+        }
+    );
+}
+
+#[test]
+fn moved_child_is_clipped() {
+    let app = custom_app(20, false);
+    let geometry = *app.ui().geometry(id(&app, ".p.0.b")).unwrap().unwrap();
+    assert_eq!(geometry.rect(), rect(20, 10, 50, 20));
+    assert_eq!(geometry.clip, rect(20, 10, 30, 20));
+}
+
+#[traced_test]
+#[test]
+fn failed_arrange_keeps_grid() {
+    let app = custom_app(5, true);
+    assert!(logs_contain("failed to arrange the children of a widget"));
+    assert!(logs_contain("no child with key"));
+    assert_eq!(
+        app.ui().layout_dump(),
+        "\
+        root 0,0 50x30\n\
+        .p 0,0 50x30\n\
+        .p.0 0,0 50x30\n\
+        .p.0.a 0,0 30x10\n\
+        .p.0.b 0,10 50x20\n\
+        .p.0.c 1,2 30x10\n"
+    );
+}
+
+#[test]
+fn modified_widget_arranges_its_children_again() {
+    let mut app = custom_app(5, false);
+    let (proxy, custom) = (id(&app, ".p"), id(&app, ".p.0"));
+    let layouts = log_layouts(app.ui_mut());
+    let set_content = |app: &mut App, content: Custom| {
+        let widget = app.ui_mut().widget_mut(proxy).unwrap();
+        widget.downcast_mut::<Proxy>().unwrap().content = content.arc();
+        let (ui, system) = app.ui_and_system_mut();
+        ui.expand(system, proxy).unwrap();
+        app.process_events().unwrap();
+        layouts.take()
+    };
+    let b = id(&app, ".p.0.b");
+    // A different part of `b` is shown now.
+    assert_eq!(set_content(&mut app, Custom::new(7, false)), [custom, b]);
+    let origin = app.ui().geometry(b).unwrap().unwrap().origin;
+    assert_eq!(origin, Point::new(7.ppx(), 10.ppx()));
+    // Nothing is modified.
+    assert_eq!(set_content(&mut app, Custom::new(7, false)), []);
+}
+
+#[test]
+fn widget_arranges_its_children_again_when_scale_changes() {
+    let mut app = custom_app(0, false);
+    let root = app.ui().root();
+    app.scale_factor_changed(root, 2.0).unwrap();
+    let arranged = arranged(&app);
+    assert_eq!(arranged.scale, 2.0);
+    assert_eq!(arranged.size, size(100, 60));
+}
+
+#[test]
+fn only_widget_with_layout_arranges_its_children_when_font_size_changes() {
+    let other = layout(vec![("a", sized("a"))]).arc();
+    let proxy = Proxy::new(Custom::new(0, false).arc()).arc();
+    let mut app = app(window(vec![("o", other), ("p", proxy)]), CUSTOM_CSS);
+    let (root, custom) = (app.ui().root(), id(&app, ".p.0"));
+    let layouts = log_layouts(app.ui_mut());
+    let window = app.ui_mut().widget_mut(root).unwrap();
+    let window = window.downcast_mut::<Window>().unwrap();
+    AsMut::<Style>::as_mut(window).add_style("font-size: 20px");
+    app.update_styles();
+    app.update_layout();
+    assert_eq!(layouts.take(), [custom]);
+}
+
+#[test]
+fn widget_with_layout_survives_invalidation() {
+    let mut app = custom_app(5, false);
+    let dump = app.ui().layout_dump();
+    app.ui_mut().invalidate_layout();
+    app.update_layout();
+    assert_eq!(app.ui().layout_dump(), dump);
 }

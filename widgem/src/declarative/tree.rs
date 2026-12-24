@@ -626,6 +626,7 @@ impl Tree {
         depth: usize,
     ) {
         let is_container = widget.as_widget_with_size_hint().is_none();
+        let has_layout_extension = widget.as_widget_with_layout().is_some();
         let window = if widget.is::<Window>() {
             self.windows.insert(id);
             Some(id)
@@ -646,6 +647,7 @@ impl Tree {
             parent: parent.as_ref().map(|(parent, _)| *parent),
             window,
             is_container,
+            has_layout_extension,
         });
         self.nodes.insert(
             id,
