@@ -51,6 +51,99 @@ Button:focus {
     border-color: var(--focus-border);
 }
 
+ScrollBar {
+    border-collapse: collapse;
+}
+Button.scroll_left,
+Button.scroll_right,
+Button.scroll_up,
+Button.scroll_down,
+Button.scroll_pager,
+Button.scroll_grip_x,
+Button.scroll_grip_y {
+    border-radius: 0;
+}
+Button.scroll_left,
+Button.scroll_right {
+    padding: 2px 4px;
+}
+Button.scroll_up,
+Button.scroll_down {
+    padding: 4px 2px;
+}
+Button.scroll_pager {
+    padding: 0;
+    background: #e6e6e6;
+}
+Button.scroll_pager:hover {
+    background: #f0f0f0;
+}
+Button.scroll_pager:active {
+    background: #c2c2c2;
+}
+/* The pager is twice as long as the grip, so there is always space to move the grip. */
+Button.scroll_pager_x {
+    width: 26px;
+}
+Button.scroll_pager_y {
+    height: 26px;
+}
+Button.scroll_grip_x,
+Button.scroll_grip_y {
+    padding: 2px;
+}
+/* The minimal length of the grip. It's longer if the range is small. */
+Button.scroll_grip_x {
+    width: 13px;
+}
+Button.scroll_grip_y {
+    height: 13px;
+}
+Button.scroll_grip_x:active,
+Button.scroll_grip_y:active {
+    background: #c8c8c8;
+}
+ScrollBar:focus Button.scroll_grip_x,
+ScrollBar:focus Button.scroll_grip_y {
+    border-color: var(--focus-border);
+}
+Button.scroll_left Image {
+    content: url('scroll_left.svg');
+}
+Button.scroll_right Image {
+    content: url('scroll_right.svg');
+}
+Button.scroll_up Image {
+    content: url('scroll_up.svg');
+}
+Button.scroll_down Image {
+    content: url('scroll_down.svg');
+}
+Button.scroll_grip_x Image {
+    content: url('scroll_grip_x.svg');
+}
+Button.scroll_grip_y Image {
+    content: url('scroll_grip_y.svg');
+}
+Button.scroll_left:disabled Image {
+    content: url('scroll_left_disabled.svg');
+}
+Button.scroll_right:disabled Image {
+    content: url('scroll_right_disabled.svg');
+}
+Button.scroll_up:disabled Image {
+    content: url('scroll_up_disabled.svg');
+}
+Button.scroll_down:disabled Image {
+    content: url('scroll_down_disabled.svg');
+}
+Button.scroll_grip_x:disabled Image {
+    content: url('scroll_grip_x_disabled.svg');
+}
+Button.scroll_grip_y:disabled Image {
+    content: url('scroll_grip_y_disabled.svg');
+}
+
 TextInput:disabled,
 TextArea:disabled {
     color: var(--disabled-foreground);

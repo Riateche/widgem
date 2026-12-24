@@ -1,0 +1,602 @@
+use {
+    crate::{
+        declarative::{
+            accessibility::{
+                Accessibility, AccessibilityNodes, AccessibilityQuery, ActionData, ActionRequest,
+                WidgetWithAccessibility,
+            },
+            build_context::BuildContext,
+            build_output::BuildOutput,
+            event::{Event, EventEmitter},
+            input::{
+                KeyEvents, KeyboardInput, MouseEvents, MouseGrabLostEvent, MouseInputEvent,
+                MouseMoveEvent, MouseScrollEvent, WidgetWithKeyEvents, WidgetWithMouseEvents,
+            },
+            key::Key,
+            layout::{ArrangeContext, WidgetWithLayout},
+            property::Property,
+            style::{Style, WidgetWithItemStyle, WidgetWithStyle, values::SizePolicy},
+            widget::{Build, Widget, WidgetCommon},
+            widgets::Button,
+        },
+        types::{Axis, PhysicalPixels, Point, Rect, Size},
+    },
+    anyhow::bail,
+    std::{
+        cmp::{max, min},
+        ops::RangeInclusive,
+    },
+    tracing::warn,
+    winit::{
+        event::{ElementState, MouseButton, MouseScrollDelta},
+        keyboard::{self, NamedKey},
+    },
+};
+
+#[cfg(test)]
+mod tests;
+
+// Keys of the children. A child is drawn over the children with smaller keys.
+// The grip is the last one: its border may overlap the borders of all other parts
+// and may have a different color.
+const DECREASE: &str = "1 decrease";
+const PAGER: &str = "2 pager";
+const INCREASE: &str = "3 increase";
+const GRIP: &str = "4 grip";
+
+/// A scroll bar: selects an integer from a range.
+///
+/// Builds a `Button` for each of its parts:
+///
+/// - two arrows that change the value by `step`;
+/// - a grip that shows the value and can be dragged with the mouse;
+/// - a pager: the area where the grip moves. Pressing it moves the grip by a page
+///   towards the mouse pointer. A page is the length of the scroll bar in physical pixels.
+///
+/// The arrows and the pager keep changing the value while they are held down.
+/// The value can also be changed with the mouse wheel and with the keyboard:
+/// the arrow keys, Page Up, Page Down, Home and End.
+///
+/// The length of the grip is chosen as if the scroll bar scrolled a content in a viewport
+/// of the same length as the scroll bar, and the size of `value_range` was the length
+/// of the part of the content that doesn't fit. The preferred size of the grip,
+/// normally specified by the stylesheet, is its minimal length. If the range has only one value,
+/// there is no grip.
+///
+/// When the user changes the value, emits `value_changed` with the new value.
+/// If `value` is not specified, the widget also keeps the new value itself.
+/// If it is specified, the value changes only when a new value is specified,
+/// normally by the handler of `value_changed`.
+///
+/// The parts have these CSS classes:
+///
+/// | Part            | Horizontal                      | Vertical                        |
+/// |-----------------|---------------------------------|---------------------------------|
+/// | Decrease button | `scroll_left`                   | `scroll_up`                     |
+/// | Pager           | `scroll_pager` `scroll_pager_x` | `scroll_pager` `scroll_pager_y` |
+/// | Grip            | `scroll_grip_x`                 | `scroll_grip_y`                 |
+/// | Increase button | `scroll_right`                  | `scroll_down`                   |
+#[derive(Debug, Clone, Widget)]
+#[derive_extensions(WidgetWithItemStyle, WidgetWithBackground)]
+#[provide_extensions(WidgetWithLayout)]
+pub struct ScrollBar {
+    /// Direction of the scroll bar: `Axis::X` for a horizontal one.
+    #[required(copy)]
+    axis: Axis,
+    /// The values that can be selected. Default is `0..=100`.
+    ///
+    /// If the end is less than the start, a warning is logged, and the start
+    /// is the only value.
+    #[property(default = 0..=100)]
+    value_range: Property<RangeInclusive<i32>>,
+    /// The selected value. Default is 0. If it's not in `value_range`,
+    /// the closest value of the range is used.
+    value: Property<i32>,
+    /// How much the arrow buttons and the arrow keys change the value. Default is 5.
+    #[property(default = 5)]
+    step: Property<i32>,
+    /// Emitted with the new value when the user changes the value.
+    value_changed: EventEmitter<i32>,
+    #[provide_extension]
+    mouse_events: MouseEvents,
+    #[provide_extension]
+    key_events: KeyEvents,
+    #[derive_extension]
+    style: Style,
+    #[provide_extension]
+    accessibility: Accessibility,
+    /// What was calculated when the parts were arranged last. Only for event handlers:
+    /// `build` must not use it.
+    #[hidden]
+    arranged: Arranged,
+    /// Exists while the grip is held down with the mouse.
+    #[hidden]
+    drag: Option<Drag>,
+    /// Exists while the pager is held down with the mouse.
+    #[hidden]
+    paging: Option<Paging>,
+    common: WidgetCommon,
+}
+
+/// Sizes and positions of a `ScrollBar` and its parts.
+#[derive(Debug, Clone, Copy, Default)]
+struct Arranged {
+    /// Length of the scroll bar.
+    length: PhysicalPixels,
+    line_height: PhysicalPixels,
+    pager: Rect,
+    /// Empty if the grip is not shown.
+    grip: Rect,
+}
+
+/// Movement of the grip with the mouse. All positions are along the axis of the scroll bar,
+/// in its coordinates.
+#[derive(Debug, Clone, Copy)]
+struct Drag {
+    /// Position of the mouse pointer when the grip was pressed.
+    pointer: PhysicalPixels,
+    /// Position of the grip relative to the pager when the grip was pressed.
+    grip_offset: PhysicalPixels,
+    /// The value when the grip was pressed.
+    value: i32,
+}
+
+/// Movement of the grip by pages.
+#[derive(Debug, Clone, Copy)]
+struct Paging {
+    /// Position of the mouse pointer along the axis of the scroll bar, in its coordinates.
+    pointer: PhysicalPixels,
+    /// Whether the value increases.
+    is_forward: bool,
+}
+
+/// Returns the coordinate of a point along the axis.
+fn along(axis: Axis, point: Point) -> PhysicalPixels {
+    match axis {
+        Axis::X => point.x(),
+        Axis::Y => point.y(),
+    }
+}
+
+/// Returns the coordinate of a point across the axis.
+fn across(axis: Axis, point: Point) -> PhysicalPixels {
+    match axis {
+        Axis::X => point.y(),
+        Axis::Y => point.x(),
+    }
+}
+
+/// Returns the size along the axis.
+fn length(axis: Axis, size: Size) -> PhysicalPixels {
+    match axis {
+        Axis::X => size.x(),
+        Axis::Y => size.y(),
+    }
+}
+
+/// Creates a rect from the positions where it starts and ends along the axis and across it.
+fn rect_along(
+    axis: Axis,
+    (start, end): (PhysicalPixels, PhysicalPixels),
+    (cross_start, cross_end): (PhysicalPixels, PhysicalPixels),
+) -> Rect {
+    match axis {
+        Axis::X => Rect::from_x1y1x2y2(start, cross_start, end, cross_end),
+        Axis::Y => Rect::from_x1y1x2y2(cross_start, start, cross_end, end),
+    }
+}
+
+impl ScrollBar {
+    /// Returns the start and the end of the range. The end is never less than the start.
+    fn range(&self) -> (i32, i32) {
+        let range = self.value_range();
+        (*range.start(), max(*range.start(), *range.end()))
+    }
+
+    /// The selected value: `value` moved to the range.
+    fn current_value(&self) -> i32 {
+        let (start, end) = self.range();
+        self.value().clamp(start, end)
+    }
+
+    /// Changes the value as requested by the user. A value outside of the range
+    /// is replaced with the closest value of the range.
+    fn change_value(&mut self, value: i64) {
+        let (start, end) = self.range();
+        // The result is between two `i32` values.
+        let value = value.clamp(start.into(), end.into()) as i32;
+        if value != self.current_value() {
+            self.value_changed.emit(value);
+            self.value.set_if_unspecified(value);
+        }
+    }
+
+    /// Changes the value as requested by the user by adding `delta` to it.
+    fn change_value_by(&mut self, delta: i64) {
+        self.change_value(i64::from(self.current_value()).saturating_add(delta));
+    }
+
+    fn increase(&mut self) {
+        self.change_value_by(self.step().into());
+    }
+
+    fn decrease(&mut self) {
+        self.change_value_by(-i64::from(self.step()));
+    }
+
+    /// How much the value changes when the user scrolls by a page.
+    fn page_step(&self) -> i64 {
+        // The length is zero before the first layout.
+        max(self.arranged.length.to_i32(), 1).into()
+    }
+
+    fn page_forward(&mut self) {
+        self.change_value_by(self.page_step());
+    }
+
+    fn page_back(&mut self) {
+        self.change_value_by(-self.page_step());
+    }
+
+    /// The largest offset of the grip relative to the pager.
+    fn max_grip_offset(&self) -> PhysicalPixels {
+        length(self.axis, self.arranged.pager.size()) - length(self.axis, self.arranged.grip.size())
+    }
+
+    /// Moves the grip by a page if the pager is held down and the grip has not
+    /// reached the mouse pointer.
+    fn page_to_pointer(&mut self) {
+        let Some(paging) = self.paging else {
+            return;
+        };
+        let grip = self.arranged.grip;
+        if paging.is_forward {
+            if paging.pointer >= along(self.axis, grip.bottom_right()) {
+                self.page_forward();
+            }
+        } else if paging.pointer < along(self.axis, grip.top_left()) {
+            self.page_back();
+        }
+    }
+
+    fn decrease_triggered(&mut self, _event: Event<'_, ()>) -> anyhow::Result<()> {
+        self.decrease();
+        Ok(())
+    }
+
+    fn increase_triggered(&mut self, _event: Event<'_, ()>) -> anyhow::Result<()> {
+        self.increase();
+        Ok(())
+    }
+
+    /// Handles the pager being pressed or repeating.
+    ///
+    /// The event of a press comes before `pager_input`, so it does nothing.
+    fn pager_triggered(&mut self, _event: Event<'_, ()>) -> anyhow::Result<()> {
+        self.page_to_pointer();
+        Ok(())
+    }
+
+    fn pager_input(&mut self, event: Event<'_, MouseInputEvent>) -> anyhow::Result<()> {
+        let input = event.data();
+        if input.button() != MouseButton::Left {
+            return Ok(());
+        }
+        match input.state() {
+            ElementState::Pressed => {
+                let pointer = along(self.axis, self.arranged.pager.top_left() + input.pos());
+                self.paging = Some(Paging {
+                    pointer,
+                    is_forward: pointer >= along(self.axis, self.arranged.grip.bottom_right()),
+                });
+                self.page_to_pointer();
+            }
+            ElementState::Released => self.paging = None,
+        }
+        Ok(())
+    }
+
+    fn pager_mouse_moved(&mut self, event: Event<'_, MouseMoveEvent>) -> anyhow::Result<()> {
+        if let Some(paging) = &mut self.paging {
+            let pos = self.arranged.pager.top_left() + event.data().pos();
+            paging.pointer = along(self.axis, pos);
+        }
+        Ok(())
+    }
+
+    fn pager_grab_lost(&mut self, _event: Event<'_, MouseGrabLostEvent>) -> anyhow::Result<()> {
+        self.paging = None;
+        Ok(())
+    }
+
+    fn grip_input(&mut self, event: Event<'_, MouseInputEvent>) -> anyhow::Result<()> {
+        let input = event.data();
+        if input.button() != MouseButton::Left {
+            return Ok(());
+        }
+        let grip = self.arranged.grip.top_left();
+        self.drag = match input.state() {
+            ElementState::Pressed => Some(Drag {
+                pointer: along(self.axis, grip + input.pos()),
+                grip_offset: along(self.axis, grip)
+                    - along(self.axis, self.arranged.pager.top_left()),
+                value: self.current_value(),
+            }),
+            ElementState::Released => None,
+        };
+        Ok(())
+    }
+
+    fn grip_mouse_moved(&mut self, event: Event<'_, MouseMoveEvent>) -> anyhow::Result<()> {
+        let Some(drag) = self.drag else {
+            return Ok(());
+        };
+        let max_offset = self.max_grip_offset();
+        if max_offset <= PhysicalPixels::ZERO {
+            // The grip cannot be moved.
+            return Ok(());
+        }
+        let pos = self.arranged.grip.top_left() + event.data().pos();
+        let offset = drag.grip_offset + along(self.axis, pos) - drag.pointer;
+        let offset = offset.clamp(PhysicalPixels::ZERO, max_offset);
+        let value = if offset == drag.grip_offset {
+            // Several values can have the same position of the grip.
+            drag.value.into()
+        } else {
+            let (start, end) = self.range();
+            let range = f64::from(end) - f64::from(start);
+            let ratio = f64::from(offset.to_i32()) / f64::from(max_offset.to_i32());
+            i64::from(start) + (ratio * range).round() as i64
+        };
+        self.change_value(value);
+        Ok(())
+    }
+
+    fn grip_grab_lost(&mut self, _event: Event<'_, MouseGrabLostEvent>) -> anyhow::Result<()> {
+        self.drag = None;
+        Ok(())
+    }
+
+    /// Creates a button for a part of the scroll bar. `cell` is its position
+    /// along the axis in the grid, starting from 1.
+    fn part(&self, text: &'static str, class: &'static str, cell: i32) -> Button {
+        // The keyboard focus and the accessibility are handled by the scroll bar itself.
+        let button = Button::new(text)
+            .with_text_visible(false)
+            .with_focusable(false)
+            .with_accessibility_enabled(false)
+            .with_class(class);
+        match self.axis {
+            Axis::X => button.with_grid_column(cell).with_grid_row(1),
+            Axis::Y => button.with_grid_column(1).with_grid_row(cell),
+        }
+    }
+}
+
+impl Build for ScrollBar {
+    fn build(&self, ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
+        if self.value_range().is_empty() {
+            warn!("invalid range of a scroll bar: {:?}", self.value_range());
+        }
+        let value = self.current_value();
+        if self.value.is_specified() && value != self.value() {
+            warn!(
+                "value of a scroll bar is not in the range {:?}: {}",
+                self.value_range(),
+                self.value()
+            );
+        }
+        let (start, end) = self.range();
+
+        let (decrease, increase) = match self.axis {
+            Axis::X => (
+                self.part("scroll left", "scroll_left", 1),
+                self.part("scroll right", "scroll_right", 3),
+            ),
+            Axis::Y => (
+                self.part("scroll up", "scroll_up", 1),
+                self.part("scroll down", "scroll_down", 3),
+            ),
+        };
+        let (pager_class, grip_class) = match self.axis {
+            Axis::X => ("scroll_pager_x", "scroll_grip_x"),
+            Axis::Y => ("scroll_pager_y", "scroll_grip_y"),
+        };
+        let pager = self
+            .part("scroll pager", "scroll_pager", 2)
+            .with_class(pager_class);
+        let pager = match self.axis {
+            Axis::X => pager.with_size_policy_x(SizePolicy::Expanding),
+            Axis::Y => pager.with_size_policy_y(SizePolicy::Expanding),
+        };
+
+        let decrease = decrease
+            .with_enabled(value > start)
+            .with_auto_repeat(true)
+            .with_trigger_on_press(true)
+            .on_triggered(ctx, Self::decrease_triggered);
+        let increase = increase
+            .with_enabled(value < end)
+            .with_auto_repeat(true)
+            .with_trigger_on_press(true)
+            .on_triggered(ctx, Self::increase_triggered);
+        let pager = pager
+            .with_enabled(start < end)
+            .with_auto_repeat(true)
+            .with_trigger_on_press(true)
+            .on_triggered(ctx, Self::pager_triggered)
+            .on_mouse_input(ctx, Self::pager_input)
+            .on_mouse_move(ctx, Self::pager_mouse_moved)
+            .on_mouse_grab_lost(ctx, Self::pager_grab_lost);
+        // `arrange` chooses the position and the size of the grip.
+        let grip = self
+            .part("scroll grip", grip_class, 2)
+            .with_mouse_leave_sensitive(false)
+            .on_mouse_input(ctx, Self::grip_input)
+            .on_mouse_move(ctx, Self::grip_mouse_moved)
+            .on_mouse_grab_lost(ctx, Self::grip_grab_lost);
+
+        BuildOutput::new()
+            .with_child(DECREASE, decrease.arc())?
+            .with_child(PAGER, pager.arc())?
+            .with_child(INCREASE, increase.arc())?
+            .with_child(GRIP, grip.arc())
+    }
+}
+
+impl WidgetWithLayout for ScrollBar {
+    /// Places the grip over the pager according to the value,
+    /// and gives all parts the same size across the axis.
+    fn arrange(&mut self, ctx: &mut ArrangeContext<'_>) -> anyhow::Result<()> {
+        let axis = self.axis;
+        self.arranged = Arranged {
+            length: length(axis, ctx.size()),
+            line_height: ctx
+                .style()
+                .line_height()
+                .to_physical(ctx.style().total_scale()),
+            ..Arranged::default()
+        };
+
+        // A part can be hidden by the stylesheet. Then it's not in the layout.
+        let parts: Vec<(Key, Rect)> = [DECREASE, PAGER, INCREASE, GRIP]
+            .into_iter()
+            .map(Key::from)
+            .filter_map(|key| {
+                let rect = ctx.rect(&key)?;
+                Some((key, rect))
+            })
+            .collect();
+        let visible = || parts.iter().filter(|(_, rect)| !rect.is_empty());
+        let cross_start = visible().map(|(_, rect)| across(axis, rect.top_left()));
+        let cross_end = visible().map(|(_, rect)| across(axis, rect.bottom_right()));
+        let cross = (
+            cross_start.min().unwrap_or_default(),
+            cross_end.max().unwrap_or_default(),
+        );
+        for (key, rect) in &parts {
+            let extent = (
+                along(axis, rect.top_left()),
+                along(axis, rect.bottom_right()),
+            );
+            ctx.set_rect(key, rect_along(axis, extent, cross))?;
+        }
+
+        let Some(pager) = ctx.rect(&Key::from(PAGER)) else {
+            return Ok(());
+        };
+        self.arranged.pager = pager;
+        let grip_key = Key::from(GRIP);
+        let Some(grip_size) = ctx.preferred_size(&grip_key) else {
+            return Ok(());
+        };
+        let (start, end) = self.range();
+        if start < end {
+            let range = f64::from(end) - f64::from(start);
+            let bar_length = f64::from(self.arranged.length.to_i32());
+            let pager_length = length(axis, pager.size());
+            let visible_ratio = bar_length / (bar_length + range);
+            let grip_length = pager_length.mul_f32_round(visible_ratio as f32);
+            let grip_length = min(max(grip_length, length(axis, grip_size)), pager_length);
+            let value_ratio = (f64::from(self.current_value()) - f64::from(start)) / range;
+            let grip_offset = (pager_length - grip_length).mul_f32_round(value_ratio as f32);
+            let grip_start = along(axis, pager.top_left()) + grip_offset;
+            let extent = (grip_start, grip_start + grip_length);
+            self.arranged.grip = rect_along(axis, extent, cross);
+        }
+        ctx.set_rect(&grip_key, self.arranged.grip)
+    }
+}
+
+impl WidgetWithMouseEvents for ScrollBar {
+    /// Changes the value by the scrolled distance in physical pixels. If it's scrolled
+    /// in both directions, the larger distance is used, regardless of the axis.
+    fn mouse_scroll(&mut self, event: Event<'_, MouseScrollEvent>) -> anyhow::Result<bool> {
+        let (x, y) = match event.data().delta() {
+            MouseScrollDelta::LineDelta(x, y) => {
+                let line_height = f64::from(self.arranged.line_height.to_i32());
+                (f64::from(x) * line_height, f64::from(y) * line_height)
+            }
+            MouseScrollDelta::PixelDelta(delta) => (delta.x, delta.y),
+        };
+        let delta = if x.abs() > y.abs() { x } else { y };
+        self.change_value_by(-delta.round() as i64);
+        Ok(true)
+    }
+}
+
+impl WidgetWithKeyEvents for ScrollBar {
+    /// All arrow keys work regardless of the axis.
+    fn keyboard_input(&mut self, event: Event<'_, KeyboardInput>) -> anyhow::Result<bool> {
+        let input = event.data();
+        if !input.is_pressed() {
+            return Ok(false);
+        }
+        let keyboard::Key::Named(key) = input.logical_key else {
+            return Ok(false);
+        };
+        let (start, end) = self.range();
+        match key {
+            NamedKey::ArrowRight | NamedKey::ArrowDown => self.increase(),
+            NamedKey::ArrowLeft | NamedKey::ArrowUp => self.decrease(),
+            NamedKey::PageDown => self.page_forward(),
+            NamedKey::PageUp => self.page_back(),
+            NamedKey::Home => self.change_value(start.into()),
+            NamedKey::End => self.change_value(end.into()),
+            _ => return Ok(false),
+        }
+        Ok(true)
+    }
+}
+
+impl WidgetWithAccessibility for ScrollBar {
+    /// Returns a node with the role of a scroll bar and its value.
+    fn accessibility_nodes(
+        &mut self,
+        _event: Event<'_, AccessibilityQuery>,
+    ) -> anyhow::Result<Option<AccessibilityNodes>> {
+        let (start, end) = self.range();
+        let mut node = accesskit::Node::new(accesskit::Role::ScrollBar);
+        node.set_orientation(match self.axis {
+            Axis::X => accesskit::Orientation::Horizontal,
+            Axis::Y => accesskit::Orientation::Vertical,
+        });
+        node.set_numeric_value(self.current_value().into());
+        node.set_min_numeric_value(start.into());
+        node.set_max_numeric_value(end.into());
+        node.set_numeric_value_step(self.step().into());
+        node.add_action(accesskit::Action::Increment);
+        node.add_action(accesskit::Action::Decrement);
+        node.add_action(accesskit::Action::SetValue);
+        Ok(Some(node.into()))
+    }
+
+    /// Changes the value like the user does: by `step`, or to the requested value.
+    ///
+    /// Returns an error if it's another action or if the data of the request is not
+    /// what the action requires.
+    fn action_request(&mut self, event: Event<'_, ActionRequest>) -> anyhow::Result<()> {
+        let request = event.data();
+        match (request.action, &request.data) {
+            (accesskit::Action::Increment, None) => self.increase(),
+            (accesskit::Action::Decrement, None) => self.decrease(),
+            (
+                accesskit::Action::SetValue,
+                Some(ActionData::Other(accesskit::ActionData::NumericValue(value))),
+            ) => {
+                if !value.is_finite() {
+                    bail!("invalid value of a scroll bar: {value}");
+                }
+                self.change_value(value.round() as i64);
+            }
+            (
+                action @ (accesskit::Action::Increment
+                | accesskit::Action::Decrement
+                | accesskit::Action::SetValue),
+                data,
+            ) => bail!("unexpected data of {action:?}: {data:?}"),
+            (action, _) => bail!("unsupported action of a scroll bar: {action:?}"),
+        }
+        Ok(())
+    }
+}

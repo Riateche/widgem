@@ -1,6 +1,7 @@
 //! Shows a window using the declarative widgets: a text, an image, a text input
-//! and a text area with their labels, and a button in a window with a background
-//! and a border. A click on a label gives the focus to its field.
+//! and a text area with their labels, a button, and a scroll bar with its value
+//! in a window with a background and a border. A click on a label gives the focus
+//! to its field.
 //! The application quits when the window is closed.
 
 use {
@@ -16,8 +17,11 @@ use {
             event::Event,
             style::WidgetWithStyle,
             widget::{Build, Widget, WidgetCommon},
-            widgets::{Button, Image, LabelSlot, Layout, Text, TextArea, TextInput, Window},
+            widgets::{
+                Button, Image, LabelSlot, Layout, ScrollBar, Text, TextArea, TextInput, Window,
+            },
         },
+        types::Axis,
     },
 };
 
@@ -63,6 +67,8 @@ struct Root {
     name: String,
     #[hidden]
     notes: String,
+    #[hidden]
+    scroll_value: i32,
     common: WidgetCommon,
 }
 
@@ -79,6 +85,11 @@ impl Root {
 
     fn notes_edited(&mut self, event: Event<'_, String>) -> anyhow::Result<()> {
         self.notes = event.into_data();
+        Ok(())
+    }
+
+    fn scroll_value_changed(&mut self, event: Event<'_, i32>) -> anyhow::Result<()> {
+        self.scroll_value = event.into_data();
         Ok(())
     }
 }
@@ -139,6 +150,18 @@ impl Build for Root {
                         Ok(())
                     })
                     .arc(),
+                )?
+                .with_child(
+                    "8 scroll bar",
+                    ScrollBar::new(Axis::X)
+                        .with_value(self.scroll_value)
+                        .with_value_range(0..=1000)
+                        .on_value_changed(ctx, Self::scroll_value_changed)
+                        .arc(),
+                )?
+                .with_child(
+                    "9 scroll value",
+                    Text::new(format!("Scroll bar value: {}", self.scroll_value)).arc(),
                 )?;
             layout = layout.with_child("window", window.arc())?;
         }
