@@ -151,14 +151,10 @@ impl Log {
 }
 
 #[test]
-fn builder_functions_emit_nothing() {
+fn specify_emits_nothing() {
     let log = Log::new();
     let mut property = log.unspecified(1);
-    property.replace(2);
-    assert_eq!(*property.get(), 2);
-    assert!(!property.is_specified());
-    property.specify(3);
-    property.replace(4);
+    property.specify(4);
     assert_eq!(*property.get(), 4);
     assert!(property.is_specified());
     assert_eq!(log.take(), []);

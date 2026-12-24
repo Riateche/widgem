@@ -171,16 +171,6 @@ impl<T> ObservableProperty<T> {
         self.is_specified = true;
     }
 
-    /// Replaces the value without emitting events. The property remains
-    /// specified or unspecified.
-    ///
-    /// To be called from a builder method of another property, if its value makes
-    /// the value of this property invalid. Never call it for a property of
-    /// a persistent widget.
-    pub fn replace(&mut self, value: T) {
-        self.value = value;
-    }
-
     /// Registers a handler of the event emitted when the value changes.
     pub fn add_changed_handler<W: Widget>(
         &mut self,

@@ -48,6 +48,14 @@ pub fn test(_attr: TokenStream, item: TokenStream) -> TokenStream {
 /// e.g. `#[style_computer(TextStyle::compute)]`. Without the attribute the widget
 /// only has the inherited style.
 ///
+/// # Constructor
+///
+/// `#[skip(new)]` on the struct skips the generation of the `new` function,
+/// so it can be written by hand. It's useful if the arguments must be validated,
+/// or if the default value of a property depends on them.
+/// `#[property(default = expr)]` cannot be used in such a struct:
+/// `new` must set the default values.
+///
 /// # Update
 ///
 /// `#[custom_update(path)]` on the struct specifies a function that implements
@@ -206,6 +214,7 @@ pub fn test(_attr: TokenStream, item: TokenStream) -> TokenStream {
     attributes(
         style_computer,
         custom_update,
+        skip,
         derive_extensions,
         provide_extensions,
         property,

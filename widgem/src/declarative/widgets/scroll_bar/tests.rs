@@ -31,6 +31,7 @@ const BAR: &str = ".0.bar";
 #[derive(Debug, Clone, Default, Widget)]
 struct Host {
     is_vertical: bool,
+    /// `0..=100` if it's `None`.
     range: Option<RangeInclusive<i32>>,
     /// The specified value.
     value: Option<i32>,
@@ -64,14 +65,12 @@ impl Host {
 impl Build for Host {
     fn build(&self, ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
         let axis = if self.is_vertical { Axis::Y } else { Axis::X };
-        let mut bar = ScrollBar::new(axis)
+        let range = self.range.clone().unwrap_or(0..=100);
+        let mut bar = ScrollBar::new(axis, range)?
             .with_enabled(!self.disabled)
             .with_style(self.css)
             .on_value_changed(ctx, Self::value_changed)
             .on_value_change_requested(ctx, Self::value_change_requested);
-        if let Some(range) = &self.range {
-            bar = bar.with_value_range(range.clone())?;
-        }
         if let Some(value) = self.value {
             bar = bar.with_value(value)?;
         }
@@ -80,6 +79,11 @@ impl Build for Host {
             .arc()
             .into())
     }
+}
+
+/// Creates a horizontal scroll bar with the range `0..=100`.
+fn horizontal_bar() -> ScrollBar {
+    ScrollBar::new(Axis::X, 0..=100).unwrap()
 }
 
 fn path(path: &str) -> KeyPath {
@@ -199,10 +203,11 @@ fn press_key(app: &mut App, key: NamedKey) -> bool {
 
 #[test]
 fn defaults() {
-    let bar = ScrollBar::new(Axis::X);
+    let bar = ScrollBar::new(Axis::X, 10..=100).unwrap();
     assert_eq!(bar.axis(), Axis::X);
-    assert_eq!(bar.value_range(), &(0..=100));
-    assert_eq!(bar.value(), 0);
+    assert_eq!(bar.value_range(), &(10..=100));
+    assert_eq!(bar.value(), 10);
+    assert!(!bar.value.is_specified());
     assert_eq!(bar.step(), 5);
     assert!(bar.is_focusable());
 }
@@ -229,7 +234,7 @@ fn parts_are_buttons() {
             ],
         ),
     ] {
-        let children = built_children(&ScrollBar::new(axis));
+        let children = built_children(&ScrollBar::new(axis, 0..=100).unwrap());
         assert_eq!(children.len(), expected.len());
         for ((_, child), (text, classes)) in children.iter().zip(expected) {
             let button = child.downcast_ref::<Button>().unwrap();
@@ -313,7 +318,7 @@ fn parts_follow_size_of_scroll_bar() {
 
 #[test]
 fn scroll_bar_does_not_take_extra_space_across_the_axis() {
-    let window = Window::new("window").with_child("bar", ScrollBar::new(Axis::X).arc());
+    let window = Window::new("window").with_child("bar", horizontal_bar().arc());
     let mut app = test_app(window.unwrap()).unwrap();
     let root = app.ui().root();
     let size = Size::new(100.ppx(), 80.ppx());
@@ -364,7 +369,7 @@ fn part_hidden_by_stylesheet_takes_no_space() {
 
 #[test]
 fn works_without_theme() {
-    let window = Window::new("window").with_child("bar", ScrollBar::new(Axis::X).arc());
+    let window = Window::new("window").with_child("bar", horizontal_bar().arc());
     let app = test_app_builder(window.unwrap())
         .with_theme(Theme::empty())
         .build()
@@ -410,42 +415,39 @@ fn range_with_one_value_has_no_grip() {
 }
 
 #[test]
-fn builders_reject_invalid_values() {
+fn invalid_values_are_rejected() {
     #[allow(clippy::reversed_empty_ranges)]
     let range = 10..=5;
-    let error = ScrollBar::new(Axis::X).with_value_range(range).unwrap_err();
+    let error = ScrollBar::new(Axis::X, range).unwrap_err();
     assert_eq!(error.to_string(), "invalid range of a scroll bar: 10..=5");
     for value in [-1, 101] {
-        let error = ScrollBar::new(Axis::X).with_value(value).unwrap_err();
+        let error = horizontal_bar().with_value(value).unwrap_err();
         assert_eq!(
             error.to_string(),
             format!("value of a scroll bar is not in the range 0..=100: {value}")
         );
     }
     for value in [0, 100] {
-        let bar = ScrollBar::new(Axis::X).with_value(value).unwrap();
+        let bar = horizontal_bar().with_value(value).unwrap();
         assert_eq!(bar.value(), value);
     }
 }
 
 #[test]
-fn range_builder_moves_value_to_the_range() {
-    let with_range = |bar: ScrollBar, range| bar.with_value_range(range).unwrap();
-    // The value is still not specified.
-    let bar = with_range(ScrollBar::new(Axis::X), 10..=20);
-    assert_eq!(bar.value(), 10);
-    assert!(!bar.value.is_specified());
-    // The previous range doesn't matter.
-    assert_eq!(with_range(bar, 0..=100).value(), 0);
-    let bar = with_range(ScrollBar::new(Axis::X), -20..=-10);
-    assert_eq!(bar.value(), -10);
-    assert!(!bar.value.is_specified());
+fn default_value_is_start_of_range() {
+    for (range, expected) in [(10..=20, 10), (-20..=-10, -20), (-50..=50, -50), (7..=7, 7)] {
+        let bar = ScrollBar::new(Axis::X, range.clone()).unwrap();
+        assert_eq!(bar.value(), expected);
+        assert!(!bar.value.is_specified());
 
-    let bar = ScrollBar::new(Axis::X).with_value(50).unwrap();
-    assert_eq!(with_range(bar.clone(), 0..=50).value(), 50);
-    let bar = with_range(bar, 0..=40);
-    assert_eq!(bar.value(), 40);
-    assert!(bar.value.is_specified());
+        // It's not reported as a change.
+        let mut app = app(Host {
+            range: Some(range),
+            ..Host::default()
+        });
+        assert_eq!(value(&app), expected);
+        assert_eq!(take_changes(&mut app), [0; 0]);
+    }
 }
 
 #[test]
@@ -506,13 +508,13 @@ fn value_changed_by_owner_is_reported() {
 
 #[test]
 fn value_is_reset_when_it_is_no_longer_specified() {
-    for (old_range, new_range, expected) in [
-        (0..=100, 0..=100, 0),
-        // The default value is not in the range: the closest value is used.
-        (0..=200, 100..=200, 100),
-        (-200..=200, -200..=-100, -100),
-        (50..=200, 50..=200, 50),
+    for (old_range, new_range) in [
+        (0..=100, 0..=100),
+        (0..=200, 100..=200),
+        (-200..=200, -200..=-100),
+        (-200..=200, -200..=200),
     ] {
+        let expected = *new_range.start();
         let mut app = app(Host {
             value: Some(80),
             range: Some(old_range),
@@ -527,15 +529,9 @@ fn value_is_reset_when_it_is_no_longer_specified() {
         assert_eq!(take_requests(&mut app), [0; 0]);
 
         // The value is not specified: the user can change it.
-        let is_at_end = expected == -100;
-        let (key, delta) = if is_at_end {
-            (NamedKey::ArrowLeft, -5)
-        } else {
-            (NamedKey::ArrowRight, 5)
-        };
-        press_key(&mut app, key);
-        assert_eq!(value(&app), expected + delta);
-        assert_eq!(take_changes(&mut app), [expected + delta]);
+        press_key(&mut app, NamedKey::ArrowRight);
+        assert_eq!(value(&app), expected + 5);
+        assert_eq!(take_changes(&mut app), [expected + 5]);
         assert_eq!(take_requests(&mut app), [0; 0]);
     }
 
@@ -571,14 +567,13 @@ fn accepted_request_is_reported_as_one_change() {
 
 #[test]
 fn update_of_each_property_is_reported() {
-    let bar = || ScrollBar::new(Axis::X);
     for new in [
-        ScrollBar::new(Axis::Y),
-        bar().with_value_range(0..=10).unwrap(),
-        bar().with_value(1).unwrap(),
-        bar().with_step(1),
+        ScrollBar::new(Axis::Y, 0..=100).unwrap(),
+        ScrollBar::new(Axis::X, 0..=10).unwrap(),
+        horizontal_bar().with_value(1).unwrap(),
+        horizontal_bar().with_step(1),
     ] {
-        let mut persistent = bar();
+        let mut persistent = horizontal_bar();
         let flags = persistent.update_for_tests(&new).unwrap();
         assert_eq!(flags, UpdateFlags::data_modified, "{new:?}");
         assert_eq!(persistent.axis, new.axis);
@@ -589,7 +584,10 @@ fn update_of_each_property_is_reported() {
         let flags = persistent.update_for_tests(&new).unwrap();
         assert_eq!(flags, UpdateFlags::empty(), "{new:?}");
     }
-    assert_eq!(bar().update_for_tests(&Button::new("a")), Err(TypeMismatch));
+    assert_eq!(
+        horizontal_bar().update_for_tests(&Button::new("a")),
+        Err(TypeMismatch)
+    );
 }
 
 #[test]
@@ -683,7 +681,7 @@ fn value_does_not_leave_the_range() {
 
 #[test]
 fn page_is_one_step_before_layout() {
-    let mut bar = ScrollBar::new(Axis::X);
+    let mut bar = horizontal_bar();
     bar.page_forward();
     assert_eq!(bar.value(), 1);
 }
@@ -951,7 +949,7 @@ fn drag_ends_when_grab_is_lost() {
 fn press_on_any_part_gives_focus() {
     let other = Button::new("other").with_style("width: 10px; height: 10px");
     for part in [DECREASE, PAGER, GRIP, INCREASE] {
-        let bar = ScrollBar::new(Axis::X).with_value(50).unwrap();
+        let bar = horizontal_bar().with_value(50).unwrap();
         let window = Window::new("window")
             .with_child("a", other.clone().arc())
             .unwrap()
@@ -1012,7 +1010,7 @@ fn border_of_focused_grip_is_not_covered() {
 #[test]
 fn change_of_value_only_arranges_scroll_bar() {
     let window = Window::new("window")
-        .with_child("bar", ScrollBar::new(Axis::X).arc())
+        .with_child("bar", horizontal_bar().arc())
         .unwrap()
         .with_child("other", Layout::new().arc())
         .unwrap();

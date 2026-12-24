@@ -1402,6 +1402,53 @@ fn custom_update_attribute() {
 }
 
 #[test]
+fn skip_new_attribute() {
+    let signatures = signatures(quote! {
+        #[skip(new)]
+        struct Sample {
+            #[property(required)]
+            size: Property<u32>,
+            common: WidgetCommon,
+        }
+    });
+    assert_eq!(
+        names(&signatures),
+        ["size", "update", "clone_box", "common", "common_mut"]
+    );
+    assert_eq!(
+        error(quote! {
+            #[skip(new)]
+            #[skip(new)]
+            struct Sample {
+                common: WidgetCommon,
+            }
+        }),
+        "duplicate `#[skip(new)]`"
+    );
+    assert_eq!(
+        error(quote! {
+            #[skip(update)]
+            struct Sample {
+                common: WidgetCommon,
+            }
+        }),
+        "unknown argument: expected `new`"
+    );
+    assert_eq!(
+        error(quote! {
+            #[skip(new)]
+            struct Sample {
+                #[property(default = 5)]
+                size: Property<u32>,
+                common: WidgetCommon,
+            }
+        }),
+        "`default` has no effect with `#[skip(new)]`: \
+         set the default value in the hand-written `new`"
+    );
+}
+
+#[test]
 fn update_returns_flags() {
     let code = text(
         expand(quote! {

@@ -148,8 +148,7 @@ impl Build for Root {
                 )?
                 .with_child(
                     "8 scroll bar",
-                    ScrollBar::new(Axis::X)
-                        .with_value_range(0..=1000)?
+                    ScrollBar::new(Axis::X, 0..=1000)?
                         .with_value(self.scroll_value)?
                         .on_value_change_requested(ctx, Self::scroll_value_change_requested)
                         .arc(),

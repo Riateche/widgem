@@ -65,9 +65,9 @@ const GRIP: &str = "4 grip";
 /// When the user changes the value, the widget changes `value` or, if it's specified,
 /// emits `value_change_requested` (see `ObservableProperty`).
 ///
-/// If `value` is not specified and the owner specifies a range that doesn't contain it,
-/// it's replaced with the closest value of the range. This also applies to the default value,
-/// which `value` is reset to when it's no longer specified.
+/// If `value` is not specified, it's the start of `value_range` until the user changes it.
+/// If the owner specifies another range that doesn't contain the current value,
+/// the value is replaced with the closest value of the range.
 ///
 /// The parts have these CSS classes:
 ///
@@ -81,18 +81,18 @@ const GRIP: &str = "4 grip";
 #[derive_extensions(WidgetWithItemStyle, WidgetWithBackground)]
 #[provide_extensions(WidgetWithLayout)]
 #[custom_update(Self::update_fields)]
+#[skip(new)]
 pub struct ScrollBar {
     /// Direction of the scroll bar: `Axis::X` for a horizontal one.
     #[property(required, copy)]
     axis: Property<Axis>,
     /// The values that can be selected. The end is never less than the start.
-    #[property(default = 0..=100, skip_builder)]
+    #[property(required)]
     value_range: Property<RangeInclusive<i32>>,
-    /// The selected value. It's always in `value_range`.
+    /// The selected value. It's always in `value_range`. Default is the start of the range.
     #[property(skip_builder)]
     value: ObservableProperty<i32>,
     /// How much the arrow buttons and the arrow keys change the value. Default is 5.
-    #[property(default = 5)]
     step: Property<i32>,
     #[provide_extension]
     mouse_events: MouseEvents,
@@ -181,28 +181,36 @@ fn rect_along(
 }
 
 impl ScrollBar {
-    /// The values that can be selected. Default is `0..=100`.
+    /// Creates a new `ScrollBar`.
     ///
-    /// If the current value is not in the range, it's replaced with the closest value
-    /// of the range. To specify both, call this function before `with_value`.
+    /// `value_range` contains the values that can be selected.
+    /// The default value is the start of the range.
     ///
     /// Returns an error if the end of the range is less than the start.
-    pub fn with_value_range(mut self, value_range: RangeInclusive<i32>) -> anyhow::Result<Self> {
+    pub fn new(axis: Axis, value_range: RangeInclusive<i32>) -> anyhow::Result<Self> {
         if value_range.start() > value_range.end() {
             bail!("invalid range of a scroll bar: {value_range:?}");
         }
-        self.value_range.specify(value_range);
-        if !self.value.is_specified() {
-            // The default could be replaced because of the previous range.
-            self.value.replace(i32::default());
-        }
-        self.value.replace(self.value_in_range());
-        Ok(self)
+        let start = *value_range.start();
+        Ok(Self {
+            axis: Property::specified(axis),
+            value_range: Property::specified(value_range),
+            value: ObservableProperty::unspecified(start),
+            step: Property::unspecified(5),
+            mouse_events: MouseEvents::default(),
+            key_events: KeyEvents::default(),
+            style: Style::default(),
+            accessibility: Accessibility::default(),
+            arranged: Arranged::default(),
+            drag: None,
+            paging: None,
+            common: WidgetCommon::default(),
+        })
     }
 
-    /// The selected value. Default is 0, or the closest value of `value_range`.
+    /// The selected value. Default is the start of `value_range`.
     ///
-    /// Returns an error if the value is not in the current range (see `with_value_range`).
+    /// Returns an error if the value is not in `value_range`.
     pub fn with_value(mut self, value: i32) -> anyhow::Result<Self> {
         if !self.value_range().contains(&value) {
             bail!(

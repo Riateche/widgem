@@ -274,6 +274,7 @@ pub fn expand(input: TokenStream) -> Result<TokenStream> {
 
     let style_computer = parse_path_attribute(&input.attrs, "style_computer")?;
     let custom_update = parse_path_attribute(&input.attrs, "custom_update")?;
+    let skip_new = parse_skip_new(&input.attrs)?;
     let mut extensions = parse_extensions(&input.attrs)?;
     let root = quote! { ::widgem::declarative };
     let name = &input.ident;
@@ -300,6 +301,13 @@ pub fn expand(input: TokenStream) -> Result<TokenStream> {
                 is_observable,
                 args,
             } => {
+                if skip_new && args.default.is_some() {
+                    return Err(Error::new_spanned(
+                        ident,
+                        "`default` has no effect with `#[skip(new)]`: \
+                         set the default value in the hand-written `new`",
+                    ));
+                }
                 let shape = Shape::of(value_type);
                 let property_type = if *is_observable {
                     quote! { #root::property::ObservableProperty }
@@ -567,14 +575,21 @@ pub fn expand(input: TokenStream) -> Result<TokenStream> {
             ::core::result::Result::Ok(flags)
         }
     };
-    let new_doc = format!("Creates a new `{name}`.");
-    Ok(quote! {
-        #[allow(dead_code)]
-        impl #impl_generics #name #type_generics #where_clause {
+    let new_function = if skip_new {
+        None
+    } else {
+        let new_doc = format!("Creates a new `{name}`.");
+        Some(quote! {
             #[doc = #new_doc]
             pub fn new(#(#new_args),*) -> Self {
                 Self { #(#new_fields),* }
             }
+        })
+    };
+    Ok(quote! {
+        #[allow(dead_code)]
+        impl #impl_generics #name #type_generics #where_clause {
+            #new_function
 
             #(#methods)*
         }
@@ -600,6 +615,25 @@ pub fn expand(input: TokenStream) -> Result<TokenStream> {
 
         #(#extension_impls)*
     })
+}
+
+/// Returns whether the struct has the `#[skip(new)]` attribute.
+fn parse_skip_new(attrs: &[Attribute]) -> Result<bool> {
+    let mut skip_new = false;
+    for attr in attrs {
+        if !attr.path().is_ident("skip") {
+            continue;
+        }
+        let name: Ident = attr.parse_args()?;
+        if name != "new" {
+            return Err(Error::new_spanned(name, "unknown argument: expected `new`"));
+        }
+        if skip_new {
+            return Err(Error::new_spanned(attr, "duplicate `#[skip(new)]`"));
+        }
+        skip_new = true;
+    }
+    Ok(skip_new)
 }
 
 /// Returns the function specified in the `#[name(..)]` attribute of the struct.
