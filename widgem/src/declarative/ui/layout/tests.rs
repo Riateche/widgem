@@ -15,6 +15,7 @@ use {
             widget::{Build, Widget, WidgetArc, WidgetCommon},
             widgets::{Image, Layout, Text, Window},
         },
+        pixmap::Pixmap,
         types::PpxSuffix,
     },
     tracing_test::traced_test,
@@ -413,6 +414,71 @@ fn absolute_widget_is_not_in_the_grid() {
     );
 }
 
+/// Returns a window with the widgets `a`, `b` and `c` in a row with gaps. `b` has the class `e`
+/// and no content.
+fn row_with_empty_widget(css: &str) -> App {
+    let empty = Layout::new().with_class("e").arc();
+    let items = vec![("a", sized("a")), ("b", empty), ("c", sized("b"))];
+    let mut app = app(window(items), "Window { grid-auto-flow: column; gap: 5px }");
+    add_css(&mut app, css);
+    app
+}
+
+#[test]
+fn empty_widget_is_not_in_the_grid() {
+    let app = row_with_empty_widget("");
+    assert_eq!(
+        app.ui().layout_dump(),
+        "\
+        root 0,0 85x20\n\
+        .a 0,0 30x10\n\
+        .b 0,0 0x0 (not shown)\n\
+        .c 35,0 50x20\n"
+    );
+    // It doesn't occupy a cell.
+    let app = row_with_empty_widget(".e, .b { grid-column-start: 2; grid-row-start: 1 }");
+    assert_eq!(geometry_size(&app, "root"), size(85, 20));
+}
+
+#[test]
+fn widget_that_takes_space_along_one_axis_is_in_the_grid() {
+    for css in [
+        ".e { height: 1px }",
+        ".e { size-policy-x: expanding }",
+        ".e { size-policy-y: expanding }",
+    ] {
+        let app = row_with_empty_widget(css);
+        assert_eq!(geometry_size(&app, "root"), size(90, 20), "{css}");
+    }
+    let app = row_with_empty_widget(".e { width: 1px }");
+    assert_eq!(geometry_size(&app, "root"), size(91, 20));
+}
+
+#[test]
+fn widget_joins_and_leaves_the_grid_when_its_content_changes() {
+    let image = |pixmap: Option<Pixmap>| pixmap.map_or_else(Image::from_style, Image::new).arc();
+    let items = |pixmap| {
+        let icon = layout(vec![("icon", image(pixmap))]).arc();
+        let items = vec![("a", sized("a")), ("e", icon), ("b", sized("b"))];
+        layout(items).with_class("row").arc()
+    };
+    let css = ".row { grid-auto-flow: column; gap: 5px }";
+    let mut app = app(Proxy::new(window(vec![("p", items(None))]).arc()), css);
+    assert_eq!(geometry_size(&app, ".0"), size(85, 20));
+
+    let pixmap = tiny_skia::Pixmap::new(7, 8).unwrap();
+    let content = window(vec![("p", items(Some(pixmap.into())))]).arc();
+    build_content(&mut app, content);
+    app.process_events().unwrap();
+    assert_eq!(geometry_size(&app, ".0"), size(97, 20));
+    assert_same_as_full_layout(&mut app, "with a pixmap");
+
+    build_content(&mut app, window(vec![("p", items(None))]).arc());
+    app.process_events().unwrap();
+    assert_eq!(geometry_size(&app, ".0"), size(85, 20));
+    assert_same_as_full_layout(&mut app, "without a pixmap");
+}
+
 #[test]
 fn zoom_scales_sizes() {
     let app = app(
@@ -538,7 +604,7 @@ fn widget_that_builds_nothing_has_no_size() {
         "\
         root 0,0 30x10\n\
         .a 0,0 30x10\n\
-        .e 0,10 0x0 (not shown)\n"
+        .e 0,0 0x0 (not shown)\n"
     );
     assert_eq!(hints(&mut app, ".e", None), fixed_hints(0, 0));
 }
@@ -817,7 +883,8 @@ fn deep_tree_does_not_overflow_stack() {
     }
     assert_eq!(
         tree.rect_in_window(leaf).unwrap(),
-        Some(rect(DEPTH as i32, 2 * DEPTH as i32, 0, 0))
+        // The text is empty (there is no font), so the padding doesn't move it.
+        Some(rect(DEPTH as i32 - 1, 2 * (DEPTH as i32 - 1), 0, 0))
     );
 }
 

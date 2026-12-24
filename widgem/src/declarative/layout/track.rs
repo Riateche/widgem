@@ -20,6 +20,13 @@ pub struct AxisHint {
     pub expanding: bool,
 }
 
+impl AxisHint {
+    /// Whether no space is needed: the preferred size is zero, and extra space is not taken.
+    pub fn is_empty(&self) -> bool {
+        self.preferred <= PhysicalPixels::ZERO && !self.expanding
+    }
+}
+
 /// An item of a grid along one axis.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TrackItem {

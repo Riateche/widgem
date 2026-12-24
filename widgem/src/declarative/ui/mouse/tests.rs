@@ -8,7 +8,7 @@ use {
             children::Children,
             input::{FocusEvent, KeyEvents, MouseEvents, WidgetWithKeyEvents},
             key::{Key, KeyPath},
-            style::{Style, Theme, WidgetWithStyle},
+            style::{Style, StyleSheet, Theme, WidgetWithStyle},
             test_widgets::{log_builds, test_app_builder},
             widget::{
                 Build, TypeMismatch, UpdateFlags, Widget, WidgetArc, WidgetBox, WidgetCommon,
@@ -261,6 +261,11 @@ impl WidgetWithMouseEvents for Probe {
         self.report("leave".into());
         Ok(())
     }
+
+    fn mouse_grab_lost(&mut self, _event: Event<'_, MouseGrabLostEvent>) -> anyhow::Result<()> {
+        self.report("grab lost".into());
+        Ok(())
+    }
 }
 
 /// Sizes and positions of the widgets of a `Scene`.
@@ -300,6 +305,7 @@ struct Scene {
     /// Probes that can receive the keyboard focus.
     focusable: Vec<&'static str>,
     without_c: bool,
+    a_disabled: bool,
     common: WidgetCommon,
 }
 
@@ -346,6 +352,11 @@ impl Scene {
         self.log.push("on a leave".into());
         Ok(())
     }
+
+    fn a_grab_lost(&mut self, _event: Event<'_, MouseGrabLostEvent>) -> anyhow::Result<()> {
+        self.log.push("on a grab lost".into());
+        Ok(())
+    }
 }
 
 impl Build for Scene {
@@ -356,7 +367,9 @@ impl Build for Scene {
             .on_mouse_scroll(ctx, Self::a_scroll)
             .on_mouse_enter(ctx, Self::a_enter)
             .on_mouse_move(ctx, Self::a_move)
-            .on_mouse_leave(ctx, Self::a_leave);
+            .on_mouse_leave(ctx, Self::a_leave)
+            .on_mouse_grab_lost(ctx, Self::a_grab_lost)
+            .with_enabled(!self.a_disabled);
         let d = Probe::new("d", self)
             .with_child("y", Probe::new("y", self).arc())
             .with_enabled(false);
@@ -799,13 +812,38 @@ fn widget_that_consumes_press_grabs_mouse_until_all_buttons_are_released() {
     // The last release is still sent to the grabber. Then it's left.
     assert_eq!(
         fixture.input(ElementState::Released, MouseButton::Right),
-        ["c input Released Right 30,-35 outside clicks=1", "c leave"]
+        [
+            "c input Released Right 30,-35 outside clicks=1",
+            "c grab lost",
+            "c leave"
+        ]
     );
     assert_eq!(fixture.grabber(), None);
     assert_eq!(fixture.hovered(), [".0"]);
 
     // The widgets under the pointer are entered when it moves.
     assert_eq!(fixture.move_to(30, 16)[0], "b enter 10,6");
+}
+
+#[test]
+fn release_over_grabber_ends_grab() {
+    let mut fixture = Fixture::new(Scene::default().consuming("a", "input"));
+    fixture.move_to(70, 45);
+    fixture.press();
+    // The pointer is still over the grabber, so it's not left.
+    // The handlers of the parent are called in the same order.
+    assert_eq!(
+        fixture.release(),
+        [
+            "a input Released Left 70,45 inside clicks=1",
+            "a grab lost",
+            "on a input Released 70,45",
+            "on a grab lost",
+        ]
+    );
+    assert_eq!(fixture.grabber(), None);
+    // There is no grab to lose.
+    assert_eq!(fixture.lose_focus(), [""; 0]);
 }
 
 #[test]
@@ -849,7 +887,11 @@ fn scroll_ends_grab_when_no_buttons_are_pressed() {
     fixture.move_to(10, 10);
     assert_eq!(
         fixture.scroll(),
-        ["c scroll LineDelta(0.0, 1.0) Moved 10,-40", "c leave"]
+        [
+            "c scroll LineDelta(0.0, 1.0) Moved 10,-40",
+            "c grab lost",
+            "c leave"
+        ]
     );
     assert_eq!(fixture.grabber(), None);
 }
@@ -860,14 +902,14 @@ fn losing_window_focus_ends_grab() {
     fixture.move_to(10, 60);
     fixture.press();
     // The pointer is still over the grabber.
-    assert_eq!(fixture.lose_focus(), [""; 0]);
+    assert_eq!(fixture.lose_focus(), ["c grab lost"]);
     assert_eq!(fixture.grabber(), None);
     assert_eq!(fixture.hovered(), [".0", ".0.c"]);
     fixture.release();
 
     fixture.press();
     fixture.move_to(10, 10);
-    assert_eq!(fixture.lose_focus(), ["c leave"]);
+    assert_eq!(fixture.lose_focus(), ["c grab lost", "c leave"]);
     assert_eq!(fixture.grabber(), None);
 
     // Getting the focus or losing it without a grab does nothing.
@@ -876,6 +918,61 @@ fn losing_window_focus_ends_grab() {
         .window_focus_changed(fixture.window, true)
         .unwrap();
     assert_eq!(fixture.lose_focus(), [""; 0]);
+}
+
+#[test]
+fn disabling_grabber_ends_grab() {
+    let mut fixture = Fixture::new(Scene::default().consuming("a", "input"));
+    fixture.move_to(70, 45);
+    fixture.press();
+    assert_eq!(fixture.grabber(), Some(fixture.id(".0.a")));
+    fixture.move_to(10, 60);
+
+    let (tree, system) = fixture.app.ui_and_system_mut();
+    let root = tree.root();
+    let scene = tree.widget_mut(root).unwrap();
+    scene.downcast_mut::<Scene>().unwrap().a_disabled = true;
+    tree.expand(system, root).unwrap();
+    fixture.log.take();
+    fixture.app.process_events().unwrap();
+    // The handler of the parent is called as well.
+    assert_eq!(
+        fixture.log.take(),
+        ["a grab lost", "a leave", "on a grab lost", "on a leave"]
+    );
+    assert_eq!(fixture.grabber(), None);
+
+    // It's reported once. The release is sent to the widget under the pointer.
+    fixture.app.process_events().unwrap();
+    assert_eq!(fixture.log.take(), [""; 0]);
+    assert_eq!(
+        fixture.release(),
+        ["c input Released Left 10,10 inside clicks=1"]
+    );
+}
+
+#[test]
+fn hiding_grabber_ends_grab() {
+    let mut fixture = Fixture::new(Scene::default().consuming("c", "input"));
+    fixture.move_to(10, 60);
+    fixture.press();
+    let sheet = StyleSheet::parse(".c { display: none }").unwrap();
+    fixture.app.system_mut().add_style_sheet(Arc::new(sheet));
+    fixture.app.process_events().unwrap();
+    assert_eq!(fixture.log.take(), ["c grab lost"]);
+    assert_eq!(fixture.grabber(), None);
+}
+
+#[test]
+fn change_of_other_widgets_keeps_grab() {
+    let mut fixture = Fixture::new(Scene::default().consuming("c", "input"));
+    fixture.move_to(10, 60);
+    fixture.press();
+    let sheet = StyleSheet::parse(".a { display: none }").unwrap();
+    fixture.app.system_mut().add_style_sheet(Arc::new(sheet));
+    fixture.app.process_events().unwrap();
+    assert_eq!(fixture.log.take(), [""; 0]);
+    assert_eq!(fixture.grabber(), Some(fixture.id(".0.c")));
 }
 
 #[test]

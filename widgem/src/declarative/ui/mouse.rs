@@ -8,6 +8,8 @@
 //! - The widget that consumes a press of a mouse button becomes the mouse grabber
 //!   of the window: the events are offered to it (and to the widgets in it) wherever
 //!   the pointer is, until all mouse buttons are released.
+//! - The grab also ends when the window loses the focus and when the grabber
+//!   is disabled or hidden. Whenever the grab ends, the grabber receives `mouse_grab_lost`.
 //! - A widget that is offered a `mouse_move` is entered by the pointer: it receives
 //!   `mouse_enter` and has the `:hover` pseudo-class until the pointer leaves the area
 //!   that the widget had at that moment. Then it receives `mouse_leave`.
@@ -19,8 +21,8 @@ use {
         declarative::{
             event::Event,
             input::{
-                FocusReason, MouseEnterEvent, MouseInputEvent, MouseLeaveEvent, MouseMoveEvent,
-                MouseScrollEvent, WidgetWithMouseEvents,
+                FocusReason, MouseEnterEvent, MouseGrabLostEvent, MouseInputEvent, MouseLeaveEvent,
+                MouseMoveEvent, MouseScrollEvent, WidgetWithMouseEvents,
             },
             system::System,
             tree::{Change, Tree, WidgetId},
@@ -104,9 +106,23 @@ impl MouseState {
 
     fn end_grab_if_released(&mut self, cx: &mut InputContext<'_>) {
         if self.pressed_buttons.is_empty() {
-            self.grabber = None;
-            self.dispatch_leaves(cx);
+            self.end_grab(cx);
         }
+    }
+
+    /// Ends the grab, if there is one: dispatches `mouse_grab_lost` to the grabber,
+    /// then `mouse_leave` to the widgets that the pointer has left in the meantime.
+    fn end_grab(&mut self, cx: &mut InputContext<'_>) {
+        let Some(grabber) = self.grabber.take() else {
+            return;
+        };
+        let data = MouseGrabLostEvent::new();
+        call_mouse_handler(cx, grabber, "mouse_grab_lost", |widget, system| {
+            let result = widget.mouse_grab_lost(Event::new(data.clone(), system, grabber));
+            widget.as_ref().mouse_grab_lost.emit(data);
+            result
+        });
+        self.dispatch_leaves(cx);
     }
 
     /// Dispatches `mouse_leave` to the widgets that the pointer has left:
@@ -398,16 +414,15 @@ impl Mouse {
     ) -> anyhow::Result<()> {
         let state = self.state_mut(cx.tree, window)?;
         if let Some(pos) = state.cursor_position {
-            let had_grabber = state.grabber.is_some();
             let event = Propagating::Scroll {
                 device_id,
                 delta,
                 touch_phase,
             };
             state.propagate(cx, window, pos, event);
-            if had_grabber {
-                state.end_grab_if_released(cx);
-            }
+            // The last release doesn't end the grab if the position of the pointer
+            // is not known at that moment.
+            state.end_grab_if_released(cx);
         } else {
             warn!(%window, "mouse wheel without a position of the pointer is ignored");
         }
@@ -423,10 +438,28 @@ impl Mouse {
         is_focused: bool,
     ) -> anyhow::Result<()> {
         let state = self.state_mut(cx.tree, window)?;
-        if !is_focused && state.grabber.take().is_some() {
-            state.dispatch_leaves(cx);
+        if !is_focused {
+            state.end_grab(cx);
         }
         focus.set_window_focused(cx, window, is_focused)
+    }
+
+    /// See `Ui::update_mouse_grab`.
+    pub(super) fn update_grab(&mut self, cx: &mut InputContext<'_>) {
+        for state in self.windows.values_mut() {
+            let Some(grabber) = state.grabber else {
+                continue;
+            };
+            // If the grabber is removed, there is nothing to notify.
+            let (Ok(is_enabled), Ok(style)) =
+                (cx.styles.is_enabled(grabber), cx.styles.inherited(grabber))
+            else {
+                continue;
+            };
+            if !is_enabled || style.is_hidden {
+                state.end_grab(cx);
+            }
+        }
     }
 
     /// See `Ui::mouse_grabber`.

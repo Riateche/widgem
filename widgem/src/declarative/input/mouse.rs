@@ -229,6 +229,16 @@ impl MouseLeaveEvent {
     }
 }
 
+/// Data of the `mouse_grab_lost` event: the widget is no longer the mouse grabber.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct MouseGrabLostEvent {}
+
+impl MouseGrabLostEvent {
+    pub fn new() -> Self {
+        Self {}
+    }
+}
+
 /// Mouse events of a widget: the state required for
 /// the `WidgetWithMouseEvents` extension trait.
 ///
@@ -242,6 +252,7 @@ pub struct MouseEvents {
     pub mouse_enter: EventEmitter<MouseEnterEvent>,
     pub mouse_move: EventEmitter<MouseMoveEvent>,
     pub mouse_leave: EventEmitter<MouseLeaveEvent>,
+    pub mouse_grab_lost: EventEmitter<MouseGrabLostEvent>,
 }
 
 impl MouseEvents {
@@ -254,6 +265,7 @@ impl MouseEvents {
             | self.mouse_enter.update(&new.mouse_enter)
             | self.mouse_move.update(&new.mouse_move)
             | self.mouse_leave.update(&new.mouse_leave)
+            | self.mouse_grab_lost.update(&new.mouse_grab_lost)
     }
 }
 
@@ -266,6 +278,7 @@ impl Debug for MouseEvents {
             ("mouse_enter", self.mouse_enter.receiver_count()),
             ("mouse_move", self.mouse_move.receiver_count()),
             ("mouse_leave", self.mouse_leave.receiver_count()),
+            ("mouse_grab_lost", self.mouse_grab_lost.receiver_count()),
         ];
         let mut list = f.debug_list();
         for (name, receiver_count) in events {
@@ -281,7 +294,7 @@ impl Debug for MouseEvents {
 ///
 /// When a mouse event is dispatched to the widget, the system calls the corresponding
 /// function of this trait (`mouse_input`, `mouse_scroll`, `mouse_enter`, `mouse_move`,
-/// `mouse_leave`), so the widget can handle the event itself. Then the event is emitted
+/// `mouse_leave`, `mouse_grab_lost`), so the widget can handle the event itself. Then the event is emitted
 /// for the handlers that the parent of the widget has registered with the builder methods
 /// (`on_mouse_input` etc.). The handlers don't affect the propagation of the event.
 ///
@@ -304,6 +317,7 @@ pub trait WidgetWithMouseEvents: Widget + AsRef<MouseEvents> + AsMut<MouseEvents
     /// The widget that consumes a press becomes the *mouse grabber*: until all
     /// mouse buttons are released, all mouse events of the window are sent to it
     /// (and to its children), even when the pointer is outside of it.
+    /// The grab can end earlier. `mouse_grab_lost` is called when it ends.
     ///
     /// A disabled widget and its descendants don't receive the event.
     fn mouse_input(&mut self, _event: Event<'_, MouseInputEvent>) -> anyhow::Result<bool> {
@@ -341,6 +355,18 @@ pub trait WidgetWithMouseEvents: Widget + AsRef<MouseEvents> + AsMut<MouseEvents
     /// even if the pointer leaves it. In that case, the event is delivered
     /// when all mouse buttons are released.
     fn mouse_leave(&mut self, _event: Event<'_, MouseLeaveEvent>) -> anyhow::Result<()> {
+        Ok(())
+    }
+
+    /// Called when the widget stops being the mouse grabber (see `mouse_input`)
+    /// for any reason: all mouse buttons are released, the window has lost the focus,
+    /// or the widget has become disabled or hidden.
+    ///
+    /// If the grab ends because of a release, the widget receives `mouse_input` first.
+    /// In the other cases, it doesn't receive the release, so this is the place
+    /// to stop what the widget does while a mouse button is held down.
+    /// If the pointer is outside of the widget, `mouse_leave` is called after this.
+    fn mouse_grab_lost(&mut self, _event: Event<'_, MouseGrabLostEvent>) -> anyhow::Result<()> {
         Ok(())
     }
 
@@ -408,6 +434,20 @@ pub trait WidgetWithMouseEvents: Widget + AsRef<MouseEvents> + AsMut<MouseEvents
         Self: Sized,
     {
         self.as_mut().mouse_leave.add_handler(ctx, handler);
+        self
+    }
+
+    /// Registers a handler that is called when this widget stops being the mouse grabber
+    /// for any reason.
+    fn on_mouse_grab_lost<W: Widget>(
+        mut self,
+        ctx: &BuildContext<'_>,
+        handler: impl Handler<W, MouseGrabLostEvent>,
+    ) -> Self
+    where
+        Self: Sized,
+    {
+        self.as_mut().mouse_grab_lost.add_handler(ctx, handler);
         self
     }
 }

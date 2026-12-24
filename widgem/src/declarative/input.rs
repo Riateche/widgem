@@ -6,8 +6,8 @@ pub use self::{
         WidgetWithKeyEvents,
     },
     mouse::{
-        MouseEnterEvent, MouseEvents, MouseInputEvent, MouseLeaveEvent, MouseMoveEvent,
-        MouseScrollEvent, WidgetWithMouseEvents,
+        MouseEnterEvent, MouseEvents, MouseGrabLostEvent, MouseInputEvent, MouseLeaveEvent,
+        MouseMoveEvent, MouseScrollEvent, WidgetWithMouseEvents,
     },
 };
 

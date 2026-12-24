@@ -7,6 +7,9 @@
 //! - A widget that has content of its own (see `WidgetWithSizeHint`) doesn't contain
 //!   other widgets.
 //! - A hidden widget and a nested `Window` are not included.
+//! - An empty widget (its preferred size is zero along both axes, and it's not expanding)
+//!   is not in the grid: it doesn't occupy a cell, and there is no gap next to it.
+//!   For example, it's an `Image` without an image.
 //! - A widget with `position: absolute` is not in the grid: it's placed
 //!   at its `left` and `top` with its preferred size.
 //! - A widget can change how the widgets it contains are arranged (see `WidgetWithLayout`).
@@ -154,8 +157,6 @@ struct LayoutEntry {
     evicted: bool,
     /// Items of the widget. Only for a widget that can contain other widgets.
     grid: Option<Arc<GridItems>>,
-    /// Whether `grid` is out of date.
-    grid_dirty: bool,
     /// Whether the widget is in `LayoutQueue::hints`.
     hints_queued: bool,
     /// Whether the widget is in `LayoutQueue::arrange`.
@@ -213,6 +214,8 @@ struct GridItems {
     placement: Placement,
     /// The largest width of the borders of `items`.
     max_item_border: PhysicalPixels,
+    /// Empty widgets. They are not in the grid.
+    empty: Vec<WidgetId>,
     /// Widgets with `position: absolute`.
     absolute: Vec<WidgetId>,
 }
@@ -253,40 +256,6 @@ fn layout_styles(styles: &Styles, id: WidgetId) -> Option<LayoutStyles<'_>> {
         item: styles.item(id).ok()?,
         container: styles.container(id).ok(),
     })
-}
-
-/// Collects the widgets that the specified widget contains.
-fn grid_items(tree: &Tree, styles: &Styles, id: WidgetId, flow: GridAutoFlow) -> GridItems {
-    let mut items = Vec::new();
-    let mut absolute = Vec::new();
-    let mut placements: Vec<GridPlacement> = Vec::new();
-    let mut max_item_border = PhysicalPixels::ZERO;
-    let children = tree.get(id).map(|node| node.children().values());
-    for child in children.into_iter().flatten().copied() {
-        if tree.is_window(child) {
-            // A window is the root of its own layout.
-            continue;
-        }
-        let Some(styles) = layout_styles(styles, child) else {
-            continue;
-        };
-        match styles.item.position {
-            Position::Static => {
-                items.push(child);
-                placements.push(styles.item.grid);
-                if let Some(container) = styles.container {
-                    max_item_border = max_item_border.max(container.border.width);
-                }
-            }
-            Position::Absolute => absolute.push(child),
-        }
-    }
-    GridItems {
-        items,
-        placement: place_items(flow, &placements),
-        max_item_border,
-        absolute,
-    }
 }
 
 /// Returns the size of the content of a widget that cannot contain other widgets.
@@ -481,6 +450,76 @@ impl Layout {
         }
     }
 
+    /// Returns whether a widget is empty: its preferred size is zero along both axes,
+    /// and it's not expanding.
+    ///
+    /// If this is not known yet, returns the request for the hint that has to be calculated.
+    fn is_empty(&self, styles: &Styles, id: WidgetId) -> Result<bool, Request> {
+        let Some(width) = self.stored_width_hint(styles, id) else {
+            return Err(Request::Width(id));
+        };
+        if !width.is_empty() {
+            return Ok(false);
+        }
+        let zero = PhysicalPixels::ZERO;
+        match self.stored_height_hint(styles, id, zero) {
+            Some(height) => Ok(height.is_empty()),
+            None => Err(Request::Height(id, zero)),
+        }
+    }
+
+    /// Collects the widgets that the specified widget contains and places them in the grid,
+    /// or returns requests for the hints that have to be calculated first.
+    fn grid_items(
+        &self,
+        tree: &Tree,
+        styles: &Styles,
+        id: WidgetId,
+        flow: GridAutoFlow,
+    ) -> Result<GridItems, Vec<Request>> {
+        let mut items = Vec::new();
+        let mut empty = Vec::new();
+        let mut absolute = Vec::new();
+        let mut missing = Vec::new();
+        let mut placements: Vec<GridPlacement> = Vec::new();
+        let mut max_item_border = PhysicalPixels::ZERO;
+        let children = tree.get(id).map(|node| node.children().values());
+        for child in children.into_iter().flatten().copied() {
+            if tree.is_window(child) {
+                // A window is the root of its own layout.
+                continue;
+            }
+            let Some(child_styles) = layout_styles(styles, child) else {
+                continue;
+            };
+            if child_styles.item.position == Position::Absolute {
+                absolute.push(child);
+                continue;
+            }
+            match self.is_empty(styles, child) {
+                Ok(true) => empty.push(child),
+                Ok(false) => {
+                    items.push(child);
+                    placements.push(child_styles.item.grid);
+                    if let Some(container) = child_styles.container {
+                        max_item_border = max_item_border.max(container.border.width);
+                    }
+                }
+                Err(request) => missing.push(request),
+            }
+        }
+        if !missing.is_empty() {
+            return Err(missing);
+        }
+        Ok(GridItems {
+            items,
+            placement: place_items(flow, &placements),
+            max_item_border,
+            empty,
+            absolute,
+        })
+    }
+
     /// Calculates and stores the horizontal size hint of a widget.
     ///
     /// If hints of other widgets are needed first, nothing is done, and they are returned.
@@ -492,14 +531,20 @@ impl Layout {
             return Vec::new();
         };
         let (hint, content) = if let Some(container) = styles.container {
-            let Some(entry) = self.entries.get_mut(&id) else {
+            let Some(entry) = self.entries.get(&id) else {
                 return Vec::new();
             };
-            if entry.grid.is_none() {
-                entry.grid = Some(Arc::new(grid_items(cx.tree, cx.styles, id, container.flow)));
-            }
-            let Some(grid) = self.entries.get(&id).and_then(|entry| entry.grid.as_ref()) else {
-                return Vec::new();
+            let grid = if let Some(grid) = &entry.grid {
+                Arc::clone(grid)
+            } else {
+                let grid = match self.grid_items(cx.tree, cx.styles, id, container.flow) {
+                    Ok(grid) => Arc::new(grid),
+                    Err(missing) => return missing,
+                };
+                if let Some(entry) = self.entries.get_mut(&id) {
+                    entry.grid = Some(Arc::clone(&grid));
+                }
+                grid
             };
             let widths = match self.stored_width_hints(cx.styles, &grid.items) {
                 Ok(widths) => widths,
@@ -669,7 +714,6 @@ impl Layout {
     /// or the style of the widget as a container could have changed.
     fn mark_items_dirty(&mut self, id: WidgetId) {
         if let Some(entry) = self.entries.get_mut(&id) {
-            entry.grid_dirty = true;
             self.queue.add_hints(id, entry);
             self.queue.add_arrange(id, entry);
         }
@@ -774,6 +818,11 @@ impl Layout {
                 preferred_size: Size::new(width.preferred, height.preferred),
             })
             .collect();
+        items.extend(grid.empty.iter().map(|item| ArrangedItem {
+            id: *item,
+            rect: Rect::default(),
+            preferred_size: Size::default(),
+        }));
         for item in &grid.absolute {
             let Some(styles) = layout_styles(cx.styles, *item) else {
                 continue;
@@ -859,9 +908,9 @@ impl Layout {
         let old_width = entry.width.take();
         let old_heights = mem::take(&mut entry.heights);
         let evicted = mem::take(&mut entry.evicted);
-        if mem::take(&mut entry.grid_dirty) {
-            entry.grid = None;
-        }
+        // The set of the items or their cells could have changed. That's also the case
+        // if the hints of an item have changed: an empty item is not in the grid.
+        entry.grid = None;
         let Some(old_width) = old_width else {
             // The hints have not been calculated, so nothing depends on them.
             return;

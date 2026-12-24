@@ -97,6 +97,7 @@ fn button_with_text() {
             "\
             root 0,0 {button}\n\
             .b 0,0 {button}\n\
+            .b.icon 0,0 0x0 (not shown)\n\
             .b.text 5,5 {text}x{LINE}\n"
         )
     );
@@ -139,6 +140,7 @@ fn button_keeps_its_size_in_larger_window() {
             "\
             root 0,0 200x100\n\
             .b 0,0 {button}\n\
+            .b.icon 0,0 0x0 (not shown)\n\
             .b.text 5,5 {text}x{LINE}\n"
         )
     );
@@ -162,6 +164,7 @@ fn content_of_stretched_button_is_centered() {
             "\
             root 0,0 200x100\n\
             .b 0,0 200x100\n\
+            .b.icon 0,0 0x0 (not shown)\n\
             .b.text {x},{y} {text}x{LINE}\n"
         )
     );
@@ -179,6 +182,7 @@ fn button_shrinks_to_its_minimal_size() {
             "\
             root 0,0 {button}\n\
             .b 0,0 {button}\n\
+            .b.icon 0,0 0x0 (not shown)\n\
             .b.text 2,1 {text}x{LINE}\n"
         )
     );
@@ -288,6 +292,7 @@ fn form() {
             .f.\"5\" {field_x},76 130x26\n\
             .f.\"5\".text 4,4 1x{LINE}\n\
             .f.\"6\" {field_x},109 {button_width}x28\n\
+            .f.\"6\".icon 0,0 0x0 (not shown)\n\
             .f.\"6\".text 5,5 {button_text}x{LINE}\n",
             window_width = field_x + 150,
             button_width = button_text + 10,

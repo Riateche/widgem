@@ -5,11 +5,11 @@ use {
             app::App,
             event::event_queue,
             key::{Key, KeyPath},
-            style::{PseudoClasses, WidgetWithStyle},
+            style::{PseudoClasses, ResourceOrigin, StyleSheet, Theme, WidgetWithStyle},
             test_widgets::{
                 UpdateForTests, accessibility_changes, accessibility_tree, advance_time,
                 built_children, click_at, log_builds, log_events, mouse_button, move_mouse_to,
-                test_app, test_pixmap, window_of,
+                test_app, test_app_builder, test_pixmap, window_of,
             },
             tree::WidgetId,
             widget::{TypeMismatch, UpdateFlags, WidgetBox, WidgetCommon, update_field},
@@ -17,7 +17,10 @@ use {
         },
         types::{Point, PpxSuffix},
     },
-    std::{sync::LazyLock, time::Duration},
+    std::{
+        sync::{Arc, LazyLock},
+        time::Duration,
+    },
     tracing_test::traced_test,
     winit::event::DeviceId,
 };
@@ -195,6 +198,7 @@ fn key(key: KeyCode, action: Action) -> KeyboardInput {
 fn new_uses_defaults() {
     let button = Button::new("OK");
     assert_eq!(button.text(), "OK");
+    assert!(button.text_visible());
     assert_eq!(button.icon(), None);
     assert!(!button.auto_repeat());
     assert!(!button.trigger_on_press());
@@ -334,9 +338,15 @@ fn clone_box() {
 // Built widgets.
 
 #[test]
-fn builds_text() {
+fn builds_text_and_icon_without_pixmap() {
     let children = built_children(&Button::new("OK"));
-    assert_eq!(children.keys().collect::<Vec<_>>(), [&Key::from("text")]);
+    assert_eq!(
+        children.keys().collect::<Vec<_>>(),
+        [&Key::from("icon"), &Key::from("text")]
+    );
+    // The icon can be specified by the stylesheet.
+    let icon = children.get(&Key::from("icon")).unwrap();
+    assert_eq!(icon.downcast_ref::<Image>().unwrap().pixmap(), None);
     let text = children.get(&Key::from("text")).unwrap();
     assert_eq!(text.downcast_ref::<Text>().unwrap().text(), "OK");
     // The appearance comes from the theme.
@@ -363,6 +373,45 @@ fn builds_icon_before_text() {
 }
 
 #[test]
+fn hidden_text_is_not_built() {
+    let button = Button::new("OK").with_text_visible(false);
+    assert_eq!(button.text(), "OK");
+    let children = built_children(&button);
+    assert_eq!(children.keys().collect::<Vec<_>>(), [&Key::from("icon")]);
+}
+
+/// Returns the size of a button without a text and without a pixmap.
+fn size_without_text(css: &str) -> (i32, i32) {
+    let button = Button::new("OK").with_text_visible(false).with_class("a");
+    let icon = br#"<svg xmlns="http://www.w3.org/2000/svg" width="4" height="6"/>"#;
+    let origin = ResourceOrigin::bundle([("icon.svg", &icon[..])]);
+    let window = Window::new("window").with_child("button", button.arc());
+    let app = test_app_builder(window.unwrap())
+        .with_theme(Theme::empty())
+        .with_style_sheet(Arc::new(
+            StyleSheet::parse(css).unwrap().with_origin(origin),
+        ))
+        .build()
+        .unwrap();
+    let size = app
+        .ui()
+        .geometry(id(&app, ".button"))
+        .unwrap()
+        .unwrap()
+        .size;
+    (size.x().to_i32(), size.y().to_i32())
+}
+
+#[test]
+fn icon_is_specified_by_stylesheet() {
+    assert_eq!(size_without_text("Button { padding: 1px }"), (2, 2));
+    assert_eq!(
+        size_without_text("Button { padding: 1px } .a Image { content: url('icon.svg') }"),
+        (6, 8)
+    );
+}
+
+#[test]
 fn tree_shape() {
     let app = test_app(Host::default()).unwrap();
     let dump = app.ui().dump();
@@ -374,13 +423,14 @@ fn tree_shape() {
         button_lines,
         [
             concat!(
-                ".0.button Button { text: \"OK\", icon: Specified(Some(Pixmap(Pixmap { data: \"...\", width: 1, height: 1 }))), ",
+                ".0.button Button { text: \"OK\", text_visible: Unspecified(true), ",
+                "icon: Specified(Some(Pixmap(Pixmap { data: \"...\", width: 1, height: 1 }))), ",
                 "auto_repeat: Unspecified(false), trigger_on_press: Unspecified(false), ",
                 "mouse_leave_sensitive: Unspecified(true), ",
                 "triggered: EventEmitter { receivers: 1 }, mouse_events: [], key_events: [], style: Style, accessibility: Accessibility, is_active: false, ",
                 "is_pressed_by_mouse: false, was_pressed_but_moved_out: false, repeat_timer: None, common: WidgetCommon }",
             ),
-            ".0.button.icon Image { pixmap: Some(Pixmap(Pixmap { data: \"...\", width: 1, height: 1 })), mouse_events: [], style: Style, content: None, common: WidgetCommon }",
+            ".0.button.icon Image { pixmap: Some(Pixmap(Pixmap { data: \"...\", width: 1, height: 1 })), mouse_events: [], style: Style, css_content: None, common: WidgetCommon }",
             ".0.button.text Text { text: \"OK\", mouse_events: [], style: Style, accessibility: Accessibility(disabled), common: WidgetCommon }",
         ]
     );
@@ -737,6 +787,62 @@ fn auto_repeat_stops_when_it_is_turned_off() {
     assert_eq!(triggered_count(&app), 1);
     assert_eq!(app.next_timer_deadline(), None);
     assert!(is_button_active(&app));
+}
+
+/// Changes whether the button is disabled.
+fn set_disabled(app: &mut App, disabled: bool) {
+    let root = app.ui().root();
+    let (tree, system) = app.ui_and_system_mut();
+    let host = tree.widget_mut(root).unwrap();
+    host.downcast_mut::<Host>().unwrap().disabled = disabled;
+    tree.expand_many(system, vec![root]).unwrap();
+    app.process_events().unwrap();
+}
+
+#[test]
+fn auto_repeat_stops_when_button_is_disabled() {
+    let mut app = auto_repeat_app(Host::default());
+    press(&mut app);
+    advance_time(&mut app, AUTO_REPEAT_DELAY);
+    assert_eq!(triggered_count(&app), 1);
+
+    set_disabled(&mut app, true);
+    assert!(!is_button_active(&app));
+    assert_eq!(grabber(&app), None);
+    assert_eq!(app.next_timer_deadline(), None);
+    advance_time(&mut app, AUTO_REPEAT_DELAY * 4);
+    assert_eq!(triggered_count(&app), 1);
+
+    // The button isn't pressed when it's enabled again.
+    set_disabled(&mut app, false);
+    release(&mut app);
+    assert!(!is_button_active(&app));
+    assert_eq!(triggered_count(&app), 1);
+    // It can be pressed as usual.
+    press(&mut app);
+    release(&mut app);
+    assert_eq!(triggered_count(&app), 2);
+}
+
+#[test]
+fn losing_window_focus_releases_button() {
+    let mut app = auto_repeat_app(Host::default());
+    let window = window_of(&app, &path(BUTTON));
+    press(&mut app);
+    app.window_focus_changed(window, false).unwrap();
+    assert!(!is_button_active(&app));
+    assert_eq!(app.next_timer_deadline(), None);
+    release(&mut app);
+    assert_eq!(triggered_count(&app), 0);
+
+    // The button isn't pressed again if the pointer was outside and returns.
+    press(&mut app);
+    move_out(&mut app);
+    app.window_focus_changed(window, false).unwrap();
+    move_to_button(&mut app);
+    assert!(!is_button_active(&app));
+    release(&mut app);
+    assert_eq!(triggered_count(&app), 0);
 }
 
 #[test]

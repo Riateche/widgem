@@ -9,8 +9,8 @@ use {
             build_output::BuildOutput,
             event::{Event, EventEmitter},
             input::{
-                Action, KeyCode, KeyEvents, KeyboardInput, MouseEvents, MouseInputEvent,
-                MouseMoveEvent, WidgetWithKeyEvents, WidgetWithMouseEvents,
+                Action, KeyCode, KeyEvents, KeyboardInput, MouseEvents, MouseGrabLostEvent,
+                MouseInputEvent, MouseMoveEvent, WidgetWithKeyEvents, WidgetWithMouseEvents,
             },
             property::Property,
             style::Style,
@@ -31,7 +31,6 @@ mod tests;
 
 /// A push button with a text and an optional icon.
 ///
-///
 /// Emits `triggered` when the left mouse button is released over the button
 /// after it was pressed over it (or when it's pressed, see `trigger_on_press`),
 /// and when the Space key is pressed. While the mouse button or the key
@@ -46,7 +45,15 @@ mod tests;
 pub struct Button {
     #[required]
     text: String,
+    /// Whether the text is displayed. Default is `true`.
+    /// Regardless of this setting, the text is still used as the label of the button
+    /// for assistive technologies.
+    #[property(default = true)]
+    text_visible: Property<bool>,
     /// The image displayed before the text.
+    ///
+    /// The stylesheet can also specify it: `Button Image { content: url('icon.svg') }`.
+    /// It takes priority over this property.
     icon: Property<Option<Pixmap>>,
     /// Whether `triggered` is emitted repeatedly while the button is held down
     /// with the mouse: for the first time after `AUTO_REPEAT_DELAY`,
@@ -144,13 +151,19 @@ impl Button {
 
 impl Build for Button {
     fn build(&self, _ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
-        let mut output = BuildOutput::new();
-        if let Some(icon) = self.icon() {
-            output = output.with_child("icon", Image::new(icon.clone()).arc())?;
+        // Without a pixmap, the icon can still be specified by the stylesheet.
+        // If it's not, the image is empty and doesn't take any space.
+        let icon = match self.icon() {
+            Some(icon) => Image::new(icon.clone()),
+            None => Image::from_style(),
+        };
+        let mut output = BuildOutput::new().with_child("icon", icon.arc())?;
+        if self.text_visible() {
+            // The button reports the text itself.
+            let text = Text::new(&self.text).with_accessibility_enabled(false);
+            output = output.with_child("text", text.arc())?;
         }
-        // The button reports the text itself.
-        let text = Text::new(&self.text).with_accessibility_enabled(false);
-        output.with_child("text", text.arc())
+        Ok(output)
     }
 }
 
@@ -197,6 +210,14 @@ impl WidgetWithMouseEvents for Button {
             self.set_pressed(false, true, event.system());
         }
         Ok(true)
+    }
+
+    /// Releases the button without emitting `triggered`, if it's still pressed:
+    /// it hasn't received the release of the mouse button.
+    fn mouse_grab_lost(&mut self, mut event: Event<'_, MouseGrabLostEvent>) -> anyhow::Result<()> {
+        self.was_pressed_but_moved_out = false;
+        self.set_pressed(false, true, event.system());
+        Ok(())
     }
 }
 

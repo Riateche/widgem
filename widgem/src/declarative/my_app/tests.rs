@@ -114,6 +114,7 @@ fn initial_tree() {
             ".0.form.0.name.text Text",
             ".0.form.0.status Text",
             ".0.form.0.submit Button",
+            ".0.form.0.submit.icon Image",
             ".0.form.0.submit.text Text",
         ]
     );
@@ -163,11 +164,11 @@ fn typing_name_updates_form_and_displayed_text() {
 fn greeting_is_displayed_while_name_is_not_empty() {
     let mut app = new_app();
     assert!(!exists(&app, GREETING));
-    assert_eq!(app.ui().len(), 11);
+    assert_eq!(app.ui().len(), 12);
 
     type_text(&mut app, NAME, "A");
     assert_eq!(text(&app, GREETING), "Hello, A!");
-    assert_eq!(app.ui().len(), 12);
+    assert_eq!(app.ui().len(), 13);
     let greeting = id(&app, GREETING);
 
     type_text(&mut app, NAME, "n");
@@ -178,7 +179,7 @@ fn greeting_is_displayed_while_name_is_not_empty() {
     press(&mut app, NAME, KeyCode::Backspace);
     assert!(!exists(&app, GREETING));
     assert!(!app.ui().contains(greeting));
-    assert_eq!(app.ui().len(), 11);
+    assert_eq!(app.ui().len(), 12);
 }
 
 #[test]
@@ -257,12 +258,12 @@ fn reset_button_appears_after_submit_and_disappears_after_reset() {
     let mut app = new_app();
     assert!(!exists(&app, RESET));
     type_text(&mut app, NAME, "Ann");
-    assert_eq!(app.ui().len(), 12);
+    assert_eq!(app.ui().len(), 13);
 
     click(&mut app, SUBMIT);
     assert_eq!(text(&app, ".0.form.0.reset.text"), "Reset");
-    // The button and its text.
-    assert_eq!(app.ui().len(), 14);
+    // The button, its icon and its text.
+    assert_eq!(app.ui().len(), 16);
     let reset = id(&app, RESET);
     let reset_text = id(&app, ".0.form.0.reset.text");
     click(&mut app, SUBMIT);
@@ -277,7 +278,7 @@ fn reset_button_appears_after_submit_and_disappears_after_reset() {
     assert!(!exists(&app, GREETING));
     assert!(!app.ui().contains(reset));
     assert!(!app.ui().contains(reset_text));
-    assert_eq!(app.ui().len(), 11);
+    assert_eq!(app.ui().len(), 12);
     // The application was not told about the reset.
     assert_eq!(title(&app), "My app: Ann");
 }

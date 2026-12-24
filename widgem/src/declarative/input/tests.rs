@@ -58,6 +58,7 @@ fn constructors() {
     assert!(!mouse_move.is_inside());
 
     assert_eq!(MouseLeaveEvent::new(), MouseLeaveEvent::default());
+    assert_eq!(MouseGrabLostEvent::new(), MouseGrabLostEvent::default());
 
     let keyboard = KeyboardInput::new(KeyCode::Char('a'), Action::Up);
     assert_eq!(keyboard.key(), Some(KeyCode::Char('a')));
@@ -340,11 +341,14 @@ fn methods_macros_define_builders() {
         )
         .on_mouse_enter(&ctx, |_: &mut Layout, _: Event<'_, MouseEnterEvent>| Ok(()))
         .on_mouse_move(&ctx, |_: &mut Layout, _: Event<'_, MouseMoveEvent>| Ok(()))
-        .on_mouse_leave(&ctx, |_: &mut Layout, _: Event<'_, MouseLeaveEvent>| Ok(()));
+        .on_mouse_leave(&ctx, |_: &mut Layout, _: Event<'_, MouseLeaveEvent>| Ok(()))
+        .on_mouse_grab_lost(&ctx, |_: &mut Layout, _: Event<'_, MouseGrabLostEvent>| {
+            Ok(())
+        });
     let mouse_events = layout.as_widget_with_mouse_events().unwrap().as_ref();
     assert_eq!(
         format!("{mouse_events:?}"),
-        "[mouse_input, mouse_scroll, mouse_enter, mouse_move, mouse_leave]"
+        "[mouse_input, mouse_scroll, mouse_enter, mouse_move, mouse_leave, mouse_grab_lost]"
     );
 
     let button = Button::new("a")

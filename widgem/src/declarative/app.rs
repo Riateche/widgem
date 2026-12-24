@@ -581,17 +581,18 @@ impl App {
         }
     }
 
-    /// Calculates the styles, brings the keyboard focus up to date, calculates
-    /// the layout, then creates the OS windows.
+    /// Calculates the styles, brings the mouse grab and the keyboard focus up to date,
+    /// calculates the layout, then creates the OS windows.
     ///
-    /// The widgets that are notified of a focus change are built again, and the events
+    /// The widgets that are notified of a change of the grab or the focus are built again, and the events
     /// they emit are handled, so this can return an error like `process_events`.
     fn update_all(&mut self) -> anyhow::Result<()> {
         let mut result = Ok(());
         loop {
             self.update_styles();
-            // The styles tell which widgets can be focused.
-            let touched = self.ui.update_focus(&mut self.system);
+            // The styles tell which widgets can grab the mouse and which can be focused.
+            let mut touched = self.ui.update_mouse_grab(&mut self.system);
+            touched.extend(self.ui.update_focus(&mut self.system));
             if touched.is_empty() {
                 break;
             }

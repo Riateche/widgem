@@ -544,7 +544,9 @@ impl Ui {
     /// Handles a press or a release of a mouse button in a `Window`: dispatches
     /// `mouse_input` to the widgets under the pointer or to the mouse grabber.
     /// The widget that consumes a press becomes the mouse grabber. The grab ends
-    /// when all buttons are released. See `cursor_moved`.
+    /// when all buttons are released: `mouse_grab_lost` is dispatched to the mouse grabber,
+    /// then `mouse_leave` to the widgets that the pointer has left in the meantime.
+    /// See `cursor_moved`.
     ///
     /// A press also moves the keyboard focus of the window, unless there is a mouse
     /// grabber: the widget that consumes the press receives the focus,
@@ -616,8 +618,9 @@ impl Ui {
     }
 
     /// Handles a `Window` getting or losing the input focus. When the focus is lost,
-    /// the mouse grab ends, and `mouse_leave` is dispatched to the widgets
-    /// that the pointer has left in the meantime. See `cursor_moved`.
+    /// the mouse grab ends: `mouse_grab_lost` is dispatched to the mouse grabber,
+    /// then `mouse_leave` to the widgets that the pointer has left in the meantime.
+    /// See `cursor_moved`.
     ///
     /// The widget of the window that has the keyboard focus keeps it and is notified
     /// (see `FocusEvent::WindowFocusChanged`).
@@ -640,6 +643,29 @@ impl Ui {
         self.mouse
             .window_focus_changed(&mut cx, &mut self.focus, window, is_focused)?;
         Ok(touched)
+    }
+
+    /// Ends the mouse grab when the widget that initiated it can no longer
+    /// receive mouse events because
+    /// they are disabled or hidden: dispatches `mouse_grab_lost` to them, then `mouse_leave`
+    /// to the widgets that the pointer has left in the meantime. The styles should be
+    /// up to date.
+    ///
+    /// Returns the widgets that have been notified: they must be brought up to date
+    /// with `expand_many`.
+    pub fn update_mouse_grab(&mut self, system: &mut System) -> Vec<WidgetId> {
+        self.apply_changes(system);
+        let mut touched = Vec::new();
+        let mut cx = InputContext {
+            tree: &mut self.tree,
+            styles: &mut self.styles,
+            layout: &self.layout,
+            system,
+            ime_resets: &mut self.ime_resets,
+            touched: &mut touched,
+        };
+        self.mouse.update_grab(&mut cx);
+        touched
     }
 
     /// Returns the widget that receives all mouse events of a `Window`

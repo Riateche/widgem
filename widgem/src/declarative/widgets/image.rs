@@ -34,7 +34,8 @@ mod tests;
 /// specify an SVG image. If it cannot be loaded, a warning is logged,
 /// and the image specified by the widget is displayed.
 ///
-/// If there is no image, the widget has zero size and displays nothing.
+/// If there is no image, the widget displays nothing and its size is zero,
+/// so it doesn't take any space in the grid of the parent, unless its style specifies a size.
 #[derive(Debug, Clone)]
 pub struct Image {
     pixmap: Option<Pixmap>,

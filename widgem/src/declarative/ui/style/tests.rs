@@ -39,6 +39,7 @@ const FORM_LAYOUT: &str = ".0.form.0";
 const NAME: &str = ".0.form.0.name";
 const NAME_INPUT: &str = ".0.form.0.name";
 const SUBMIT: &str = ".0.form.0.submit";
+const SUBMIT_ICON: &str = ".0.form.0.submit.icon";
 const SUBMIT_TEXT: &str = ".0.form.0.submit.text";
 const STATUS: &str = ".0.form.0.status";
 const GREETING: &str = ".0.form.0.greeting";
@@ -1152,7 +1153,7 @@ fn pseudoclass_used_for_ancestors_restyles_descendants() {
     assert_eq!(width(&app, SUBMIT_TEXT), Some(2));
     let log = log_styles(app.ui_mut());
     space_key(&mut app, SUBMIT, Action::Up);
-    assert_eq!(restyled(&app, &log), [SUBMIT, SUBMIT_TEXT]);
+    assert_eq!(restyled(&app, &log), [SUBMIT, SUBMIT_ICON, SUBMIT_TEXT]);
     assert_eq!(width(&app, SUBMIT_TEXT), None);
 }
 
@@ -1163,7 +1164,7 @@ fn pseudoclass_changing_inherited_style_restyles_descendants() {
     assert_eq!(color(&app, SUBMIT_TEXT), red());
     let log = log_styles(app.ui_mut());
     space_key(&mut app, SUBMIT, Action::Up);
-    assert_eq!(restyled(&app, &log), [SUBMIT, SUBMIT_TEXT]);
+    assert_eq!(restyled(&app, &log), [SUBMIT, SUBMIT_ICON, SUBMIT_TEXT]);
     assert_eq!(color(&app, SUBMIT_TEXT), Color::BLACK);
 }
 
