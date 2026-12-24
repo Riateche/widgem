@@ -12,20 +12,48 @@ use {
         },
         types::Size,
     },
-    std::fmt::{self, Debug},
+    std::{
+        fmt::{self, Debug},
+        sync::atomic::{AtomicU64, Ordering},
+    },
 };
 
 #[cfg(test)]
 mod tests;
+
+/// Identifies a label slot: the link between labels and the widgets
+/// that they describe (see `LabelSlot`).
+///
+/// A widget that is a label of the slot and a widget that is labelled by the slot
+/// (see `WidgetWithAccessibility::with_label`) are linked if they are
+/// in the same window.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct LabelSlotId(u64);
+
+impl LabelSlotId {
+    /// Creates an id that differs from all other ids created in this process.
+    #[allow(clippy::new_without_default)]
+    pub fn new() -> Self {
+        static NEXT_ID: AtomicU64 = AtomicU64::new(1);
+        Self(NEXT_ID.fetch_add(1, Ordering::Relaxed))
+    }
+}
 
 /// Accessibility options of a widget: the state required for
 /// the `WidgetWithAccessibility` extension trait.
 ///
 /// Widgets that are visible to assistive technologies store this in a field
 /// and implement `WidgetWithAccessibility`.
+///
+/// It also stores the label slots of the widget, which link a label to the widget
+/// that it describes (see `LabelSlot`).
 #[derive(Clone)]
 pub struct Accessibility {
     is_enabled: bool,
+    /// The slot that this widget is a label of.
+    label_for: Option<LabelSlotId>,
+    /// The slot whose labels describe this widget.
+    labelled_by: Option<LabelSlotId>,
 }
 
 impl Accessibility {
@@ -40,15 +68,47 @@ impl Accessibility {
         self.is_enabled
     }
 
+    /// Sets the slot that the widget is a label of: the widget describes
+    /// the widgets that are labelled by the slot. See `LabelSlot::label`.
+    pub fn set_label_for(&mut self, slot: Option<LabelSlotId>) {
+        self.label_for = slot;
+    }
+
+    /// The slot that the widget is a label of.
+    pub fn label_for(&self) -> Option<LabelSlotId> {
+        self.label_for
+    }
+
+    /// Sets the slot whose labels describe the widget.
+    /// See `WidgetWithAccessibility::with_label`.
+    pub fn set_labelled_by(&mut self, slot: Option<LabelSlotId>) {
+        self.labelled_by = slot;
+    }
+
+    /// The slot whose labels describe the widget.
+    pub fn labelled_by(&self) -> Option<LabelSlotId> {
+        self.labelled_by
+    }
+
     /// Replaces the content with the content of `new`.
     /// Returns `UpdateFlags::accessibility_modified` if the content was modified.
     ///
     /// To be called from `Widget::update`, which must include the result in its own result.
     pub fn update(&mut self, new: &Self) -> UpdateFlags {
-        if self.is_enabled == new.is_enabled {
+        let Self {
+            is_enabled,
+            label_for,
+            labelled_by,
+        } = new;
+        if self.is_enabled == *is_enabled
+            && self.label_for == *label_for
+            && self.labelled_by == *labelled_by
+        {
             return UpdateFlags::empty();
         }
-        self.is_enabled = new.is_enabled;
+        self.is_enabled = *is_enabled;
+        self.label_for = *label_for;
+        self.labelled_by = *labelled_by;
         UpdateFlags::accessibility_modified
     }
 }
@@ -56,18 +116,32 @@ impl Accessibility {
 impl Default for Accessibility {
     /// The widget reports its accessibility nodes.
     fn default() -> Self {
-        Self { is_enabled: true }
+        Self {
+            is_enabled: true,
+            label_for: None,
+            labelled_by: None,
+        }
     }
 }
 
-/// Shows only what is not the default.
+/// Shows only what is not the default, e.g. `Accessibility(disabled, labelled_by=7)`.
 impl Debug for Accessibility {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        if self.is_enabled {
-            f.write_str("Accessibility")
-        } else {
-            f.write_str("Accessibility(disabled)")
+        let mut parts = Vec::new();
+        if !self.is_enabled {
+            parts.push("disabled".to_string());
         }
+        if let Some(slot) = self.label_for {
+            parts.push(format!("label_for={}", slot.0));
+        }
+        if let Some(slot) = self.labelled_by {
+            parts.push(format!("labelled_by={}", slot.0));
+        }
+        f.write_str("Accessibility")?;
+        if !parts.is_empty() {
+            write!(f, "({})", parts.join(", "))?;
+        }
+        Ok(())
     }
 }
 
@@ -235,6 +309,8 @@ pub trait WidgetWithAccessibility: Widget {
     ///   or is a key event delegate of a widget that can
     ///   (see `WidgetWithKeyEvents::key_event_delegate`).
     /// - The text selection (see `AccessibilityNodes::with_text_selection`).
+    /// - The nodes that label it (`accesskit::Node::set_labelled_by`), if labels
+    ///   are linked to the widget (see `with_label`).
     ///
     /// If an error is returned, it is logged as a warning, and the widget
     /// has no nodes.
@@ -285,6 +361,23 @@ pub trait WidgetWithAccessibility: Widget {
         Self: Sized,
     {
         self.accessibility_mut().set_enabled(enabled);
+        self
+    }
+
+    /// Links the widget to the labels of a slot (see `LabelSlot`): the labels
+    /// in the same window that were created from the slot describe this widget.
+    ///
+    /// The node of this widget (or of its `accessibility_delegate`) reports the nodes
+    /// of the labels as `labelled_by`, and a mouse press on a label gives
+    /// the keyboard focus to this widget, if it can receive it.
+    ///
+    /// A node that reports its own label (`accesskit::Node::set_label`),
+    /// e.g. the node of a button, keeps it as its name.
+    fn with_label(mut self, slot: impl Into<LabelSlotId>) -> Self
+    where
+        Self: Sized,
+    {
+        self.accessibility_mut().set_labelled_by(Some(slot.into()));
         self
     }
 }

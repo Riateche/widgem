@@ -14,8 +14,8 @@ use {
             system::System,
             tree::{Change, Tree, WidgetId},
             ui::{
-                focus::Focus, keyboard::key_event_delegate, layout::Layout, style::StyleUpdate,
-                style::Styles,
+                focus::Focus, keyboard::key_event_delegate, labels::Labels, layout::Layout,
+                style::StyleUpdate, style::Styles,
             },
             widget::UpdateFlags,
         },
@@ -124,6 +124,7 @@ pub(super) struct UpdateContext<'a> {
     pub styles: &'a Styles,
     pub layout: &'a Layout,
     pub focus: &'a Focus,
+    pub labels: &'a Labels,
     pub system: &'a mut System,
 }
 
@@ -425,6 +426,17 @@ fn accessibility_delegate(tree: &Tree, id: WidgetId) -> Option<WidgetId> {
     Some(delegate)
 }
 
+/// Returns the widget whose primary node describes the widget `id`: the last
+/// of its accessibility delegates (see `accessibility_delegate`),
+/// or the widget itself if it has none.
+fn describing_widget(tree: &Tree, id: WidgetId) -> WidgetId {
+    let mut describing = id;
+    while let Some(delegate) = accessibility_delegate(tree, describing) {
+        describing = delegate;
+    }
+    describing
+}
+
 /// Builds the nodes of a window as an assistive technology should see them:
 /// the nodes that the widgets report with everything that the system adds to them.
 /// See `WidgetWithAccessibility::accessibility_nodes`.
@@ -444,6 +456,8 @@ fn build_nodes(
     let mut order = Vec::new();
     let mut nodes = HashMap::new();
     let mut children: HashMap<NodeId, Vec<NodeId>> = HashMap::new();
+    // The nodes that describe labelled widgets with the nodes that describe their labels.
+    let mut labelled_by: HashMap<NodeId, Vec<NodeId>> = HashMap::new();
     state.focus_owners.clear();
     state.bounds_owners.clear();
     // Contains widgets with the closest nodes above them. The tree is walked
@@ -462,6 +476,12 @@ fn build_nodes(
         let bounds_owner = state.bounds_owners.get(&id).copied().unwrap_or(id);
         if let Some(delegate) = accessibility_delegate(cx.tree, id) {
             state.bounds_owners.insert(delegate, bounds_owner);
+        }
+        let mut labels = cx.labels.labels_of(id).peekable();
+        if labels.peek().is_some() {
+            let labelled = primary_node_id(describing_widget(cx.tree, id));
+            let labels = labels.map(|label| primary_node_id(describing_widget(cx.tree, label)));
+            labelled_by.entry(labelled).or_default().extend(labels);
         }
         refresh_entry(state, additional_node_count, cx, id);
         let entry = state.entries.get(&id);
@@ -541,6 +561,20 @@ fn build_nodes(
             if !cx.tree.is_window(*child) {
                 stack.push((*child, parent));
             }
+        }
+    }
+    for (id, labels) in labelled_by {
+        // A label in another window, a hidden label and a label that has turned
+        // its nodes off have no node here.
+        let labels: Vec<NodeId> = labels
+            .into_iter()
+            .filter(|label| *label != id && nodes.contains_key(label))
+            .collect();
+        if labels.is_empty() {
+            continue;
+        }
+        if let Some(node) = nodes.get_mut(&id) {
+            node.set_labelled_by(labels);
         }
     }
     for (id, node) in &mut nodes {

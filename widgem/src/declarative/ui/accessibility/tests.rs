@@ -2,7 +2,7 @@ use {
     super::*,
     crate::{
         declarative::{
-            accessibility::{Accessibility, WidgetWithAccessibility},
+            accessibility::{Accessibility, LabelSlotId, WidgetWithAccessibility},
             app::App,
             build_context::BuildContext,
             build_output::BuildOutput,
@@ -1025,4 +1025,112 @@ fn action_that_cannot_be_fulfilled_is_ignored() {
     // The window is not a window.
     assert!(app.accessibility_action(id(&app, ".a"), action).is_err());
     assert_eq!(item(&app, ".a").requests, []);
+}
+
+// Labels.
+
+/// A window with the items `a` and `g.b`, where `a` is a label of the slot.
+fn label_and_item(slot: LabelSlotId) -> Window {
+    let mut a = Item::new("A").with_class("a");
+    a.accessibility.set_label_for(Some(slot));
+    let b = Item::new("B").with_class("b").arc();
+    window(vec![("a", a.arc()), ("g", layout(vec![("b", b)]).arc())])
+}
+
+#[test]
+fn link_change_updates_only_the_labelled_node() {
+    let slot = LabelSlotId::new();
+    let mut app = app(label_and_item(slot), "");
+    // A label that describes nothing is an ordinary node.
+    assert_eq!(tree(&mut app, ROOT), TWO_ITEMS_TREE);
+
+    change(&mut app, ".g.b", |item| {
+        item.accessibility.set_labelled_by(Some(slot));
+    });
+    assert_eq!(
+        changes(&mut app, ROOT),
+        ".g.b: Group label=\"B\" labelled_by=[.a] bounds=0,10 50x20 actions=[Click]\n\
+         focus=root\n"
+    );
+    assert_eq!(changes(&mut app, ROOT), "");
+
+    // The other side of the link changes the node too.
+    change(&mut app, ".a", |item| {
+        item.accessibility.set_label_for(Some(LabelSlotId::new()));
+    });
+    assert_eq!(
+        changes(&mut app, ROOT),
+        ".g.b: Group label=\"B\" bounds=0,10 50x20 actions=[Click]\n\
+         focus=root\n"
+    );
+}
+
+#[test]
+fn removed_label_clears_labelled_by() {
+    let slot = LabelSlotId::new();
+    let label = || {
+        let mut label = Item::new("L").with_class("a");
+        label.accessibility.set_label_for(Some(slot));
+        label.arc()
+    };
+    let p = Item::new("P").with_child("label", label());
+    let b = Item::new("B").with_class("b").with_label(slot);
+    let mut app = app(window(vec![("b", b.arc()), ("p", p.arc())]), "");
+    let tree = tree(&mut app, ROOT);
+    assert!(tree.contains(".b: Group label=\"B\" labelled_by=[.p.label] bounds="));
+
+    change(&mut app, ".p", |item| item.content = Children::new());
+    let changes = changes(&mut app, ROOT);
+    assert!(changes.contains(".b: Group label=\"B\" bounds="));
+    assert!(!changes.contains("labelled_by"));
+}
+
+#[test]
+fn label_of_owner_is_reported_by_its_delegate() {
+    let slot = LabelSlotId::new();
+    // The label and the labelled widget have no nodes: their delegates describe them.
+    let labelled = Item::new("P")
+        .without_node()
+        .with_accessibility_delegate(".c")
+        .with_child("c", Item::new("C").with_class("a").arc())
+        .with_label(slot);
+    let mut label = Item::new("L")
+        .without_node()
+        .with_accessibility_delegate(".t")
+        .with_child("t", Item::new("T").with_class("b").arc());
+    label.accessibility.set_label_for(Some(slot));
+    let mut app = app(window(vec![("l", label.arc()), ("p", labelled.arc())]), "");
+    assert_eq!(
+        tree(&mut app, ROOT),
+        "tree root=root\n\
+         root: Window label=\"window\" bounds=0,0 50x30 children=[.l.t, .p.c]\n\
+         .l.t: Group label=\"T\" bounds=0,0 50x20 actions=[Click]\n\
+         .p.c: Group label=\"C\" labelled_by=[.l.t] bounds=0,20 30x10 actions=[Click]\n\
+         focus=root\n"
+    );
+}
+
+#[test]
+fn label_without_a_node_is_not_referenced() {
+    let slot = LabelSlotId::new();
+    let label = |label: Item| {
+        let mut label = label.with_class("a");
+        label.accessibility.set_label_for(Some(slot));
+        label.arc()
+    };
+    let mut off = Item::new("Off");
+    off.accessibility.set_enabled(false);
+    let mut both = Item::new("B").with_class("b").with_label(slot);
+    // A widget is not a label of itself.
+    both.accessibility.set_label_for(Some(slot));
+    let children = vec![
+        ("b", both.arc()),
+        ("hidden", label(Item::new("Hidden").with_class("hidden"))),
+        ("none", label(Item::new("None").without_node())),
+        ("off", label(off)),
+    ];
+    let mut app = app(window(children), ".hidden { display: none }");
+    let tree = tree(&mut app, ROOT);
+    assert!(tree.contains(".b: Group label=\"B\" bounds="));
+    assert!(!tree.contains("labelled_by"));
 }

@@ -4,7 +4,7 @@ use {
         event::event_queue,
         style::WidgetWithStyle,
         test_widgets::{
-            Group, Label, LifecycleLog, Proxy, TestTree, Tracked, UpdateForTests, built_children,
+            Caption, Group, LifecycleLog, Proxy, TestTree, Tracked, UpdateForTests, built_children,
             log_events, log_lifecycle, new_tree, test_pixmap,
         },
         widgets::{Image, Layout, Text, Window},
@@ -65,16 +65,16 @@ struct Sample {
 }
 
 /// ```text
-/// root            Label("root")
+/// root            Caption("root")
 /// .0              Window
 /// .0.title        Text("title")
-/// .0.form         Label("form")
+/// .0.form         Caption("form")
 /// .0.form.0       Layout
 /// .0.form.0.name  Text("name")
 /// .0.form.0.icon  Image
 /// ```
 fn sample() -> Sample {
-    let mut tree = new_tree(Label::new("root").boxed());
+    let mut tree = new_tree(Caption::new("root").boxed());
     let root = tree.root();
     let window = tree
         .reconcile_built(root, &Window::new("window").arc())
@@ -83,7 +83,7 @@ fn sample() -> Sample {
         .add_child(window, "title", Text::new("title").boxed())
         .unwrap();
     let form = tree
-        .add_child(window, "form", Label::new("form").boxed())
+        .add_child(window, "form", Caption::new("form").boxed())
         .unwrap();
     let form_layout = tree.reconcile_built(form, &Layout::new().arc()).unwrap();
     let name = tree
@@ -212,9 +212,9 @@ fn dump() {
     assert_eq!(
         lines,
         [
-            "root Label",
+            "root Caption",
             ".0 Window",
-            ".0.form Label",
+            ".0.form Caption",
             ".0.form.0 Layout",
             ".0.form.0.icon Image",
             ".0.form.0.name Text",
@@ -225,12 +225,12 @@ fn dump() {
 
 #[test]
 fn dump_shows_widget_debug() {
-    let mut tree = new_tree(Label::new("root").boxed());
+    let mut tree = new_tree(Caption::new("root").boxed());
     tree.reconcile_built(tree.root(), &Image::new(test_pixmap()).arc())
         .unwrap();
     assert_eq!(
         tree.dump(),
-        "root Label { text: \"root\", highlighted: Unspecified(false), clicks: 0, common: WidgetCommon }\n\
+        "root Caption { text: \"root\", highlighted: Unspecified(false), clicks: 0, common: WidgetCommon }\n\
          .0 Image { pixmap: Pixmap(Pixmap { data: \"...\", width: 1, height: 1 }), mouse_events: [], style: Style, common: WidgetCommon }\n"
     );
 }
@@ -325,7 +325,7 @@ fn built_children_are_kept_added_and_removed() {
         &mut s,
         vec![
             ("new", Text::new("new").arc()),
-            ("form", Label::new("form 2").arc()),
+            ("form", Caption::new("form 2").arc()),
         ],
     );
     assert_eq!(child_keys(&s.tree, s.window), ["form", "new"]);
@@ -339,7 +339,7 @@ fn built_children_are_kept_added_and_removed() {
         s.tree.child(s.window, &Key::from("form")).unwrap(),
         Some(s.form)
     );
-    let form = s.tree.widget_at::<Label>(&path(".0.form")).unwrap();
+    let form = s.tree.widget_at::<Caption>(&path(".0.form")).unwrap();
     assert_eq!(form.text, "form 2");
     assert_eq!(s.tree.find(&path(".0.form.0.name")), Some(s.name));
 
@@ -431,7 +431,7 @@ fn reconcile_built_replaces_widget_of_another_type() {
 
 #[test]
 fn reconcile_built_adds_missing_child() {
-    let mut tree = new_tree(Label::new("root").boxed());
+    let mut tree = new_tree(Caption::new("root").boxed());
     let root = tree.root();
     let id = tree
         .reconcile_built(root, &Text::new("leaf").arc())
@@ -459,7 +459,7 @@ fn reconcile_output(
 
 #[test]
 fn reconcile_built_with_multiple_widgets() {
-    let mut tree = new_tree(Label::new("root").boxed());
+    let mut tree = new_tree(Caption::new("root").boxed());
     let root = tree.root();
     let ids = reconcile_output(
         &mut tree,
@@ -513,11 +513,11 @@ fn reconcile_built_works_for_any_widget() {
     assert_eq!(tree.len(), 3);
 }
 
-/// Adds a child to `id`: a `Label` with a key if it is a `Layout`,
+/// Adds a child to `id`: a `Caption` with a key if it is a `Layout`,
 /// a built `Layout` otherwise.
 fn add_successor(tree: &mut TestTree, id: WidgetId) -> WidgetId {
     if tree.widget(id).unwrap().is::<Layout>() {
-        tree.add_child(id, "child", Label::new("label").boxed())
+        tree.add_child(id, "child", Caption::new("label").boxed())
             .unwrap()
     } else {
         tree.reconcile_built(id, &Layout::new().arc()).unwrap()
@@ -528,7 +528,7 @@ fn add_successor(tree: &mut TestTree, id: WidgetId) -> WidgetId {
 fn deep_tree_does_not_overflow_stack() {
     const DEPTH: usize = 100_000;
     // Alternates between the two kinds of widgets.
-    let mut tree = new_tree(Label::new("root").boxed());
+    let mut tree = new_tree(Caption::new("root").boxed());
     let mut id = tree.root();
     let mut ids = vec![id];
     for _ in 0..DEPTH {
@@ -561,7 +561,7 @@ fn building_again_changes_nothing() {
     let mut s = sample();
     let ids = reconcile_window_children(
         &mut s,
-        vec![("a", Text::new("a").arc()), ("b", Label::new("b").arc())],
+        vec![("a", Text::new("a").arc()), ("b", Caption::new("b").arc())],
     );
     let before = s.tree.dump();
 
@@ -590,7 +590,10 @@ fn widget_that_builds_nothing_loses_its_children() {
 fn node() {
     let s = sample();
     let node = s.tree.node(s.form).unwrap();
-    assert_eq!(node.widget().downcast_ref::<Label>().unwrap().text, "form");
+    assert_eq!(
+        node.widget().downcast_ref::<Caption>().unwrap().text,
+        "form"
+    );
     assert_eq!(node.parent(), Some(s.window));
     assert_eq!(node.depth(), 2);
     assert_eq!(
@@ -614,16 +617,20 @@ fn node() {
 #[test]
 fn handle_event_calls_handler_on_target() {
     let (sender, queue) = event_queue(10);
-    let mut tree = TestTree::new(Label::new("a").boxed(), sender.clone());
+    let mut tree = TestTree::new(Caption::new("a").boxed(), sender.clone());
     let root = tree.root();
     let events = log_events(&mut tree);
     sender.push(root, |widget, _system| {
-        if let Some(label) = widget.downcast_mut::<Label>() {
+        if let Some(label) = widget.downcast_mut::<Caption>() {
             label.clicks += 1;
         }
     });
     assert_eq!(tree.handle_event(queue.pop().unwrap()), Some(root));
-    let label = tree.widget(root).unwrap().downcast_ref::<Label>().unwrap();
+    let label = tree
+        .widget(root)
+        .unwrap()
+        .downcast_ref::<Caption>()
+        .unwrap();
     assert_eq!(label.clicks, 1);
     assert_eq!(events.take(), [root]);
 }
@@ -631,7 +638,7 @@ fn handle_event_calls_handler_on_target() {
 #[test]
 fn handle_event_discards_call_for_missing_widget() {
     let (sender, queue) = event_queue(10);
-    let mut tree = TestTree::new(Label::new("a").boxed(), sender.clone());
+    let mut tree = TestTree::new(Caption::new("a").boxed(), sender.clone());
     let events = log_events(&mut tree);
     sender.push(WidgetId(99), |_, _| {});
     assert_eq!(tree.handle_event(queue.pop().unwrap()), None);
@@ -641,7 +648,7 @@ fn handle_event_discards_call_for_missing_widget() {
 #[test]
 fn on_event_replaces_previous_hook() {
     let (sender, queue) = event_queue(10);
-    let mut tree = TestTree::new(Label::new("a").boxed(), sender.clone());
+    let mut tree = TestTree::new(Caption::new("a").boxed(), sender.clone());
     let root = tree.root();
     let old_events = log_events(&mut tree);
     let events = log_events(&mut tree);

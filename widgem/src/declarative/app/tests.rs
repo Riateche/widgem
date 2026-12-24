@@ -7,7 +7,7 @@ use {
         input::{Action, KeyCode, MouseInputEvent},
         style::{ImageStyle, InheritedStyle, ResourceOrigin},
         test_widgets::{
-            Broken, Clicker, IdLog, Label, LifecycleLog, Panel, Proxy, Tracked, emit_mouse_input,
+            Broken, Caption, Clicker, IdLog, LifecycleLog, Panel, Proxy, Tracked, emit_mouse_input,
             log_builds, log_events, mouse_input_event, test_app, test_app_builder, test_font_path,
             test_pixmap,
         },
@@ -29,7 +29,7 @@ fn new_expands_root() {
             .with_child(
                 "content",
                 Layout::new()
-                    .with_child("label", Label::new("hello").arc())
+                    .with_child("label", Caption::new("hello").arc())
                     .unwrap()
                     .arc(),
             )

@@ -1,5 +1,6 @@
-//! Shows a window using the declarative widgets: a text, an image, a text input,
-//! a text area and a button in a window with a background and a border.
+//! Shows a window using the declarative widgets: a text, an image, a text input
+//! and a text area with their labels, and a button in a window with a background
+//! and a border. A click on a label gives the focus to its field.
 //! The application quits when the window is closed.
 
 use {
@@ -8,13 +9,14 @@ use {
     widgem::{
         Pixmap,
         declarative::{
+            accessibility::WidgetWithAccessibility,
             app::App,
             build_context::BuildContext,
             build_output::BuildOutput,
             event::Event,
             style::WidgetWithStyle,
             widget::{Build, Widget, WidgetCommon},
-            widgets::{Button, Image, Layout, Text, TextArea, TextInput, Window},
+            widgets::{Button, Image, LabelSlot, Layout, Text, TextArea, TextInput, Window},
         },
     },
 };
@@ -89,29 +91,29 @@ impl Build for Root {
                 .with_class("frame")
                 .with_child("image", Image::new(IMAGE.clone()).arc())?
                 .with_child("text", Text::new("Close the window to quit").arc())?;
+            let name = LabelSlot::new("Name:");
+            let notes = LabelSlot::new(format!(
+                "Notes ({} lines, {} characters):",
+                self.notes.lines().count(),
+                self.notes.chars().count()
+            ));
             let window = Window::new("Declarative window")
                 .on_close_requested(ctx, Self::close_requested)
                 .with_child("1 frame", frame.arc())?
-                .with_child("2 name label", Text::new("Name:").arc())?
+                .with_child("2 name label", name.label().arc())?
                 .with_child(
                     "3 name",
                     TextInput::new()
+                        .with_label(name)
                         .with_value(&self.name)
                         .on_value_edited(ctx, Self::name_edited)
                         .arc(),
                 )?
-                .with_child(
-                    "4 notes label",
-                    Text::new(format!(
-                        "Notes ({} lines, {} characters):",
-                        self.notes.lines().count(),
-                        self.notes.chars().count()
-                    ))
-                    .arc(),
-                )?
+                .with_child("4 notes label", notes.label().arc())?
                 .with_child(
                     "5 notes",
                     TextArea::new()
+                        .with_label(notes)
                         .with_value(&self.notes)
                         .on_value_edited(ctx, Self::notes_edited)
                         .arc(),

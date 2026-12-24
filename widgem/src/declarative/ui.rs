@@ -14,6 +14,7 @@ use {
                 accessibility::{AccessibilityTrees, ResolvedAction, UpdateContext},
                 dispatch::{ImeResets, InputContext, call_input_handler},
                 focus::Focus,
+                labels::Labels,
                 layout::{Layout, LayoutContext},
                 mouse::Mouse,
                 style::Styles,
@@ -38,6 +39,7 @@ mod dispatch;
 mod draw;
 mod focus;
 mod keyboard;
+mod labels;
 mod layout;
 mod mouse;
 mod style;
@@ -45,7 +47,8 @@ mod style;
 pub use layout::{Geometry, SizeHints};
 
 /// The user interface: the persistent widget tree and the state of everything
-/// that works on it (styles, layout, mouse, keyboard focus).
+/// that works on it (styles, layout, mouse, keyboard focus, links between labels
+/// and the widgets that they describe, accessibility).
 ///
 /// The tree can be read through `Deref`. Everything that changes the tree
 /// or the state around it is done with the methods of this type.
@@ -56,6 +59,7 @@ pub struct Ui {
     layout: Layout,
     mouse: Mouse,
     focus: Focus,
+    labels: Labels,
     ime_resets: ImeResets,
     accessibility: AccessibilityTrees,
 }
@@ -69,6 +73,7 @@ impl Ui {
             layout: Layout::default(),
             mouse: Mouse::default(),
             focus: Focus::default(),
+            labels: Labels::default(),
             ime_resets: ImeResets::default(),
             accessibility: AccessibilityTrees::default(),
         };
@@ -86,6 +91,7 @@ impl Ui {
         self.layout.apply_changes(&changes);
         self.mouse.apply_changes(&changes);
         self.focus.apply_changes(&self.tree, &self.styles, &changes);
+        self.labels.apply_changes(&self.tree, &changes);
         self.ime_resets.apply_changes(&changes);
         self.accessibility.apply_changes(&self.tree, &changes);
         for change in &changes {
@@ -544,8 +550,11 @@ impl Ui {
     /// grabber: the widget that consumes the press receives the focus,
     /// or else the topmost widget under the pointer does (the widget
     /// that the press is offered to first). If that widget cannot
-    /// receive the focus, its closest ancestor that can receives it. The focus
-    /// doesn't change if there is no such widget.
+    /// receive the focus, its closest ancestor that can receives it. A label
+    /// passes the focus on: if the widget or an ancestor that is reached before
+    /// a widget that can receive the focus is a label (see `LabelSlot`),
+    /// the widget of the same window that the label describes receives the focus,
+    /// if it can. The focus doesn't change if there is no such widget.
     ///
     /// Nothing is dispatched if the position of the pointer is not known.
     pub fn mouse_input(
@@ -566,8 +575,15 @@ impl Ui {
             ime_resets: &mut self.ime_resets,
             touched: &mut touched,
         };
-        self.mouse
-            .mouse_input(&mut cx, &mut self.focus, window, device_id, state, button)?;
+        self.mouse.mouse_input(
+            &mut cx,
+            &mut self.focus,
+            &self.labels,
+            window,
+            device_id,
+            state,
+            button,
+        )?;
         Ok(touched)
     }
 
@@ -928,6 +944,7 @@ impl Ui {
             styles: &self.styles,
             layout: &self.layout,
             focus: &self.focus,
+            labels: &self.labels,
             system,
         };
         self.accessibility.take_update(&mut cx, window)

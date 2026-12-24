@@ -315,7 +315,8 @@ pub fn accessibility_changes(app: &mut App, path: &KeyPath) -> String {
 /// (see `Ui::accessibility_update`).
 ///
 /// Contains one line for each node of the update: its name, its role,
-/// and the properties it has, in this order: the label, the value, the bounds
+/// and the properties it has, in this order: the label, the nodes that label it,
+/// the value, the bounds
 /// (the position and the size), whether it's disabled, the actions (only `Focus`,
 /// `Click`, `SetValue` and `SetTextSelection` are shown), the text selection
 /// (the anchor and the focus) and the children. The name of the primary node
@@ -348,6 +349,9 @@ pub fn accessibility_dump(ui: &Ui, update: &accesskit::TreeUpdate) -> String {
         let _ = write!(output, "{}: {:?}", name(*id), node.role());
         if let Some(label) = node.label() {
             let _ = write!(output, " label={label:?}");
+        }
+        if !node.labelled_by().is_empty() {
+            let _ = write!(output, " labelled_by=[{}]", names(node.labelled_by()));
         }
         if let Some(value) = node.value() {
             let _ = write!(output, " value={value:?}");
@@ -665,7 +669,7 @@ impl Widget for Group {
 /// Builds a `Text` showing all its fields:
 /// a required property, an optional property and internal state.
 #[derive(Debug, Clone, Widget)]
-pub struct Label {
+pub struct Caption {
     #[required]
     pub text: String,
     pub highlighted: Property<bool>,
@@ -675,7 +679,7 @@ pub struct Label {
     common: WidgetCommon,
 }
 
-impl Build for Label {
+impl Build for Caption {
     fn build(&self, _ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
         let text = format!(
             "{} clicks={} highlighted={}",

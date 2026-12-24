@@ -101,6 +101,8 @@ pub fn test(_attr: TokenStream, item: TokenStream) -> TokenStream {
 ///   is implemented by hand. `Widget::as_widget_with_accessibility` and
 ///   `Widget::as_widget_with_accessibility_mut` return the widget. `update` replaces
 ///   the field; a change is reported as `UpdateFlags::accessibility_modified`.
+///   The field also holds the label slots of the widget (see `LabelSlot`), so the widget
+///   gets `WidgetWithAccessibility::with_label`.
 ///   A widget cannot have more than one such field.
 /// - **State required for the `Widget` trait**: a field of type `WidgetCommon`.
 ///   Every widget must have exactly one. `Widget::common` and `Widget::common_mut`

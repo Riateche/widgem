@@ -27,6 +27,7 @@ use {
             ui::{
                 dispatch::{InputContext, call_input_handler},
                 focus::Focus,
+                labels::Labels,
                 layout::Layout,
                 style::Styles,
             },
@@ -344,10 +345,12 @@ impl Mouse {
     }
 
     /// See `Ui::mouse_input`.
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn mouse_input(
         &mut self,
         cx: &mut InputContext<'_>,
         focus: &mut Focus,
+        labels: &Labels,
         window: WidgetId,
         device_id: DeviceId,
         state: ElementState,
@@ -372,8 +375,8 @@ impl Mouse {
             } else if state == ElementState::Pressed {
                 mouse.grabber = propagation.consumer;
                 let pressed = propagation.consumer.or(propagation.first);
-                focus_target =
-                    pressed.and_then(|pressed| focus.focusable_at_or_above(cx.tree, pressed));
+                focus_target = pressed
+                    .and_then(|pressed| focus.focus_target_at_or_above(cx.tree, labels, pressed));
             }
         } else {
             warn!(%window, "mouse input without a position of the pointer is ignored");

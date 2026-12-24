@@ -93,7 +93,9 @@ bitflags! {
         /// so the styles must be calculated again.
         const style_modified = 1 << 1;
         /// Something that only affects how the widget is presented to assistive
-        /// technologies (`Accessibility`) is not the same as before.
+        /// technologies (`Accessibility`) is not the same as before. It includes
+        /// the label slots of the widget (see `LabelSlot`), which also decide
+        /// what receives the keyboard focus when a label is pressed.
         const accessibility_modified = 1 << 2;
     }
 }

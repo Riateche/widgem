@@ -71,3 +71,50 @@ fn additional_node_with_duplicate_key_is_rejected() {
         "duplicate key of an additional accessibility node: NodeKey(1)"
     );
 }
+
+#[test]
+fn label_slot_ids_are_distinct() {
+    let (a, b) = (LabelSlotId::new(), LabelSlotId::new());
+    assert_ne!(a, b);
+    assert_eq!(a, a);
+}
+
+#[test]
+fn update_reports_slot_changes_as_accessibility_modified() {
+    let (a, b) = (LabelSlotId::new(), LabelSlotId::new());
+    let mut current = Accessibility::default();
+    assert_eq!(current.label_for(), None);
+    assert_eq!(current.labelled_by(), None);
+
+    let mut label = Accessibility::default();
+    label.set_label_for(Some(a));
+    assert_eq!(current.update(&label), UpdateFlags::accessibility_modified);
+    assert_eq!(current.label_for(), Some(a));
+    assert_eq!(current.update(&label), UpdateFlags::empty());
+    assert_eq!(
+        format!("{current:?}"),
+        format!("Accessibility(label_for={})", a.0)
+    );
+
+    let mut labelled = Accessibility::default();
+    labelled.set_enabled(false);
+    labelled.set_labelled_by(Some(a));
+    assert_eq!(
+        current.update(&labelled),
+        UpdateFlags::accessibility_modified
+    );
+    assert_eq!(current.label_for(), None);
+    assert_eq!(current.labelled_by(), Some(a));
+    assert_eq!(
+        format!("{current:?}"),
+        format!("Accessibility(disabled, labelled_by={})", a.0)
+    );
+
+    // A new slot is a change even though the rest is the same.
+    labelled.set_labelled_by(Some(b));
+    assert_eq!(
+        current.update(&labelled),
+        UpdateFlags::accessibility_modified
+    );
+    assert_eq!(current.labelled_by(), Some(b));
+}
