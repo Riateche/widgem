@@ -6,7 +6,7 @@
 
 use {
     crate::{
-        declarative::{key::Key, style::InheritedStyle, system::System},
+        declarative::{key::Key, style::WidgetStyle, system::System},
         types::{PhysicalPixels, Rect, Size},
     },
     anyhow::Context,
@@ -34,33 +34,67 @@ mod tests;
 pub trait WidgetWithSizeHint {
     /// Returns the size that the content of the widget takes, in physical pixels.
     ///
-    /// If `width` is `None`, it is the size of the content when nothing restricts it.
-    /// Otherwise, it is the size of the content when it has to fit into this width:
-    /// content that can adapt to the width (e.g. a text that can be wrapped) usually
-    /// becomes higher. The returned width can be larger than `width`
+    /// If the width of the request is `None`, it is the size of the content when nothing
+    /// restricts it. Otherwise, it is the size of the content when it has to fit into
+    /// this width: content that can adapt to the width (e.g. a text that can be wrapped)
+    /// usually becomes higher. The returned width can be larger than the requested one
     /// if the content cannot be made that narrow.
     ///
-    /// `style` is the inherited style of the widget. The result may only depend
-    /// on the data of the widget, on `style`, on `width` and on the fonts of `system`:
-    /// the layout stores the result and requests it again only when one of them changes.
-    fn size_hint(
-        &mut self,
-        system: &mut System,
-        style: &InheritedStyle,
+    /// The result may only depend on the data of the widget and on the request:
+    /// its style, its width, and the fonts and the images of its system.
+    /// The layout stores the result and requests it again only when one of them changes.
+    ///
+    /// The widget cannot be changed by this. If something has to be kept between calls
+    /// (e.g. a shaped text), the widget stores it in a field with interior mutability.
+    fn size_hint(&self, request: &mut SizeHintRequest<'_>) -> anyhow::Result<Size>;
+}
+
+/// What a widget needs to calculate the size of its content.
+/// See `WidgetWithSizeHint::size_hint`.
+pub struct SizeHintRequest<'a> {
+    system: &'a mut System,
+    style: WidgetStyle<'a>,
+    width: Option<PhysicalPixels>,
+}
+
+impl<'a> SizeHintRequest<'a> {
+    pub(crate) fn new(
+        system: &'a mut System,
+        style: WidgetStyle<'a>,
         width: Option<PhysicalPixels>,
-    ) -> anyhow::Result<Size>;
+    ) -> Self {
+        Self {
+            system,
+            style,
+            width,
+        }
+    }
+
+    /// Global state of the application.
+    pub fn system(&mut self) -> &mut System {
+        self.system
+    }
+
+    /// Style of the widget.
+    pub fn style(&self) -> WidgetStyle<'a> {
+        self.style
+    }
+
+    /// The width that the content has to fit into. `None` if nothing restricts it.
+    pub fn width(&self) -> Option<PhysicalPixels> {
+        self.width
+    }
 }
 
 /// Widget extension trait of a widget that takes part in arranging the widgets it contains.
 ///
 /// The widgets are arranged in a grid, as usual, and the widget can change the resulting
-/// positions and sizes (see `arrange`). It doesn't affect the size hints. It's also the way
-/// for a widget to learn its own size and the geometry of its children.
+/// positions and sizes (see `arrange`). It doesn't affect the size hints.
 ///
 /// It has no effect on a widget that has content of its own (see `WidgetWithSizeHint`):
 /// such a widget doesn't contain other widgets.
 ///
-/// `Widget::as_widget_with_layout` and `Widget::as_widget_with_layout_mut` of the widget
+/// `Widget::as_widget_with_layout` of the widget
 /// must return the widget. `#[derive(Widget)]` does it if the struct has
 /// the `#[provide_extensions(WidgetWithLayout)]` attribute.
 pub trait WidgetWithLayout {
@@ -71,13 +105,12 @@ pub trait WidgetWithLayout {
     /// the widget is modified, when its size, its scale or its font size changes,
     /// and when its children have to be arranged again for another reason.
     ///
-    /// The widget can store the geometry to use it in its event handlers. However,
-    /// the output of `build` must not depend on what is stored: changes made
-    /// by this function don't cause the widget to be built again.
+    /// The widget cannot be changed by this. Its event handlers get the resulting
+    /// geometry from the event (see `Event::geometry`).
     ///
     /// If an error is returned, it is logged as a warning, and the changes
     /// made with `ArrangeContext::set_rect` are discarded.
-    fn arrange(&mut self, ctx: &mut ArrangeContext<'_>) -> anyhow::Result<()>;
+    fn arrange(&self, ctx: &mut ArrangeContext<'_>) -> anyhow::Result<()>;
 }
 
 /// A child of a widget that is being arranged. See `ArrangeContext`.
@@ -96,12 +129,12 @@ pub(crate) struct ArrangedChild {
 #[derive(Debug)]
 pub struct ArrangeContext<'a> {
     size: Size,
-    style: &'a InheritedStyle,
+    style: WidgetStyle<'a>,
     children: Vec<ArrangedChild>,
 }
 
 impl<'a> ArrangeContext<'a> {
-    pub(crate) fn new(size: Size, style: &'a InheritedStyle, children: Vec<ArrangedChild>) -> Self {
+    pub(crate) fn new(size: Size, style: WidgetStyle<'a>, children: Vec<ArrangedChild>) -> Self {
         Self {
             size,
             style,
@@ -114,8 +147,8 @@ impl<'a> ArrangeContext<'a> {
         self.size
     }
 
-    /// Inherited style of the widget.
-    pub fn style(&self) -> &'a InheritedStyle {
+    /// Style of the widget.
+    pub fn style(&self) -> WidgetStyle<'a> {
         self.style
     }
 

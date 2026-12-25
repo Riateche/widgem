@@ -9,7 +9,7 @@ use {
             key::KeyPath,
             test_widgets::{
                 Proxy, UpdateForTests, accessibility_changes, accessibility_tree, built_children,
-                test_app_with_font,
+                log_builds, test_app_with_font,
             },
             tree::WidgetId,
             widgets::{Layout, Text, TextArea, TextInput},
@@ -313,6 +313,22 @@ fn is_active(app: &App, at: &str) -> bool {
 
 fn border_color(app: &App, at: &str) -> tiny_skia::Color {
     app.ui().container_style(id(app, at)).unwrap().border.color
+}
+
+#[test]
+fn window_is_built_again_when_it_becomes_active() {
+    let mut app = two_windows();
+    let (first, second) = (id(&app, ".0.first"), id(&app, ".0.second"));
+    let builds = log_builds(app.ui_mut());
+    // The change of the widget is not missed: it's handled like a change
+    // made by an event handler.
+    app.window_focus_changed(first, true).unwrap();
+    let built = builds.take();
+    assert!(built.contains(&first), "{built:?}");
+    assert!(!built.contains(&second), "{built:?}");
+    // Nothing has changed.
+    app.window_focus_changed(first, true).unwrap();
+    assert_eq!(builds.take(), []);
 }
 
 #[test]

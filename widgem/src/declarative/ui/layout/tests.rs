@@ -19,6 +19,7 @@ use {
         pixmap::Pixmap,
         types::PpxSuffix,
     },
+    std::sync::{Arc, Mutex},
     tracing_test::traced_test,
 };
 
@@ -1614,7 +1615,8 @@ struct Custom {
     /// Makes `arrange` fail after it has moved the children.
     #[property(required)]
     fail: Property<bool>,
-    arranged: Option<Arranged>,
+    /// `arrange` cannot change the widget, so what it learns is stored outside of it.
+    arranged: Arc<Mutex<Option<Arranged>>>,
     common: WidgetCommon,
 }
 
@@ -1628,13 +1630,13 @@ impl Build for Custom {
 }
 
 impl WidgetWithLayout for Custom {
-    fn arrange(&mut self, ctx: &mut ArrangeContext<'_>) -> anyhow::Result<()> {
+    fn arrange(&self, ctx: &mut ArrangeContext<'_>) -> anyhow::Result<()> {
         let a = Key::from("a");
-        self.arranged = Some(Arranged {
+        *self.arranged.lock().unwrap() = Some(Arranged {
             size: ctx.size(),
             a: ctx.rect(&a).unwrap(),
             a_preferred: ctx.preferred_size(&a).unwrap(),
-            scale: ctx.style().total_scale(),
+            scale: ctx.style().inherited().total_scale(),
         });
         for key in ["b", "c"] {
             let key = Key::from(key);
@@ -1662,7 +1664,7 @@ fn custom_app(shift: i32, fail: bool) -> App {
 
 fn arranged(app: &App) -> Arranged {
     let custom = app.ui().widget_at::<Custom>(&".p.0".parse().unwrap());
-    custom.unwrap().arranged.unwrap()
+    custom.unwrap().arranged.lock().unwrap().unwrap()
 }
 
 #[test]

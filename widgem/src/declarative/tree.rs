@@ -232,29 +232,29 @@ impl Tree {
     /// the call is discarded and `None` is returned.
     pub fn handle_event(&mut self, system: &mut System, call: QueuedCall) -> Option<WidgetId> {
         let id = call.target();
-        let result = self.call_event_handler(id, |widget| call.invoke(widget, system));
+        let result = self.call_event_handler(id, |widget, _| call.invoke(widget, system));
         if result.is_none() {
             debug!(%id, "event for a removed widget discarded");
         }
         result
     }
 
-    /// Calls `handler`, which calls an event handler, with the widget.
-    /// The `on_event` hook is called before that.
+    /// Calls `handler`, which calls an event handler, with the widget and its children
+    /// (see `call_handler`). The `on_event` hook is called before that.
     ///
     /// Returns the widget: it must be brought up to date with `expand_many`.
     /// If there is no such widget, `handler` is not called and `None` is returned.
     pub fn call_event_handler(
         &mut self,
         id: WidgetId,
-        handler: impl FnOnce(&mut dyn Widget),
+        handler: impl FnOnce(&mut dyn Widget, &BTreeMap<Key, WidgetId>),
     ) -> Option<WidgetId> {
         if !self.nodes.contains_key(&id) {
             return None;
         }
         self.call_event_hook(id);
-        self.call_handler(id, |widget| {
-            handler(widget);
+        self.call_handler(id, |widget, children| {
+            handler(widget, children);
             Some(id)
         })
     }
@@ -267,7 +267,8 @@ impl Tree {
         }
     }
 
-    /// Calls `handler` with the widget and returns its output.
+    /// Calls `handler` with the widget and its children (see `Node::children`)
+    /// and returns its output.
     ///
     /// `handler` returns `None` if it has not called anything that could modify
     /// the widget: for example, if the widget turns out not to receive the event.
@@ -278,10 +279,10 @@ impl Tree {
     pub fn call_handler<R>(
         &mut self,
         id: WidgetId,
-        handler: impl FnOnce(&mut dyn Widget) -> Option<R>,
+        handler: impl FnOnce(&mut dyn Widget, &BTreeMap<Key, WidgetId>) -> Option<R>,
     ) -> Option<R> {
         let node = self.nodes.get_mut(&id)?;
-        let output = handler(&mut *node.widget)?;
+        let output = handler(&mut *node.widget, &node.children)?;
         self.changes.push(Change::Modified {
             id,
             flags: UpdateFlags::all(),
@@ -329,16 +330,6 @@ impl Tree {
 
     pub fn widget(&self, id: WidgetId) -> anyhow::Result<&WidgetBox> {
         Ok(&self.node(id)?.widget)
-    }
-
-    /// Gives mutable access to a widget for what doesn't modify the widget
-    /// in a way that the rest of the system should know about, like drawing it
-    /// or measuring its content. Unlike `widget_mut`, nothing is recorded.
-    pub(in crate::declarative) fn widget_mut_untracked(
-        &mut self,
-        id: WidgetId,
-    ) -> Option<&mut WidgetBox> {
-        Some(&mut self.nodes.get_mut(&id)?.widget)
     }
 
     /// Gives mutable access to a widget. The widget is recorded as modified

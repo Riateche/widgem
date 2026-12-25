@@ -222,7 +222,7 @@ impl WidgetWithMouseEvents for Button {
 impl WidgetWithAccessibility for Button {
     /// Returns a node with the role of a button and the text as its label.
     fn accessibility_nodes(
-        &mut self,
+        &self,
         _event: Event<'_, AccessibilityQuery>,
     ) -> anyhow::Result<Option<AccessibilityNodes>> {
         let mut node = accesskit::Node::new(accesskit::Role::Button);

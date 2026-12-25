@@ -298,14 +298,15 @@ pub trait WidgetWithAccessibility: Widget + AsRef<Accessibility> + AsMut<Accessi
     /// Returns the accessibility nodes of the widget. `Ok(None)` means
     /// that the widget is not visible to assistive technologies.
     ///
-    /// The nodes may only depend on the data of the widget and on the data of the event
-    /// (the size of the widget). They are requested again when the widget is modified
+    /// The nodes may only depend on the data of the widget, on the data of the event
+    /// (the size of the widget) and on its style (see `Event::style`).
+    /// They are requested again when the widget is modified
     /// (like `build`) and when its size or its style changes. They are not requested
     /// at all while no assistive technology is in use, for a widget that is not shown,
     /// and for a widget that has turned them off (see `with_accessibility_enabled`).
     ///
-    /// The widget must not change itself in a way that affects anything but the result:
-    /// the rest of the system doesn't learn about it.
+    /// The widget cannot be changed by this. If something has to be kept between calls,
+    /// the widget stores it in a field with interior mutability.
     ///
     /// The widget doesn't report its position, its style, the widgets inside it or
     /// its focus: the system sets the following properties of the primary node.
@@ -326,7 +327,7 @@ pub trait WidgetWithAccessibility: Widget + AsRef<Accessibility> + AsMut<Accessi
     /// If an error is returned, it is logged as a warning, and the widget
     /// has no nodes.
     fn accessibility_nodes(
-        &mut self,
+        &self,
         event: Event<'_, AccessibilityQuery>,
     ) -> anyhow::Result<Option<AccessibilityNodes>>;
 

@@ -14,10 +14,10 @@ use {
                 FocusEvent, FocusReason, InputMethodEvent, KeyEvents, KeyboardInput, MouseEvents,
                 MouseInputEvent, MouseMoveEvent, WidgetWithKeyEvents, WidgetWithMouseEvents,
             },
-            layout::WidgetWithSizeHint,
+            layout::{SizeHintRequest, WidgetWithSizeHint},
             property::{ObservableProperty, Property},
             style::{
-                InheritedStyle, Style, StyleChange, StyleComputer, TextStyle, WidgetWithItemStyle,
+                InheritedStyle, Style, StyleComputer, TextStyle, WidgetWithItemStyle,
                 WidgetWithStyle,
             },
             system::{System, SystemContext},
@@ -38,6 +38,7 @@ use {
     std::{
         borrow::Cow,
         fmt::{self, Debug},
+        sync::{Mutex, MutexGuard, PoisonError},
         time::Duration,
     },
     tiny_skia::{Color, Paint, Pixmap, Shader, Transform},
@@ -102,14 +103,48 @@ pub struct Text {
     /// The selected text as it was when the primary selection was updated last.
     published_selection: String,
     /// Shaped text. It exists only in a persistent widget: it's created by `added`.
-    editor: Option<Editor<'static>>,
+    ///
+    /// The text, the cursor and the selection are the state of the widget:
+    /// they are changed only by its event handlers. The layout of the text
+    /// is changed by everything that measures or shows it.
+    editor: Option<Locked<Editor<'static>>>,
     /// Image of the text that was drawn last. It exists only in a persistent widget.
-    image: Option<TextImage>,
+    image: Locked<Option<TextImage>>,
     /// The timer that makes the cursor blink. It ticks while the widget is editable
     /// and has the focus.
     blink_timer: Option<Timer>,
     /// Whether the cursor is in the phase of blinking in which it's not shown.
     is_cursor_blinked_out: bool,
+}
+
+/// A value that can be changed through a shared reference to the widget: by what
+/// measures, draws or describes the widget and so cannot change the widget itself
+/// (e.g. `WidgetWithDraw::draw`). It's cloned with the widget.
+///
+/// Nothing that the rest of the system should learn about may be changed
+/// through `lock`: only what is calculated from the widget and can be calculated again.
+struct Locked<T>(Mutex<T>);
+
+impl<T> Locked<T> {
+    fn new(value: T) -> Self {
+        Self(Mutex::new(value))
+    }
+
+    /// Returns the value for a function that cannot change the widget.
+    fn lock(&self) -> MutexGuard<'_, T> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Returns the value for a function that can change the widget, without locking.
+    fn get_mut(&mut self) -> &mut T {
+        self.0.get_mut().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+impl<T: Clone> Clone for Locked<T> {
+    fn clone(&self) -> Self {
+        Self::new(self.lock().clone())
+    }
 }
 
 /// Time between the cursor of an edited text being shown and hidden when it blinks.
@@ -173,7 +208,7 @@ impl Default for Text {
             is_selecting_with_mouse: false,
             published_selection: String::new(),
             editor: None,
-            image: None,
+            image: Locked::new(None),
             blink_timer: None,
             is_cursor_blinked_out: false,
         }
@@ -254,14 +289,23 @@ impl Text {
     /// Returns the selected part of the text. Returns `None` if nothing is selected
     /// or this is not a persistent widget.
     pub fn selected_text(&self) -> Option<String> {
-        let selection = self.editor.as_ref()?.copy_selection()?;
+        let selection = self.editor.as_ref()?.lock().copy_selection()?;
         (!selection.is_empty()).then_some(selection)
+    }
+
+    /// Applies the font size and the line height of the style of the widget,
+    /// which handles `event`, to the shaped text (see `apply_metrics`).
+    fn apply_style<E>(&mut self, event: &Event<'_, E>) {
+        let editor = self.editor.as_mut().map(Locked::get_mut);
+        if let (Some(editor), Some(style)) = (editor, event.style()) {
+            apply_metrics(editor, style.inherited());
+        }
     }
 
     /// Shows the cursor if the widget is editable and has the focus, unless the cursor
     /// is in the hidden phase of blinking. Hides it otherwise.
     fn update_cursor_visibility(&mut self) {
-        if let Some(editor) = &mut self.editor {
+        if let Some(editor) = self.editor.as_mut().map(Locked::get_mut) {
             editor.set_cursor_hidden(
                 !*self.editable.get() || !self.is_focused || self.is_cursor_blinked_out,
             );
@@ -299,7 +343,7 @@ impl Text {
     /// Changes `text` or emits `text_change_requested` if the text of the editor
     /// is not `old_text`, which is the text it had before the user's action.
     fn report_edit(&mut self, old_text: &str) {
-        let Some(editor) = &self.editor else {
+        let Some(editor) = self.editor.as_mut().map(Locked::get_mut) else {
             return;
         };
         let text = editor.with_buffer(text_without_preedit);
@@ -311,7 +355,7 @@ impl Text {
     /// Makes the text that an input method is composing a part of the text
     /// and tells the input method to discard it.
     fn interrupt_preedit(&mut self, system: &mut System) {
-        let Some(editor) = &mut self.editor else {
+        let Some(editor) = self.editor.as_mut().map(Locked::get_mut) else {
             return;
         };
         let Some(preedit) = editor.preedit_text() else {
@@ -354,7 +398,7 @@ impl Text {
 
     /// Inserts the primary selection at the cursor.
     fn paste_primary_selection(&mut self, system: &mut System) {
-        let Some(editor) = &mut self.editor else {
+        let Some(editor) = self.editor.as_mut().map(Locked::get_mut) else {
             return;
         };
         let old_text = editor.with_buffer(text_without_preedit);
@@ -383,6 +427,7 @@ impl Text {
         let editor = self
             .editor
             .as_mut()
+            .map(Locked::get_mut)
             .context("Text is not added to a tree")?;
         if system.font_system_mut().db().is_empty() {
             bail!("no fonts are loaded");
@@ -404,7 +449,7 @@ impl Text {
             return Ok(false);
         }
         self.interrupt_preedit(system);
-        let Some(editor) = &mut self.editor else {
+        let Some(editor) = self.editor.as_mut().map(Locked::get_mut) else {
             return Ok(false);
         };
         editor.shape_as_needed(system.font_system_mut(), false);
@@ -434,21 +479,27 @@ impl Text {
     /// If `width` is specified, the text is wrapped at that width. Otherwise, its width
     /// is not restricted either.
     ///
+    /// `style` is the inherited style of the widget: it provides the font size
+    /// and the line height.
+    ///
     /// Returns an error if this is not a persistent widget: only a widget
     /// that has been added to a tree can be measured. Also returns an error
     /// if `font_system` has no fonts: a text cannot be shaped without them.
     pub fn unrestricted_text_size(
-        &mut self,
+        &self,
         font_system: &mut FontSystem,
+        style: &InheritedStyle,
         width: Option<PhysicalPixels>,
     ) -> anyhow::Result<Size> {
         let editor = self
             .editor
-            .as_mut()
+            .as_ref()
             .context("Text is not added to a tree")?;
         if font_system.db().is_empty() {
             bail!("no fonts are loaded");
         }
+        let mut editor = editor.lock();
+        apply_metrics(&mut editor, style);
         Ok(editor.with_buffer_mut(|buffer| {
             unrestricted_text_size(
                 &mut buffer.borrow_with(font_system),
@@ -498,6 +549,18 @@ fn shape_shown_lines(editor: &mut Editor<'_>, font_system: &mut FontSystem, is_e
             buffer.borrow_with(font_system).shape_until_scroll(false);
         });
     }
+}
+
+/// Applies the font size and the line height of `style` to the text, if they are
+/// not the ones it already has. It's done before the text is measured or shown,
+/// wherever the style of the widget is available.
+fn apply_metrics(editor: &mut Editor<'_>, style: &InheritedStyle) {
+    let metrics = metrics(style);
+    editor.with_buffer_mut(|buffer| {
+        if buffer.metrics() != metrics {
+            buffer.set_metrics(metrics);
+        }
+    });
 }
 
 /// Font size and line height of a text with the specified style, in physical pixels.
@@ -859,7 +922,7 @@ impl Widget for Text {
         let editable_flags = self.editable.update(editable);
         let multiline_flags = self.multiline.update(multiline);
         let mut text_flags = self.text.update(text);
-        if let Some(editor) = &mut self.editor {
+        if let Some(editor) = self.editor.as_mut().map(Locked::get_mut) {
             if !multiline_flags.is_empty() {
                 let wrap = wrap(*self.multiline.get());
                 editor.with_buffer_mut(|buffer| buffer.set_wrap(wrap));
@@ -887,7 +950,7 @@ impl Widget for Text {
     }
 
     fn added(&mut self, _event: Event<'_, ()>) -> anyhow::Result<()> {
-        // The metrics are replaced when the style is calculated.
+        // The metrics are replaced when the style is available (see `apply_metrics`).
         let mut buffer = Buffer::new_empty(metrics(&InheritedStyle::default()));
         buffer.set_wrap(wrap(*self.multiline.get()));
         let mut editor = Editor::new(buffer);
@@ -895,21 +958,7 @@ impl Widget for Text {
         set_editor_text(&mut editor, &text, *self.editable.get());
         // The widget doesn't have the focus yet.
         editor.set_cursor_hidden(true);
-        self.editor = Some(editor);
-        Ok(())
-    }
-
-    fn style_changed(&mut self, event: Event<'_, StyleChange<'_>>) -> anyhow::Result<()> {
-        let editor = self
-            .editor
-            .as_mut()
-            .context("Text is not added to a tree")?;
-        let metrics = metrics(event.data().inherited());
-        editor.with_buffer_mut(|buffer| {
-            if buffer.metrics() != metrics {
-                buffer.set_metrics(metrics);
-            }
-        });
+        self.editor = Some(Locked::new(editor));
         Ok(())
     }
 
@@ -937,11 +986,11 @@ impl Widget for Text {
         Some(self)
     }
 
-    fn as_widget_with_size_hint(&mut self) -> Option<&mut dyn WidgetWithSizeHint> {
+    fn as_widget_with_size_hint(&self) -> Option<&dyn WidgetWithSizeHint> {
         Some(self)
     }
 
-    fn as_widget_with_draw(&mut self) -> Option<&mut dyn WidgetWithDraw> {
+    fn as_widget_with_draw(&self) -> Option<&dyn WidgetWithDraw> {
         Some(self)
     }
 
@@ -998,6 +1047,7 @@ impl WidgetWithMouseEvents for Text {
     /// Nothing is consumed if the text is not editable. Returns an error
     /// if the application has no fonts.
     fn mouse_input(&mut self, mut event: Event<'_, MouseInputEvent>) -> anyhow::Result<bool> {
+        self.apply_style(&event);
         if !*self.editable.get() {
             return Ok(false);
         }
@@ -1033,12 +1083,14 @@ impl WidgetWithMouseEvents for Text {
     ///
     /// The event is consumed only while the text is being selected.
     fn mouse_move(&mut self, mut event: Event<'_, MouseMoveEvent>) -> anyhow::Result<bool> {
+        self.apply_style(&event);
         if !*self.editable.get() || !self.is_selecting_with_mouse {
             return Ok(false);
         }
         let editor = self
             .editor
             .as_mut()
+            .map(Locked::get_mut)
             .context("Text is not added to a tree")?;
         let pos = event.data().pos();
         let font_system = event.system().font_system_mut();
@@ -1079,12 +1131,14 @@ impl WidgetWithKeyEvents for Text {
     /// Nothing is consumed if the text is not editable. Returns an error
     /// if the application has no fonts: a text cannot be edited without them.
     fn keyboard_input(&mut self, mut event: Event<'_, KeyboardInput>) -> anyhow::Result<bool> {
+        self.apply_style(&event);
         if !*self.editable.get() {
             return Ok(false);
         }
         let editor = self
             .editor
             .as_mut()
+            .map(Locked::get_mut)
             .context("Text is not added to a tree")?;
         let input = event.data().clone();
         if !input.is_pressed() {
@@ -1152,12 +1206,14 @@ impl WidgetWithKeyEvents for Text {
         &mut self,
         mut event: Event<'_, InputMethodEvent>,
     ) -> anyhow::Result<bool> {
+        self.apply_style(&event);
         if !*self.editable.get() {
             return Ok(false);
         }
         let editor = self
             .editor
             .as_mut()
+            .map(Locked::get_mut)
             .context("Text is not added to a tree")?;
         if event.system().font_system_mut().db().is_empty() {
             bail!("no fonts are loaded");
@@ -1193,11 +1249,12 @@ impl WidgetWithKeyEvents for Text {
     /// is composing becomes a part of the text. In both cases, selecting with the mouse
     /// stops: the release of the button can be missed.
     fn focus_event(&mut self, mut event: Event<'_, FocusEvent>) -> anyhow::Result<()> {
+        self.apply_style(&event);
         match *event.data() {
             FocusEvent::In(reason) => {
                 self.is_focused = true;
                 if reason == FocusReason::Tab && *self.editable.get() {
-                    if let Some(editor) = &mut self.editor {
+                    if let Some(editor) = self.editor.as_mut().map(Locked::get_mut) {
                         editor.action(event.system().font_system_mut(), Action::SelectAll);
                         if !editor.has_selection() {
                             // The cursor is not shown while there is a selection,
@@ -1211,7 +1268,7 @@ impl WidgetWithKeyEvents for Text {
                 self.is_focused = false;
                 self.is_selecting_with_mouse = false;
                 self.interrupt_preedit(event.system());
-                if let Some(editor) = &mut self.editor {
+                if let Some(editor) = self.editor.as_mut().map(Locked::get_mut) {
                     editor.set_selection(Selection::None);
                 }
             }
@@ -1276,12 +1333,17 @@ impl WidgetWithAccessibility for Text {
     ///
     /// Returns no nodes if this is not a persistent widget.
     fn accessibility_nodes(
-        &mut self,
+        &self,
         mut event: Event<'_, AccessibilityQuery>,
     ) -> anyhow::Result<Option<AccessibilityNodes>> {
-        let Some(editor) = &mut self.editor else {
+        let Some(editor) = &self.editor else {
             return Ok(None);
         };
+        let mut editor = editor.lock();
+        let editor = &mut *editor;
+        if let Some(style) = event.style() {
+            apply_metrics(editor, style.inherited());
+        }
         let role = if !*self.editable.get() {
             accesskit::Role::Label
         } else if *self.multiline.get() {
@@ -1346,6 +1408,7 @@ impl WidgetWithAccessibility for Text {
     /// if the data of the action is not what the action requires,
     /// or if the application has no fonts.
     fn action_request(&mut self, mut event: Event<'_, ActionRequest>) -> anyhow::Result<()> {
+        self.apply_style(&event);
         if !*self.editable.get() {
             bail!(
                 "unsupported action of a text that is not editable: {:?}",
@@ -1355,6 +1418,7 @@ impl WidgetWithAccessibility for Text {
         let editor = self
             .editor
             .as_mut()
+            .map(Locked::get_mut)
             .context("Text is not added to a tree")?;
         let request = event.data().clone();
         let system = event.system();
@@ -1404,21 +1468,17 @@ impl WidgetWithAccessibility for Text {
 }
 
 impl WidgetWithSizeHint for Text {
-    fn size_hint(
-        &mut self,
-        system: &mut System,
-        _style: &InheritedStyle,
-        width: Option<PhysicalPixels>,
-    ) -> anyhow::Result<Size> {
-        // The font size and the line height of `_style` are already applied
-        // by `style_changed`.
+    fn size_hint(&self, request: &mut SizeHintRequest<'_>) -> anyhow::Result<Size> {
         let cursor_width = if *self.editable.get() {
             CURSOR_WIDTH.ppx()
         } else {
             0.ppx()
         };
+        let width = request.width();
         let width = width.map(|width| (width - cursor_width).max(PhysicalPixels::ZERO));
-        let size = self.unrestricted_text_size(system.font_system_mut(), width)?;
+        let style = request.style();
+        let font_system = request.system().font_system_mut();
+        let size = self.unrestricted_text_size(font_system, style.inherited(), width)?;
         // The cursor at the end of the longest line needs a place too.
         Ok(Size::new(size.x() + cursor_width, size.y()))
     }
@@ -1433,16 +1493,21 @@ impl WidgetWithDraw for Text {
     ///
     /// Nothing is drawn if the application has no fonts. Returns an error
     /// if this is not a persistent widget.
-    fn draw(&mut self, ctx: &mut DrawContext<'_>) -> anyhow::Result<()> {
+    fn draw(&self, ctx: &mut DrawContext<'_>) -> anyhow::Result<()> {
         let editor = self
             .editor
-            .as_mut()
+            .as_ref()
             .context("Text is not added to a tree")?;
+        let mut editor = editor.lock();
+        let editor = &mut *editor;
+        let mut image = self.image.lock();
         let size = ctx.size();
         if size.x() <= 0.ppx() || size.y() <= 0.ppx() {
             return Ok(());
         }
-        let colors = TextColors::new(ctx.style());
+        let style = ctx.style().inherited();
+        apply_metrics(editor, style);
+        let colors = TextColors::new(style);
         let (font_system, swash_cache) = ctx.system().font_system_and_swash_cache_mut();
         if font_system.db().is_empty() {
             return Ok(());
@@ -1451,7 +1516,7 @@ impl WidgetWithDraw for Text {
         let pixmap_width = size.x().to_i32() as u32;
         let pixmap_height = size.y().to_i32() as u32;
         let is_image_valid = !editor.redraw()
-            && self.image.as_ref().is_some_and(|image| {
+            && image.as_ref().is_some_and(|image| {
                 image.colors == colors
                     && image.pixmap.width() == pixmap_width
                     && image.pixmap.height() == pixmap_height
@@ -1480,9 +1545,9 @@ impl WidgetWithDraw for Text {
                 },
             );
             editor.set_redraw(false);
-            self.image = Some(TextImage { pixmap, colors });
+            *image = Some(TextImage { pixmap, colors });
         }
-        if let Some(image) = &self.image {
+        if let Some(image) = &*image {
             ctx.painter().draw_pixmap(
                 Point::default(),
                 image.pixmap.as_ref(),

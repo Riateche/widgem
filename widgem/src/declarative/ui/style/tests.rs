@@ -17,9 +17,8 @@ use {
                 values::{Background, BorderStyle, EmSuffix},
             },
             test_widgets::{
-                Group, IdLog, LifecycleLog, Proxy, StyleTracked, deliver_mouse_input, log_styles,
-                mouse_input_event, new_tree, test_app, test_app_builder, test_font_path,
-                test_pixmap,
+                Group, IdLog, Proxy, deliver_mouse_input, log_styles, mouse_input_event, new_tree,
+                test_app, test_app_builder, test_font_path, test_pixmap,
             },
             widget::{
                 Build, TypeMismatch, UpdateFlags, Widget, WidgetArc, WidgetBox, WidgetCommon,
@@ -1568,91 +1567,4 @@ fn unchanged_sibling_keeps_its_style_when_another_one_changes() {
     assert_eq!(restyled(&app, &log), [".0.a"]);
     assert_eq!(width(&app, ".0.a"), Some(1));
     assert!(ptr::eq(before, text_style(&app, ".0.b")));
-}
-
-#[test]
-fn widget_is_notified_when_its_style_changes() {
-    let log = LifecycleLog::default();
-    let mut tree = new_tree(StyleTracked::new("a", &log).boxed());
-    let root = tree.root();
-    tree.expand(root).unwrap();
-    assert_eq!(log.take(), Vec::<String>::new());
-
-    // First calculation.
-    tree.update_styles();
-    assert_eq!(log.take(), ["style a 13"]);
-
-    // Nothing to calculate.
-    tree.update_styles();
-    assert_eq!(log.take(), Vec::<String>::new());
-
-    // The style is calculated again with the same result.
-    let styles = log_styles(&mut tree);
-    tree.system_mut()
-        .add_css("Image { font-size: 30px }")
-        .unwrap();
-    tree.update_styles();
-    assert!(styles.take().contains(&root));
-    assert_eq!(log.take(), Vec::<String>::new());
-
-    tree.system_mut()
-        .add_css("StyleTracked { font-size: 20px }")
-        .unwrap();
-    tree.update_styles();
-    assert_eq!(log.take(), ["style a 20"]);
-
-    // A change of the item style or of the container style is reported too.
-    tree.system_mut()
-        .add_css("StyleTracked { width: 5px }")
-        .unwrap();
-    tree.update_styles();
-    assert_eq!(log.take(), ["style a 20"]);
-    tree.system_mut()
-        .add_css("StyleTracked { padding: 1px }")
-        .unwrap();
-    tree.update_styles();
-    assert_eq!(log.take(), ["style a 20"]);
-    tree.system_mut().add_css("Text { padding: 1px }").unwrap();
-    tree.update_styles();
-    assert_eq!(log.take(), Vec::<String>::new());
-}
-
-#[test]
-fn widget_is_notified_when_inherited_value_changes() {
-    let log = LifecycleLog::default();
-    let content = layout(vec![
-        ("a", StyleTracked::new("a", &log).arc()),
-        ("b", StyleTracked::new("b", &log).arc()),
-    ]);
-    let mut app = app(content, "");
-    // The order of siblings is not specified.
-    let take_sorted = || {
-        let mut calls = log.take();
-        calls.sort();
-        calls
-    };
-    assert_eq!(take_sorted(), ["style a 13", "style b 13"]);
-
-    add_css(&mut app, "Layout { font-size: 20px }");
-    assert_eq!(take_sorted(), ["style a 20", "style b 20"]);
-
-    // A change of the computed style of another widget is not reported.
-    add_css(&mut app, "Layout { padding: 1px }");
-    assert_eq!(log.take(), Vec::<String>::new());
-}
-
-#[test]
-#[traced_test]
-fn failed_style_changed_is_logged() {
-    let log = LifecycleLog::default();
-    let mut tree = new_tree(StyleTracked::new("a", &log).failing().boxed());
-    let root = tree.root();
-    tree.expand(root).unwrap();
-    tree.update_styles();
-    assert_eq!(log.take(), ["style a 13"]);
-    assert!(logs_contain(
-        "`style_changed` handler failed: cannot style \"a\""
-    ));
-    // The style is stored anyway.
-    assert!(tree.inherited_style(root).is_ok());
 }

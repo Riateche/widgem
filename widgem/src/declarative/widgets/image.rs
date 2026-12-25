@@ -6,21 +6,18 @@ use {
             draw::{DrawContext, WidgetWithDraw},
             event::Event,
             input::{MouseEvents, WidgetWithMouseEvents},
-            layout::WidgetWithSizeHint,
+            layout::{SizeHintRequest, WidgetWithSizeHint},
             property::Property,
             style::{
-                ImageStyle, InheritedStyle, Style, StyleChange, StyleComputer, StyleUrl,
-                WidgetWithItemStyle, WidgetWithStyle,
+                ImageStyle, Style, StyleComputer, WidgetStyle, WidgetWithItemStyle, WidgetWithStyle,
             },
             system::System,
             widget::{Build, TypeMismatch, UpdateFlags, Widget, WidgetBox, WidgetCommon},
         },
         pixmap::Pixmap,
-        types::{PhysicalPixels, Point, Size},
+        types::{Point, Size},
     },
-    anyhow::bail,
     tiny_skia::Transform,
-    tracing::warn,
 };
 
 #[cfg(test)]
@@ -40,44 +37,7 @@ pub struct Image {
     pixmap: Property<Option<Pixmap>>,
     mouse_events: MouseEvents,
     style: Style,
-    /// The image specified by the stylesheet. `None` if it's not specified.
-    css_content: Option<CssContent>,
     common: WidgetCommon,
-}
-
-/// An image specified by a stylesheet.
-#[derive(Debug, Clone)]
-struct CssContent {
-    url: StyleUrl,
-    /// The number of pixels of `pixmap` in a logical pixel.
-    scale: f32,
-    /// The image rendered with `scale`. `None` if it couldn't be loaded.
-    pixmap: Option<Pixmap>,
-}
-
-impl CssContent {
-    /// Loads the image. If it fails, a warning is logged.
-    fn new(url: &StyleUrl, scale: f32) -> Self {
-        let pixmap = match load_image(url, scale) {
-            Ok(pixmap) => Some(pixmap),
-            Err(error) => {
-                warn!("failed to load image {:?}: {error:#}", url.path());
-                None
-            }
-        };
-        Self {
-            url: url.clone(),
-            scale,
-            pixmap,
-        }
-    }
-}
-
-fn load_image(url: &StyleUrl, scale: f32) -> anyhow::Result<Pixmap> {
-    if !url.path().ends_with(".svg") {
-        bail!("only SVG images are supported");
-    }
-    Pixmap::from_svg(&url.load()?, scale)
 }
 
 impl Image {
@@ -95,7 +55,6 @@ impl Image {
             pixmap: Property::unspecified(None),
             mouse_events: MouseEvents::default(),
             style: Style::default(),
-            css_content: None,
             common: WidgetCommon::default(),
         }
     }
@@ -106,14 +65,20 @@ impl Image {
     }
 
     /// Returns the displayed image and the scale that it must be drawn with.
-    /// `style` is the inherited style of the widget.
-    fn displayed(&self, style: &InheritedStyle) -> Option<(&Pixmap, f32)> {
-        let content = self.css_content.as_ref();
-        if let Some(pixmap) = content.and_then(|content| content.pixmap.as_ref()) {
+    /// `style` is the style of the widget.
+    ///
+    /// The image specified by the stylesheet is taken from `system`,
+    /// which loads it once (see `System::style_image`).
+    fn displayed(&self, system: &mut System, style: WidgetStyle<'_>) -> Option<(Pixmap, f32)> {
+        let scale = style.inherited().total_scale();
+        let url = style
+            .style::<ImageStyle>()
+            .and_then(|style| style.content.as_ref());
+        if let Some(pixmap) = url.and_then(|url| system.style_image(url, scale)) {
             // It's rendered with the right scale already.
             return Some((pixmap, 1.0));
         }
-        Some((self.pixmap()?, style.total_scale()))
+        Some((self.pixmap()?.clone(), scale))
     }
 }
 
@@ -129,7 +94,6 @@ impl Widget for Image {
             pixmap,
             mouse_events,
             style,
-            css_content: _,
             common,
         } = new.downcast_ref::<Self>().ok_or(TypeMismatch)?;
         let mut flags = UpdateFlags::default();
@@ -138,27 +102,6 @@ impl Widget for Image {
         flags |= self.style.update(style);
         flags |= self.common.update(common);
         Ok(flags)
-    }
-
-    /// Loads the image specified by the stylesheet, if the image or its scale has changed.
-    fn style_changed(&mut self, event: Event<'_, StyleChange<'_>>) -> anyhow::Result<()> {
-        let change = event.data();
-        let scale = change.inherited().total_scale();
-        let url = change
-            .style::<ImageStyle>()
-            .and_then(|style| style.content.as_ref());
-        let Some(url) = url else {
-            self.css_content = None;
-            return Ok(());
-        };
-        let is_loaded = self
-            .css_content
-            .as_ref()
-            .is_some_and(|content| content.url == *url && content.scale == scale);
-        if !is_loaded {
-            self.css_content = Some(CssContent::new(url, scale));
-        }
-        Ok(())
     }
 
     fn clone_box(&self) -> WidgetBox {
@@ -181,11 +124,11 @@ impl Widget for Image {
         Some(ImageStyle::compute)
     }
 
-    fn as_widget_with_size_hint(&mut self) -> Option<&mut dyn WidgetWithSizeHint> {
+    fn as_widget_with_size_hint(&self) -> Option<&dyn WidgetWithSizeHint> {
         Some(self)
     }
 
-    fn as_widget_with_draw(&mut self) -> Option<&mut dyn WidgetWithDraw> {
+    fn as_widget_with_draw(&self) -> Option<&dyn WidgetWithDraw> {
         Some(self)
     }
 
@@ -237,14 +180,10 @@ impl Build for Image {
 
 impl WidgetWithSizeHint for Image {
     /// Returns the size of the image scaled by the zoom and the window scale of `style`,
-    /// rounded up. The image is not scaled to fit into `width`.
-    fn size_hint(
-        &mut self,
-        _system: &mut System,
-        style: &InheritedStyle,
-        _width: Option<PhysicalPixels>,
-    ) -> anyhow::Result<Size> {
-        let Some((pixmap, scale)) = self.displayed(style) else {
+    /// rounded up. The image is not scaled to fit into the requested width.
+    fn size_hint(&self, request: &mut SizeHintRequest<'_>) -> anyhow::Result<Size> {
+        let style = request.style();
+        let Some((pixmap, scale)) = self.displayed(request.system(), style) else {
             return Ok(Size::default());
         };
         Ok(Size::new(
@@ -257,8 +196,9 @@ impl WidgetWithSizeHint for Image {
 impl WidgetWithDraw for Image {
     /// Draws the image scaled by the zoom and the window scale of the style,
     /// so it takes the size returned by `size_hint`.
-    fn draw(&mut self, ctx: &mut DrawContext<'_>) -> anyhow::Result<()> {
-        if let Some((pixmap, scale)) = self.displayed(ctx.style()) {
+    fn draw(&self, ctx: &mut DrawContext<'_>) -> anyhow::Result<()> {
+        let style = ctx.style();
+        if let Some((pixmap, scale)) = self.displayed(ctx.system(), style) {
             ctx.painter().draw_pixmap(
                 Point::default(),
                 pixmap.as_tiny_skia_ref(),

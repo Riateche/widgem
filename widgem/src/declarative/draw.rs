@@ -6,7 +6,7 @@ use {
     crate::{
         declarative::{
             style::{
-                InheritedStyle,
+                WidgetStyle,
                 computed::Border,
                 values::{Background, RelativePoint},
             },
@@ -41,18 +41,17 @@ pub trait WidgetWithDraw {
     ///
     /// If an error is returned, it is logged as a warning.
     ///
-    /// Mutable access to `self` is provided to allow resource caching.
-    /// However, the implementators should not change the widget's state in a meaningful way.
-    /// Any changes made within `draw()` will not flag the widget for
-    /// a new build, style change, layout or draw.
-    fn draw(&mut self, ctx: &mut DrawContext<'_>) -> anyhow::Result<()>;
+    /// The widget cannot be changed by this. If something has to be kept between calls
+    /// (e.g. an image of the content), the widget stores it in a field
+    /// with interior mutability.
+    fn draw(&self, ctx: &mut DrawContext<'_>) -> anyhow::Result<()>;
 }
 
 /// What a widget needs to draw its content. See `WidgetWithDraw::draw`.
 pub struct DrawContext<'a> {
     painter: Painter<'a>,
     system: &'a mut System,
-    style: &'a InheritedStyle,
+    style: WidgetStyle<'a>,
     size: Size,
     ime_cursor_area: Option<Rect>,
 }
@@ -61,7 +60,7 @@ impl<'a> DrawContext<'a> {
     pub(crate) fn new(
         painter: Painter<'a>,
         system: &'a mut System,
-        style: &'a InheritedStyle,
+        style: WidgetStyle<'a>,
         size: Size,
     ) -> Self {
         Self {
@@ -83,8 +82,8 @@ impl<'a> DrawContext<'a> {
         self.system
     }
 
-    /// Inherited style of the widget.
-    pub fn style(&self) -> &InheritedStyle {
+    /// Style of the widget.
+    pub fn style(&self) -> WidgetStyle<'a> {
         self.style
     }
 

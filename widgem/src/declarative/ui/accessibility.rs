@@ -10,12 +10,12 @@ use {
                 AccessibilityNodes, AccessibilityQuery, ActionData, ActionRequest, NodeKey,
                 TextPosition, TextSelection,
             },
-            event::Event,
+            event::{Event, EventContext},
             system::System,
             tree::{Change, Tree, WidgetId},
             ui::{
-                focus::Focus, keyboard::key_event_delegate, labels::Labels, layout::Layout,
-                style::StyleUpdate, style::Styles,
+                dispatch::UiView, focus::Focus, keyboard::key_event_delegate, labels::Labels,
+                layout::Layout, style::StyleUpdate, style::Styles,
             },
             widget::UpdateFlags,
         },
@@ -120,7 +120,7 @@ pub(super) enum ResolvedAction {
 /// What `AccessibilityTrees::take_update` reads the state of the widgets from.
 pub(super) struct UpdateContext<'a> {
     /// The widgets are only asked for their nodes: the tree is not changed.
-    pub tree: &'a mut Tree,
+    pub tree: &'a Tree,
     pub styles: &'a Styles,
     pub layout: &'a Layout,
     pub focus: &'a Focus,
@@ -353,14 +353,24 @@ fn refresh_entry(
     if is_up_to_date && !is_requested {
         return;
     }
-    // The widget is not changed by this, so it's not accessed with `widget_mut`.
-    let widget = cx.tree.widget_mut_untracked(id);
-    let widget = widget.and_then(|widget| widget.as_widget_with_accessibility_mut());
-    let Some(widget) = widget else {
+    let node = cx.tree.get(id);
+    let Some((node, widget)) =
+        node.and_then(|node| Some((node, node.widget().as_widget_with_accessibility()?)))
+    else {
         state.remove_entry(id);
         return;
     };
-    let event = Event::new(AccessibilityQuery { size }, cx.system, id);
+    let view = UiView {
+        id,
+        children: node.children(),
+        styles: cx.styles,
+        layout: cx.layout,
+    };
+    let context = EventContext {
+        system: cx.system,
+        view: Some(&view),
+    };
+    let event = Event::with_context(AccessibilityQuery { size }, context, id);
     let nodes = match widget.accessibility_nodes(event) {
         Ok(nodes) => nodes,
         Err(error) => {

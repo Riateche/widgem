@@ -1,15 +1,18 @@
 use {
     super::*,
-    crate::declarative::{
-        app::App,
-        build_context::BuildContext,
-        draw::Painter,
-        event::event_queue,
-        input::MouseInputEvent,
-        style::{ResourceOrigin, StyleSheet, Theme},
-        test_widgets::{UpdateForTests, built_children, test_app_builder, test_pixmap},
-        tree::WidgetId,
-        widgets::{Text, Window},
+    crate::{
+        declarative::{
+            app::App,
+            build_context::BuildContext,
+            draw::Painter,
+            event::event_queue,
+            input::MouseInputEvent,
+            style::{InheritedStyle, ResourceOrigin, StyleSheet, Theme},
+            test_widgets::{UpdateForTests, built_children, test_app_builder, test_pixmap},
+            tree::WidgetId,
+            widgets::{Text, Window},
+        },
+        types::PhysicalPixels,
     },
     std::sync::Arc,
     tracing_test::traced_test,
@@ -155,7 +158,7 @@ fn pixmaps_with_same_content_are_different() {
 /// Returns the size hint of an image with a pixmap of the specified size.
 fn size_hint(pixmap_size: (u32, u32), zoom: f32, width: Option<i32>) -> (i32, i32) {
     let pixmap = tiny_skia::Pixmap::new(pixmap_size.0, pixmap_size.1).unwrap();
-    let mut image = Image::new(pixmap.into());
+    let image = Image::new(pixmap.into());
     let style = InheritedStyle {
         zoom,
         ..InheritedStyle::default()
@@ -163,11 +166,11 @@ fn size_hint(pixmap_size: (u32, u32), zoom: f32, width: Option<i32>) -> (i32, i3
     let size = image
         .as_widget_with_size_hint()
         .unwrap()
-        .size_hint(
+        .size_hint(&mut SizeHintRequest::new(
             &mut System::new(),
-            &style,
+            WidgetStyle::for_tests(&style),
             width.map(PhysicalPixels::from_i32),
-        )
+        ))
         .unwrap();
     (size.x().to_i32(), size.y().to_i32())
 }
@@ -198,7 +201,7 @@ fn size_hint_does_not_depend_on_width() {
 fn draw(zoom: f32) -> Vec<bool> {
     let mut source = tiny_skia::Pixmap::new(2, 2).unwrap();
     source.fill(tiny_skia::Color::from_rgba8(255, 0, 0, 255));
-    let mut image = Image::new(source.into());
+    let image = Image::new(source.into());
     let mut pixmap = tiny_skia::Pixmap::new(8, 8).unwrap();
     pixmap.fill(tiny_skia::Color::WHITE);
     let style = InheritedStyle {
@@ -213,7 +216,7 @@ fn draw(zoom: f32) -> Vec<bool> {
             None,
         ),
         &mut system,
-        &style,
+        WidgetStyle::for_tests(&style),
         Size::default(),
     );
     image.as_widget_with_draw().unwrap().draw(&mut ctx).unwrap();
@@ -284,10 +287,13 @@ fn size(app: &App) -> (i32, i32) {
     (size.x().to_i32(), size.y().to_i32())
 }
 
-/// The loaded image specified by the stylesheet.
-fn content(app: &App) -> Option<Pixmap> {
-    let image = app.ui().widget_at::<Image>(&".image".parse().unwrap());
-    image.unwrap().css_content.as_ref()?.pixmap.clone()
+/// The image specified by the stylesheet as the widget gets it:
+/// rendered with the scale of the widget.
+fn content(app: &mut App) -> Option<Pixmap> {
+    let id = app.ui().find(&".image".parse().unwrap()).unwrap();
+    let url = app.ui().style::<ImageStyle>(id).unwrap().content.clone()?;
+    let scale = app.ui().inherited_style(id).unwrap().total_scale();
+    app.system_mut().style_image(&url, scale)
 }
 
 /// Draws the window. Returns the number of red, blue and white pixels.
@@ -342,7 +348,7 @@ fn content_is_rendered_with_scale() {
 
     let root = app.ui().root();
     app.scale_factor_changed(root, 2.0).unwrap();
-    assert_eq!(content(&app).unwrap().size_x().to_i32(), 12);
+    assert_eq!(content(&mut app).unwrap().size_x().to_i32(), 12);
     assert_eq!(size(&app), (12, 6));
     assert_eq!(count_pixels(&mut app), (72, 0, 328));
 }
@@ -358,14 +364,14 @@ fn change_of_content_updates_layout() {
 #[test]
 fn content_is_loaded_again_only_when_needed() {
     let mut app = styled_app(Image::from_style(), "Image { content: url('red.svg') }");
-    let old = content(&app).unwrap();
+    let old = content(&mut app).unwrap();
     // Pixmaps are only equal if one is a clone of the other.
     let id = app.ui().find(&".image".parse().unwrap()).unwrap();
     let image = app.ui_mut().widget_mut(id).unwrap();
     let image = image.downcast_mut::<Image>().unwrap();
     AsMut::<Style>::as_mut(image).add_style("color: #ff0000");
     app.process_events().unwrap();
-    assert_eq!(content(&app).unwrap(), old);
+    assert_eq!(content(&mut app).unwrap(), old);
 }
 
 #[test]
@@ -396,4 +402,50 @@ fn pixmap_is_displayed_if_content_cannot_be_loaded() {
     add_css(&mut app, "Image { content: url('a.png') }");
     assert_eq!(size(&app), (1, 1));
     assert!(logs_contain("only SVG images are supported"));
+}
+
+#[traced_test]
+#[test]
+fn content_is_loaded_once_for_all_images() {
+    let window = Window::new("window")
+        .with_child("image", Image::from_style().arc())
+        .unwrap()
+        .with_child("other", Image::from_style().arc())
+        .unwrap();
+    let mut app = test_app_builder(window)
+        .with_theme(Theme::empty())
+        .with_style_sheet(sheet("Image { content: url('none.svg') }"))
+        .build()
+        .unwrap();
+    // The image is requested by each widget each time it's measured or drawn.
+    count_pixels(&mut app);
+    count_pixels(&mut app);
+    logs_assert(|lines: &[&str]| {
+        let is_failure = |line: &&&str| line.contains("failed to load image \"none.svg\"");
+        match lines.iter().filter(is_failure).count() {
+            1 => Ok(()),
+            count => Err(format!("{count} attempts to load the image")),
+        }
+    });
+}
+
+#[test]
+fn images_with_the_same_content_share_it() {
+    let mut app = styled_app(Image::from_style(), "Image { content: url('red.svg') }");
+    let first = content(&mut app).unwrap();
+    assert_eq!(content(&mut app).unwrap(), first);
+    // Another scale is another image.
+    let root = app.ui().root();
+    app.scale_factor_changed(root, 2.0).unwrap();
+    assert_ne!(content(&mut app).unwrap(), first);
+}
+
+#[test]
+fn adding_stylesheet_forgets_loaded_images() {
+    let mut app = styled_app(Image::from_style(), "Image { content: url('red.svg') }");
+    let old = content(&mut app).unwrap();
+    add_css(&mut app, "Image { color: #ff0000 }");
+    // Pixmaps are only equal if one is a clone of the other.
+    assert_ne!(content(&mut app).unwrap(), old);
+    assert_eq!(size(&app), (4, 2));
 }

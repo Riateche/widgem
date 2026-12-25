@@ -907,8 +907,8 @@ fn provide_extensions_attribute() {
     );
     assert!(
         code.contains(
-            "fn as_widget_with_size_hint ( & mut self ) -> :: core :: option :: Option < \
-             & mut dyn :: widgem :: declarative :: layout :: WidgetWithSizeHint > { \
+            "fn as_widget_with_size_hint ( & self ) -> :: core :: option :: Option < \
+             & dyn :: widgem :: declarative :: layout :: WidgetWithSizeHint > { \
              :: core :: option :: Option :: Some ( self ) }"
         ),
         "{code}"
@@ -933,8 +933,8 @@ fn provide_extensions_with_many_traits() {
     assert!(code.contains("fn as_widget_with_size_hint"), "{code}");
     assert!(
         code.contains(
-            "fn as_widget_with_draw ( & mut self ) -> :: core :: option :: Option < \
-             & mut dyn :: widgem :: declarative :: draw :: WidgetWithDraw > { \
+            "fn as_widget_with_draw ( & self ) -> :: core :: option :: Option < \
+             & dyn :: widgem :: declarative :: draw :: WidgetWithDraw > { \
              :: core :: option :: Option :: Some ( self ) }"
         ),
         "{code}"
@@ -963,14 +963,7 @@ fn provide_layout_extension() {
         ),
         "{code}"
     );
-    assert!(
-        code.contains(
-            "fn as_widget_with_layout_mut ( & mut self ) -> :: core :: option :: Option < \
-             & mut dyn :: widgem :: declarative :: layout :: WidgetWithLayout > { \
-             :: core :: option :: Option :: Some ( self ) }"
-        ),
-        "{code}"
-    );
+    assert!(!code.contains("as_widget_with_layout_mut"), "{code}");
     // The trait itself is implemented by hand.
     assert!(!code.contains("WidgetWithLayout for"), "{code}");
 }

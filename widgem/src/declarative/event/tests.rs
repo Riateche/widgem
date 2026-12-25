@@ -858,3 +858,11 @@ fn forward_follows_reconciliation() {
     assert_eq!(process(&mut tree, &queue), [relay]);
     assert_eq!(counter(&mut tree).total, 8);
 }
+
+#[test]
+fn event_without_view_has_no_style_and_geometry() {
+    let mut system = System::new();
+    let event = Event::new((), &mut system, WidgetId::for_tests(1));
+    assert!(event.style().is_none());
+    assert!(event.geometry().is_none());
+}

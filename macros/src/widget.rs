@@ -108,7 +108,7 @@ const EXTENSION_TRAITS: &[ExtensionTrait] = &[
         state_type: None,
         cast_methods: &[CastMethod {
             name: "as_widget_with_size_hint",
-            is_mut: true,
+            is_mut: false,
         }],
         is_derivable: false,
     },
@@ -116,16 +116,10 @@ const EXTENSION_TRAITS: &[ExtensionTrait] = &[
         trait_name: "WidgetWithLayout",
         module: "layout",
         state_type: None,
-        cast_methods: &[
-            CastMethod {
-                name: "as_widget_with_layout",
-                is_mut: false,
-            },
-            CastMethod {
-                name: "as_widget_with_layout_mut",
-                is_mut: true,
-            },
-        ],
+        cast_methods: &[CastMethod {
+            name: "as_widget_with_layout",
+            is_mut: false,
+        }],
         is_derivable: false,
     },
     ExtensionTrait {
@@ -134,7 +128,7 @@ const EXTENSION_TRAITS: &[ExtensionTrait] = &[
         state_type: None,
         cast_methods: &[CastMethod {
             name: "as_widget_with_draw",
-            is_mut: true,
+            is_mut: false,
         }],
         is_derivable: false,
     },

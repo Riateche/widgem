@@ -18,6 +18,7 @@ use {
         },
         types::PpxSuffix,
     },
+    std::sync::{Arc, Mutex},
     tracing_test::traced_test,
 };
 
@@ -50,10 +51,9 @@ struct Item {
     style: Style,
     accessibility: Accessibility,
     common: WidgetCommon,
-    /// How many times the nodes have been requested.
-    queries: u32,
-    /// The sizes that the nodes have been requested for.
-    sizes: Vec<Size>,
+    /// The sizes that the nodes have been requested for. The nodes are requested
+    /// from a widget that cannot be changed, so the sizes are stored outside of it.
+    sizes: Arc<Mutex<Vec<Size>>>,
     /// The requested actions.
     requests: Vec<ActionRequest>,
     /// The reasons of receiving the focus.
@@ -61,6 +61,16 @@ struct Item {
 }
 
 impl Item {
+    /// How many times the nodes have been requested.
+    fn queries(&self) -> u32 {
+        self.sizes().len() as u32
+    }
+
+    /// The sizes that the nodes have been requested for.
+    fn sizes(&self) -> Vec<Size> {
+        self.sizes.lock().unwrap().clone()
+    }
+
     fn new(label: &str) -> Self {
         Self {
             label: label.into(),
@@ -73,8 +83,7 @@ impl Item {
             style: Style::default(),
             accessibility: Accessibility::default(),
             common: WidgetCommon::default(),
-            queries: 0,
-            sizes: Vec::new(),
+            sizes: Arc::default(),
             requests: Vec::new(),
             focus_reasons: Vec::new(),
         }
@@ -129,7 +138,6 @@ impl Widget for Item {
             style,
             accessibility,
             common,
-            queries: _,
             sizes: _,
             requests: _,
             focus_reasons: _,
@@ -239,11 +247,10 @@ impl AsMut<Accessibility> for Item {
 
 impl WidgetWithAccessibility for Item {
     fn accessibility_nodes(
-        &mut self,
+        &self,
         event: Event<'_, AccessibilityQuery>,
     ) -> anyhow::Result<Option<AccessibilityNodes>> {
-        self.queries += 1;
-        self.sizes.push(event.data().size);
+        self.sizes.lock().unwrap().push(event.data().size);
         if !self.has_node {
             return Ok(None);
         }
@@ -392,8 +399,8 @@ fn nothing_is_collected_until_the_tree_is_requested() {
     change(&mut app, ".a", |item| item.label = "A2".into());
     assert!(!app.ui().is_accessibility_active(id(&app, ROOT)));
     assert_eq!(changes(&mut app, ROOT), "");
-    assert_eq!(item(&app, ".a").queries, 0);
-    assert_eq!(item(&app, ".g.b").queries, 0);
+    assert_eq!(item(&app, ".a").queries(), 0);
+    assert_eq!(item(&app, ".g.b").queries(), 0);
 }
 
 #[test]
@@ -401,8 +408,8 @@ fn requested_tree_is_returned_as_a_whole() {
     let mut app = app(two_items(), "");
     assert_eq!(tree(&mut app, ROOT), TWO_ITEMS_TREE);
     assert!(app.ui().is_accessibility_active(id(&app, ROOT)));
-    assert_eq!(item(&app, ".a").queries, 1);
-    assert_eq!(item(&app, ".a").sizes, [Size::new(30.ppx(), 10.ppx())]);
+    assert_eq!(item(&app, ".a").queries(), 1);
+    assert_eq!(item(&app, ".a").sizes(), [Size::new(30.ppx(), 10.ppx())]);
 }
 
 #[test]
@@ -412,7 +419,7 @@ fn nothing_is_returned_when_nothing_has_changed() {
     assert_eq!(changes(&mut app, ROOT), "");
     app.process_events().unwrap();
     assert_eq!(changes(&mut app, ROOT), "");
-    assert_eq!(item(&app, ".a").queries, 1);
+    assert_eq!(item(&app, ".a").queries(), 1);
 }
 
 #[test]
@@ -424,7 +431,7 @@ fn deactivation_forgets_the_tree() {
     assert!(!app.ui().is_accessibility_active(root));
     change(&mut app, ".a", |item| item.label = "A2".into());
     assert_eq!(changes(&mut app, ROOT), "");
-    assert_eq!(item(&app, ".a").queries, 1);
+    assert_eq!(item(&app, ".a").queries(), 1);
 
     // The tree that is requested again is returned as a whole.
     assert_eq!(
@@ -486,7 +493,7 @@ fn widget_without_a_node_is_skipped() {
          .p: Group label=\"P\" bounds=0,0 30x10 actions=[Click] children=[.p.c]\n\
          focus=root\n"
     );
-    assert_eq!(item(&app, ".p.c").queries, 1);
+    assert_eq!(item(&app, ".p.c").queries(), 1);
 }
 
 #[test]
@@ -503,7 +510,7 @@ fn widget_with_accessibility_turned_off_is_not_asked() {
          .p.c: Group label=\"C\" bounds=0,0 30x10 actions=[Click]\n\
          focus=root\n"
     );
-    assert_eq!(item(&app, ".p").queries, 0);
+    assert_eq!(item(&app, ".p").queries(), 0);
 }
 
 #[test]
@@ -535,7 +542,7 @@ fn nested_window_has_its_own_tree() {
          .a: Group label=\"A\" bounds=0,0 30x10 actions=[Click]\n\
          focus=root\n"
     );
-    assert_eq!(item(&app, ".n.b").queries, 0);
+    assert_eq!(item(&app, ".n.b").queries(), 0);
     assert_eq!(
         tree(&mut app, ".n"),
         "tree root=.n\n\
@@ -565,8 +572,8 @@ fn only_changed_nodes_are_returned() {
         ".g.b: Group label=\"B2\" bounds=0,10 50x20 actions=[Click]\n\
          focus=root\n"
     );
-    assert_eq!(item(&app, ".a").queries, 1);
-    assert_eq!(item(&app, ".g.b").queries, 2);
+    assert_eq!(item(&app, ".a").queries(), 1);
+    assert_eq!(item(&app, ".g.b").queries(), 2);
     assert_eq!(changes(&mut app, ROOT), "");
 }
 
@@ -648,8 +655,9 @@ fn bounds_follow_the_layout() {
     );
     // The widget is asked again for its new size.
     let a = item(&app, ".a");
-    assert_eq!(a.queries, a.sizes.len() as u32);
-    assert_eq!(a.sizes.first(), Some(&Size::new(30.ppx(), 10.ppx())));
+    let sizes = a.sizes();
+    assert_eq!(a.queries(), sizes.len() as u32);
+    assert_eq!(sizes.first(), Some(&Size::new(30.ppx(), 10.ppx())));
 }
 
 // Additional nodes.
@@ -726,7 +734,7 @@ fn delegate_has_the_bounds_of_its_owner() {
          focus=root\n"
     );
     // The delegate is asked for its own size, and it receives the actions.
-    assert_eq!(item(&app, ".p.c").sizes, [Size::new(30.ppx(), 10.ppx())]);
+    assert_eq!(item(&app, ".p.c").sizes(), [Size::new(30.ppx(), 10.ppx())]);
     let action = request(&app, ".p.c", Action::Click);
     app.accessibility_action(id(&app, ROOT), action).unwrap();
     assert_eq!(item(&app, ".p.c").requests.len(), 1);
@@ -1196,7 +1204,7 @@ fn before_and_after_handlers_receive_action_requests() {
     );
     assert_eq!(item(&app, ".0.a").requests.len(), 1);
     // Registering the handlers doesn't modify the widget.
-    assert_eq!(item(&app, ".0.a").queries, 1);
+    assert_eq!(item(&app, ".0.a").queries(), 1);
 }
 
 #[test]

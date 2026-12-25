@@ -2,11 +2,16 @@
 //! and the queue of pending handler calls.
 
 use {
-    crate::declarative::{
-        build_context::BuildContext,
-        system::{System, SystemContext},
-        tree::WidgetId,
-        widget::{UpdateFlags, Widget},
+    crate::{
+        declarative::{
+            build_context::BuildContext,
+            key::Key,
+            style::WidgetStyle,
+            system::{System, SystemContext},
+            tree::WidgetId,
+            widget::{UpdateFlags, Widget},
+        },
+        types::{Rect, Size},
     },
     anyhow::bail,
     crossbeam_channel::{Sender, TrySendError},
@@ -21,23 +26,128 @@ use {
 #[cfg(test)]
 mod tests;
 
+/// What the system knows about a widget that handles an event, apart from the widget
+/// itself: its style and where the layout has put it and its children.
+///
+/// It's as of the last calculation of the styles and the layout.
+pub(crate) trait WidgetView {
+    /// Style of the widget. `None` if it's not calculated yet.
+    fn style(&self) -> Option<WidgetStyle<'_>>;
+
+    /// Size of the widget. `None` if the widget is not in the layout.
+    fn size(&self) -> Option<Size>;
+
+    /// Position and size of the child with this key in the coordinates of the widget.
+    /// `None` if there is no such child or it's not in the layout.
+    fn child_rect(&self, key: &Key) -> Option<Rect>;
+}
+
+/// What an event is created from, besides its data: the global state of the application
+/// and what the system knows about the widget that handles the event.
+pub(crate) struct EventContext<'a> {
+    pub system: &'a mut System,
+    /// `None` if the handler is called by something that doesn't have the styles
+    /// and the layout, or before they can exist.
+    pub view: Option<&'a dyn WidgetView>,
+}
+
+impl<'a> EventContext<'a> {
+    /// Creates a context that only gives access to `system`.
+    pub(crate) fn without_view(system: &'a mut System) -> Self {
+        Self { system, view: None }
+    }
+}
+
+/// Size of a widget and the positions of its children, as calculated by the layout.
+/// See `Event::geometry`.
+#[derive(Clone, Copy)]
+pub struct WidgetGeometry<'a> {
+    size: Size,
+    view: &'a dyn WidgetView,
+}
+
+impl WidgetGeometry<'_> {
+    /// Size of the widget.
+    pub fn size(&self) -> Size {
+        self.size
+    }
+
+    /// Position and size of the child with this key in the coordinates of the widget:
+    /// what the layout has chosen and `WidgetWithLayout::arrange` has changed.
+    ///
+    /// Returns `None` if there is no such child or it doesn't take part in the layout.
+    pub fn child_rect(&self, key: &Key) -> Option<Rect> {
+        self.view.child_rect(key)
+    }
+}
+
+impl Debug for WidgetGeometry<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("WidgetGeometry")
+            .field("size", &self.size)
+            .finish_non_exhaustive()
+    }
+}
+
 /// An occurrence of an event, as passed to an event handler.
 ///
 /// It contains the data sent by the emitter of the event and gives access
-/// to the global state of the application.
-#[derive(Debug)]
+/// to the global state of the application, to the style of the widget
+/// that handles the event and to its place in the layout.
 pub struct Event<'a, E> {
     data: E,
     system: SystemContext<'a>,
+    view: Option<&'a dyn WidgetView>,
+}
+
+impl<E: Debug> Debug for Event<'_, E> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Event")
+            .field("data", &self.data)
+            .field("system", &self.system)
+            .field("has_view", &self.view.is_some())
+            .finish()
+    }
 }
 
 impl<'a, E> Event<'a, E> {
     /// Creates an event for the widget `widget_id`: the one whose handler receives it.
+    /// The style and the geometry of the widget are not available from it.
     pub(crate) fn new(data: E, system: &'a mut System, widget_id: WidgetId) -> Self {
+        Self::with_context(data, EventContext::without_view(system), widget_id)
+    }
+
+    /// Creates an event for the widget `widget_id`: the one whose handler receives it
+    /// and that the view of `context` describes.
+    pub(crate) fn with_context(data: E, context: EventContext<'a>, widget_id: WidgetId) -> Self {
         Self {
             data,
-            system: SystemContext::new(system, widget_id),
+            system: SystemContext::new(context.system, widget_id),
+            view: context.view,
         }
+    }
+
+    /// Style of the widget that handles the event, as of the last calculation
+    /// of the styles.
+    ///
+    /// Returns `None` if the style is not calculated yet. It's always `None`
+    /// in `Widget::update`, `Widget::added` and `Widget::removed`.
+    pub fn style(&self) -> Option<WidgetStyle<'a>> {
+        self.view?.style()
+    }
+
+    /// Size of the widget that handles the event and the positions of its children,
+    /// as of the last calculation of the layout.
+    ///
+    /// Returns `None` if the widget is not in the layout: the layout is not calculated yet,
+    /// the widget is hidden or it's not in a window. It's always `None`
+    /// in `Widget::update`, `Widget::added` and `Widget::removed`.
+    pub fn geometry(&self) -> Option<WidgetGeometry<'a>> {
+        let view = self.view?;
+        Some(WidgetGeometry {
+            size: view.size()?,
+            view,
+        })
     }
 
     /// Data sent by the emitter of the event.
@@ -57,7 +167,7 @@ impl<'a, E> Event<'a, E> {
     }
 }
 
-type QueuedFn = Box<dyn FnOnce(&mut dyn Widget, &mut System) + Send>;
+type QueuedFn = Box<dyn for<'a> FnOnce(&mut dyn Widget, EventContext<'a>) + Send>;
 
 /// A pending call of an event handler: the data of an emitted event
 /// together with the handler that will receive it.
@@ -78,8 +188,15 @@ impl QueuedCall {
     /// Failures are logged and otherwise ignored: an error returned by the handler
     /// is logged as a warning, and if the type of `widget` is not the type the handler
     /// was registered for, an error is logged and the handler is not called.
+    ///
+    /// The style and the geometry of the widget are not available from the event.
     pub fn invoke(self, widget: &mut dyn Widget, system: &mut System) {
-        (self.call)(widget, system);
+        self.invoke_in(widget, EventContext::without_view(system));
+    }
+
+    /// Like `invoke`, but the event is created from `context`.
+    pub(crate) fn invoke_in(self, widget: &mut dyn Widget, context: EventContext<'_>) {
+        (self.call)(widget, context);
     }
 }
 
@@ -158,6 +275,15 @@ impl EventQueueSender {
         &self,
         target: WidgetId,
         call: impl FnOnce(&mut dyn Widget, &mut System) + Send + 'static,
+    ) {
+        self.push_with_context(target, move |widget, context| call(widget, context.system));
+    }
+
+    /// Like `push`, but `call` receives everything an event can be created from.
+    pub(crate) fn push_with_context(
+        &self,
+        target: WidgetId,
+        call: impl for<'a> FnOnce(&mut dyn Widget, EventContext<'a>) + Send + 'static,
     ) {
         let call = QueuedCall {
             target,
@@ -258,9 +384,10 @@ impl<E: Send + 'static> Receiver<E> {
         let call = self.call.clone();
         // Only the data is queued. The event is created when the handler is called.
         let target = self.target;
-        self.queue.push(target, move |widget, system| {
-            call(widget, Event::new(data, system, target))
-        });
+        self.queue
+            .push_with_context(target, move |widget, context| {
+                call(widget, Event::with_context(data, context, target))
+            });
     }
 }
 
@@ -399,7 +526,7 @@ impl<E, R> DeliveredHandler<E, R> {
     }
 
     /// Calls the handler on the target widget, passing it an `Event`
-    /// that gives access to `system`.
+    /// created from `context`.
     ///
     /// Returns an error if the handler fails or if the type of `widget`
     /// is not the type the handler was registered for.
@@ -407,9 +534,9 @@ impl<E, R> DeliveredHandler<E, R> {
         &self,
         widget: &mut dyn Widget,
         data: E,
-        system: &mut System,
+        context: EventContext<'_>,
     ) -> anyhow::Result<R> {
-        (self.call)(widget, Event::new(data, system, self.target))
+        (self.call)(widget, Event::with_context(data, context, self.target))
     }
 }
 

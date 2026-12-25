@@ -55,7 +55,7 @@ struct Pending {
 /// of the window, if a widget has reported that (see `DrawContext::set_ime_cursor_area`).
 /// Returns an error if there is no such widget or if it's not a `Window`.
 pub(super) fn draw_window(
-    tree: &mut Tree,
+    tree: &Tree,
     styles: &Styles,
     layout: &Layout,
     system: &mut System,
@@ -105,7 +105,7 @@ pub(super) fn draw_window(
         };
         let geometry = *geometry;
         // A widget without a style is not in the layout.
-        let Ok(inherited) = styles.inherited(pending.id) else {
+        let Some(style) = styles.widget_style(pending.id) else {
             continue;
         };
         if geometry.clip.is_empty() {
@@ -126,9 +126,8 @@ pub(super) fn draw_window(
                 background,
             );
         }
-        let widget = tree.widget_mut_untracked(pending.id);
-        if let Some(widget) = widget.and_then(|widget| widget.as_widget_with_draw()) {
-            let mut ctx = DrawContext::new(painter, system, inherited, geometry.size);
+        if let Some(widget) = node.widget().as_widget_with_draw() {
+            let mut ctx = DrawContext::new(painter, system, style, geometry.size);
             if let Err(error) = widget.draw(&mut ctx) {
                 warn!(id = %pending.id, "failed to draw a widget: {error:#}");
             }
@@ -138,9 +137,6 @@ pub(super) fn draw_window(
             }
         }
 
-        let Some(node) = tree.get(pending.id) else {
-            continue;
-        };
         if node.children().is_empty() {
             continue;
         }

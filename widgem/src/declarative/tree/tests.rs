@@ -231,7 +231,7 @@ fn dump_shows_widget_debug() {
     assert_eq!(
         tree.dump(),
         "root Caption { text: Specified(\"root\"), highlighted: Unspecified(false), clicks: 0, common: WidgetCommon }\n\
-         .0 Image { pixmap: Specified(Some(Pixmap(Pixmap { data: \"...\", width: 1, height: 1 }))), mouse_events: [], style: Style, css_content: None, common: WidgetCommon }\n"
+         .0 Image { pixmap: Specified(Some(Pixmap(Pixmap { data: \"...\", width: 1, height: 1 }))), mouse_events: [], style: Style, common: WidgetCommon }\n"
     );
 }
 
@@ -926,7 +926,7 @@ fn changes_are_recorded_for_added_modified_and_removed_widgets() {
     tree.widget_mut(WidgetId::for_tests(100)).unwrap_err();
     assert_eq!(tree.take_changes(), []);
 
-    assert_eq!(tree.call_handler(text, |_| Some(1)), Some(1));
+    assert_eq!(tree.call_handler(text, |_, _| Some(1)), Some(1));
     assert_eq!(
         tree.take_changes(),
         [Change::Modified {
@@ -935,14 +935,14 @@ fn changes_are_recorded_for_added_modified_and_removed_widgets() {
         }]
     );
     // The handler has not called anything.
-    assert_eq!(tree.call_handler(text, |_| None::<i32>), None);
+    assert_eq!(tree.call_handler(text, |_, _| None::<i32>), None);
     assert_eq!(
-        tree.call_handler(WidgetId::for_tests(100), |_| Some(1)),
+        tree.call_handler(WidgetId::for_tests(100), |_, _| Some(1)),
         None
     );
     assert_eq!(tree.take_changes(), []);
 
-    assert_eq!(tree.call_event_handler(text, |_| {}), Some(text));
+    assert_eq!(tree.call_event_handler(text, |_, _| {}), Some(text));
     assert_eq!(
         tree.take_changes(),
         [Change::Modified {

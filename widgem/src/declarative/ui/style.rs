@@ -2,10 +2,9 @@
 
 use {
     crate::declarative::{
-        event::Event,
         style::{
             ComputedStyle, ContainerStyle, ImageStyle, InheritedStyle, ItemStyle, PseudoClasses,
-            Style, StyleChange, StyleComputer, StyleInput, StyleUrl, cascade::Cascade,
+            Style, StyleComputer, StyleInput, StyleUrl, WidgetStyle, cascade::Cascade,
             declaration::Declaration, selector::Element, sheet::StyleSheets,
         },
         system::System,
@@ -21,7 +20,6 @@ use {
         fmt, mem,
         sync::Arc,
     },
-    tracing::warn,
 };
 
 #[cfg(test)]
@@ -110,16 +108,6 @@ struct StyleSet {
     /// Style of the widget as a container. `None` if the widget cannot contain
     /// other widgets.
     container: Option<Arc<ContainerStyle>>,
-}
-
-impl StyleSet {
-    /// Returns `true` if all styles are the same allocations as in `other`.
-    fn ptr_eq(&self, other: &Self) -> bool {
-        Arc::ptr_eq(&self.inherited, &other.inherited)
-            && same_arc(self.computed.as_ref(), other.computed.as_ref())
-            && Arc::ptr_eq(&self.item, &other.item)
-            && same_arc(self.container.as_ref(), other.container.as_ref())
-    }
 }
 
 /// What the layout has to do after the styles of a widget are calculated.
@@ -510,16 +498,12 @@ impl Styles {
         }
     }
 
-    /// Requests the style of the widget to be calculated again by `update`.
-    pub(super) fn queue(&mut self, id: WidgetId) {
-        self.candidates.push(id);
-    }
-
     /// See `Ui::update_styles`.
     ///
     /// Returns the widgets that were checked, with what the layout has to do about them.
-    /// The widgets are only notified of their styles: the tree is not changed.
-    pub(super) fn update(&mut self, tree: &mut Tree, system: &mut System) -> Vec<StyleUpdate> {
+    /// The widgets are not notified: they get their styles when they need them
+    /// (see `Event::style`).
+    pub(super) fn update(&mut self, tree: &Tree, system: &mut System) -> Vec<StyleUpdate> {
         let mut checked = Vec::new();
         let sheets_changed = system.take_style_sheets_changed();
         let candidates = mem::take(&mut self.candidates);
@@ -583,33 +567,10 @@ impl Styles {
                 let Some(entry) = self.entries.get_mut(&id) else {
                     continue;
                 };
-                let is_changed = entry
-                    .style
-                    .as_ref()
-                    .is_none_or(|old| !old.styles.ptr_eq(&restyled.style.styles));
                 let old_styles = entry.style.as_ref().map(|old| &old.styles);
                 let layout_impact = restyled.style.styles.layout_impact(old_styles);
                 let is_hidden = restyled.style.styles.inherited.is_hidden;
-                let style = entry.style.insert(restyled.style);
-                if is_changed {
-                    let styles = &style.styles;
-                    let change = StyleChange::new(
-                        &styles.inherited,
-                        styles.computed.as_deref(),
-                        &styles.item,
-                        styles.container.as_deref(),
-                    );
-                    // The handler can change the widget, but that is not recorded
-                    // as a change of the widget: the layout learns what it needs
-                    // from `layout_impact`, and the widget is not built again.
-                    // TODO: make it stricter.
-                    if let Some(widget) = tree.widget_mut_untracked(id) {
-                        let event = Event::new(change, system, id);
-                        if let Err(error) = widget.style_changed(event) {
-                            warn!(%id, "`style_changed` handler failed: {error:#}");
-                        }
-                    }
-                }
+                entry.style = Some(restyled.style);
                 // The widget could have been enabled, disabled, shown or hidden.
                 checked.push(StyleUpdate {
                     id,
@@ -626,6 +587,18 @@ impl Styles {
         entry
             .and_then(|entry| entry.style.as_ref())
             .with_context(|| format!("style of widget {id} is not calculated yet"))
+    }
+
+    /// Returns the style of the widget as the widget gets it (see `Event::style`).
+    /// `None` if it's not calculated yet.
+    pub(super) fn widget_style(&self, id: WidgetId) -> Option<WidgetStyle<'_>> {
+        let styles = &self.widget_styles(id).ok()?.styles;
+        Some(WidgetStyle::new(
+            &styles.inherited,
+            styles.computed.as_deref(),
+            &styles.item,
+            styles.container.as_deref(),
+        ))
     }
 
     /// See `Ui::inherited_style`.

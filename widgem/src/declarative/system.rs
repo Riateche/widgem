@@ -1,24 +1,31 @@
 //! Global state of an application that event handlers have access to.
 
 use {
-    crate::declarative::{
-        event::{Handler, erase_handler},
-        event_loop::with_active_event_loop,
-        style::sheet::{StyleSheet, StyleSheets},
-        timer::{Timer, Timers},
-        tree::WidgetId,
-        widget::Widget,
+    crate::{
+        declarative::{
+            event::{Handler, erase_handler},
+            event_loop::with_active_event_loop,
+            style::{
+                StyleUrl,
+                sheet::{StyleSheet, StyleSheets},
+            },
+            timer::{Timer, Timers},
+            tree::WidgetId,
+            widget::Widget,
+        },
+        pixmap::Pixmap,
     },
     anyhow::{Context, bail},
     cosmic_text::{FontSystem, SwashCache, fontdb},
     std::{
+        collections::HashMap,
         fmt::{self, Debug},
         mem,
         ops::{Deref, DerefMut},
         sync::Arc,
         time::{Duration, Instant},
     },
-    tracing::debug,
+    tracing::{debug, warn},
     winit::window::WindowAttributes,
 };
 
@@ -45,6 +52,27 @@ pub struct System {
     ime_preedit_cancelled: bool,
     clock: Clock,
     timers: Timers,
+    style_images: StyleImages,
+}
+
+/// An image referenced from a stylesheet or an inline style that has been loaded.
+#[derive(Debug)]
+struct StyleImage {
+    url: StyleUrl,
+    /// `None` if the image couldn't be loaded.
+    pixmap: Option<Pixmap>,
+}
+
+/// Images referenced from stylesheets and inline styles that have been loaded
+/// (see `System::style_image`), grouped by the path of the URL and the bits of the scale.
+#[derive(Debug, Default)]
+struct StyleImages(HashMap<(String, u32), Vec<StyleImage>>);
+
+fn load_style_image(url: &StyleUrl, scale: f32) -> anyhow::Result<Pixmap> {
+    if !url.path().ends_with(".svg") {
+        bail!("only SVG images are supported");
+    }
+    Pixmap::from_svg(&url.load()?, scale)
 }
 
 /// Source of the current time.
@@ -148,6 +176,7 @@ impl Default for System {
             ime_preedit_cancelled: false,
             clock: Clock::default(),
             timers: Timers::new(),
+            style_images: StyleImages::default(),
         }
     }
 }
@@ -186,6 +215,37 @@ impl System {
         }
     }
 
+    /// Returns the image referenced from a stylesheet or an inline style with `url`,
+    /// rendered with `scale` pixels in a logical pixel. Only SVG images are supported.
+    ///
+    /// The image is loaded when it's requested for the first time and kept
+    /// until a stylesheet is added (see `add_style_sheet`), so it's cheap to request it
+    /// each time it's needed. The returned pixmap shares its pixels with the stored one.
+    ///
+    /// Returns `None` if the image cannot be loaded. The failure is logged
+    /// as a warning, and loading is not attempted again while the result is kept.
+    pub fn style_image(&mut self, url: &StyleUrl, scale: f32) -> Option<Pixmap> {
+        let key = (url.path().to_owned(), scale.to_bits());
+        let images = self.style_images.0.entry(key).or_default();
+        // The key doesn't include the origin of the URL (it cannot be hashed),
+        // and the same path can refer to different files of different origins.
+        if let Some(image) = images.iter().find(|image| image.url == *url) {
+            return image.pixmap.clone();
+        }
+        let pixmap = match load_style_image(url, scale) {
+            Ok(pixmap) => Some(pixmap),
+            Err(error) => {
+                warn!("failed to load image {:?}: {error:#}", url.path());
+                None
+            }
+        };
+        images.push(StyleImage {
+            url: url.clone(),
+            pixmap: pixmap.clone(),
+        });
+        pixmap
+    }
+
     /// Parses a stylesheet and adds it to the application. It takes priority over
     /// all previously added stylesheets. Variables defined in it apply to all stylesheets.
     ///
@@ -202,9 +262,13 @@ impl System {
     }
 
     /// Adds a stylesheet to the application. See `add_css`.
+    ///
+    /// The images loaded for the styles (see `style_image`) are forgotten:
+    /// they are loaded again when they are requested.
     pub fn add_style_sheet(&mut self, sheet: Arc<StyleSheet>) {
         self.style_sheets.add(sheet);
         self.style_sheets_changed = true;
+        self.style_images = StyleImages::default();
     }
 
     /// All stylesheets of the application.

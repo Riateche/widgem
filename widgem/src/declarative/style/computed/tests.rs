@@ -871,7 +871,7 @@ fn style_change_gives_access_to_all_styles() {
         "width: 5px; padding: 2px",
         Some(TextStyle::compute),
     );
-    let change = StyleChange::new(
+    let change = WidgetStyle::new(
         styles.inherited(),
         styles.computed.as_deref(),
         &styles.item,
@@ -887,7 +887,7 @@ fn style_change_gives_access_to_all_styles() {
     assert_eq!(change.item().width, Some(5.ppx()));
     assert_eq!(change.container().unwrap().padding, padding(2, 2, 2, 2));
 
-    let change = StyleChange::new(styles.inherited(), None, &styles.item, None);
+    let change = WidgetStyle::new(styles.inherited(), None, &styles.item, None);
     assert!(change.computed().is_none());
     assert!(change.style::<TextStyle>().is_none());
     assert!(change.container().is_none());

@@ -1,24 +1,29 @@
 use {
     super::*,
-    crate::declarative::{
-        build_context::BuildContext,
-        build_output::BuildOutput,
-        event::{Event, EventEmitter, EventQueueSender, event_queue_with_waker},
-        input::{Action, KeyCode, MouseInputEvent},
-        property::Property,
-        style::{ImageStyle, InheritedStyle, ResourceOrigin},
-        test_widgets::{
-            Broken, Caption, Clicker, IdLog, LifecycleLog, Panel, Proxy, Tracked,
-            deliver_mouse_input, log_builds, log_events, mouse_input_event, test_app,
-            test_app_builder, test_font_path, test_pixmap,
+    crate::{
+        declarative::{
+            build_context::BuildContext,
+            build_output::BuildOutput,
+            event::{Event, EventEmitter, EventQueueSender, event_queue_with_waker},
+            input::{Action, KeyCode, MouseEvents, MouseInputEvent, WidgetWithMouseEvents},
+            key::Key,
+            property::Property,
+            style::{ImageStyle, InheritedStyle, ResourceOrigin, WidgetWithStyle},
+            test_widgets::{
+                Broken, Caption, Clicker, IdLog, LifecycleLog, Panel, Proxy, Tracked, advance_time,
+                click_at, deliver_mouse_input, log_builds, log_events, mouse_input_event, test_app,
+                test_app_builder, test_font_path, test_pixmap,
+            },
+            tree::WidgetId,
+            widget::{Build, TypeMismatch, UpdateFlags, WidgetCommon},
+            widgets::{Button, Image, Layout, Text, Window},
         },
-        tree::WidgetId,
-        widget::{Build, TypeMismatch, UpdateFlags, WidgetCommon},
-        widgets::{Button, Image, Layout, Text, Window},
+        types::Rect,
     },
     std::{
         sync::atomic::{AtomicUsize, Ordering},
         thread,
+        time::Duration,
     },
     tracing_test::traced_test,
 };
@@ -745,4 +750,168 @@ fn builder_sets_scale_of_windows() {
         assert_eq!(window.scale(), 1.5);
     }
     assert_eq!(app.system().fixed_scale(), Some(1.5));
+}
+
+// Style and geometry in events.
+
+/// What an event has told an `Observer` about it.
+#[derive(Debug, Clone, PartialEq)]
+struct Seen {
+    event: &'static str,
+    font_size: Option<f32>,
+    size: Option<Size>,
+    /// Position and size of the child `a`.
+    a: Option<Rect>,
+}
+
+/// Records what its events tell about its style and its geometry: a press
+/// of a mouse button, the `triggered` event of the `Button` it builds (`b`)
+/// and the tick of the timer that the press starts. Also builds a `Layout` (`a`).
+#[derive(Debug, Clone, Widget)]
+struct Observer {
+    #[provide_extension]
+    mouse_events: MouseEvents,
+    seen: Vec<Seen>,
+    common: WidgetCommon,
+}
+
+impl Observer {
+    fn record<E>(&mut self, name: &'static str, event: &Event<'_, E>) {
+        let geometry = event.geometry();
+        self.seen.push(Seen {
+            event: name,
+            font_size: event
+                .style()
+                .map(|style| style.inherited().font_size.to_f32()),
+            size: geometry.map(|geometry| geometry.size()),
+            a: geometry.and_then(|geometry| geometry.child_rect(&Key::from("a"))),
+        });
+    }
+
+    fn triggered(&mut self, event: Event<'_, ()>) -> anyhow::Result<()> {
+        self.record("triggered", &event);
+        Ok(())
+    }
+
+    fn tick(&mut self, event: Event<'_, ()>) -> anyhow::Result<()> {
+        self.record("tick", &event);
+        Ok(())
+    }
+}
+
+impl WidgetWithMouseEvents for Observer {
+    fn mouse_input(&mut self, mut event: Event<'_, MouseInputEvent>) -> anyhow::Result<bool> {
+        self.record("mouse_input", &event);
+        // The timer keeps working without its handle.
+        event.system().add_timer(Duration::from_secs(1), Self::tick);
+        Ok(true)
+    }
+}
+
+impl Build for Observer {
+    fn build(&self, ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
+        let button = Button::new("b").on_triggered(ctx, Self::triggered);
+        BuildOutput::new()
+            .with_child("a", Layout::new().with_class("a").arc())?
+            .with_child("b", button.arc())
+    }
+}
+
+const OBSERVER_CSS: &str = "
+    Observer { font-size: 20px }
+    .a { width: 30px; height: 10px }
+    Button { width: 40px; height: 12px }
+";
+
+/// Creates an application with an `Observer` (`.0.o`) in a window.
+fn observer_app() -> App {
+    let window = Window::new("window")
+        .with_child("o", Observer::new().arc())
+        .unwrap();
+    test_app_builder(Proxy::new(window.arc()))
+        .with_theme(Theme::empty())
+        .with_css(OBSERVER_CSS)
+        .unwrap()
+        .with_font(test_font_path())
+        .build()
+        .unwrap()
+}
+
+/// What the `Observer` at the specified path has recorded since the previous call.
+fn take_seen(app: &mut App, at: &str) -> Vec<Seen> {
+    let [id] = ids(app, [at]);
+    let widget = app.ui_mut().widget_mut(id).unwrap();
+    mem::take(&mut widget.downcast_mut::<Observer>().unwrap().seen)
+}
+
+/// What an event of the `Observer` at `.0.o` is expected to tell.
+fn expected_seen(app: &App, event: &'static str, font_size: f32) -> Seen {
+    let [observer, a] = ids(app, [".0.o", ".0.o.a"]);
+    let geometry = |id| *app.ui().geometry(id).unwrap().unwrap();
+    Seen {
+        event,
+        font_size: Some(font_size),
+        size: Some(geometry(observer).size),
+        a: Some(geometry(a).rect()),
+    }
+}
+
+#[test]
+fn events_give_style_and_geometry() {
+    let mut app = observer_app();
+    let [a] = ids(&app, [".0.o.a"]);
+    let size = app.ui().geometry(a).unwrap().unwrap().size;
+    assert_eq!((size.x().to_i32(), size.y().to_i32()), (30, 10));
+
+    // An input event.
+    click(&mut app, ".0.o");
+    assert_eq!(
+        take_seen(&mut app, ".0.o"),
+        [expected_seen(&app, "mouse_input", 20.0)]
+    );
+    // An emitted event.
+    click_at(&mut app, &path(".0.o.b"));
+    assert_eq!(
+        take_seen(&mut app, ".0.o"),
+        [expected_seen(&app, "triggered", 20.0)]
+    );
+    // A timer.
+    advance_time(&mut app, Duration::from_secs(2));
+    assert_eq!(
+        take_seen(&mut app, ".0.o"),
+        [expected_seen(&app, "tick", 20.0)]
+    );
+}
+
+#[test]
+fn events_give_current_style_and_geometry() {
+    let mut app = observer_app();
+    let before = expected_seen(&app, "mouse_input", 25.0);
+    app.system_mut()
+        .add_css("Observer { font-size: 25px } .a { width: 50px; height: 20px }")
+        .unwrap();
+    app.process_events().unwrap();
+    let after = expected_seen(&app, "mouse_input", 25.0);
+    assert_ne!(before, after);
+
+    click(&mut app, ".0.o");
+    assert_eq!(take_seen(&mut app, ".0.o"), [after]);
+}
+
+#[test]
+fn widget_outside_window_has_style_but_no_geometry() {
+    let mut app = test_app_builder(Proxy::new(Observer::new().arc()))
+        .with_theme(Theme::empty())
+        .with_css(OBSERVER_CSS)
+        .unwrap()
+        .build()
+        .unwrap();
+    click(&mut app, ".0");
+    let seen = Seen {
+        event: "mouse_input",
+        font_size: Some(20.0),
+        size: None,
+        a: None,
+    };
+    assert_eq!(take_seen(&mut app, ".0"), [seen]);
 }

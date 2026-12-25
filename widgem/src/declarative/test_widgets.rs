@@ -14,7 +14,6 @@ use {
             },
             key::{Key, KeyPath},
             property::{ObservableProperty, Property},
-            style::StyleChange,
             system::System,
             tree::{LifecycleAction, WidgetId},
             ui::{SizeHints, Ui},
@@ -135,6 +134,31 @@ pub fn click_at(app: &mut App, path: &KeyPath) {
     move_mouse_to(app, path);
     mouse_button(app, path, ElementState::Pressed, MouseButton::Left);
     mouse_button(app, path, ElementState::Released, MouseButton::Left);
+}
+
+/// Returns the size of the text of a `Text` widget when its height is not restricted.
+///
+/// If `width` is specified, the text is wrapped at that width. Otherwise, its width
+/// is not restricted either. The size depends on the style of the widget:
+/// the default style is used until it's calculated (see `Ui::update_styles`).
+///
+/// Returns an error if there is no such widget, if it's not a `Text`,
+/// or if no fonts are loaded (see `AppBuilder`).
+pub fn measure_text(
+    ui: &Ui,
+    system: &mut System,
+    id: WidgetId,
+    width: Option<PhysicalPixels>,
+) -> anyhow::Result<Size> {
+    let text = ui
+        .widget(id)?
+        .downcast_ref::<Text>()
+        .with_context(|| format!("widget {id} is not a Text"))?;
+    let style = match ui.inherited_style(id) {
+        Ok(style) => Arc::clone(style),
+        Err(_) => Arc::default(),
+    };
+    text.unrestricted_text_size(system.font_system_mut(), &style, width)
 }
 
 /// List of widgets reported by a hook of a `Tree`. Clones share the list.
@@ -435,7 +459,7 @@ impl TestTree {
         id: WidgetId,
         width: Option<PhysicalPixels>,
     ) -> anyhow::Result<Size> {
-        self.ui.unrestricted_text_size(&mut self.system, id, width)
+        measure_text(&self.ui, &mut self.system, id, width)
     }
 
     /// Reconciles the child widgets of `parent` with an output of `build`
@@ -974,83 +998,6 @@ impl Widget for Tracked {
         self.log.push(format!("removed {}", self.name));
         if self.fail {
             bail!("cannot remove {:?}", self.name);
-        }
-        Ok(())
-    }
-
-    fn clone_box(&self) -> WidgetBox {
-        self.clone().boxed()
-    }
-
-    fn common(&self) -> &WidgetCommon {
-        &self.common
-    }
-
-    fn common_mut(&mut self) -> &mut WidgetCommon {
-        &mut self.common
-    }
-}
-
-/// Reports calls of its `style_changed` to `log` as `style <name> <font size>`.
-///
-/// Builds a `Text` showing `name`. `style_changed` fails after reporting the call
-/// if `fail` is set.
-#[derive(Debug, Clone)]
-pub struct StyleTracked {
-    pub name: String,
-    pub log: LifecycleLog,
-    pub fail: bool,
-    pub common: WidgetCommon,
-}
-
-impl StyleTracked {
-    pub fn new(name: impl Into<String>, log: &LifecycleLog) -> Self {
-        Self {
-            name: name.into(),
-            log: log.clone(),
-            fail: false,
-            common: WidgetCommon::default(),
-        }
-    }
-
-    /// Makes `style_changed` fail.
-    pub fn failing(mut self) -> Self {
-        self.fail = true;
-        self
-    }
-}
-
-impl Build for StyleTracked {
-    fn build(&self, _ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
-        Ok(Text::new().with_text(&self.name).arc().into())
-    }
-}
-
-impl Widget for StyleTracked {
-    fn update(
-        &mut self,
-        new: &dyn Widget,
-        _event: Event<'_, ()>,
-    ) -> Result<UpdateFlags, TypeMismatch> {
-        let Self {
-            name,
-            log,
-            fail,
-            common,
-        } = new.downcast_ref::<Self>().ok_or(TypeMismatch)?;
-        let mut flags = UpdateFlags::default();
-        flags |= update_field(&mut self.name, name);
-        self.log = log.clone();
-        self.fail = *fail;
-        flags |= self.common.update(common);
-        Ok(flags)
-    }
-
-    fn style_changed(&mut self, event: Event<'_, StyleChange<'_>>) -> anyhow::Result<()> {
-        let font_size = event.data().inherited().font_size.to_f32();
-        self.log.push(format!("style {} {font_size}", self.name));
-        if self.fail {
-            bail!("cannot style {:?}", self.name);
         }
         Ok(())
     }

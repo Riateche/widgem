@@ -4,7 +4,7 @@ use {
     crate::{
         declarative::{
             build_output::BuildOutput,
-            event::{Event, EventQueueSender, QueuedCall, ReceiverFn},
+            event::{Event, EventContext, EventQueueSender, QueuedCall, ReceiverFn},
             input::{FocusReason, InputMethodEvent, KeyboardInput},
             key::{Key, KeyPath},
             style::{ComputedStyle, ContainerStyle, InheritedStyle, ItemStyle},
@@ -12,7 +12,7 @@ use {
             tree::{Change, LifecycleAction, Tree, WidgetId},
             ui::{
                 accessibility::{AccessibilityTrees, ResolvedAction, UpdateContext},
-                dispatch::{ImeResets, InputContext, deliver},
+                dispatch::{ImeResets, InputContext, UiView, deliver},
                 focus::Focus,
                 labels::Labels,
                 layout::{Layout, LayoutContext},
@@ -20,14 +20,13 @@ use {
                 style::Styles,
             },
             widget::WidgetBox,
-            widgets::Text,
         },
         types::{PhysicalPixels, Point, Rect, Size},
     },
     anyhow::{Context, bail},
     std::{collections::BTreeMap, ops::Deref, sync::Arc},
     tiny_skia::Pixmap,
-    tracing::warn,
+    tracing::{debug, warn},
     winit::{
         event::{DeviceId, ElementState, MouseButton, MouseScrollDelta, TouchPhase},
         keyboard::ModifiersState,
@@ -145,10 +144,29 @@ impl Ui {
         self.layout.on_layout(hook);
     }
 
-    /// See `Tree::handle_event`.
+    /// See `Tree::handle_event`. The style and the geometry of the widget
+    /// are available from the event (see `Event::style` and `Event::geometry`).
     pub fn handle_event(&mut self, system: &mut System, call: QueuedCall) -> Option<WidgetId> {
         self.apply_changes(system);
-        self.tree.handle_event(system, call)
+        let id = call.target();
+        let (styles, layout) = (&self.styles, &self.layout);
+        let result = self.tree.call_event_handler(id, |widget, children| {
+            let view = UiView {
+                id,
+                children,
+                styles,
+                layout,
+            };
+            let context = EventContext {
+                system,
+                view: Some(&view),
+            };
+            call.invoke_in(widget, context);
+        });
+        if result.is_none() {
+            debug!(%id, "event for a removed widget discarded");
+        }
+        result
     }
 
     /// Calls the callback of a timer that has ticked on the widget the timer belongs to
@@ -163,8 +181,19 @@ impl Ui {
         callback: &ReceiverFn<()>,
     ) -> Option<WidgetId> {
         self.apply_changes(system);
-        let result = self.tree.call_event_handler(id, |widget| {
-            callback(widget, Event::new((), system, id));
+        let (styles, layout) = (&self.styles, &self.layout);
+        let result = self.tree.call_event_handler(id, |widget, children| {
+            let view = UiView {
+                id,
+                children,
+                styles,
+                layout,
+            };
+            let context = EventContext {
+                system,
+                view: Some(&view),
+            };
+            callback(widget, Event::with_context((), context, id));
         });
         if result.is_none() {
             // The timers are removed together with the widget, so this is not expected.
@@ -177,32 +206,6 @@ impl Ui {
     /// See `Tree::widget_mut`.
     pub fn widget_mut(&mut self, id: WidgetId) -> anyhow::Result<&mut WidgetBox> {
         self.tree.widget_mut(id)
-    }
-
-    /// Returns the size of the text of a `Text` widget when its height is not restricted.
-    ///
-    /// If `width` is specified, the text is wrapped at that width. Otherwise, its width
-    /// is not restricted either. The size depends on the style of the widget,
-    /// so the styles should be up to date (see `update_styles`).
-    ///
-    /// Returns an error if there is no such widget, if it's not a `Text`,
-    /// or if no fonts are loaded (see `AppBuilder`).
-    pub fn unrestricted_text_size(
-        &mut self,
-        system: &mut System,
-        id: WidgetId,
-        width: Option<PhysicalPixels>,
-    ) -> anyhow::Result<Size> {
-        self.apply_changes(system);
-        // The widget is not changed by this, so it's not accessed with `widget_mut`.
-        let widget = self
-            .tree
-            .widget_mut_untracked(id)
-            .with_context(|| format!("widget {id} not found"))?;
-        let text = widget
-            .downcast_mut::<Text>()
-            .with_context(|| format!("widget {id} is not a Text"))?;
-        text.unrestricted_text_size(system.font_system_mut(), width)
     }
 
     /// See `Tree::reconcile_built`.
@@ -272,13 +275,13 @@ impl Ui {
     /// if the change can affect them. After a stylesheet is added,
     /// all styles are calculated again.
     ///
-    /// A widget whose style is calculated for the first time or has become different
-    /// is notified (see `Widget::style_changed`).
+    /// The widgets are not notified: a widget gets its style in everything that happens
+    /// after the styles are calculated (see `Event::style`).
     pub fn update_styles(&mut self, system: &mut System) {
         self.apply_changes(system);
         // A widget could have been enabled, disabled, shown or hidden,
         // or it could have changed itself.
-        let style_updates = self.styles.update(&mut self.tree, system);
+        let style_updates = self.styles.update(&self.tree, system);
         self.layout.styles_updated(&self.tree, &style_updates);
         self.accessibility
             .styles_updated(&self.tree, &style_updates);
@@ -373,7 +376,7 @@ impl Ui {
     pub fn update_layout(&mut self, system: &mut System) {
         self.apply_changes(system);
         let mut cx = LayoutContext {
-            tree: &mut self.tree,
+            tree: &self.tree,
             styles: &self.styles,
             system,
         };
@@ -446,7 +449,7 @@ impl Ui {
     ) -> anyhow::Result<SizeHints> {
         self.apply_changes(system);
         let mut cx = LayoutContext {
-            tree: &mut self.tree,
+            tree: &self.tree,
             styles: &self.styles,
             system,
         };
@@ -477,7 +480,7 @@ impl Ui {
     ) -> anyhow::Result<()> {
         self.apply_changes(system);
         let ime_cursor_area = draw::draw_window(
-            &mut self.tree,
+            &self.tree,
             &self.styles,
             &self.layout,
             system,
@@ -894,8 +897,7 @@ impl Ui {
     /// It must be called after the focus could have changed and after
     /// a window is drawn.
     pub(crate) fn sync_native_ime(&mut self) {
-        self.focus
-            .sync_native_ime(&mut self.tree, &mut self.ime_resets);
+        self.focus.sync_native_ime(&self.tree, &mut self.ime_resets);
     }
 
     /// Handles a key press or release in a `Window`.
@@ -1009,7 +1011,7 @@ impl Ui {
     ) -> Option<accesskit::TreeUpdate> {
         self.apply_changes(system);
         let mut cx = UpdateContext {
-            tree: &mut self.tree,
+            tree: &self.tree,
             styles: &self.styles,
             layout: &self.layout,
             focus: &self.focus,

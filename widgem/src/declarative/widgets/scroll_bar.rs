@@ -103,9 +103,6 @@ pub struct ScrollBar {
     style: Style,
     #[provide_extension]
     accessibility: Accessibility,
-    /// What was calculated when the parts were arranged last. Only for event handlers:
-    /// `build` must not use it.
-    arranged: Arranged,
     /// Exists while the grip is held down with the mouse.
     drag: Option<Drag>,
     /// Exists while the pager is held down with the mouse.
@@ -113,7 +110,8 @@ pub struct ScrollBar {
     common: WidgetCommon,
 }
 
-/// Sizes and positions of a `ScrollBar` and its parts.
+/// Sizes and positions of a `ScrollBar` and its parts, as calculated by the layout.
+/// An event handler gets them from its event: they are not stored in the widget.
 #[derive(Debug, Clone, Copy, Default)]
 struct Arranged {
     /// Length of the scroll bar.
@@ -122,6 +120,24 @@ struct Arranged {
     pager: Rect,
     /// Empty if the grip is not shown.
     grip: Rect,
+}
+
+impl Arranged {
+    /// Returns what the layout has calculated for the scroll bar that handles `event`.
+    /// Everything that is not known (e.g. before the first layout) is zero.
+    fn new<E>(axis: Axis, event: &Event<'_, E>) -> Self {
+        let mut arranged = Self::default();
+        if let Some(style) = event.style() {
+            let style = style.inherited();
+            arranged.line_height = style.line_height().to_physical(style.total_scale());
+        }
+        if let Some(geometry) = event.geometry() {
+            arranged.length = length(axis, geometry.size());
+            arranged.pager = geometry.child_rect(&Key::from(PAGER)).unwrap_or_default();
+            arranged.grip = geometry.child_rect(&Key::from(GRIP)).unwrap_or_default();
+        }
+        arranged
+    }
 }
 
 /// Movement of the grip with the mouse. All positions are along the axis of the scroll bar,
@@ -202,7 +218,6 @@ impl ScrollBar {
             key_events: KeyEvents::default(),
             style: Style::default(),
             accessibility: Accessibility::default(),
-            arranged: Arranged::default(),
             drag: None,
             paging: None,
             common: WidgetCommon::default(),
@@ -258,7 +273,6 @@ impl ScrollBar {
             key_events,
             style,
             accessibility,
-            arranged: _,
             drag: _,
             paging: _,
             common,
@@ -310,39 +324,44 @@ impl ScrollBar {
         self.change_value_by(-i64::from(self.step()));
     }
 
+    /// Returns what the layout has calculated for the scroll bar,
+    /// which handles `event`.
+    fn arranged<E>(&self, event: &Event<'_, E>) -> Arranged {
+        Arranged::new(self.axis(), event)
+    }
+
     /// How much the value changes when the user scrolls by a page.
-    fn page_step(&self) -> i64 {
+    fn page_step(arranged: &Arranged) -> i64 {
         // The length is zero before the first layout.
-        max(self.arranged.length.to_i32(), 1).into()
+        max(arranged.length.to_i32(), 1).into()
     }
 
-    fn page_forward(&mut self) {
-        self.change_value_by(self.page_step());
+    fn page_forward(&mut self, arranged: &Arranged) {
+        self.change_value_by(Self::page_step(arranged));
     }
 
-    fn page_back(&mut self) {
-        self.change_value_by(-self.page_step());
+    fn page_back(&mut self, arranged: &Arranged) {
+        self.change_value_by(-Self::page_step(arranged));
     }
 
     /// The largest offset of the grip relative to the pager.
-    fn max_grip_offset(&self) -> PhysicalPixels {
-        length(self.axis(), self.arranged.pager.size())
-            - length(self.axis(), self.arranged.grip.size())
+    fn max_grip_offset(&self, arranged: &Arranged) -> PhysicalPixels {
+        length(self.axis(), arranged.pager.size()) - length(self.axis(), arranged.grip.size())
     }
 
     /// Moves the grip by a page if the pager is held down and the grip has not
     /// reached the mouse pointer.
-    fn page_to_pointer(&mut self) {
+    fn page_to_pointer(&mut self, arranged: &Arranged) {
         let Some(paging) = self.paging else {
             return;
         };
-        let grip = self.arranged.grip;
+        let grip = arranged.grip;
         if paging.is_forward {
             if paging.pointer >= along(self.axis(), grip.bottom_right()) {
-                self.page_forward();
+                self.page_forward(arranged);
             }
         } else if paging.pointer < along(self.axis(), grip.top_left()) {
-            self.page_back();
+            self.page_back(arranged);
         }
     }
 
@@ -360,8 +379,8 @@ impl ScrollBar {
     ///
     /// The event of a press comes after `pager_input`, which has stored
     /// the position of the pointer.
-    fn pager_triggered(&mut self, _event: Event<'_, ()>) -> anyhow::Result<()> {
-        self.page_to_pointer();
+    fn pager_triggered(&mut self, event: Event<'_, ()>) -> anyhow::Result<()> {
+        self.page_to_pointer(&self.arranged(&event));
         Ok(())
     }
 
@@ -369,16 +388,17 @@ impl ScrollBar {
     /// handles the event; doesn't consume it. The paging itself is done
     /// in `pager_triggered`.
     fn pager_input(&mut self, event: Event<'_, MouseInputEvent>) -> anyhow::Result<bool> {
+        let arranged = self.arranged(&event);
         let input = event.data();
         if input.button() != MouseButton::Left {
             return Ok(false);
         }
         match input.state() {
             ElementState::Pressed => {
-                let pointer = along(self.axis(), self.arranged.pager.top_left() + input.pos());
+                let pointer = along(self.axis(), arranged.pager.top_left() + input.pos());
                 self.paging = Some(Paging {
                     pointer,
-                    is_forward: pointer >= along(self.axis(), self.arranged.grip.bottom_right()),
+                    is_forward: pointer >= along(self.axis(), arranged.grip.bottom_right()),
                 });
             }
             ElementState::Released => self.paging = None,
@@ -387,8 +407,9 @@ impl ScrollBar {
     }
 
     fn pager_mouse_moved(&mut self, event: Event<'_, MouseMoveEvent>) -> anyhow::Result<bool> {
+        let arranged = self.arranged(&event);
         if let Some(paging) = &mut self.paging {
-            let pos = self.arranged.pager.top_left() + event.data().pos();
+            let pos = arranged.pager.top_left() + event.data().pos();
             paging.pointer = along(*self.axis.get(), pos);
         }
         Ok(false)
@@ -404,12 +425,13 @@ impl ScrollBar {
         if input.button() != MouseButton::Left {
             return Ok(false);
         }
-        let grip = self.arranged.grip.top_left();
+        let arranged = self.arranged(&event);
+        let grip = arranged.grip.top_left();
         self.drag = match input.state() {
             ElementState::Pressed => Some(Drag {
                 pointer: along(self.axis(), grip + input.pos()),
                 grip_offset: along(self.axis(), grip)
-                    - along(self.axis(), self.arranged.pager.top_left()),
+                    - along(self.axis(), arranged.pager.top_left()),
                 value: self.value(),
             }),
             ElementState::Released => None,
@@ -421,12 +443,13 @@ impl ScrollBar {
         let Some(drag) = self.drag else {
             return Ok(false);
         };
-        let max_offset = self.max_grip_offset();
+        let arranged = self.arranged(&event);
+        let max_offset = self.max_grip_offset(&arranged);
         if max_offset <= PhysicalPixels::ZERO {
             // The grip cannot be moved.
             return Ok(false);
         }
-        let pos = self.arranged.grip.top_left() + event.data().pos();
+        let pos = arranged.grip.top_left() + event.data().pos();
         let offset = drag.grip_offset + along(self.axis(), pos) - drag.pointer;
         let offset = offset.clamp(PhysicalPixels::ZERO, max_offset);
         let value = if offset == drag.grip_offset {
@@ -527,16 +550,9 @@ impl Build for ScrollBar {
 impl WidgetWithLayout for ScrollBar {
     /// Places the grip over the pager according to the value,
     /// and gives all parts the same size across the axis.
-    fn arrange(&mut self, ctx: &mut ArrangeContext<'_>) -> anyhow::Result<()> {
+    fn arrange(&self, ctx: &mut ArrangeContext<'_>) -> anyhow::Result<()> {
         let axis = self.axis();
-        self.arranged = Arranged {
-            length: length(axis, ctx.size()),
-            line_height: ctx
-                .style()
-                .line_height()
-                .to_physical(ctx.style().total_scale()),
-            ..Arranged::default()
-        };
+        let bar_length = length(axis, ctx.size());
 
         // A part can be hidden by the stylesheet. Then it's not in the layout.
         let parts: Vec<(Key, Rect)> = [DECREASE, PAGER, INCREASE, GRIP]
@@ -565,15 +581,16 @@ impl WidgetWithLayout for ScrollBar {
         let Some(pager) = ctx.rect(&Key::from(PAGER)) else {
             return Ok(());
         };
-        self.arranged.pager = pager;
         let grip_key = Key::from(GRIP);
         let Some(grip_size) = ctx.preferred_size(&grip_key) else {
             return Ok(());
         };
+        // Empty if the grip is not shown.
+        let mut grip = Rect::default();
         let (start, end) = self.range();
         if start < end {
             let range = f64::from(end) - f64::from(start);
-            let bar_length = f64::from(self.arranged.length.to_i32());
+            let bar_length = f64::from(bar_length.to_i32());
             let pager_length = length(axis, pager.size());
             let visible_ratio = bar_length / (bar_length + range);
             let grip_length = pager_length.mul_f32_round(visible_ratio as f32);
@@ -582,9 +599,9 @@ impl WidgetWithLayout for ScrollBar {
             let grip_offset = (pager_length - grip_length).mul_f32_round(value_ratio as f32);
             let grip_start = along(axis, pager.top_left()) + grip_offset;
             let extent = (grip_start, grip_start + grip_length);
-            self.arranged.grip = rect_along(axis, extent, cross);
+            grip = rect_along(axis, extent, cross);
         }
-        ctx.set_rect(&grip_key, self.arranged.grip)
+        ctx.set_rect(&grip_key, grip)
     }
 }
 
@@ -592,9 +609,10 @@ impl WidgetWithMouseEvents for ScrollBar {
     /// Changes the value by the scrolled distance in physical pixels. If it's scrolled
     /// in both directions, the larger distance is used, regardless of the axis.
     fn mouse_scroll(&mut self, event: Event<'_, MouseScrollEvent>) -> anyhow::Result<bool> {
+        let arranged = self.arranged(&event);
         let (x, y) = match event.data().delta() {
             MouseScrollDelta::LineDelta(x, y) => {
-                let line_height = f64::from(self.arranged.line_height.to_i32());
+                let line_height = f64::from(arranged.line_height.to_i32());
                 (f64::from(x) * line_height, f64::from(y) * line_height)
             }
             MouseScrollDelta::PixelDelta(delta) => (delta.x, delta.y),
@@ -608,6 +626,7 @@ impl WidgetWithMouseEvents for ScrollBar {
 impl WidgetWithKeyEvents for ScrollBar {
     /// All arrow keys work regardless of the axis.
     fn keyboard_input(&mut self, event: Event<'_, KeyboardInput>) -> anyhow::Result<bool> {
+        let arranged = self.arranged(&event);
         let input = event.data();
         if !input.is_pressed() {
             return Ok(false);
@@ -619,8 +638,8 @@ impl WidgetWithKeyEvents for ScrollBar {
         match key {
             NamedKey::ArrowRight | NamedKey::ArrowDown => self.increase(),
             NamedKey::ArrowLeft | NamedKey::ArrowUp => self.decrease(),
-            NamedKey::PageDown => self.page_forward(),
-            NamedKey::PageUp => self.page_back(),
+            NamedKey::PageDown => self.page_forward(&arranged),
+            NamedKey::PageUp => self.page_back(&arranged),
             NamedKey::Home => self.change_value(start.into()),
             NamedKey::End => self.change_value(end.into()),
             _ => return Ok(false),
@@ -632,7 +651,7 @@ impl WidgetWithKeyEvents for ScrollBar {
 impl WidgetWithAccessibility for ScrollBar {
     /// Returns a node with the role of a scroll bar and its value.
     fn accessibility_nodes(
-        &mut self,
+        &self,
         _event: Event<'_, AccessibilityQuery>,
     ) -> anyhow::Result<Option<AccessibilityNodes>> {
         let (start, end) = self.range();

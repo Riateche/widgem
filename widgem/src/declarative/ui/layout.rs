@@ -19,7 +19,7 @@ use {
         declarative::{
             key::KeyPath,
             layout::{
-                ArrangeContext, ArrangedChild,
+                ArrangeContext, ArrangedChild, SizeHintRequest,
                 align::{absolute_rect, clip_rect, rects},
                 container::{Grid, item_hint},
                 grid::{Placement, place_items},
@@ -132,7 +132,7 @@ impl fmt::Debug for Layout {
 pub(super) struct LayoutContext<'a> {
     /// The widgets are only asked for the sizes of their content:
     /// the tree is not changed.
-    pub tree: &'a mut Tree,
+    pub tree: &'a Tree,
     pub styles: &'a Styles,
     pub system: &'a mut System,
 }
@@ -260,17 +260,16 @@ fn layout_styles(styles: &Styles, id: WidgetId) -> Option<LayoutStyles<'_>> {
 
 /// Returns the size of the content of a widget that cannot contain other widgets.
 fn content_size(cx: &mut LayoutContext<'_>, id: WidgetId, width: Option<PhysicalPixels>) -> Size {
-    let Ok(style) = cx.styles.inherited(id) else {
+    let Some(style) = cx.styles.widget_style(id) else {
         return Size::default();
     };
-    // The widget is not changed by this, so it's not accessed with `widget_mut`.
-    let Some(widget) = cx.tree.widget_mut_untracked(id) else {
+    let Some(node) = cx.tree.get(id) else {
         return Size::default();
     };
-    let Some(widget) = widget.as_widget_with_size_hint() else {
+    let Some(widget) = node.widget().as_widget_with_size_hint() else {
         return Size::default();
     };
-    match widget.size_hint(cx.system, style, width) {
+    match widget.size_hint(&mut SizeHintRequest::new(cx.system, style, width)) {
         Ok(size) => size,
         Err(error) => {
             warn!(%id, "failed to calculate size hint: {error:#}");
@@ -289,7 +288,7 @@ struct ArrangedItem {
 /// Lets the widget `id`, which has the size `size`, change the rects of the widgets
 /// that it contains (see `WidgetWithLayout::arrange`).
 fn adjust_rects(cx: &mut LayoutContext<'_>, id: WidgetId, size: Size, items: &mut [ArrangedItem]) {
-    let Ok(style) = cx.styles.inherited(id) else {
+    let Some(style) = cx.styles.widget_style(id) else {
         return;
     };
     let mut children = Vec::with_capacity(items.len());
@@ -304,9 +303,8 @@ fn adjust_rects(cx: &mut LayoutContext<'_>, id: WidgetId, size: Size, items: &mu
             preferred_size: item.preferred_size,
         });
     }
-    // The widget is not built again because of this, so it's not accessed with `widget_mut`.
-    let widget = cx.tree.widget_mut_untracked(id);
-    let Some(widget) = widget.and_then(|widget| widget.as_widget_with_layout_mut()) else {
+    let node = cx.tree.get(id);
+    let Some(widget) = node.and_then(|node| node.widget().as_widget_with_layout()) else {
         return;
     };
     let mut ctx = ArrangeContext::new(size, style, children);

@@ -96,9 +96,8 @@ fn widget_has_no_size_hint_by_default() {
 
 #[test]
 fn widget_does_not_arrange_children_by_default() {
-    let mut layout = Layout::new();
+    let layout = Layout::new();
     assert!(layout.as_widget_with_layout().is_none());
-    assert!(layout.as_widget_with_layout_mut().is_none());
 }
 
 #[test]
@@ -625,7 +624,7 @@ impl<T: Debug + Clone + Default + Send + Sync + 'static> WidgetWithKeyEvents for
 
 impl<T: Debug + Clone + Default + Send + Sync + 'static> WidgetWithAccessibility for Extended<T> {
     fn accessibility_nodes(
-        &mut self,
+        &self,
         _event: Event<'_, AccessibilityQuery>,
     ) -> anyhow::Result<Option<AccessibilityNodes>> {
         Ok(None)

@@ -1,14 +1,19 @@
 //! What the dispatch of input events to widgets works with.
 
 use {
-    crate::declarative::{
-        event::{DeliveredEvent, DeliveredHandler, Event},
-        system::System,
-        tree::{Change, Node, Tree, WidgetId},
-        ui::{layout::Layout, style::Styles},
-        widget::Widget,
+    crate::{
+        declarative::{
+            event::{DeliveredEvent, DeliveredHandler, Event, EventContext, WidgetView},
+            key::Key,
+            style::WidgetStyle,
+            system::System,
+            tree::{Change, Node, Tree, WidgetId},
+            ui::{layout::Layout, style::Styles},
+            widget::Widget,
+        },
+        types::{Rect, Size},
     },
-    std::collections::HashSet,
+    std::collections::{BTreeMap, HashSet},
     tracing::warn,
 };
 
@@ -35,6 +40,31 @@ impl ImeResets {
     }
 }
 
+/// What the styles and the layout know about a widget that handles an event
+/// (see `Event::style` and `Event::geometry`).
+pub(super) struct UiView<'a> {
+    pub id: WidgetId,
+    /// Children of the widget (see `Node::children`).
+    pub children: &'a BTreeMap<Key, WidgetId>,
+    pub styles: &'a Styles,
+    pub layout: &'a Layout,
+}
+
+impl WidgetView for UiView<'_> {
+    fn style(&self) -> Option<WidgetStyle<'_>> {
+        self.styles.widget_style(self.id)
+    }
+
+    fn size(&self) -> Option<Size> {
+        Some(self.layout.geometry(self.id)?.size)
+    }
+
+    fn child_rect(&self, key: &Key) -> Option<Rect> {
+        let child = self.children.get(key)?;
+        Some(self.layout.geometry(*child)?.rect())
+    }
+}
+
 /// What is borrowed for the time of the dispatch of an input event, besides the state
 /// of what dispatches it.
 pub(super) struct InputContext<'a> {
@@ -58,11 +88,21 @@ pub(super) fn call_input_handler<R: Default>(
     cx: &mut InputContext<'_>,
     id: WidgetId,
     name: &str,
-    handler: impl FnOnce(&mut dyn Widget, &mut System) -> Option<anyhow::Result<R>>,
+    handler: impl FnOnce(&mut dyn Widget, EventContext<'_>) -> Option<anyhow::Result<R>>,
 ) -> R {
-    let result = cx
-        .tree
-        .call_handler(id, |widget| handler(widget, cx.system));
+    let result = cx.tree.call_handler(id, |widget, children| {
+        let view = UiView {
+            id,
+            children,
+            styles: cx.styles,
+            layout: cx.layout,
+        };
+        let context = EventContext {
+            system: cx.system,
+            view: Some(&view),
+        };
+        handler(widget, context)
+    });
     let Some(result) = result else {
         return R::default();
     };
@@ -114,8 +154,8 @@ pub(super) fn deliver<E: Clone + 'static>(
             return true;
         }
     }
-    let is_consumed = call_input_handler(cx, id, name, |widget, system| {
-        own(widget, Event::new(data.clone(), system, id))
+    let is_consumed = call_input_handler(cx, id, name, |widget, context| {
+        own(widget, Event::with_context(data.clone(), context, id))
     });
     if is_consumed {
         return true;
@@ -143,7 +183,7 @@ fn call_registered_handler<E: Clone, R: Default>(
         return R::default();
     }
     cx.tree.call_event_hook(target);
-    call_input_handler(cx, target, name, |widget, system| {
-        Some(handler.call(widget, data.clone(), system))
+    call_input_handler(cx, target, name, |widget, context| {
+        Some(handler.call(widget, data.clone(), context))
     })
 }

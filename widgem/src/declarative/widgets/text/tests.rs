@@ -9,11 +9,12 @@ use {
             event::{Event, event_queue},
             input::{self, KeyCode, MouseInputEvent, WidgetWithMouseEvents},
             key::KeyPath,
-            style::Theme,
+            style::{Theme, WidgetStyle},
             system::System,
             test_widgets::{
-                Proxy, UpdateForTests, advance_time, built_children, mouse_input_event, new_tree,
-                shortcut_press, test_app_builder, test_app_with_font, test_font_path, test_pixmap,
+                Proxy, UpdateForTests, advance_time, built_children, measure_text,
+                mouse_input_event, new_tree, shortcut_press, test_app_builder, test_app_with_font,
+                test_font_path, test_pixmap,
             },
             tree::WidgetId,
             widget::{TypeMismatch, UpdateFlags},
@@ -50,9 +51,7 @@ fn text_id(app: &App) -> WidgetId {
 fn size(app: &mut App, width: Option<i32>) -> (i32, i32) {
     let id = text_id(app);
     let (tree, system) = app.ui_and_system_mut();
-    let size = tree
-        .unrestricted_text_size(system, id, width.map(|width| width.ppx()))
-        .unwrap();
+    let size = measure_text(tree, system, id, width.map(|width| width.ppx())).unwrap();
     (size.x().to_i32(), size.y().to_i32())
 }
 
@@ -254,7 +253,7 @@ fn built_value_cannot_be_measured() {
     let mut system = System::new();
     let error = Text::new()
         .with_text("a")
-        .unrestricted_text_size(system.font_system_mut(), None)
+        .unrestricted_text_size(system.font_system_mut(), &InheritedStyle::default(), None)
         .unwrap_err();
     assert_eq!(error.to_string(), "Text is not added to a tree");
 }
@@ -381,11 +380,15 @@ fn size_hint(app: &mut App, width: Option<i32>) -> (i32, i32) {
     let (tree, system) = app.ui_and_system_mut();
     let style = tree.inherited_style(id).unwrap().clone();
     let size = tree
-        .widget_mut(id)
+        .widget(id)
         .unwrap()
         .as_widget_with_size_hint()
         .unwrap()
-        .size_hint(system, &style, width.map(|width| width.ppx()))
+        .size_hint(&mut SizeHintRequest::new(
+            system,
+            WidgetStyle::for_tests(&style),
+            width.map(|width| width.ppx()),
+        ))
         .unwrap();
     (size.x().to_i32(), size.y().to_i32())
 }
@@ -424,11 +427,15 @@ fn size_hint_fails_without_fonts() {
     tree.update_styles();
     let style = tree.inherited_style(root).unwrap().clone();
     let error = tree
-        .widget_mut(root)
+        .widget(root)
         .unwrap()
         .as_widget_with_size_hint()
         .unwrap()
-        .size_hint(&mut system, &style, None)
+        .size_hint(&mut SizeHintRequest::new(
+            &mut system,
+            WidgetStyle::for_tests(&style),
+            None,
+        ))
         .unwrap_err();
     assert_eq!(error.to_string(), "no fonts are loaded");
 }
@@ -447,10 +454,13 @@ fn clone_of_persistent_widget_keeps_text() {
     let mut app = app("Hello", "");
     let expected = size(&mut app, None);
     let id = text_id(&app);
-    let mut copy = app.ui().widget(id).unwrap().clone();
-    let copy = copy.downcast_mut::<Text>().unwrap();
+    let copy = app.ui().widget(id).unwrap().clone();
+    let copy = copy.downcast_ref::<Text>().unwrap();
+    let style = app.ui().inherited_style(id).unwrap().clone();
     let font_system = app.system_mut().font_system_mut();
-    let size = copy.unrestricted_text_size(font_system, None).unwrap();
+    let size = copy
+        .unrestricted_text_size(font_system, &style, None)
+        .unwrap();
     assert_eq!((size.x().to_i32(), size.y().to_i32()), expected);
 }
 
@@ -500,13 +510,13 @@ fn pixel(pixmap: &Pixmap, x: u32, y: u32) -> [u8; 4] {
 /// Replaces the stored image of the text with a color that the text is not drawn with,
 /// so it's visible whether the image is drawn again.
 fn tamper(app: &mut App) {
-    let image = drawn_text(app).image.as_mut().unwrap();
+    let image = drawn_text(app).image.get_mut().as_mut().unwrap();
     image.pixmap.fill(Color::from_rgba8(0, 0, 255, 255));
 }
 
 /// Size of the stored image of the text.
 fn image_size(app: &mut App) -> (u32, u32) {
-    let image = drawn_text(app).image.as_ref().unwrap();
+    let image = drawn_text(app).image.get_mut().as_ref().unwrap();
     (image.pixmap.width(), image.pixmap.height())
 }
 
@@ -518,7 +528,7 @@ fn widget_that_is_not_in_tree_is_not_drawn() {
     let mut ctx = DrawContext::new(
         Painter::new(&mut pixmap, Point::default(), None),
         &mut system,
-        &style,
+        WidgetStyle::for_tests(&style),
         Size::new(10.ppx(), 10.ppx()),
     );
     let error = Text::new().with_text("Hello").draw(&mut ctx).unwrap_err();
@@ -528,7 +538,7 @@ fn widget_that_is_not_in_tree_is_not_drawn() {
 #[test]
 fn image_has_size_of_widget() {
     let mut app = window_app("Hello", "");
-    assert!(drawn_text(&mut app).image.is_none());
+    assert!(drawn_text(&mut app).image.get_mut().is_none());
     draw_window(&mut app);
     let id = drawn_text_id(&app);
     let size = app.ui().geometry(id).unwrap().unwrap().size;
@@ -757,7 +767,7 @@ impl Editing {
 
     /// The text that the widget shows, without the text that is being composed.
     fn text(&self) -> String {
-        let editor = self.widget().editor.as_ref().unwrap();
+        let editor = self.widget().editor.as_ref().unwrap().lock();
         editor.with_buffer(text_without_preedit)
     }
 
@@ -768,13 +778,13 @@ impl Editing {
 
     /// The text of the first line of the editor, with the text that is being composed.
     fn first_line(&self) -> String {
-        let editor = self.widget().editor.as_ref().unwrap();
+        let editor = self.widget().editor.as_ref().unwrap().lock();
         editor.with_buffer(|buffer| buffer.lines[0].text().to_string())
     }
 
     /// Line and index of the cursor.
     fn cursor(&self) -> (usize, usize) {
-        let cursor = self.widget().editor.as_ref().unwrap().cursor();
+        let cursor = self.widget().editor.as_ref().unwrap().lock().cursor();
         (cursor.line, cursor.index)
     }
 
@@ -854,7 +864,7 @@ impl Editing {
     fn move_mouse_to(&mut self, line: usize, index: usize) {
         // The text is laid out for the size of the widget when it's drawn.
         self.draw();
-        let editor = self.widget().editor.as_ref().unwrap();
+        let editor = self.widget().editor.as_ref().unwrap().lock();
         let (x, y) = editor.with_buffer(|buffer| {
             let run = buffer.layout_runs().nth(line).unwrap();
             let x = match run.glyphs.get(index) {
@@ -866,6 +876,7 @@ impl Editing {
             };
             (x as i32, (run.line_top + run.line_height / 2.0) as i32)
         });
+        drop(editor);
         let id = self.app.ui().find(&key_path(EDITED)).unwrap();
         let rect = self.app.ui().rect_in_window(id).unwrap().unwrap();
         let pos = rect.top_left() + Point::new(x.ppx(), y.ppx());
@@ -2004,7 +2015,7 @@ fn press_in(app: &mut App, path: &str, char: char) {
 /// Returns `text` of a widget. Checks that it's also the text it shows.
 fn shown_text(app: &App, path: &str) -> String {
     let text = app.ui().widget_at::<Text>(&key_path(path)).unwrap();
-    let editor = text.editor.as_ref().unwrap();
+    let editor = text.editor.as_ref().unwrap().lock();
     assert_eq!(editor.with_buffer(text_without_preedit), text.text());
     text.text().into()
 }
@@ -2012,7 +2023,7 @@ fn shown_text(app: &App, path: &str) -> String {
 fn width(app: &mut App, path: &str) -> i32 {
     let id = app.ui().find(&key_path(path)).unwrap();
     let (ui, system) = app.ui_and_system_mut();
-    let size = ui.unrestricted_text_size(system, id, None).unwrap();
+    let size = measure_text(ui, system, id, None).unwrap();
     size.x().to_i32()
 }
 

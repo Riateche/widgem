@@ -9,7 +9,7 @@ use {
         event::Event,
         input::{WidgetWithKeyEvents, WidgetWithMouseEvents},
         layout::{WidgetWithLayout, WidgetWithSizeHint},
-        style::{PseudoClasses, StyleChange, StyleComputer, WidgetWithStyle},
+        style::{PseudoClasses, StyleComputer, WidgetWithStyle},
     },
     bitflags::bitflags,
     std::{
@@ -192,17 +192,6 @@ pub trait Widget: Build + Any + Debug + Send + Sync {
         Ok(())
     }
 
-    /// Called when the style of this persistent widget is calculated for the first time
-    /// and each time it becomes different afterwards. The event contains the new style.
-    ///
-    /// It is not called when the style is calculated again with the same result,
-    /// and it is never called for built values.
-    ///
-    /// If an error is returned, it is logged as a warning.
-    fn style_changed(&mut self, _event: Event<'_, StyleChange<'_>>) -> anyhow::Result<()> {
-        Ok(())
-    }
-
     /// Returns a new persistent widget that is a copy of this widget.
     fn clone_box(&self) -> WidgetBox;
 
@@ -287,7 +276,7 @@ pub trait Widget: Build + Any + Debug + Send + Sync {
     /// are not arranged.
     /// `#[derive(Widget)]` returns the widget if the struct has
     /// the `#[provide_extensions(WidgetWithSizeHint)]` attribute.
-    fn as_widget_with_size_hint(&mut self) -> Option<&mut dyn WidgetWithSizeHint> {
+    fn as_widget_with_size_hint(&self) -> Option<&dyn WidgetWithSizeHint> {
         None
     }
 
@@ -301,20 +290,13 @@ pub trait Widget: Build + Any + Debug + Send + Sync {
         None
     }
 
-    /// Returns this widget as an implementation of the `WidgetWithLayout` extension trait.
-    ///
-    /// Must return `Some(self)` if the widget implements the trait and `None` otherwise.
-    fn as_widget_with_layout_mut(&mut self) -> Option<&mut dyn WidgetWithLayout> {
-        None
-    }
-
     /// Returns this widget as an implementation of the `WidgetWithDraw` extension trait.
     ///
     /// Must return `Some(self)` if the widget implements the trait and `None` otherwise.
     /// Only widgets that draw content of their own implement it (e.g. `Text`).
     /// `#[derive(Widget)]` returns the widget if the struct has
     /// the `#[provide_extensions(WidgetWithDraw)]` attribute.
-    fn as_widget_with_draw(&mut self) -> Option<&mut dyn WidgetWithDraw> {
+    fn as_widget_with_draw(&self) -> Option<&dyn WidgetWithDraw> {
         None
     }
 

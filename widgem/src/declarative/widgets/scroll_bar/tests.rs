@@ -681,9 +681,23 @@ fn value_does_not_leave_the_range() {
 }
 
 #[test]
+fn page_follows_length_of_scroll_bar() {
+    let mut app = app(Host {
+        range: Some(0..=10000),
+        ..Host::default()
+    });
+    press_key(&mut app, NamedKey::PageDown);
+    assert_eq!(value(&app), 100);
+    // The length is not stored in the widget: it comes with each event.
+    resize(&mut app, false, 250);
+    press_key(&mut app, NamedKey::PageDown);
+    assert_eq!(value(&app), 350);
+}
+
+#[test]
 fn page_is_one_step_before_layout() {
     let mut bar = horizontal_bar();
-    bar.page_forward();
+    bar.page_forward(&Arranged::default());
     assert_eq!(bar.value(), 1);
 }
 

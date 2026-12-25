@@ -61,7 +61,7 @@ impl WidgetWithKeyEvents for TextArea {
 impl WidgetWithAccessibility for TextArea {
     /// Returns no nodes: the widget is described by the node of its `Text`.
     fn accessibility_nodes(
-        &mut self,
+        &self,
         _event: Event<'_, AccessibilityQuery>,
     ) -> anyhow::Result<Option<AccessibilityNodes>> {
         Ok(None)

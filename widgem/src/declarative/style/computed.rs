@@ -313,16 +313,26 @@ impl dyn ComputedStyle {
     }
 }
 
-/// Data of `Widget::style_changed`: the new style of the widget.
+/// The style of a widget: what the widget gets in everything that happens after
+/// the styles are calculated (see `Event::style`, `WidgetWithSizeHint::size_hint`,
+/// `ArrangeContext::style` and `DrawContext::style`).
 #[derive(Debug, Clone, Copy)]
-pub struct StyleChange<'a> {
+pub struct WidgetStyle<'a> {
     inherited: &'a InheritedStyle,
     computed: Option<&'a dyn ComputedStyle>,
     item: &'a ItemStyle,
     container: Option<&'a ContainerStyle>,
 }
 
-impl<'a> StyleChange<'a> {
+impl<'a> WidgetStyle<'a> {
+    /// Creates the style of a widget that only has an inherited style
+    /// that is not the default one.
+    #[cfg(test)]
+    pub(crate) fn for_tests(inherited: &'a InheritedStyle) -> Self {
+        static ITEM: std::sync::OnceLock<ItemStyle> = std::sync::OnceLock::new();
+        Self::new(inherited, None, ITEM.get_or_init(ItemStyle::default), None)
+    }
+
     pub(crate) fn new(
         inherited: &'a InheritedStyle,
         computed: Option<&'a dyn ComputedStyle>,

@@ -25,7 +25,10 @@ use {
         mem,
         ops::Bound,
     },
-    winit::keyboard::{Key, ModifiersState, NamedKey},
+    winit::{
+        dpi::{PhysicalPosition, PhysicalSize},
+        keyboard::{Key, ModifiersState, NamedKey},
+    },
 };
 
 #[cfg(test)]
@@ -41,9 +44,62 @@ pub(super) struct Focus {
     registered: HashSet<WidgetId>,
 }
 
+/// What the OS window of a `Window` was told about the input method last.
+/// A new OS window has the input method disabled.
+#[derive(Debug, Default)]
+struct NativeIme {
+    is_allowed: bool,
+    /// The area that the window was told to show the input method next to.
+    cursor_area: Option<Rect>,
+}
+
+impl NativeIme {
+    /// Brings the input method of the OS window up to date.
+    /// Only what has changed is passed to the OS.
+    ///
+    /// - `is_allowed`: whether the input method is enabled: a widget that accepts
+    ///   its events has the keyboard focus.
+    /// - `cursor_area`: where the input method should show its window,
+    ///   in the coordinates of the window. `None` keeps the previous area.
+    /// - `reset`: whether the input method must discard the text that
+    ///   is being composed. It's done by disabling the input method and enabling it again.
+    fn sync(
+        &mut self,
+        window: &winit::window::Window,
+        is_allowed: bool,
+        cursor_area: Option<Rect>,
+        reset: bool,
+    ) {
+        if is_allowed != self.is_allowed {
+            window.set_ime_allowed(is_allowed);
+            self.is_allowed = is_allowed;
+            // The area is passed again to the input method that is enabled.
+            self.cursor_area = None;
+        } else if reset && is_allowed {
+            window.set_ime_allowed(false);
+            window.set_ime_allowed(true);
+            self.cursor_area = None;
+        }
+        if !is_allowed {
+            return;
+        }
+        if let Some(area) = cursor_area {
+            if self.cursor_area != Some(area) {
+                window.set_ime_cursor_area(
+                    PhysicalPosition::from(area.top_left()),
+                    PhysicalSize::from(area.size()),
+                );
+                self.cursor_area = Some(area);
+            }
+        }
+    }
+}
+
 /// State of the keyboard focus in a `Window`.
 #[derive(Debug, Default)]
 struct FocusState {
+    /// State of the input method of the OS window of the window.
+    native_ime: NativeIme,
     /// The widgets of the window that can receive the focus, by their paths in the tree.
     /// The order of the paths is the order of the widgets in the tree,
     /// and it's the order in which the Tab key goes through them.
@@ -358,18 +414,23 @@ impl Focus {
     }
 
     /// See `Ui::sync_native_ime`.
-    pub(super) fn sync_native_ime(&self, tree: &mut Tree, ime_resets: &mut ImeResets) {
-        let windows: Vec<WidgetId> = tree.windows().collect();
-        for id in windows {
+    pub(super) fn sync_native_ime(&mut self, tree: &Tree, ime_resets: &mut ImeResets) {
+        for id in tree.windows() {
             let is_allowed = self.is_ime_allowed(tree, id);
             let reset = ime_resets.take(id);
-            let cursor_area = self.ime_cursor_area(id);
-            // The widget is not changed by this, so it's not accessed with `widget_mut`.
-            let widget = tree.widget_mut_untracked(id);
-            let window = widget.and_then(|widget| widget.downcast_mut::<Window>());
-            if let Some(window) = window {
-                window.sync_ime(is_allowed, cursor_area, reset);
-            }
+            // A window without a state has the input method disabled, like a new OS window.
+            let Some(state) = self.windows.get_mut(&id) else {
+                continue;
+            };
+            let node = tree.get(id);
+            let window = node.and_then(|node| node.widget().downcast_ref::<Window>());
+            let Some(native_window) = window.and_then(Window::native_window) else {
+                continue;
+            };
+            let cursor_area = state.ime_cursor_area;
+            state
+                .native_ime
+                .sync(&native_window, is_allowed, cursor_area, reset);
         }
     }
 
@@ -390,11 +451,15 @@ impl Focus {
             return Ok(());
         }
         state.is_window_focused = is_window_focused;
-        let widget = cx.tree.widget_mut_untracked(window);
-        if let Some(widget) = widget.and_then(|widget| widget.downcast_mut::<Window>()) {
-            widget.set_active(is_window_focused);
-            // Its pseudo-classes have changed.
-            cx.styles.queue(window);
+        // The window is recorded as modified: its pseudo-classes have changed.
+        let is_changed = cx.tree.call_handler(window, |widget, _| {
+            widget
+                .downcast_mut::<Window>()?
+                .set_active(is_window_focused);
+            Some(())
+        });
+        if is_changed.is_some() {
+            cx.touched.push(window);
         }
         for id in &state.focused_delegates {
             let event = FocusEvent::WindowFocusChanged(is_window_focused);
