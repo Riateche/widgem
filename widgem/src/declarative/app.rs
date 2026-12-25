@@ -424,12 +424,31 @@ impl App {
         result
     }
 
+    /// Delivers a press or a release of a mouse button to the widget at `path` only
+    /// (see `Ui::deliver_mouse_input`) and processes all events.
+    ///
+    /// Returns an error if there is no such widget or it does not have mouse events.
+    #[cfg(test)]
+    pub(crate) fn deliver_mouse_input(
+        &mut self,
+        path: &KeyPath,
+        event: crate::declarative::input::MouseInputEvent,
+    ) -> anyhow::Result<()> {
+        let id = self.find(path)?;
+        if self.ui.widget(id)?.as_widget_with_mouse_events().is_none() {
+            bail!("widget at {path} does not have mouse events");
+        }
+        let touched = self.ui.deliver_mouse_input(&mut self.system, id, event)?;
+        self.handle_events_and_update(touched)
+    }
+
     /// Dispatches a key press or release to the widget at `path` and processes all events.
     /// The widget doesn't have to be focused.
     ///
-    /// The `keyboard_input` callback of the widget is called and its `keyboard_input` event
-    /// is emitted. If the callback doesn't consume the event, the same is done for
-    /// the key event delegate of the widget.
+    /// The before handlers registered for the `keyboard_input` of the widget are called,
+    /// then its `keyboard_input` callback, then the after handlers (see `DeliveredEvent`).
+    /// If the event is not consumed, the same is done for the key event delegate
+    /// of the widget.
     ///
     /// Returns whether the event was consumed. Returns an error if there is no such widget
     /// or it does not have keyboard events.

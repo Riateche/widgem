@@ -19,15 +19,14 @@
 use {
     crate::{
         declarative::{
-            event::Event,
+            event::{DeliveredEvent, Event},
             input::{
-                FocusReason, MouseEnterEvent, MouseGrabLostEvent, MouseInputEvent, MouseLeaveEvent,
-                MouseMoveEvent, MouseScrollEvent, WidgetWithMouseEvents,
+                FocusReason, MouseEnterEvent, MouseEvents, MouseGrabLostEvent, MouseInputEvent,
+                MouseLeaveEvent, MouseMoveEvent, MouseScrollEvent, WidgetWithMouseEvents,
             },
-            system::System,
             tree::{Change, Tree, WidgetId},
             ui::{
-                dispatch::{InputContext, call_input_handler},
+                dispatch::{InputContext, deliver},
                 focus::Focus,
                 labels::Labels,
                 layout::Layout,
@@ -116,12 +115,14 @@ impl MouseState {
         let Some(grabber) = self.grabber.take() else {
             return;
         };
-        let data = MouseGrabLostEvent::new();
-        call_mouse_handler(cx, grabber, "mouse_grab_lost", |widget, system| {
-            let result = widget.mouse_grab_lost(Event::new(data.clone(), system, grabber));
-            widget.as_ref().mouse_grab_lost.emit(data);
-            result
-        });
+        deliver_mouse_event(
+            cx,
+            grabber,
+            "mouse_grab_lost",
+            MouseGrabLostEvent::new(),
+            |events| &events.mouse_grab_lost,
+            |widget, event| widget.mouse_grab_lost(event).map(|()| false),
+        );
         self.dispatch_leaves(cx);
     }
 
@@ -141,12 +142,14 @@ impl MouseState {
             if !cx.styles.set_hovered(id, false) {
                 continue;
             }
-            let data = MouseLeaveEvent::new();
-            call_mouse_handler(cx, id, "mouse_leave", |widget, system| {
-                let result = widget.mouse_leave(Event::new(data.clone(), system, id));
-                widget.as_ref().mouse_leave.emit(data);
-                result
-            });
+            deliver_mouse_event(
+                cx,
+                id,
+                "mouse_leave",
+                MouseLeaveEvent::new(),
+                |events| &events.mouse_leave,
+                |widget, event| widget.mouse_leave(event).map(|()| false),
+            );
         }
     }
 
@@ -227,11 +230,14 @@ impl MouseState {
                     is_inside,
                 )
                 .with_modifiers(modifiers);
-                call_mouse_handler(cx, id, "mouse_input", |widget, system| {
-                    let result = widget.mouse_input(Event::new(data.clone(), system, id));
-                    widget.as_ref().mouse_input.emit(data);
-                    result
-                })
+                deliver_mouse_event(
+                    cx,
+                    id,
+                    "mouse_input",
+                    data,
+                    |events| &events.mouse_input,
+                    |widget, event| widget.mouse_input(event),
+                )
             }
             Propagating::Scroll {
                 device_id,
@@ -239,11 +245,14 @@ impl MouseState {
                 touch_phase,
             } => {
                 let data = MouseScrollEvent::new(device_id, delta, touch_phase, pos, pos_in_window);
-                call_mouse_handler(cx, id, "mouse_scroll", |widget, system| {
-                    let result = widget.mouse_scroll(Event::new(data.clone(), system, id));
-                    widget.as_ref().mouse_scroll.emit(data);
-                    result
-                })
+                deliver_mouse_event(
+                    cx,
+                    id,
+                    "mouse_scroll",
+                    data,
+                    |events| &events.mouse_scroll,
+                    |widget, event| widget.mouse_scroll(event),
+                )
             }
             Propagating::Move { device_id } => {
                 if !self.entered.iter().any(|(_, entered)| *entered == id) {
@@ -251,18 +260,24 @@ impl MouseState {
                     self.entered.push((rect, id));
                     cx.styles.set_hovered(id, true);
                     let data = MouseEnterEvent::new(device_id, pos);
-                    call_mouse_handler(cx, id, "mouse_enter", |widget, system| {
-                        let result = widget.mouse_enter(Event::new(data.clone(), system, id));
-                        widget.as_ref().mouse_enter.emit(data);
-                        result
-                    });
+                    deliver_mouse_event(
+                        cx,
+                        id,
+                        "mouse_enter",
+                        data,
+                        |events| &events.mouse_enter,
+                        |widget, event| widget.mouse_enter(event).map(|()| false),
+                    );
                 }
                 let data = MouseMoveEvent::new(device_id, pos, pos_in_window, is_inside);
-                call_mouse_handler(cx, id, "mouse_move", |widget, system| {
-                    let result = widget.mouse_move(Event::new(data.clone(), system, id));
-                    widget.as_ref().mouse_move.emit(data);
-                    result
-                })
+                deliver_mouse_event(
+                    cx,
+                    id,
+                    "mouse_move",
+                    data,
+                    |events| &events.mouse_move,
+                    |widget, event| widget.mouse_move(event),
+                )
             }
         }
     }
@@ -503,19 +518,29 @@ fn mouse_frame(
     Some(Frame { id, pos, children })
 }
 
-/// Calls `handler` on a widget if it receives mouse events
-/// (see `WidgetWithMouseEvents`) and adds the widget to the touched ones.
+/// Delivers a mouse event to a widget, if it receives mouse events
+/// (see `WidgetWithMouseEvents`): calls the before handlers registered for the event,
+/// then `own` (which calls the widget's own handler), then the after handlers
+/// (see `deliver`).
 ///
-/// Returns the output of `handler`. If there is no such widget,
-/// if it doesn't receive mouse events, or if `handler` fails (which is logged
-/// as a warning with `name`, the name of the event), the default value is returned.
-fn call_mouse_handler<R: Default>(
+/// `handlers` returns the handlers registered for the event. `own` returns whether
+/// the widget has consumed the event. `name` is the name of the event for the log.
+///
+/// Returns whether the event was consumed by a before handler or by the widget.
+pub(super) fn deliver_mouse_event<E: Clone + 'static>(
     cx: &mut InputContext<'_>,
     id: WidgetId,
     name: &str,
-    handler: impl FnOnce(&mut dyn WidgetWithMouseEvents, &mut System) -> anyhow::Result<R>,
-) -> R {
-    call_input_handler(cx, id, name, |widget, system| {
-        Some(handler(widget.as_widget_with_mouse_events_mut()?, system))
-    })
+    data: E,
+    handlers: impl FnOnce(&MouseEvents) -> &DeliveredEvent<E>,
+    own: impl FnOnce(&mut dyn WidgetWithMouseEvents, Event<'_, E>) -> anyhow::Result<bool>,
+) -> bool {
+    deliver(
+        cx,
+        id,
+        name,
+        data,
+        |widget| Some(handlers(widget.as_widget_with_mouse_events()?.as_ref())),
+        |widget, event| Some(own(widget.as_widget_with_mouse_events_mut()?, event)),
+    )
 }

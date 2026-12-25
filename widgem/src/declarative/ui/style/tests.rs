@@ -17,7 +17,7 @@ use {
                 values::{Background, BorderStyle, EmSuffix},
             },
             test_widgets::{
-                Group, IdLog, LifecycleLog, Proxy, StyleTracked, emit_mouse_input, log_styles,
+                Group, IdLog, LifecycleLog, Proxy, StyleTracked, deliver_mouse_input, log_styles,
                 mouse_input_event, new_tree, test_app, test_app_builder, test_font_path,
                 test_pixmap,
             },
@@ -141,9 +141,9 @@ fn space_key(app: &mut App, at: &str, action: Action) {
         .unwrap();
 }
 
-/// Emits the `mouse_input` event of the widget at the path.
-fn emit_mouse(app: &mut App, at: &str, state: ElementState) {
-    emit_mouse_input(app, &path(at), mouse_input_event(state)).unwrap();
+/// Delivers a `mouse_input` event to the widget at the path.
+fn deliver_mouse(app: &mut App, at: &str, state: ElementState) {
+    deliver_mouse_input(app, &path(at), mouse_input_event(state)).unwrap();
 }
 
 /// Returns the paths of all widgets.
@@ -1350,7 +1350,7 @@ impl Themer {
 impl Build for Themer {
     fn build(&self, ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
         Ok(Layout::new()
-            .on_mouse_input(ctx, Self::mouse_input)
+            .after_mouse_input(ctx, Self::mouse_input)
             .with_child(
                 "text",
                 Text::new()
@@ -1371,7 +1371,7 @@ fn themer_failures(app: &App) -> u32 {
 fn handler_adds_css_to_the_system_of_the_tree() {
     let mut app = app(Themer::new("Text { color: #ff0000 }"), "");
     assert!(app.system().style_sheets().rules().is_empty());
-    emit_mouse(&mut app, ".0.0", ElementState::Pressed);
+    deliver_mouse(&mut app, ".0.0", ElementState::Pressed);
     assert_eq!(app.system().style_sheets().rules().len(), 1);
     assert_eq!(themer_failures(&app), 0);
 }
@@ -1382,11 +1382,11 @@ fn css_added_by_handler_applies_after_events_are_processed() {
     let log = log_styles(app.ui_mut());
     assert_ne!(color(&app, ".0.0.text"), red());
 
-    emit_mouse(&mut app, ".0.0", ElementState::Released);
+    deliver_mouse(&mut app, ".0.0", ElementState::Released);
     assert_eq!(restyled(&app, &log), NO_PATHS);
 
     // A new stylesheet restyles everything.
-    emit_mouse(&mut app, ".0.0", ElementState::Pressed);
+    deliver_mouse(&mut app, ".0.0", ElementState::Pressed);
     assert_eq!(color(&app, ".0.0.text"), red());
     assert_eq!(restyled(&app, &log), paths_sorted(&app));
 }
@@ -1398,7 +1398,7 @@ fn css_added_by_handler_takes_priority_over_older_sheets() {
         "Text { color: #0000ff }",
     );
     assert_eq!(color(&app, ".0.0.text"), blue());
-    emit_mouse(&mut app, ".0.0", ElementState::Pressed);
+    deliver_mouse(&mut app, ".0.0", ElementState::Pressed);
     assert_eq!(color(&app, ".0.0.text"), red());
 }
 
@@ -1409,7 +1409,7 @@ fn invalid_css_error_is_returned_to_the_handler() {
         "Text { color: #0000ff }",
     );
     let log = log_styles(app.ui_mut());
-    emit_mouse(&mut app, ".0.0", ElementState::Pressed);
+    deliver_mouse(&mut app, ".0.0", ElementState::Pressed);
     assert_eq!(themer_failures(&app), 1);
     assert_eq!(app.system().style_sheets().rules().len(), 1);
     assert_eq!(color(&app, ".0.0.text"), blue());

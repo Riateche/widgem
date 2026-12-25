@@ -674,8 +674,51 @@ impl Ui {
         self.mouse.grabber(window)
     }
 
-    /// Dispatches a key press or release to the widget: calls its `keyboard_input` callback,
-    /// then emits its `keyboard_input` event. If the callback doesn't consume the event,
+    /// Delivers a press or a release of a mouse button to the widget only: calls
+    /// the before handlers registered for its `mouse_input`, then its `mouse_input`,
+    /// then the after handlers (see `DeliveredEvent`).
+    ///
+    /// Unlike `mouse_input`, it doesn't offer the event to other widgets and has
+    /// no other effects (the mouse grab, the focus), and the widget doesn't have
+    /// to be in a `Window`.
+    ///
+    /// Returns the widgets whose handlers were called: they must be brought up to date
+    /// with `expand_many`. Returns an error if there is no such widget or it does not
+    /// have mouse events.
+    #[cfg(test)]
+    pub(crate) fn deliver_mouse_input(
+        &mut self,
+        system: &mut System,
+        id: WidgetId,
+        event: crate::declarative::input::MouseInputEvent,
+    ) -> anyhow::Result<Vec<WidgetId>> {
+        if self.widget(id)?.as_widget_with_mouse_events().is_none() {
+            bail!("widget {id} does not have mouse events");
+        }
+        self.apply_changes(system);
+        let mut touched = Vec::new();
+        let mut cx = InputContext {
+            tree: &mut self.tree,
+            styles: &mut self.styles,
+            layout: &self.layout,
+            system,
+            ime_resets: &mut self.ime_resets,
+            touched: &mut touched,
+        };
+        mouse::deliver_mouse_event(
+            &mut cx,
+            id,
+            "mouse_input",
+            event,
+            |events| &events.mouse_input,
+            |widget, event| widget.mouse_input(event),
+        );
+        Ok(touched)
+    }
+
+    /// Dispatches a key press or release to the widget: calls the before handlers
+    /// registered for its `keyboard_input`, then its `keyboard_input` callback,
+    /// then the after handlers (see `DeliveredEvent`). If the event is not consumed,
     /// the same is done for the key event delegate of the widget, then for the delegate
     /// of the delegate, and so on.
     ///
@@ -704,10 +747,10 @@ impl Ui {
         Ok((is_consumed, touched))
     }
 
-    /// Dispatches an input method event to the widget: calls its `input_method_event`
-    /// callback, then emits its `input_method_event` event. If the callback doesn't
-    /// consume the event, the same is done for its key event delegates
-    /// (see `keyboard_input`).
+    /// Dispatches an input method event to the widget: calls the before handlers
+    /// registered for its `input_method_event`, then its `input_method_event` callback,
+    /// then the after handlers. If the event is not consumed, the same is done
+    /// for its key event delegates (see `keyboard_input`).
     ///
     /// Returns whether the event was consumed, and the widgets that have received it:
     /// they must be brought up to date with `expand_many`.

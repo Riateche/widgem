@@ -214,9 +214,9 @@ fn input_method_event() {
 }
 
 #[test]
-fn default_has_no_receivers() {
-    assert_eq!(MouseEvents::default().mouse_input.receiver_count(), 0);
-    assert_eq!(KeyEvents::default().keyboard_input.receiver_count(), 0);
+fn default_has_no_handlers() {
+    assert_eq!(MouseEvents::default().mouse_input.handler_counts(), (0, 0));
+    assert_eq!(KeyEvents::default().keyboard_input.handler_counts(), (0, 0));
 }
 
 #[test]
@@ -227,27 +227,33 @@ fn mouse_events_debug_and_update() {
     let mut events = MouseEvents::default();
     assert_eq!(format!("{events:?}"), "[]");
 
-    events.mouse_input.add_handler(&ctx, handler);
-    assert_eq!(format!("{events:?}"), "[mouse_input]");
+    events.mouse_input.add_after_handler(&ctx, handler);
+    assert_eq!(format!("{events:?}"), "[after_mouse_input]");
+    events
+        .mouse_input
+        .add_before_handler(&ctx, |_: &mut Layout, _: Event<'_, MouseInputEvent>| {
+            Ok(true)
+        });
     events
         .mouse_leave
-        .add_handler(&ctx, |_: &mut Layout, _: Event<'_, MouseLeaveEvent>| Ok(()));
-    events.mouse_scroll.add_handler(
-        &ctx,
-        |_: &mut Layout, _: Event<'_, MouseScrollEvent>| Ok(()),
-    );
+        .add_after_handler(&ctx, |_: &mut Layout, _: Event<'_, MouseLeaveEvent>| Ok(()));
+    events
+        .mouse_scroll
+        .add_before_handler(&ctx, |_: &mut Layout, _: Event<'_, MouseScrollEvent>| {
+            Ok(false)
+        });
     assert_eq!(
         format!("{events:?}"),
-        "[mouse_input, mouse_scroll, mouse_leave]"
+        "[before_mouse_input, after_mouse_input, before_mouse_scroll, after_mouse_leave]"
     );
 
     let mut persistent = MouseEvents::default();
     persistent.update(&events);
-    assert_eq!(persistent.mouse_input.receiver_count(), 1);
-    assert_eq!(persistent.mouse_scroll.receiver_count(), 1);
-    assert_eq!(persistent.mouse_enter.receiver_count(), 0);
-    assert_eq!(persistent.mouse_move.receiver_count(), 0);
-    assert_eq!(persistent.mouse_leave.receiver_count(), 1);
+    assert_eq!(persistent.mouse_input.handler_counts(), (1, 1));
+    assert_eq!(persistent.mouse_scroll.handler_counts(), (1, 0));
+    assert_eq!(persistent.mouse_enter.handler_counts(), (0, 0));
+    assert_eq!(persistent.mouse_move.handler_counts(), (0, 0));
+    assert_eq!(persistent.mouse_leave.handler_counts(), (0, 1));
     persistent.update(&MouseEvents::default());
     assert_eq!(format!("{persistent:?}"), "[]");
 }
@@ -260,25 +266,26 @@ fn key_events_debug_and_update() {
     let mut events = KeyEvents::default();
     assert_eq!(format!("{events:?}"), "[]");
 
-    events.keyboard_input.add_handler(&ctx, handler);
-    assert_eq!(format!("{events:?}"), "[keyboard_input]");
+    events.keyboard_input.add_after_handler(&ctx, handler);
+    assert_eq!(format!("{events:?}"), "[after_keyboard_input]");
 
     let mut persistent = KeyEvents::default();
     persistent.update(&events);
-    assert_eq!(persistent.keyboard_input.receiver_count(), 1);
+    assert_eq!(persistent.keyboard_input.handler_counts(), (0, 1));
     persistent.update(&KeyEvents::default());
-    assert_eq!(persistent.keyboard_input.receiver_count(), 0);
+    assert_eq!(persistent.keyboard_input.handler_counts(), (0, 0));
 
-    events.input_method_event.add_handler(
-        &ctx,
-        |_: &mut Layout, _: Event<'_, InputMethodEvent>| Ok(()),
-    );
+    events
+        .input_method_event
+        .add_before_handler(&ctx, |_: &mut Layout, _: Event<'_, InputMethodEvent>| {
+            Ok(false)
+        });
     assert_eq!(
         format!("{events:?}"),
-        "[keyboard_input, input_method_event]"
+        "[after_keyboard_input, before_input_method_event]"
     );
     persistent.update(&events);
-    assert_eq!(persistent.input_method_event.receiver_count(), 1);
+    assert_eq!(persistent.input_method_event.handler_counts(), (1, 0));
 }
 
 #[test]
@@ -334,32 +341,65 @@ fn methods_macros_define_builders() {
     let (sender, _queue) = event_queue(1);
     let ctx = BuildContext::new(WidgetId::for_tests(1), &sender);
     let layout = Layout::new()
-        .on_mouse_input(&ctx, |_: &mut Layout, _: Event<'_, MouseInputEvent>| Ok(()))
-        .on_mouse_scroll(
+        .before_mouse_input(&ctx, |_: &mut Layout, _: Event<'_, MouseInputEvent>| {
+            Ok(false)
+        })
+        .before_mouse_scroll(&ctx, |_: &mut Layout, _: Event<'_, MouseScrollEvent>| {
+            Ok(false)
+        })
+        .before_mouse_enter(&ctx, |_: &mut Layout, _: Event<'_, MouseEnterEvent>| {
+            Ok(false)
+        })
+        .before_mouse_move(&ctx, |_: &mut Layout, _: Event<'_, MouseMoveEvent>| {
+            Ok(false)
+        })
+        .before_mouse_leave(&ctx, |_: &mut Layout, _: Event<'_, MouseLeaveEvent>| {
+            Ok(false)
+        })
+        .before_mouse_grab_lost(&ctx, |_: &mut Layout, _: Event<'_, MouseGrabLostEvent>| {
+            Ok(false)
+        });
+    let mouse_events = layout.as_widget_with_mouse_events().unwrap().as_ref();
+    assert_eq!(
+        format!("{mouse_events:?}"),
+        "[before_mouse_input, before_mouse_scroll, before_mouse_enter, before_mouse_move, \
+         before_mouse_leave, before_mouse_grab_lost]"
+    );
+    let layout = Layout::new()
+        .after_mouse_input(&ctx, |_: &mut Layout, _: Event<'_, MouseInputEvent>| Ok(()))
+        .after_mouse_scroll(
             &ctx,
             |_: &mut Layout, _: Event<'_, MouseScrollEvent>| Ok(()),
         )
-        .on_mouse_enter(&ctx, |_: &mut Layout, _: Event<'_, MouseEnterEvent>| Ok(()))
-        .on_mouse_move(&ctx, |_: &mut Layout, _: Event<'_, MouseMoveEvent>| Ok(()))
-        .on_mouse_leave(&ctx, |_: &mut Layout, _: Event<'_, MouseLeaveEvent>| Ok(()))
-        .on_mouse_grab_lost(&ctx, |_: &mut Layout, _: Event<'_, MouseGrabLostEvent>| {
+        .after_mouse_enter(&ctx, |_: &mut Layout, _: Event<'_, MouseEnterEvent>| Ok(()))
+        .after_mouse_move(&ctx, |_: &mut Layout, _: Event<'_, MouseMoveEvent>| Ok(()))
+        .after_mouse_leave(&ctx, |_: &mut Layout, _: Event<'_, MouseLeaveEvent>| Ok(()))
+        .after_mouse_grab_lost(&ctx, |_: &mut Layout, _: Event<'_, MouseGrabLostEvent>| {
             Ok(())
         });
     let mouse_events = layout.as_widget_with_mouse_events().unwrap().as_ref();
     assert_eq!(
         format!("{mouse_events:?}"),
-        "[mouse_input, mouse_scroll, mouse_enter, mouse_move, mouse_leave, mouse_grab_lost]"
+        "[after_mouse_input, after_mouse_scroll, after_mouse_enter, after_mouse_move, \
+         after_mouse_leave, after_mouse_grab_lost]"
     );
 
     let button = Button::new("a")
-        .on_keyboard_input(&ctx, |_: &mut Layout, _: Event<'_, KeyboardInput>| Ok(()))
-        .on_input_method_event(
+        .before_keyboard_input(&ctx, |_: &mut Layout, _: Event<'_, KeyboardInput>| {
+            Ok(false)
+        })
+        .after_keyboard_input(&ctx, |_: &mut Layout, _: Event<'_, KeyboardInput>| Ok(()))
+        .before_input_method_event(&ctx, |_: &mut Layout, _: Event<'_, InputMethodEvent>| {
+            Ok(false)
+        })
+        .after_input_method_event(
             &ctx,
             |_: &mut Layout, _: Event<'_, InputMethodEvent>| Ok(()),
         );
     let key_events = button.as_widget_with_key_events().unwrap().as_ref();
     assert_eq!(
         format!("{key_events:?}"),
-        "[keyboard_input, input_method_event]"
+        "[before_keyboard_input, after_keyboard_input, before_input_method_event, \
+         after_input_method_event]"
     );
 }

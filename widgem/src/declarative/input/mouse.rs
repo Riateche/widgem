@@ -4,7 +4,7 @@ use {
     crate::{
         declarative::{
             build_context::BuildContext,
-            event::{Event, EventEmitter, Handler},
+            event::{DeliveredEvent, Event, Handler},
             widget::{UpdateFlags, Widget},
         },
         types::Point,
@@ -247,16 +247,16 @@ impl MouseGrabLostEvent {
 /// marked with `#[derive_extension]`.
 #[derive(Clone, Default)]
 pub struct MouseEvents {
-    pub mouse_input: EventEmitter<MouseInputEvent>,
-    pub mouse_scroll: EventEmitter<MouseScrollEvent>,
-    pub mouse_enter: EventEmitter<MouseEnterEvent>,
-    pub mouse_move: EventEmitter<MouseMoveEvent>,
-    pub mouse_leave: EventEmitter<MouseLeaveEvent>,
-    pub mouse_grab_lost: EventEmitter<MouseGrabLostEvent>,
+    pub mouse_input: DeliveredEvent<MouseInputEvent>,
+    pub mouse_scroll: DeliveredEvent<MouseScrollEvent>,
+    pub mouse_enter: DeliveredEvent<MouseEnterEvent>,
+    pub mouse_move: DeliveredEvent<MouseMoveEvent>,
+    pub mouse_leave: DeliveredEvent<MouseLeaveEvent>,
+    pub mouse_grab_lost: DeliveredEvent<MouseGrabLostEvent>,
 }
 
 impl MouseEvents {
-    /// Replaces the receivers of all events with the receivers from `new`.
+    /// Replaces the handlers of all events with the handlers from `new`.
     ///
     /// To be called from `Widget::update`. Returns no flags.
     pub fn update(&mut self, new: &Self) -> UpdateFlags {
@@ -269,21 +269,24 @@ impl MouseEvents {
     }
 }
 
-/// Lists the events that have receivers.
+/// Lists the handlers registered for the events, e.g. `[before_mouse_input, after_mouse_move]`.
 impl Debug for MouseEvents {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let events = [
-            ("mouse_input", self.mouse_input.receiver_count()),
-            ("mouse_scroll", self.mouse_scroll.receiver_count()),
-            ("mouse_enter", self.mouse_enter.receiver_count()),
-            ("mouse_move", self.mouse_move.receiver_count()),
-            ("mouse_leave", self.mouse_leave.receiver_count()),
-            ("mouse_grab_lost", self.mouse_grab_lost.receiver_count()),
+            ("mouse_input", self.mouse_input.handler_counts()),
+            ("mouse_scroll", self.mouse_scroll.handler_counts()),
+            ("mouse_enter", self.mouse_enter.handler_counts()),
+            ("mouse_move", self.mouse_move.handler_counts()),
+            ("mouse_leave", self.mouse_leave.handler_counts()),
+            ("mouse_grab_lost", self.mouse_grab_lost.handler_counts()),
         ];
         let mut list = f.debug_list();
-        for (name, receiver_count) in events {
-            if receiver_count > 0 {
-                list.entry(&format_args!("{name}"));
+        for (name, (before_count, after_count)) in events {
+            if before_count > 0 {
+                list.entry(&format_args!("before_{name}"));
+            }
+            if after_count > 0 {
+                list.entry(&format_args!("after_{name}"));
             }
         }
         list.finish()
@@ -294,9 +297,15 @@ impl Debug for MouseEvents {
 ///
 /// When a mouse event is dispatched to the widget, the system calls the corresponding
 /// function of this trait (`mouse_input`, `mouse_scroll`, `mouse_enter`, `mouse_move`,
-/// `mouse_leave`, `mouse_grab_lost`), so the widget can handle the event itself. Then the event is emitted
-/// for the handlers that the parent of the widget has registered with the builder methods
-/// (`on_mouse_input` etc.). The handlers don't affect the propagation of the event.
+/// `mouse_leave`, `mouse_grab_lost`), so the widget can handle the event itself.
+///
+/// The parent of the widget can register handlers of the same events with the builder methods
+/// (see `DeliveredEvent`). A handler registered with `before_<event>` (e.g. `before_mouse_input`)
+/// is called before the function of this trait and returns whether it has consumed the event.
+/// If it has, the function of this trait is not called, and the event is treated as if
+/// the widget has consumed it (for `mouse_input`, the widget becomes the mouse grabber).
+/// A handler registered with `after_<event>` is called after the function of this trait,
+/// unless the event was consumed by a before handler or by the widget.
 ///
 /// The widget stores the state required for this trait (`MouseEvents`) in a field
 /// and provides access to it with `AsRef` and `AsMut`.
@@ -370,9 +379,26 @@ pub trait WidgetWithMouseEvents: Widget + AsRef<MouseEvents> + AsMut<MouseEvents
         Ok(())
     }
 
-    /// Registers a handler of mouse button presses and releases
-    /// that are dispatched to this widget.
-    fn on_mouse_input<W: Widget>(
+    /// Registers a handler that is called when a mouse button is pressed or released over this widget,
+    /// before `mouse_input` of the widget. If the handler returns `true`, the event is consumed:
+    /// `mouse_input` of the widget and the handlers registered with `after_mouse_input`
+    /// are not called.
+    fn before_mouse_input<W: Widget>(
+        mut self,
+        ctx: &BuildContext<'_>,
+        handler: impl Handler<W, MouseInputEvent, bool>,
+    ) -> Self
+    where
+        Self: Sized,
+    {
+        self.as_mut().mouse_input.add_before_handler(ctx, handler);
+        self
+    }
+
+    /// Registers a handler that is called when a mouse button is pressed or released over this widget,
+    /// after `mouse_input` of the widget. It's not called if the event was consumed
+    /// by a handler registered with `before_mouse_input` or by the widget.
+    fn after_mouse_input<W: Widget>(
         mut self,
         ctx: &BuildContext<'_>,
         handler: impl Handler<W, MouseInputEvent>,
@@ -380,13 +406,30 @@ pub trait WidgetWithMouseEvents: Widget + AsRef<MouseEvents> + AsMut<MouseEvents
     where
         Self: Sized,
     {
-        self.as_mut().mouse_input.add_handler(ctx, handler);
+        self.as_mut().mouse_input.add_after_handler(ctx, handler);
         self
     }
 
-    /// Registers a handler of mouse wheel and touchpad scrolling
-    /// that is dispatched to this widget.
-    fn on_mouse_scroll<W: Widget>(
+    /// Registers a handler that is called when the mouse wheel or a touchpad is scrolled over this widget,
+    /// before `mouse_scroll` of the widget. If the handler returns `true`, the event is consumed:
+    /// `mouse_scroll` of the widget and the handlers registered with `after_mouse_scroll`
+    /// are not called.
+    fn before_mouse_scroll<W: Widget>(
+        mut self,
+        ctx: &BuildContext<'_>,
+        handler: impl Handler<W, MouseScrollEvent, bool>,
+    ) -> Self
+    where
+        Self: Sized,
+    {
+        self.as_mut().mouse_scroll.add_before_handler(ctx, handler);
+        self
+    }
+
+    /// Registers a handler that is called when the mouse wheel or a touchpad is scrolled over this widget,
+    /// after `mouse_scroll` of the widget. It's not called if the event was consumed
+    /// by a handler registered with `before_mouse_scroll` or by the widget.
+    fn after_mouse_scroll<W: Widget>(
         mut self,
         ctx: &BuildContext<'_>,
         handler: impl Handler<W, MouseScrollEvent>,
@@ -394,12 +437,30 @@ pub trait WidgetWithMouseEvents: Widget + AsRef<MouseEvents> + AsMut<MouseEvents
     where
         Self: Sized,
     {
-        self.as_mut().mouse_scroll.add_handler(ctx, handler);
+        self.as_mut().mouse_scroll.add_after_handler(ctx, handler);
         self
     }
 
-    /// Registers a handler that is called when the mouse pointer enters this widget.
-    fn on_mouse_enter<W: Widget>(
+    /// Registers a handler that is called when the mouse pointer enters this widget,
+    /// before `mouse_enter` of the widget. If the handler returns `true`, the event is consumed:
+    /// `mouse_enter` of the widget and the handlers registered with `after_mouse_enter`
+    /// are not called.
+    fn before_mouse_enter<W: Widget>(
+        mut self,
+        ctx: &BuildContext<'_>,
+        handler: impl Handler<W, MouseEnterEvent, bool>,
+    ) -> Self
+    where
+        Self: Sized,
+    {
+        self.as_mut().mouse_enter.add_before_handler(ctx, handler);
+        self
+    }
+
+    /// Registers a handler that is called when the mouse pointer enters this widget,
+    /// after `mouse_enter` of the widget. It's not called if the event was consumed
+    /// by a handler registered with `before_mouse_enter`.
+    fn after_mouse_enter<W: Widget>(
         mut self,
         ctx: &BuildContext<'_>,
         handler: impl Handler<W, MouseEnterEvent>,
@@ -407,12 +468,30 @@ pub trait WidgetWithMouseEvents: Widget + AsRef<MouseEvents> + AsMut<MouseEvents
     where
         Self: Sized,
     {
-        self.as_mut().mouse_enter.add_handler(ctx, handler);
+        self.as_mut().mouse_enter.add_after_handler(ctx, handler);
         self
     }
 
-    /// Registers a handler of mouse pointer movements that are dispatched to this widget.
-    fn on_mouse_move<W: Widget>(
+    /// Registers a handler that is called when the mouse pointer moves over this widget,
+    /// before `mouse_move` of the widget. If the handler returns `true`, the event is consumed:
+    /// `mouse_move` of the widget and the handlers registered with `after_mouse_move`
+    /// are not called.
+    fn before_mouse_move<W: Widget>(
+        mut self,
+        ctx: &BuildContext<'_>,
+        handler: impl Handler<W, MouseMoveEvent, bool>,
+    ) -> Self
+    where
+        Self: Sized,
+    {
+        self.as_mut().mouse_move.add_before_handler(ctx, handler);
+        self
+    }
+
+    /// Registers a handler that is called when the mouse pointer moves over this widget,
+    /// after `mouse_move` of the widget. It's not called if the event was consumed
+    /// by a handler registered with `before_mouse_move` or by the widget.
+    fn after_mouse_move<W: Widget>(
         mut self,
         ctx: &BuildContext<'_>,
         handler: impl Handler<W, MouseMoveEvent>,
@@ -420,12 +499,30 @@ pub trait WidgetWithMouseEvents: Widget + AsRef<MouseEvents> + AsMut<MouseEvents
     where
         Self: Sized,
     {
-        self.as_mut().mouse_move.add_handler(ctx, handler);
+        self.as_mut().mouse_move.add_after_handler(ctx, handler);
         self
     }
 
-    /// Registers a handler that is called when the mouse pointer leaves this widget.
-    fn on_mouse_leave<W: Widget>(
+    /// Registers a handler that is called when the mouse pointer leaves this widget,
+    /// before `mouse_leave` of the widget. If the handler returns `true`, the event is consumed:
+    /// `mouse_leave` of the widget and the handlers registered with `after_mouse_leave`
+    /// are not called.
+    fn before_mouse_leave<W: Widget>(
+        mut self,
+        ctx: &BuildContext<'_>,
+        handler: impl Handler<W, MouseLeaveEvent, bool>,
+    ) -> Self
+    where
+        Self: Sized,
+    {
+        self.as_mut().mouse_leave.add_before_handler(ctx, handler);
+        self
+    }
+
+    /// Registers a handler that is called when the mouse pointer leaves this widget,
+    /// after `mouse_leave` of the widget. It's not called if the event was consumed
+    /// by a handler registered with `before_mouse_leave`.
+    fn after_mouse_leave<W: Widget>(
         mut self,
         ctx: &BuildContext<'_>,
         handler: impl Handler<W, MouseLeaveEvent>,
@@ -433,13 +530,32 @@ pub trait WidgetWithMouseEvents: Widget + AsRef<MouseEvents> + AsMut<MouseEvents
     where
         Self: Sized,
     {
-        self.as_mut().mouse_leave.add_handler(ctx, handler);
+        self.as_mut().mouse_leave.add_after_handler(ctx, handler);
         self
     }
 
-    /// Registers a handler that is called when this widget stops being the mouse grabber
-    /// for any reason.
-    fn on_mouse_grab_lost<W: Widget>(
+    /// Registers a handler that is called when this widget stops being the mouse grabber for any reason,
+    /// before `mouse_grab_lost` of the widget. If the handler returns `true`, the event is consumed:
+    /// `mouse_grab_lost` of the widget and the handlers registered with `after_mouse_grab_lost`
+    /// are not called.
+    fn before_mouse_grab_lost<W: Widget>(
+        mut self,
+        ctx: &BuildContext<'_>,
+        handler: impl Handler<W, MouseGrabLostEvent, bool>,
+    ) -> Self
+    where
+        Self: Sized,
+    {
+        self.as_mut()
+            .mouse_grab_lost
+            .add_before_handler(ctx, handler);
+        self
+    }
+
+    /// Registers a handler that is called when this widget stops being the mouse grabber for any reason,
+    /// after `mouse_grab_lost` of the widget. It's not called if the event was consumed
+    /// by a handler registered with `before_mouse_grab_lost`.
+    fn after_mouse_grab_lost<W: Widget>(
         mut self,
         ctx: &BuildContext<'_>,
         handler: impl Handler<W, MouseGrabLostEvent>,
@@ -447,7 +563,9 @@ pub trait WidgetWithMouseEvents: Widget + AsRef<MouseEvents> + AsMut<MouseEvents
     where
         Self: Sized,
     {
-        self.as_mut().mouse_grab_lost.add_handler(ctx, handler);
+        self.as_mut()
+            .mouse_grab_lost
+            .add_after_handler(ctx, handler);
         self
     }
 }

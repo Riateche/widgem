@@ -2,6 +2,7 @@
 
 use {
     crate::declarative::{
+        event::{DeliveredEvent, DeliveredHandler, Event},
         system::System,
         tree::{Change, Node, Tree, WidgetId},
         ui::{layout::Layout, style::Styles},
@@ -78,4 +79,71 @@ pub(super) fn call_input_handler<R: Default>(
             R::default()
         }
     }
+}
+
+/// Delivers an event to a widget: calls the before handlers registered for the event
+/// by the parent of the widget, then `own` (which calls the widget's own handler),
+/// then the after handlers. See `DeliveredEvent`.
+///
+/// `handlers` returns the handlers registered for the event, or `None` if the widget
+/// doesn't receive such events. `own` returns `None` in that case as well, otherwise
+/// it returns whether the widget has consumed the event. `name` is the name
+/// of the event for the log.
+///
+/// Returns whether the event was consumed by a before handler or by the widget.
+/// All widgets whose handlers are called are added to the touched ones.
+pub(super) fn deliver<E: Clone + 'static>(
+    cx: &mut InputContext<'_>,
+    id: WidgetId,
+    name: &str,
+    data: E,
+    handlers: impl FnOnce(&dyn Widget) -> Option<&DeliveredEvent<E>>,
+    own: impl FnOnce(&mut dyn Widget, Event<'_, E>) -> Option<anyhow::Result<bool>>,
+) -> bool {
+    let handlers = cx
+        .tree
+        .get(id)
+        .and_then(|node| handlers(&**node.widget()))
+        .cloned();
+    let Some(handlers) = handlers else {
+        return false;
+    };
+    for handler in handlers.before() {
+        let is_consumed = call_registered_handler(cx, handler, &format!("before_{name}"), &data);
+        if is_consumed {
+            return true;
+        }
+    }
+    let is_consumed = call_input_handler(cx, id, name, |widget, system| {
+        own(widget, Event::new(data.clone(), system, id))
+    });
+    if is_consumed {
+        return true;
+    }
+    for handler in handlers.after() {
+        call_registered_handler(cx, handler, &format!("after_{name}"), &data);
+    }
+    false
+}
+
+/// Calls a before or an after handler of a delivered event on its target widget
+/// and returns its output. The `on_event` hook is called before that,
+/// and the widget is added to the touched ones.
+///
+/// If there is no such widget or if the handler fails (which is logged as a warning
+/// with `name`), the default value is returned.
+fn call_registered_handler<E: Clone, R: Default>(
+    cx: &mut InputContext<'_>,
+    handler: &DeliveredHandler<E, R>,
+    name: &str,
+    data: &E,
+) -> R {
+    let target = handler.target();
+    if !cx.tree.contains(target) {
+        return R::default();
+    }
+    cx.tree.call_event_hook(target);
+    call_input_handler(cx, target, name, |widget, system| {
+        Some(handler.call(widget, data.clone(), system))
+    })
 }

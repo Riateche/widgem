@@ -209,7 +209,8 @@ impl Tree {
     }
 
     /// Sets a function that is called with the id of a widget before each call
-    /// of an event handler on it. It replaces the previous one.
+    /// of an event handler on it: a handler of an emitted event or a before or after
+    /// handler of a delivered event (see `DeliveredEvent`). It replaces the previous one.
     /// Intended for tests and debugging.
     pub fn on_event(&mut self, hook: impl FnMut(WidgetId) + Send + 'static) {
         self.hooks.on_event = Some(Box::new(hook));
@@ -251,13 +252,19 @@ impl Tree {
         if !self.nodes.contains_key(&id) {
             return None;
         }
-        if let Some(hook) = &mut self.hooks.on_event {
-            hook(id);
-        }
+        self.call_event_hook(id);
         self.call_handler(id, |widget| {
             handler(widget);
             Some(id)
         })
+    }
+
+    /// Calls the `on_event` hook, if it's set. To be called before a call
+    /// of an event handler on the widget that is not made with `call_event_handler`.
+    pub(in crate::declarative) fn call_event_hook(&mut self, id: WidgetId) {
+        if let Some(hook) = &mut self.hooks.on_event {
+            hook(id);
+        }
     }
 
     /// Calls `handler` with the widget and returns its output.

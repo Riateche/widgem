@@ -109,7 +109,7 @@ fn clone_box() {
 
 #[test]
 fn mouse_events_are_registered_and_replaced_by_update() {
-    let (sender, queue) = event_queue(10);
+    let (sender, _queue) = event_queue(10);
     let ctx = BuildContext::new(WidgetId::for_tests(1), &sender);
     let handler = |_: &mut Text, _: Event<'_, MouseInputEvent>| Ok(());
     assert_eq!(
@@ -119,30 +119,25 @@ fn mouse_events_are_registered_and_replaced_by_update() {
             .unwrap()
             .as_ref()
             .mouse_input
-            .receiver_count(),
-        0
+            .handler_counts(),
+        (0, 0)
     );
 
     // Registering a handler does not modify the widget.
     let mut persistent = Text::new().with_text("a");
     assert!(
         !persistent
-            .update_for_tests(&Text::new().with_text("a").on_mouse_input(&ctx, handler))
+            .update_for_tests(&Text::new().with_text("a").after_mouse_input(&ctx, handler))
             .unwrap()
             .contains(UpdateFlags::data_modified)
     );
     let events = persistent.as_widget_with_mouse_events().unwrap().as_ref();
-    assert_ne!(events.mouse_input.receiver_count(), 0);
-    // Emitting schedules a call of the handler on the widget of the context.
-    events
-        .mouse_input
-        .emit(mouse_input_event(ElementState::Pressed));
-    assert_eq!(queue.pop().unwrap().target(), WidgetId::for_tests(1));
+    assert_eq!(events.mouse_input.handler_counts(), (0, 1));
 
     // Replacing or removing handlers does not modify the widget.
     assert!(
         !persistent
-            .update_for_tests(&Text::new().with_text("a").on_mouse_input(&ctx, handler))
+            .update_for_tests(&Text::new().with_text("a").after_mouse_input(&ctx, handler))
             .unwrap()
             .contains(UpdateFlags::data_modified)
     );
@@ -158,8 +153,8 @@ fn mouse_events_are_registered_and_replaced_by_update() {
             .unwrap()
             .as_ref()
             .mouse_input
-            .receiver_count(),
-        0
+            .handler_counts(),
+        (0, 0)
     );
 }
 

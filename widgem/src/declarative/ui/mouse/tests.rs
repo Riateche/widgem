@@ -294,7 +294,9 @@ const CSS: &str = "
 /// .0.w.n  0,0 60x40
 /// ```
 ///
-/// It handles the events of `a` by reporting them to `log`, starting with `on a`.
+/// It registers after handlers for the events of `a`, which report them to `log`,
+/// starting with `after a`. The before handlers (see `with_before_a`) report them
+/// starting with `before a`.
 #[derive(Debug, Clone, Default)]
 struct Scene {
     log: Log,
@@ -306,6 +308,11 @@ struct Scene {
     focusable: Vec<&'static str>,
     without_c: bool,
     a_disabled: bool,
+    /// Whether before handlers are registered for the events of `a`
+    /// and whether they consume the events.
+    before_a: Option<bool>,
+    /// Whether the before handlers fail.
+    before_a_fails: bool,
     common: WidgetCommon,
 }
 
@@ -320,56 +327,105 @@ impl Scene {
         self
     }
 
-    fn a_input(&mut self, event: Event<'_, MouseInputEvent>) -> anyhow::Result<()> {
-        let data = event.data();
-        self.log.push(format!(
-            "on a input {:?} {}",
-            data.state(),
-            format_pos(data.pos())
-        ));
+    /// Makes the scene register before handlers for the events of `a`.
+    /// They consume the events if `consume` is set.
+    fn with_before_a(mut self, consume: bool) -> Self {
+        self.before_a = Some(consume);
+        self
+    }
+
+    /// Reports an event of `a` received by a before handler and returns
+    /// whether the handler consumes it.
+    fn before_a(&mut self, event: String) -> anyhow::Result<bool> {
+        self.log.push(format!("before a {event}"));
+        if self.before_a_fails {
+            bail!("before a failed");
+        }
+        Ok(self.before_a == Some(true))
+    }
+
+    /// Reports an event of `a` received by an after handler.
+    fn after_a(&mut self, event: String) -> anyhow::Result<()> {
+        self.log.push(format!("after a {event}"));
         Ok(())
     }
 
-    fn a_scroll(&mut self, event: Event<'_, MouseScrollEvent>) -> anyhow::Result<()> {
-        let pos = format_pos(event.data().pos());
-        self.log.push(format!("on a scroll {pos}"));
-        Ok(())
+    fn before_a_input(&mut self, event: Event<'_, MouseInputEvent>) -> anyhow::Result<bool> {
+        self.before_a(describe_input(event.data()))
     }
 
-    fn a_enter(&mut self, event: Event<'_, MouseEnterEvent>) -> anyhow::Result<()> {
-        let pos = format_pos(event.data().pos());
-        self.log.push(format!("on a enter {pos}"));
-        Ok(())
+    fn before_a_scroll(&mut self, event: Event<'_, MouseScrollEvent>) -> anyhow::Result<bool> {
+        self.before_a(format!("scroll {}", format_pos(event.data().pos())))
     }
 
-    fn a_move(&mut self, event: Event<'_, MouseMoveEvent>) -> anyhow::Result<()> {
-        let pos = format_pos(event.data().pos());
-        self.log.push(format!("on a move {pos}"));
-        Ok(())
+    fn before_a_enter(&mut self, event: Event<'_, MouseEnterEvent>) -> anyhow::Result<bool> {
+        self.before_a(format!("enter {}", format_pos(event.data().pos())))
     }
 
-    fn a_leave(&mut self, _event: Event<'_, MouseLeaveEvent>) -> anyhow::Result<()> {
-        self.log.push("on a leave".into());
-        Ok(())
+    fn before_a_move(&mut self, event: Event<'_, MouseMoveEvent>) -> anyhow::Result<bool> {
+        self.before_a(format!("move {}", format_pos(event.data().pos())))
     }
 
-    fn a_grab_lost(&mut self, _event: Event<'_, MouseGrabLostEvent>) -> anyhow::Result<()> {
-        self.log.push("on a grab lost".into());
-        Ok(())
+    fn before_a_leave(&mut self, _event: Event<'_, MouseLeaveEvent>) -> anyhow::Result<bool> {
+        self.before_a("leave".into())
     }
+
+    fn before_a_grab_lost(
+        &mut self,
+        _event: Event<'_, MouseGrabLostEvent>,
+    ) -> anyhow::Result<bool> {
+        self.before_a("grab lost".into())
+    }
+
+    fn after_a_input(&mut self, event: Event<'_, MouseInputEvent>) -> anyhow::Result<()> {
+        self.after_a(describe_input(event.data()))
+    }
+
+    fn after_a_scroll(&mut self, event: Event<'_, MouseScrollEvent>) -> anyhow::Result<()> {
+        self.after_a(format!("scroll {}", format_pos(event.data().pos())))
+    }
+
+    fn after_a_enter(&mut self, event: Event<'_, MouseEnterEvent>) -> anyhow::Result<()> {
+        self.after_a(format!("enter {}", format_pos(event.data().pos())))
+    }
+
+    fn after_a_move(&mut self, event: Event<'_, MouseMoveEvent>) -> anyhow::Result<()> {
+        self.after_a(format!("move {}", format_pos(event.data().pos())))
+    }
+
+    fn after_a_leave(&mut self, _event: Event<'_, MouseLeaveEvent>) -> anyhow::Result<()> {
+        self.after_a("leave".into())
+    }
+
+    fn after_a_grab_lost(&mut self, _event: Event<'_, MouseGrabLostEvent>) -> anyhow::Result<()> {
+        self.after_a("grab lost".into())
+    }
+}
+
+fn describe_input(data: &MouseInputEvent) -> String {
+    format!("input {:?} {}", data.state(), format_pos(data.pos()))
 }
 
 impl Build for Scene {
     fn build(&self, ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
-        let a = Probe::new("a", self)
+        let mut a = Probe::new("a", self)
             .with_child("x", Probe::new("x", self).arc())
-            .on_mouse_input(ctx, Self::a_input)
-            .on_mouse_scroll(ctx, Self::a_scroll)
-            .on_mouse_enter(ctx, Self::a_enter)
-            .on_mouse_move(ctx, Self::a_move)
-            .on_mouse_leave(ctx, Self::a_leave)
-            .on_mouse_grab_lost(ctx, Self::a_grab_lost)
+            .after_mouse_input(ctx, Self::after_a_input)
+            .after_mouse_scroll(ctx, Self::after_a_scroll)
+            .after_mouse_enter(ctx, Self::after_a_enter)
+            .after_mouse_move(ctx, Self::after_a_move)
+            .after_mouse_leave(ctx, Self::after_a_leave)
+            .after_mouse_grab_lost(ctx, Self::after_a_grab_lost)
             .with_enabled(!self.a_disabled);
+        if self.before_a.is_some() {
+            a = a
+                .before_mouse_input(ctx, Self::before_a_input)
+                .before_mouse_scroll(ctx, Self::before_a_scroll)
+                .before_mouse_enter(ctx, Self::before_a_enter)
+                .before_mouse_move(ctx, Self::before_a_move)
+                .before_mouse_leave(ctx, Self::before_a_leave)
+                .before_mouse_grab_lost(ctx, Self::before_a_grab_lost);
+        }
         let d = Probe::new("d", self)
             .with_child("y", Probe::new("y", self).arc())
             .with_enabled(false);
@@ -533,8 +589,9 @@ fn input_is_offered_to_topmost_widget_then_to_others_then_to_parent() {
             "b input Pressed Left 10,5 inside clicks=1",
             "x input Pressed Left 30,15 inside clicks=1",
             "a input Pressed Left 30,15 inside clicks=1",
-            // The handler registered by the parent is called after the dispatch.
-            "on a input Pressed 30,15",
+            // The after handler registered by the parent is called
+            // when the widget has handled the event.
+            "after a input Pressed 30,15"
         ]
     );
     // Nothing has consumed the press.
@@ -545,7 +602,7 @@ fn input_is_offered_to_topmost_widget_then_to_others_then_to_parent() {
             "b input Released Left 10,5 inside clicks=1",
             "x input Released Left 30,15 inside clicks=1",
             "a input Released Left 30,15 inside clicks=1",
-            "on a input Released 30,15",
+            "after a input Released 30,15"
         ]
     );
 }
@@ -558,7 +615,7 @@ fn input_is_offered_only_to_widgets_under_pointer() {
         fixture.press(),
         [
             "a input Pressed Left 70,45 inside clicks=1",
-            "on a input Pressed 70,45"
+            "after a input Pressed 70,45"
         ]
     );
     fixture.release();
@@ -569,7 +626,7 @@ fn input_is_offered_only_to_widgets_under_pointer() {
         fixture.press(),
         [
             "a input Pressed Left 50,40 inside clicks=2",
-            "on a input Pressed 50,40"
+            "after a input Pressed 50,40"
         ]
     );
     fixture.release();
@@ -610,7 +667,7 @@ fn failed_callback_does_not_consume_and_event_is_still_emitted() {
         fixture.press(),
         [
             "a input Pressed Left 70,45 inside clicks=1",
-            "on a input Pressed 70,45"
+            "after a input Pressed 70,45"
         ]
     );
     assert!(logs_contain(
@@ -638,9 +695,9 @@ fn nested_window_does_not_receive_events_of_outer_window() {
         fixture.move_to(55, 30),
         [
             "a enter 55,30",
+            "after a enter 55,30",
             "a move 55,30 inside",
-            "on a enter 55,30",
-            "on a move 55,30"
+            "after a move 55,30"
         ]
     );
 
@@ -667,9 +724,9 @@ fn pointer_enters_and_leaves_widgets() {
             "x enter 30,15",
             "x move 30,15 inside",
             "a enter 30,15",
+            "after a enter 30,15",
             "a move 30,15 inside",
-            "on a enter 30,15",
-            "on a move 30,15",
+            "after a move 30,15"
         ]
     );
     assert_eq!(fixture.hovered(), [".0", ".0.a", ".0.a.x", ".0.b"]);
@@ -681,7 +738,7 @@ fn pointer_enters_and_leaves_widgets() {
             "b move 11,5 inside",
             "x move 31,15 inside",
             "a move 31,15 inside",
-            "on a move 31,15",
+            "after a move 31,15"
         ]
     );
 
@@ -692,7 +749,7 @@ fn pointer_enters_and_leaves_widgets() {
             "b leave",
             "x leave",
             "a move 70,45 inside",
-            "on a move 70,45"
+            "after a move 70,45"
         ]
     );
     assert_eq!(fixture.hovered(), [".0", ".0.a"]);
@@ -701,9 +758,9 @@ fn pointer_enters_and_leaves_widgets() {
         fixture.move_to(10, 60),
         [
             "a leave",
+            "after a leave",
             "c enter 10,10",
-            "c move 10,10 inside",
-            "on a leave"
+            "c move 10,10 inside"
         ]
     );
     assert_eq!(fixture.hovered(), [".0", ".0.c"]);
@@ -734,9 +791,9 @@ fn consumed_move_is_not_propagated_and_parent_is_not_entered() {
         [
             "x leave",
             "a enter 5,30",
+            "after a enter 5,30",
             "a move 5,30 inside",
-            "on a enter 5,30",
-            "on a move 5,30"
+            "after a move 5,30"
         ]
     );
     // Moving over the child doesn't make the pointer leave the parent.
@@ -766,7 +823,7 @@ fn scroll_is_propagated_until_consumed() {
             "b scroll LineDelta(0.0, 1.0) Moved 10,5",
             "x scroll LineDelta(0.0, 1.0) Moved 30,15",
             "a scroll LineDelta(0.0, 1.0) Moved 30,15",
-            "on a scroll 30,15",
+            "after a scroll 30,15"
         ]
     );
 
@@ -831,14 +888,14 @@ fn release_over_grabber_ends_grab() {
     fixture.move_to(70, 45);
     fixture.press();
     // The pointer is still over the grabber, so it's not left.
-    // The handlers of the parent are called in the same order.
+    // The grabber consumes the release, so the after handler of the parent
+    // is only called for the lost grab.
     assert_eq!(
         fixture.release(),
         [
             "a input Released Left 70,45 inside clicks=1",
             "a grab lost",
-            "on a input Released 70,45",
-            "on a grab lost",
+            "after a grab lost"
         ]
     );
     assert_eq!(fixture.grabber(), None);
@@ -858,7 +915,7 @@ fn grabber_offers_events_to_its_children() {
             "x enter 5,5",
             "x move 5,5 inside",
             "a move 5,5 inside",
-            "on a move 5,5"
+            "after a move 5,5"
         ]
     );
     // The press of another button is not sent to `b`.
@@ -868,7 +925,6 @@ fn grabber_offers_events_to_its_children() {
         [
             "x input Pressed Right 30,15 inside clicks=1",
             "a input Pressed Right 30,15 inside clicks=1",
-            "on a input Pressed 30,15",
         ]
     );
 }
@@ -938,7 +994,12 @@ fn disabling_grabber_ends_grab() {
     // The handler of the parent is called as well.
     assert_eq!(
         fixture.log.take(),
-        ["a grab lost", "a leave", "on a grab lost", "on a leave"]
+        [
+            "a grab lost",
+            "after a grab lost",
+            "a leave",
+            "after a leave"
+        ]
     );
     assert_eq!(fixture.grabber(), None);
 
@@ -1038,9 +1099,12 @@ fn widgets_that_received_events_are_built_again() {
     let (a, x, window) = (fixture.id(".0.a"), fixture.id(".0.a.x"), fixture.window);
     let builds = log_builds(fixture.app.ui_mut());
     fixture.move_to(5, 5);
-    // Then the scene handles the events of `a`, so it's built too.
+    // The scene handles the events of `a` with its after handlers, so it's built too.
     let root = fixture.app.ui().root();
-    assert_eq!(builds.take()[..4], [window, a, x, root]);
+    let builds = builds.take();
+    for id in [root, window, a, x] {
+        assert_eq!(builds.iter().filter(|built| **built == id).count(), 1);
+    }
 }
 
 #[test]
@@ -1077,6 +1141,123 @@ fn state_of_removed_window_is_forgotten() {
     assert_eq!(ui.mouse_grabber(window), None);
 }
 
+// Before and after handlers.
+
+#[test]
+fn before_handlers_are_called_before_the_widget() {
+    let mut fixture = Fixture::new(Scene::default().with_before_a(false));
+    assert_eq!(
+        fixture.move_to(70, 45),
+        [
+            "before a enter 70,45",
+            "a enter 70,45",
+            "after a enter 70,45",
+            "before a move 70,45",
+            "a move 70,45 inside",
+            "after a move 70,45",
+        ]
+    );
+    assert_eq!(
+        fixture.press(),
+        [
+            "before a input Pressed 70,45",
+            "a input Pressed Left 70,45 inside clicks=1",
+            "after a input Pressed 70,45",
+        ]
+    );
+    // Nothing has consumed the press.
+    assert_eq!(fixture.grabber(), None);
+    fixture.release();
+    let reports = fixture.scroll();
+    assert_eq!(reports.len(), 3);
+    assert_eq!(reports[0], "before a scroll 70,45");
+    assert_eq!(reports[2], "after a scroll 70,45");
+    assert_eq!(
+        fixture.move_to(10, 60)[..3],
+        ["before a leave", "a leave", "after a leave"]
+    );
+}
+
+#[test]
+fn event_consumed_by_before_handler_is_not_delivered_to_the_widget() {
+    let mut fixture = Fixture::new(Scene::default().with_before_a(true));
+    let a = fixture.id(".0.a");
+    // Neither `a`, nor the after handlers, nor the window receive the events.
+    assert_eq!(
+        fixture.move_to(70, 45),
+        ["before a enter 70,45", "before a move 70,45"]
+    );
+    // The widget is still entered.
+    assert_eq!(fixture.hovered(), [".0.a"]);
+    assert_eq!(fixture.scroll(), ["before a scroll 70,45"]);
+
+    // The widget whose press is consumed becomes the mouse grabber.
+    assert_eq!(fixture.press(), ["before a input Pressed 70,45"]);
+    assert_eq!(fixture.grabber(), Some(a));
+    assert_eq!(fixture.move_to(10, 60), ["before a move 10,60"]);
+    assert_eq!(
+        fixture.release(),
+        [
+            "before a input Released 10,60",
+            "before a grab lost",
+            "before a leave"
+        ]
+    );
+    assert_eq!(fixture.grabber(), None);
+    assert_eq!(fixture.hovered(), [""; 0]);
+}
+
+#[test]
+fn event_consumed_by_the_widget_is_not_passed_to_after_handlers() {
+    let scene = Scene::default()
+        .with_before_a(false)
+        .consuming("a", "input")
+        .consuming("a", "scroll")
+        .consuming("a", "move");
+    let mut fixture = Fixture::new(scene);
+    assert_eq!(
+        fixture.move_to(70, 45),
+        [
+            "before a enter 70,45",
+            "a enter 70,45",
+            "after a enter 70,45",
+            "before a move 70,45",
+            "a move 70,45 inside",
+        ]
+    );
+    assert_eq!(
+        fixture.press(),
+        [
+            "before a input Pressed 70,45",
+            "a input Pressed Left 70,45 inside clicks=1",
+        ]
+    );
+    let reports = fixture.scroll();
+    assert_eq!(reports.len(), 2);
+    assert_eq!(reports[0], "before a scroll 70,45");
+}
+
+#[traced_test]
+#[test]
+fn failed_before_handler_does_not_consume() {
+    let mut scene = Scene::default().with_before_a(true);
+    scene.before_a_fails = true;
+    let mut fixture = Fixture::new(scene);
+    let root = fixture.id("root");
+    fixture.move_to(70, 45);
+    assert_eq!(
+        fixture.press(),
+        [
+            "before a input Pressed 70,45",
+            "a input Pressed Left 70,45 inside clicks=1",
+            "after a input Pressed 70,45",
+        ]
+    );
+    assert!(logs_contain(&format!(
+        "`before_mouse_input` handler failed: before a failed id={root}"
+    )));
+}
+
 // Focus.
 
 #[test]
@@ -1106,7 +1287,7 @@ fn press_focuses_topmost_widget_under_pointer() {
     // `b` is over `a` and `x`.
     fixture.move_to(30, 15);
     let reports = fixture.press();
-    assert_eq!(reports[3..5], ["c focus Out", "b focus In(Mouse)"]);
+    assert_eq!(reports[4..6], ["c focus Out", "b focus In(Mouse)"]);
     assert_eq!(fixture.focused().as_deref(), Some(".0.b"));
 }
 
@@ -1130,8 +1311,7 @@ fn press_focuses_widget_that_consumes_it() {
             "x input Pressed Left 30,15 inside clicks=2",
             "a input Pressed Left 30,15 inside clicks=2",
             "c focus Out",
-            "a focus In(Mouse)",
-            "on a input Pressed 30,15",
+            "a focus In(Mouse)"
         ]
     );
     assert_eq!(fixture.focused().as_deref(), Some(".0.a"));
@@ -1148,7 +1328,7 @@ fn press_focuses_closest_focusable_ancestor() {
     // Only `x` and `a` are here.
     fixture.move_to(5, 5);
     let reports = fixture.press();
-    assert_eq!(reports[2..4], ["c focus Out", "a focus In(Mouse)"]);
+    assert_eq!(reports[3..5], ["c focus Out", "a focus In(Mouse)"]);
     assert_eq!(fixture.focused().as_deref(), Some(".0.a"));
     fixture.release();
 

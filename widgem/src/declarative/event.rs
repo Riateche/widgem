@@ -8,6 +8,7 @@ use {
         tree::WidgetId,
         widget::{UpdateFlags, Widget},
     },
+    anyhow::bail,
     crossbeam_channel::{Sender, TrySendError},
     std::{
         any::type_name,
@@ -321,7 +322,8 @@ impl<E> EventEmitter<E> {
         UpdateFlags::empty()
     }
 
-    /// For debug output and tests only: widgets must not depend on their receivers.
+    /// For tests only: widgets must not depend on their receivers.
+    #[cfg(test)]
     pub(crate) fn receiver_count(&self) -> usize {
         self.receivers.len()
     }
@@ -363,6 +365,181 @@ impl<E> Debug for EventEmitter<E> {
     }
 }
 
+/// A handler registered for a delivered event, callable on any widget:
+/// it checks the type of the widget itself.
+type DeliveredHandlerFn<E, R> =
+    dyn Fn(&mut dyn Widget, Event<'_, E>) -> anyhow::Result<R> + Send + Sync;
+
+/// A handler registered for a delivered event (see `DeliveredEvent`):
+/// what to call and on which widget. `R` is the output of the handler.
+pub(crate) struct DeliveredHandler<E, R> {
+    target: WidgetId,
+    call: Arc<DeliveredHandlerFn<E, R>>,
+}
+
+impl<E, R> DeliveredHandler<E, R> {
+    fn new<W: Widget>(target: WidgetId, handler: impl Handler<W, E, R>) -> Self {
+        Self {
+            target,
+            call: Arc::new(move |widget: &mut dyn Widget, event: Event<'_, E>| {
+                let Some(widget) = widget.downcast_mut::<W>() else {
+                    bail!(
+                        "event handler expects a widget of type {}, got {widget:?}",
+                        type_name::<W>()
+                    );
+                };
+                handler(widget, event)
+            }),
+        }
+    }
+
+    /// The widget that must be passed to `call`.
+    pub(crate) fn target(&self) -> WidgetId {
+        self.target
+    }
+
+    /// Calls the handler on the target widget, passing it an `Event`
+    /// that gives access to `system`.
+    ///
+    /// Returns an error if the handler fails or if the type of `widget`
+    /// is not the type the handler was registered for.
+    pub(crate) fn call(
+        &self,
+        widget: &mut dyn Widget,
+        data: E,
+        system: &mut System,
+    ) -> anyhow::Result<R> {
+        (self.call)(widget, Event::new(data, system, self.target))
+    }
+}
+
+impl<E, R> Clone for DeliveredHandler<E, R> {
+    fn clone(&self) -> Self {
+        Self {
+            target: self.target,
+            call: self.call.clone(),
+        }
+    }
+}
+
+/// An event that the system delivers to a widget (e.g. a mouse or a keyboard event):
+/// the handlers that the parent of the widget has registered for it.
+///
+/// Unlike an event that originates from a widget (see `EventEmitter`), a delivered event
+/// is handled by the widget itself, with a function of a widget extension trait
+/// (e.g. `WidgetWithMouseEvents::mouse_input`). The parent can register handlers
+/// that are called before and after it, with the builder methods `before_<event>`
+/// and `after_<event>`:
+///
+/// 1. The *before* handlers are called, in the order of registration. A before handler
+///    returns whether it has consumed the event. If it has, nothing else is called.
+/// 2. The handler of the widget itself is called. It can consume the event as well,
+///    if that event can be consumed.
+/// 3. If the event was not consumed, the *after* handlers are called.
+///
+/// An event consumed by a before handler is treated in the same way as an event
+/// consumed by the widget.
+///
+/// The handlers are called immediately when the event is delivered, not through
+/// the event queue. A handler that returns an error is logged as a warning
+/// and doesn't consume the event.
+///
+/// A widget knows nothing about these handlers, so replacing them
+/// does not count as a modification of the widget.
+pub struct DeliveredEvent<E> {
+    before: Vec<DeliveredHandler<E, bool>>,
+    after: Vec<DeliveredHandler<E, ()>>,
+}
+
+impl<E> DeliveredEvent<E> {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Registers `handler` to be called before the widget's own handler of this event.
+    ///
+    /// `ctx` identifies the widget being built, which is the one the handler is called on.
+    /// The handler is normally a method of that widget (`Self::handler`,
+    /// taking `Event<'_, E>` and returning `anyhow::Result<bool>`). If it returns `true`,
+    /// the event is consumed: the widget's own handler is not called.
+    pub fn add_before_handler<W: Widget>(
+        &mut self,
+        ctx: &BuildContext<'_>,
+        handler: impl Handler<W, E, bool>,
+    ) {
+        self.before
+            .push(DeliveredHandler::new(ctx.target(), handler));
+    }
+
+    /// Registers `handler` to be called after the widget's own handler of this event,
+    /// unless the event was consumed by a before handler or by the widget.
+    ///
+    /// `ctx` identifies the widget being built, which is the one the handler is called on.
+    /// The handler is normally a method of that widget (`Self::handler`,
+    /// taking `Event<'_, E>` and returning `anyhow::Result<()>`).
+    pub fn add_after_handler<W: Widget>(
+        &mut self,
+        ctx: &BuildContext<'_>,
+        handler: impl Handler<W, E>,
+    ) {
+        self.after
+            .push(DeliveredHandler::new(ctx.target(), handler));
+    }
+
+    /// Replaces the handlers with the handlers of `new`.
+    ///
+    /// To be called from `Widget::update`. Returns no flags: neither the output of `build`
+    /// nor the style of the widget can depend on the handlers.
+    pub fn update(&mut self, new: &Self) -> UpdateFlags {
+        self.before.clone_from(&new.before);
+        self.after.clone_from(&new.after);
+        UpdateFlags::empty()
+    }
+
+    /// Numbers of the before handlers and of the after handlers.
+    /// For debug output and tests only: widgets must not depend on these handlers.
+    pub(crate) fn handler_counts(&self) -> (usize, usize) {
+        (self.before.len(), self.after.len())
+    }
+
+    /// The handlers that are called before the widget's own handler.
+    pub(crate) fn before(&self) -> &[DeliveredHandler<E, bool>] {
+        &self.before
+    }
+
+    /// The handlers that are called after the widget's own handler.
+    pub(crate) fn after(&self) -> &[DeliveredHandler<E, ()>] {
+        &self.after
+    }
+}
+
+impl<E> Default for DeliveredEvent<E> {
+    fn default() -> Self {
+        Self {
+            before: Vec::new(),
+            after: Vec::new(),
+        }
+    }
+}
+
+impl<E> Clone for DeliveredEvent<E> {
+    fn clone(&self) -> Self {
+        Self {
+            before: self.before.clone(),
+            after: self.after.clone(),
+        }
+    }
+}
+
+impl<E> Debug for DeliveredEvent<E> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("DeliveredEvent")
+            .field("before", &self.before.len())
+            .field("after", &self.after.len())
+            .finish()
+    }
+}
+
 /// A handler of an event with data `E`, called on a widget of type `W`:
 /// a method of the widget or any function with the same signature.
 ///
@@ -380,12 +557,18 @@ impl<E> Debug for EventEmitter<E> {
 /// ```
 ///
 /// It is used as `on_triggered(ctx, Self::forward_triggered())`.
-pub trait Handler<W, E>:
-    Fn(&mut W, Event<'_, E>) -> anyhow::Result<()> + Send + Sync + 'static
+///
+/// `R` is the output of the handler. It's `()` for all handlers except the ones
+/// that are called before a widget handles an event that was delivered to it
+/// (see `DeliveredEvent`): such a handler is a `Handler<W, E, bool>`. It returns
+/// whether it has consumed the event. If it has, the widget the event
+/// was delivered to doesn't handle it.
+pub trait Handler<W, E, R = ()>:
+    Fn(&mut W, Event<'_, E>) -> anyhow::Result<R> + Send + Sync + 'static
 {
 }
 
-impl<W, E, F> Handler<W, E> for F where
-    F: Fn(&mut W, Event<'_, E>) -> anyhow::Result<()> + Send + Sync + 'static
+impl<W, E, R, F> Handler<W, E, R> for F where
+    F: Fn(&mut W, Event<'_, E>) -> anyhow::Result<R> + Send + Sync + 'static
 {
 }

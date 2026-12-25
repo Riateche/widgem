@@ -3,14 +3,14 @@ use {
     crate::declarative::{
         build_context::BuildContext,
         build_output::BuildOutput,
-        event::{Event, event_queue_with_waker},
+        event::{Event, EventEmitter, EventQueueSender, event_queue_with_waker},
         input::{Action, KeyCode, MouseInputEvent},
         property::Property,
         style::{ImageStyle, InheritedStyle, ResourceOrigin},
         test_widgets::{
-            Broken, Caption, Clicker, IdLog, LifecycleLog, Panel, Proxy, Tracked, emit_mouse_input,
-            log_builds, log_events, mouse_input_event, test_app, test_app_builder, test_font_path,
-            test_pixmap,
+            Broken, Caption, Clicker, IdLog, LifecycleLog, Panel, Proxy, Tracked,
+            deliver_mouse_input, log_builds, log_events, mouse_input_event, test_app,
+            test_app_builder, test_font_path, test_pixmap,
         },
         tree::WidgetId,
         widget::{Build, TypeMismatch, UpdateFlags, WidgetCommon},
@@ -81,7 +81,7 @@ fn mouse_down() -> MouseInputEvent {
 }
 
 fn click(app: &mut App, at: &str) {
-    emit_mouse_input(app, &path(at), mouse_down()).unwrap();
+    deliver_mouse_input(app, &path(at), mouse_down()).unwrap();
 }
 
 fn press(app: &mut App, at: &str, key: KeyCode) {
@@ -107,12 +107,18 @@ struct PanelApp {
     builds: IdLog,
     /// Widgets whose event handlers were called.
     events: IdLog,
+    /// Adds event handler calls to the queue of the application.
+    sender: EventQueueSender,
 }
 
 fn panel_app() -> PanelApp {
-    let mut app = test_app(Panel::new()).unwrap();
+    let (sender, receiver) = event_queue(DEFAULT_EVENT_QUEUE_CAPACITY);
+    let mut app = test_app_builder(Panel::new())
+        .build_with_sender(sender.clone(), receiver)
+        .unwrap();
     assert_eq!(app.ui().len(), 6);
     PanelApp {
+        sender,
         panel: app.ui().root(),
         clicker: app.ui().find(&path(".0.clicker")).unwrap(),
         builds: log_builds(app.ui_mut()),
@@ -132,7 +138,7 @@ fn mouse_input_calls_handler_and_rebuilds() {
 
     // The handler ignores button releases.
     let release = mouse_input_event(ElementState::Released);
-    emit_mouse_input(&mut app, &path(".0"), release).unwrap();
+    deliver_mouse_input(&mut app, &path(".0"), release).unwrap();
     assert_eq!(text(&app, ".0.text"), r#"clicks=2 typed="""#);
 }
 
@@ -173,8 +179,8 @@ fn handler_is_not_called_after_it_is_no_longer_registered() {
             .unwrap()
             .as_ref()
             .mouse_input
-            .receiver_count(),
-        0
+            .handler_counts(),
+        (0, 0)
     );
 
     click(&mut app, ".0");
@@ -190,7 +196,8 @@ fn input_without_handler_changes_nothing() {
     click(&mut s.app, ".0");
     assert_eq!(s.app.ui().dump(), before);
     assert_eq!(s.events.take(), []);
-    assert_eq!(s.builds.take(), []);
+    // Only the widgets that have received the input are built.
+    assert_eq!(s.builds.take(), ids(&s.app, [".0.summary", ".0"]));
 }
 
 #[test]
@@ -263,24 +270,20 @@ fn handler_can_remove_and_restore_widgets() {
 #[test]
 fn event_for_removed_widget_is_discarded() {
     let mut s = panel_app();
-    // Keep the events of the clicker's layout, which call the clicker.
-    let layout = s
-        .app
-        .ui()
-        .widget_at::<Layout>(&path(".0.clicker.0"))
-        .unwrap();
-    let mouse_events = layout
-        .as_widget_with_mouse_events()
-        .unwrap()
-        .as_ref()
-        .clone();
+    // An event of the clicker's layout that calls the clicker.
+    let mut emitter = EventEmitter::new();
+    let ctx = BuildContext::new(s.clicker, &s.sender);
+    emitter.add_handler(&ctx, |clicker: &mut Clicker, _: Event<'_, ()>| {
+        clicker.clicks += 1;
+        Ok(())
+    });
     press(&mut s.app, "root", KeyCode::Space);
     assert!(!s.app.ui().contains(s.clicker));
     let before = s.app.ui().dump();
     s.events.take();
     s.builds.take();
 
-    mouse_events.mouse_input.emit(mouse_down());
+    emitter.emit(());
     s.app.process_events().unwrap();
     assert_eq!(s.app.ui().dump(), before);
     assert_eq!(s.events.take(), []);
@@ -315,7 +318,7 @@ fn failed_handler_is_logged_and_widget_is_rebuilt() {
 #[test]
 fn input_at_unknown_path_is_an_error() {
     let mut app = test_app(Clicker::new(10)).unwrap();
-    let error = emit_mouse_input(&mut app, &path(".0.missing"), mouse_down()).unwrap_err();
+    let error = deliver_mouse_input(&mut app, &path(".0.missing"), mouse_down()).unwrap_err();
     assert_eq!(error.to_string(), "no widget at .0.missing");
     let input = KeyboardInput::new(KeyCode::Space, Action::Down);
     let error = app.keyboard_input(&path(".0.0"), input).unwrap_err();
@@ -331,7 +334,7 @@ fn input_on_widget_without_events_is_an_error() {
     let key = KeyboardInput::new(KeyCode::Space, Action::Down);
 
     // Root widget has no events.
-    let error = emit_mouse_input(&mut app, &path("root"), mouse_down()).unwrap_err();
+    let error = deliver_mouse_input(&mut app, &path("root"), mouse_down()).unwrap_err();
     assert_eq!(
         error.to_string(),
         "widget at root does not have mouse events"
@@ -343,7 +346,7 @@ fn input_on_widget_without_events_is_an_error() {
     );
 
     // A `Text` has both, but it doesn't consume keys unless it's editable.
-    emit_mouse_input(&mut app, &path(".0.a"), mouse_down()).unwrap();
+    deliver_mouse_input(&mut app, &path(".0.a"), mouse_down()).unwrap();
     assert!(!app.keyboard_input(&path(".0.a"), key).unwrap());
 }
 

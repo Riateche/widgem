@@ -4,11 +4,11 @@
 
 use {
     crate::declarative::{
-        event::Event,
-        input::{InputMethodEvent, KeyboardInput, WidgetWithKeyEvents},
+        event::{DeliveredEvent, Event},
+        input::{InputMethodEvent, KeyEvents, KeyboardInput, WidgetWithKeyEvents},
         system::System,
         tree::{Tree, WidgetId},
-        ui::dispatch::{InputContext, call_input_handler},
+        ui::dispatch::{InputContext, call_input_handler, deliver},
     },
     anyhow::bail,
     tracing::warn,
@@ -28,11 +28,9 @@ pub(super) fn keyboard_input(
         cx,
         id,
         "keyboard_input",
-        |widget, system, id| {
-            let result = widget.keyboard_input(Event::new(input.clone(), system, id));
-            widget.as_ref().keyboard_input.emit(input.clone());
-            result
-        },
+        &input,
+        |events| &events.keyboard_input,
+        |widget, event| widget.keyboard_input(event),
     ))
 }
 
@@ -47,11 +45,9 @@ pub(super) fn input_method_event(
         cx,
         id,
         "input_method_event",
-        |widget, system, id| {
-            let result = widget.input_method_event(Event::new(event.clone(), system, id));
-            widget.as_ref().input_method_event.emit(event.clone());
-            result
-        },
+        &event,
+        |events| &events.input_method_event,
+        |widget, event| widget.input_method_event(event),
     ))
 }
 
@@ -66,20 +62,34 @@ fn check_target(tree: &Tree, id: WidgetId) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Calls `handler` with the widget, then with its key event delegate,
-/// then with the delegate of the delegate, and so on, until the handler returns `true`
-/// (the event is consumed). `name` is the name of the callback for the log.
+/// Delivers the event to the widget, then to its key event delegate,
+/// then to the delegate of the delegate, and so on, until the event is consumed.
+///
+/// For each of these widgets, the before handlers registered for the event are called,
+/// then `own` (which calls the widget's own handler and returns whether the widget
+/// has consumed the event), then the after handlers (see `deliver`).
+/// `handlers` returns the handlers registered for the event.
+/// `name` is the name of the event for the log.
 ///
 /// Returns whether the event was consumed.
-fn dispatch_to_delegates(
+fn dispatch_to_delegates<E: Clone + 'static>(
     cx: &mut InputContext<'_>,
     id: WidgetId,
     name: &str,
-    mut handler: impl FnMut(&mut dyn WidgetWithKeyEvents, &mut System, WidgetId) -> anyhow::Result<bool>,
+    data: &E,
+    handlers: impl Fn(&KeyEvents) -> &DeliveredEvent<E>,
+    own: impl Fn(&mut dyn WidgetWithKeyEvents, Event<'_, E>) -> anyhow::Result<bool>,
 ) -> bool {
     let mut target = Some(id);
     while let Some(id) = target {
-        let is_consumed = call_key_handler(cx, id, name, &mut handler);
+        let is_consumed = deliver(
+            cx,
+            id,
+            name,
+            data.clone(),
+            |widget| Some(handlers(widget.as_widget_with_key_events()?.as_ref())),
+            |widget, event| Some(own(widget.as_widget_with_key_events_mut()?, event)),
+        );
         if is_consumed {
             return true;
         }

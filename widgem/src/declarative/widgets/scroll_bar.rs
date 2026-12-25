@@ -358,16 +358,20 @@ impl ScrollBar {
 
     /// Handles the pager being pressed or repeating.
     ///
-    /// The event of a press comes before `pager_input`, so it does nothing.
+    /// The event of a press comes after `pager_input`, which has stored
+    /// the position of the pointer.
     fn pager_triggered(&mut self, _event: Event<'_, ()>) -> anyhow::Result<()> {
         self.page_to_pointer();
         Ok(())
     }
 
-    fn pager_input(&mut self, event: Event<'_, MouseInputEvent>) -> anyhow::Result<()> {
+    /// Tracks the pointer while the pager is held down. Called before the pager
+    /// handles the event; doesn't consume it. The paging itself is done
+    /// in `pager_triggered`.
+    fn pager_input(&mut self, event: Event<'_, MouseInputEvent>) -> anyhow::Result<bool> {
         let input = event.data();
         if input.button() != MouseButton::Left {
-            return Ok(());
+            return Ok(false);
         }
         match input.state() {
             ElementState::Pressed => {
@@ -376,19 +380,18 @@ impl ScrollBar {
                     pointer,
                     is_forward: pointer >= along(self.axis(), self.arranged.grip.bottom_right()),
                 });
-                self.page_to_pointer();
             }
             ElementState::Released => self.paging = None,
         }
-        Ok(())
+        Ok(false)
     }
 
-    fn pager_mouse_moved(&mut self, event: Event<'_, MouseMoveEvent>) -> anyhow::Result<()> {
+    fn pager_mouse_moved(&mut self, event: Event<'_, MouseMoveEvent>) -> anyhow::Result<bool> {
         if let Some(paging) = &mut self.paging {
             let pos = self.arranged.pager.top_left() + event.data().pos();
             paging.pointer = along(*self.axis.get(), pos);
         }
-        Ok(())
+        Ok(false)
     }
 
     fn pager_grab_lost(&mut self, _event: Event<'_, MouseGrabLostEvent>) -> anyhow::Result<()> {
@@ -396,10 +399,10 @@ impl ScrollBar {
         Ok(())
     }
 
-    fn grip_input(&mut self, event: Event<'_, MouseInputEvent>) -> anyhow::Result<()> {
+    fn grip_input(&mut self, event: Event<'_, MouseInputEvent>) -> anyhow::Result<bool> {
         let input = event.data();
         if input.button() != MouseButton::Left {
-            return Ok(());
+            return Ok(false);
         }
         let grip = self.arranged.grip.top_left();
         self.drag = match input.state() {
@@ -411,17 +414,17 @@ impl ScrollBar {
             }),
             ElementState::Released => None,
         };
-        Ok(())
+        Ok(false)
     }
 
-    fn grip_mouse_moved(&mut self, event: Event<'_, MouseMoveEvent>) -> anyhow::Result<()> {
+    fn grip_mouse_moved(&mut self, event: Event<'_, MouseMoveEvent>) -> anyhow::Result<bool> {
         let Some(drag) = self.drag else {
-            return Ok(());
+            return Ok(false);
         };
         let max_offset = self.max_grip_offset();
         if max_offset <= PhysicalPixels::ZERO {
             // The grip cannot be moved.
-            return Ok(());
+            return Ok(false);
         }
         let pos = self.arranged.grip.top_left() + event.data().pos();
         let offset = drag.grip_offset + along(self.axis(), pos) - drag.pointer;
@@ -436,7 +439,7 @@ impl ScrollBar {
             i64::from(start) + (ratio * range).round() as i64
         };
         self.change_value(value);
-        Ok(())
+        Ok(false)
     }
 
     fn grip_grab_lost(&mut self, _event: Event<'_, MouseGrabLostEvent>) -> anyhow::Result<()> {
@@ -502,16 +505,16 @@ impl Build for ScrollBar {
             .with_auto_repeat(true)
             .with_trigger_on_press(true)
             .on_triggered(ctx, Self::pager_triggered)
-            .on_mouse_input(ctx, Self::pager_input)
-            .on_mouse_move(ctx, Self::pager_mouse_moved)
-            .on_mouse_grab_lost(ctx, Self::pager_grab_lost);
+            .before_mouse_input(ctx, Self::pager_input)
+            .before_mouse_move(ctx, Self::pager_mouse_moved)
+            .after_mouse_grab_lost(ctx, Self::pager_grab_lost);
         // `arrange` chooses the position and the size of the grip.
         let grip = self
             .part("scroll grip", grip_class, 2)
             .with_mouse_leave_sensitive(false)
-            .on_mouse_input(ctx, Self::grip_input)
-            .on_mouse_move(ctx, Self::grip_mouse_moved)
-            .on_mouse_grab_lost(ctx, Self::grip_grab_lost);
+            .before_mouse_input(ctx, Self::grip_input)
+            .before_mouse_move(ctx, Self::grip_mouse_moved)
+            .after_mouse_grab_lost(ctx, Self::grip_grab_lost);
 
         BuildOutput::new()
             .with_child(DECREASE, decrease.arc())?

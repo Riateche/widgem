@@ -164,8 +164,10 @@ impl WidgetWithKeyEvents for Probe {
     }
 }
 
-/// The root widget. It builds probes and a text, and reports the `keyboard_input`
-/// events of the probes to `log`:
+/// The root widget. It builds probes and a text, and registers after handlers
+/// for the `keyboard_input` events of the probes, which report them to `log`
+/// starting with `after`. The before handlers (see `with_before_handlers`)
+/// report them starting with `before`:
 ///
 /// ```text
 /// root            Scene
@@ -185,6 +187,10 @@ struct Scene {
     host_delegate: Option<&'static str>,
     /// Path, relative to the `inner` probe, that it names as its delegate.
     inner_delegate: Option<&'static str>,
+    /// Whether before handlers are registered for the events of the probes.
+    before_handlers: bool,
+    /// Names of the probes whose events are consumed by the before handlers.
+    consuming_before: Vec<&'static str>,
     common: WidgetCommon,
 }
 
@@ -203,35 +209,74 @@ impl Scene {
         self
     }
 
-    fn report(&mut self, name: &str, event: Event<'_, KeyboardInput>) -> anyhow::Result<()> {
+    /// Makes the scene register before handlers for the events of the probes.
+    fn with_before_handlers(mut self) -> Self {
+        self.before_handlers = true;
+        self
+    }
+
+    /// Makes the before handler registered for the events of the probe consume them.
+    fn consuming_before(mut self, name: &'static str) -> Self {
+        self.consuming_before.push(name);
+        self.with_before_handlers()
+    }
+
+    /// Reports an event of a probe received by a before handler and returns
+    /// whether the handler consumes it.
+    fn before(&mut self, name: &str, event: Event<'_, KeyboardInput>) -> anyhow::Result<bool> {
         self.log
-            .push(format!("on {name} key {:?}", event.data().action()));
+            .push(format!("before {name} key {:?}", event.data().action()));
+        Ok(self.consuming_before.contains(&name))
+    }
+
+    /// Reports an event of a probe received by an after handler.
+    fn after(&mut self, name: &str, event: Event<'_, KeyboardInput>) -> anyhow::Result<()> {
+        self.log
+            .push(format!("after {name} key {:?}", event.data().action()));
         Ok(())
     }
 
-    fn host_key(&mut self, event: Event<'_, KeyboardInput>) -> anyhow::Result<()> {
-        self.report("host", event)
+    fn before_host_key(&mut self, event: Event<'_, KeyboardInput>) -> anyhow::Result<bool> {
+        self.before("host", event)
     }
 
-    fn inner_key(&mut self, event: Event<'_, KeyboardInput>) -> anyhow::Result<()> {
-        self.report("inner", event)
+    fn before_inner_key(&mut self, event: Event<'_, KeyboardInput>) -> anyhow::Result<bool> {
+        self.before("inner", event)
     }
 
-    fn leaf_key(&mut self, event: Event<'_, KeyboardInput>) -> anyhow::Result<()> {
-        self.report("leaf", event)
+    fn before_leaf_key(&mut self, event: Event<'_, KeyboardInput>) -> anyhow::Result<bool> {
+        self.before("leaf", event)
+    }
+
+    fn after_host_key(&mut self, event: Event<'_, KeyboardInput>) -> anyhow::Result<()> {
+        self.after("host", event)
+    }
+
+    fn after_inner_key(&mut self, event: Event<'_, KeyboardInput>) -> anyhow::Result<()> {
+        self.after("inner", event)
+    }
+
+    fn after_leaf_key(&mut self, event: Event<'_, KeyboardInput>) -> anyhow::Result<()> {
+        self.after("leaf", event)
     }
 }
 
 impl Build for Scene {
     fn build(&self, ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
-        let leaf = Probe::new("leaf", self).on_keyboard_input(ctx, Self::leaf_key);
-        let inner = Probe::new("inner", self)
+        let mut leaf = Probe::new("leaf", self).after_keyboard_input(ctx, Self::after_leaf_key);
+        let mut inner = Probe::new("inner", self)
             .with_delegate(self.inner_delegate)
-            .on_keyboard_input(ctx, Self::inner_key)
-            .with_child("leaf", leaf.arc());
-        let host = Probe::new("host", self)
+            .after_keyboard_input(ctx, Self::after_inner_key);
+        let mut host = Probe::new("host", self)
             .with_delegate(self.host_delegate)
-            .on_keyboard_input(ctx, Self::host_key)
+            .after_keyboard_input(ctx, Self::after_host_key);
+        if self.before_handlers {
+            leaf = leaf.before_keyboard_input(ctx, Self::before_leaf_key);
+            inner = inner.before_keyboard_input(ctx, Self::before_inner_key);
+            host = host.before_keyboard_input(ctx, Self::before_host_key);
+        }
+        let inner = inner.with_child("leaf", leaf.arc());
+        let host = host
             .with_child("inner", inner.arc())
             .with_child("label", Layout::new().arc());
         Ok(host.arc().into())
@@ -290,7 +335,7 @@ fn event_goes_to_widget_only_if_it_has_no_delegate() {
             vec![
                 "host key Down".to_string(),
                 // The handler registered by the parent is called after the dispatch.
-                "on host key Down".to_string(),
+                "after host key Down".to_string(),
             ]
         )
     );
@@ -298,7 +343,10 @@ fn event_goes_to_widget_only_if_it_has_no_delegate() {
         fixture.press(LEAF),
         (
             false,
-            vec!["leaf key Down".to_string(), "on leaf key Down".to_string()]
+            vec![
+                "leaf key Down".to_string(),
+                "after leaf key Down".to_string()
+            ]
         )
     );
 }
@@ -311,13 +359,14 @@ fn unconsumed_event_goes_down_the_delegate_chain() {
     assert_eq!(
         reports,
         [
+            // The after handlers of a widget are called before the event
+            // goes on to its delegate.
             "host key Down",
+            "after host key Down",
             "inner key Down",
+            "after inner key Down",
             "leaf key Down",
-            // The event of each widget that has received the input is emitted.
-            "on host key Down",
-            "on inner key Down",
-            "on leaf key Down",
+            "after leaf key Down",
         ]
     );
 
@@ -328,11 +377,11 @@ fn unconsumed_event_goes_down_the_delegate_chain() {
         reports,
         [
             "host key Up",
+            "after host key Up",
             "inner key Up",
+            "after inner key Up",
             "leaf key Up",
-            "on host key Up",
-            "on inner key Up",
-            "on leaf key Up",
+            "after leaf key Up",
         ]
     );
 }
@@ -356,9 +405,9 @@ fn dispatch_can_start_at_delegate() {
         reports,
         [
             "inner key Down",
+            "after inner key Down",
             "leaf key Down",
-            "on inner key Down",
-            "on leaf key Down",
+            "after leaf key Down",
         ]
     );
 }
@@ -368,26 +417,21 @@ fn consumed_event_is_not_passed_to_delegate() {
     let mut fixture = Fixture::new(Scene::chain().consuming("host"));
     let (is_consumed, reports) = fixture.press(HOST);
     assert!(is_consumed);
-    // The event of the consumer is still emitted.
-    assert_eq!(reports, ["host key Down", "on host key Down"]);
+    // The after handlers of the consumer are not called.
+    assert_eq!(reports, ["host key Down"]);
 
     let mut fixture = Fixture::new(Scene::chain().consuming("inner"));
     let (is_consumed, reports) = fixture.press(HOST);
     assert!(is_consumed);
     assert_eq!(
         reports,
-        [
-            "host key Down",
-            "inner key Down",
-            "on host key Down",
-            "on inner key Down",
-        ]
+        ["host key Down", "after host key Down", "inner key Down"]
     );
 
     let mut fixture = Fixture::new(Scene::chain().consuming("leaf"));
     let (is_consumed, reports) = fixture.press(HOST);
     assert!(is_consumed);
-    assert_eq!(reports.len(), 6);
+    assert_eq!(reports.len(), 5);
 }
 
 #[test]
@@ -399,20 +443,21 @@ fn widgets_that_received_event_are_returned_and_built() {
         .keyboard_input(system, host, key(Action::Down))
         .unwrap();
     assert!(is_consumed);
-    assert_eq!(touched, [host, inner]);
+    // The scene has handled the event of the host with its after handler.
+    let root = fixture.id("root");
+    assert_eq!(touched, [host, root, inner]);
     fixture.app.process_events().unwrap();
     fixture.log.take();
 
     let builds = log_builds(fixture.app.ui_mut());
     fixture.press(HOST);
     // The handlers of the scene are called first, then everything is built once.
-    let root = fixture.id("root");
     assert_eq!(builds.take()[..3], [root, host, inner]);
 }
 
 #[traced_test]
 #[test]
-fn failed_callback_does_not_consume_and_event_is_still_emitted() {
+fn failed_callback_does_not_consume_and_after_handlers_are_called() {
     let mut scene = Scene::chain().consuming("host");
     scene.failing = Some("host");
     let mut fixture = Fixture::new(scene);
@@ -423,11 +468,11 @@ fn failed_callback_does_not_consume_and_event_is_still_emitted() {
         reports,
         [
             "host key Down",
+            "after host key Down",
             "inner key Down",
+            "after inner key Down",
             "leaf key Down",
-            "on host key Down",
-            "on inner key Down",
-            "on leaf key Down",
+            "after leaf key Down",
         ]
     );
     assert!(logs_contain(&format!(
@@ -442,21 +487,21 @@ fn delegate_can_be_on_any_nested_level() {
         host_delegate: Some(".inner.leaf"),
         ..Scene::default()
     });
-    let [host, leaf] = [HOST, LEAF].map(|at| fixture.id(at));
+    let [root, host, leaf] = ["root", HOST, LEAF].map(|at| fixture.id(at));
     let (tree, system) = fixture.app.ui_and_system_mut();
     let (is_consumed, touched) = tree
         .keyboard_input(system, host, key(Action::Down))
         .unwrap();
     assert!(!is_consumed);
-    assert_eq!(touched, [host, leaf]);
+    assert_eq!(touched, [host, root, leaf, root]);
     fixture.app.process_events().unwrap();
     assert_eq!(
         fixture.log.take(),
         [
             "host key Down",
+            "after host key Down",
             "leaf key Down",
-            "on host key Down",
-            "on leaf key Down",
+            "after leaf key Down",
         ]
     );
 
@@ -467,7 +512,7 @@ fn delegate_can_be_on_any_nested_level() {
     });
     let (is_consumed, reports) = fixture.press(HOST);
     assert!(is_consumed);
-    assert_eq!(reports.len(), 4);
+    assert_eq!(reports.len(), 3);
 }
 
 /// Presses a key in the host of a scene where the host names `delegate` as its delegate.
@@ -480,7 +525,7 @@ fn press_with_bad_delegate(delegate: &'static str) -> WidgetId {
     });
     let (is_consumed, reports) = fixture.press(HOST);
     assert!(!is_consumed);
-    assert_eq!(reports, ["host key Down", "on host key Down"]);
+    assert_eq!(reports, ["host key Down", "after host key Down"]);
     fixture.id(HOST)
 }
 
@@ -539,4 +584,55 @@ fn dispatch_to_unknown_widget_or_widget_without_key_events_is_an_error() {
         .unwrap_err();
     assert_eq!(error.to_string(), format!("no widget {missing}"));
     assert_eq!(fixture.log.take(), Vec::<String>::new());
+}
+
+#[test]
+fn before_handler_is_called_before_the_widget() {
+    let mut fixture = Fixture::new(Scene::chain().with_before_handlers());
+    let (is_consumed, reports) = fixture.press(INNER);
+    assert!(!is_consumed);
+    assert_eq!(
+        reports,
+        [
+            "before inner key Down",
+            "inner key Down",
+            "after inner key Down",
+            "before leaf key Down",
+            "leaf key Down",
+            "after leaf key Down",
+        ]
+    );
+
+    // An event consumed by the widget is not passed to the after handlers.
+    let mut fixture = Fixture::new(Scene::chain().with_before_handlers().consuming("leaf"));
+    let (is_consumed, reports) = fixture.press(LEAF);
+    assert!(is_consumed);
+    assert_eq!(reports, ["before leaf key Down", "leaf key Down"]);
+}
+
+#[test]
+fn event_consumed_by_before_handler_goes_no_further() {
+    let mut fixture = Fixture::new(Scene::chain().consuming_before("inner"));
+    let [root, inner] = ["root", INNER].map(|at| fixture.id(at));
+    let (is_consumed, reports) = fixture.press(HOST);
+    assert!(is_consumed);
+    // Neither `inner`, nor its after handler, nor its delegate receive the event.
+    assert_eq!(
+        reports,
+        [
+            "before host key Down",
+            "host key Down",
+            "after host key Down",
+            "before inner key Down",
+        ]
+    );
+    let probe = fixture.app.ui().widget_at::<Probe>(&path(INNER)).unwrap();
+    assert_eq!(probe.handled_as, None);
+
+    // Only the widget whose handler was called is touched.
+    let (tree, system) = fixture.app.ui_and_system_mut();
+    let (is_consumed, touched) = tree.keyboard_input(system, inner, key(Action::Up)).unwrap();
+    assert!(is_consumed);
+    assert_eq!(touched, [root]);
+    assert_eq!(fixture.log.take(), ["before inner key Up"]);
 }

@@ -4,7 +4,7 @@ use {
     crate::{
         declarative::{
             build_context::BuildContext,
-            event::{Event, EventEmitter, Handler},
+            event::{DeliveredEvent, Event, Handler},
             input::Action,
             key::KeyPath,
             widget::{UpdateFlags, Widget},
@@ -245,8 +245,8 @@ pub enum FocusEvent {
 /// marked with `#[derive_extension]`.
 #[derive(Clone, Default)]
 pub struct KeyEvents {
-    pub keyboard_input: EventEmitter<KeyboardInput>,
-    pub input_method_event: EventEmitter<InputMethodEvent>,
+    pub keyboard_input: DeliveredEvent<KeyboardInput>,
+    pub input_method_event: DeliveredEvent<InputMethodEvent>,
     /// Set by `WidgetWithKeyEvents::with_focusable`.
     is_focusable: Option<bool>,
 }
@@ -263,7 +263,7 @@ impl KeyEvents {
         self.is_focusable = Some(focusable);
     }
 
-    /// Replaces the receivers of all events with the receivers from `new`
+    /// Replaces the handlers of all events with the handlers from `new`
     /// and takes its focusable setting.
     ///
     /// To be called from `Widget::update`. Returns no flags.
@@ -279,15 +279,25 @@ impl KeyEvents {
     }
 }
 
-/// Lists the events that have receivers, and the focusable setting if it's specified.
+/// Lists the handlers registered for the events (e.g. `before_keyboard_input`),
+/// and the focusable setting if it's specified.
 impl Debug for KeyEvents {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let events = [
+            ("keyboard_input", self.keyboard_input.handler_counts()),
+            (
+                "input_method_event",
+                self.input_method_event.handler_counts(),
+            ),
+        ];
         let mut list = f.debug_list();
-        if self.keyboard_input.receiver_count() > 0 {
-            list.entry(&format_args!("keyboard_input"));
-        }
-        if self.input_method_event.receiver_count() > 0 {
-            list.entry(&format_args!("input_method_event"));
+        for (name, (before_count, after_count)) in events {
+            if before_count > 0 {
+                list.entry(&format_args!("before_{name}"));
+            }
+            if after_count > 0 {
+                list.entry(&format_args!("after_{name}"));
+            }
         }
         if let Some(focusable) = self.is_focusable {
             list.entry(&format_args!("focusable={focusable}"));
@@ -312,10 +322,14 @@ impl Debug for KeyEvents {
 /// A widget that implements this trait *supports focus*. It is *focusable* unless
 /// `with_focusable(false)` is used (or `is_focusable_by_default` is overridden).
 ///
-/// When a keyboard event is dispatched to the widget, the system calls the callback,
-/// then emits the same event with the emitter in `KeyEvents`, so the handlers
-/// registered by the parent with `on_...` are called as well. If the callback
-/// doesn't consume the event, the event is dispatched in the same way to the descendant
+/// When a keyboard event is dispatched to the widget, the system calls the handlers
+/// that the parent of the widget has registered with `before_<event>`
+/// (e.g. `before_keyboard_input`), then the callback, then the handlers registered
+/// with `after_<event>` (see `DeliveredEvent`). A before handler returns whether
+/// it has consumed the event, like the callback. A consumed event goes no further:
+/// neither the callback nor the after handlers are called after a before handler
+/// consumes it, and the after handlers are not called if the callback consumes it.
+/// If the event is not consumed, it is dispatched in the same way to the descendant
 /// returned by `key_event_delegate`, if any.
 pub trait WidgetWithKeyEvents: Widget + AsRef<KeyEvents> + AsMut<KeyEvents> {
     /// Called when a key is pressed or released and the event is dispatched to this widget.
@@ -388,8 +402,28 @@ pub trait WidgetWithKeyEvents: Widget + AsRef<KeyEvents> + AsMut<KeyEvents> {
         self
     }
 
-    /// Registers a handler of key presses and releases received by this widget.
-    fn on_keyboard_input<W: Widget>(
+    /// Registers a handler that is called when a key press or release is dispatched to this widget,
+    /// before `keyboard_input` of the widget. If the handler returns `true`, the event is consumed:
+    /// `keyboard_input` of the widget and the handlers registered with `after_keyboard_input`
+    /// are not called.
+    fn before_keyboard_input<W: Widget>(
+        mut self,
+        ctx: &BuildContext<'_>,
+        handler: impl Handler<W, KeyboardInput, bool>,
+    ) -> Self
+    where
+        Self: Sized,
+    {
+        self.as_mut()
+            .keyboard_input
+            .add_before_handler(ctx, handler);
+        self
+    }
+
+    /// Registers a handler that is called when a key press or release is dispatched to this widget,
+    /// after `keyboard_input` of the widget. It's not called if the event was consumed
+    /// by a handler registered with `before_keyboard_input` or by the widget.
+    fn after_keyboard_input<W: Widget>(
         mut self,
         ctx: &BuildContext<'_>,
         handler: impl Handler<W, KeyboardInput>,
@@ -397,12 +431,32 @@ pub trait WidgetWithKeyEvents: Widget + AsRef<KeyEvents> + AsMut<KeyEvents> {
     where
         Self: Sized,
     {
-        self.as_mut().keyboard_input.add_handler(ctx, handler);
+        self.as_mut().keyboard_input.add_after_handler(ctx, handler);
         self
     }
 
-    /// Registers a handler of input method events received by this widget.
-    fn on_input_method_event<W: Widget>(
+    /// Registers a handler that is called when an input method event is dispatched to this widget,
+    /// before `input_method_event` of the widget. If the handler returns `true`, the event is consumed:
+    /// `input_method_event` of the widget and the handlers registered with `after_input_method_event`
+    /// are not called.
+    fn before_input_method_event<W: Widget>(
+        mut self,
+        ctx: &BuildContext<'_>,
+        handler: impl Handler<W, InputMethodEvent, bool>,
+    ) -> Self
+    where
+        Self: Sized,
+    {
+        self.as_mut()
+            .input_method_event
+            .add_before_handler(ctx, handler);
+        self
+    }
+
+    /// Registers a handler that is called when an input method event is dispatched to this widget,
+    /// after `input_method_event` of the widget. It's not called if the event was consumed
+    /// by a handler registered with `before_input_method_event` or by the widget.
+    fn after_input_method_event<W: Widget>(
         mut self,
         ctx: &BuildContext<'_>,
         handler: impl Handler<W, InputMethodEvent>,
@@ -410,7 +464,9 @@ pub trait WidgetWithKeyEvents: Widget + AsRef<KeyEvents> + AsMut<KeyEvents> {
     where
         Self: Sized,
     {
-        self.as_mut().input_method_event.add_handler(ctx, handler);
+        self.as_mut()
+            .input_method_event
+            .add_after_handler(ctx, handler);
         self
     }
 }

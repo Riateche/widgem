@@ -101,12 +101,16 @@ impl MyForm {
         Ok(())
     }
 
-    fn submit_keyboard_input(&mut self, event: Event<'_, KeyboardInput>) -> anyhow::Result<()> {
+    /// Called before the Submit button handles a key. Consumes the D key.
+    fn submit_keyboard_input(&mut self, event: Event<'_, KeyboardInput>) -> anyhow::Result<bool> {
         let input = event.data();
-        if input.key() == Some(KeyCode::Char('d')) && input.is_pressed() {
+        if input.key() != Some(KeyCode::Char('d')) {
+            return Ok(false);
+        }
+        if input.is_pressed() {
             self.dark_theme_requested.emit(());
         }
-        Ok(())
+        Ok(true)
     }
 
     fn reset_triggered(&mut self, _event: Event<'_, ()>) -> anyhow::Result<()> {
@@ -128,7 +132,7 @@ impl Build for MyForm {
                 "submit",
                 Button::new("Submit")
                     .on_triggered(ctx, Self::submit_triggered)
-                    .on_keyboard_input(ctx, Self::submit_keyboard_input)
+                    .before_keyboard_input(ctx, Self::submit_keyboard_input)
                     .arc(),
             )?
             .with_child(

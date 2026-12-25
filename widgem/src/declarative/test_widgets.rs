@@ -57,27 +57,18 @@ pub fn mouse_input_event(state: ElementState) -> MouseInputEvent {
     )
 }
 
-/// Emits the `mouse_input` event of the widget at `path` and processes all events.
+/// Delivers a `mouse_input` event to the widget at `path` and processes all events.
 ///
-/// The event is only sent to the handlers registered by the parent of the widget:
-/// it's not dispatched (see `move_mouse_to` and `mouse_button` for that),
-/// so the widget doesn't have to be in a `Window`.
-pub fn emit_mouse_input(
+/// The event is only delivered to this widget and to the handlers registered
+/// by its parent (`before_mouse_input`, `after_mouse_input`): it's not dispatched
+/// (see `move_mouse_to` and `mouse_button` for that), so the widget doesn't have
+/// to be in a `Window`.
+pub fn deliver_mouse_input(
     app: &mut App,
     path: &KeyPath,
     event: MouseInputEvent,
 ) -> anyhow::Result<()> {
-    let id = app
-        .ui()
-        .find(path)
-        .with_context(|| format!("no widget at {path}"))?;
-    let widget = app
-        .ui()
-        .widget(id)?
-        .as_widget_with_mouse_events()
-        .with_context(|| format!("widget at {path} does not have mouse events"))?;
-    widget.as_ref().mouse_input.emit(event);
-    app.process_events()
+    app.deliver_mouse_input(path, event)
 }
 
 /// Returns the window that contains the widget at `path`.
@@ -843,7 +834,7 @@ impl Build for Clicker {
         let text = Text::new().with_text(format!("clicks={} typed={:?}", self.clicks, self.typed));
         let mut layout = Layout::new().with_child("text", text.arc())?;
         if self.clicks < self.max_clicks() {
-            layout = layout.on_mouse_input(ctx, Self::mouse_input);
+            layout = layout.after_mouse_input(ctx, Self::mouse_input);
         }
         Ok(layout.arc().into())
     }

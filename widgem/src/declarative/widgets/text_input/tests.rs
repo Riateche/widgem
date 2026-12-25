@@ -9,7 +9,7 @@ use {
             property::Property,
             style::Theme,
             test_widgets::{
-                UpdateForTests, accessibility_tree, built_children, click_at, emit_mouse_input,
+                UpdateForTests, accessibility_tree, built_children, click_at, deliver_mouse_input,
                 log_builds, log_events, mouse_input_event, shortcut_press, test_app_builder,
                 test_app_with_font, test_font_path,
             },
@@ -320,7 +320,7 @@ fn mouse_input_is_ignored() {
     let mut app = test_app_with_font(Host::default());
     let events = log_events(app.ui_mut());
     let click = mouse_input_event(ElementState::Pressed);
-    emit_mouse_input(&mut app, &path(".0.text"), click).unwrap();
+    deliver_mouse_input(&mut app, &path(".0.text"), click).unwrap();
     assert_eq!(events.take(), []);
 }
 
