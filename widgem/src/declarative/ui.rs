@@ -8,11 +8,13 @@ use {
             input::{FocusReason, InputMethodEvent, KeyboardInput},
             key::{Key, KeyPath},
             style::{ComputedStyle, ContainerStyle, InheritedStyle, ItemStyle},
-            system::System,
+            system::{ScrollRequest, System},
             tree::{Change, LifecycleAction, Tree, WidgetId},
             ui::{
                 accessibility::{AccessibilityTrees, ResolvedAction, UpdateContext},
-                dispatch::{ImeResets, InputContext, LayoutGeometry, UiView, deliver},
+                dispatch::{
+                    ImeResets, InputContext, LayoutGeometry, UiView, call_input_handler, deliver,
+                },
                 focus::Focus,
                 labels::Labels,
                 layout::{Layout, LayoutContext},
@@ -828,6 +830,64 @@ impl Ui {
         };
         self.focus.update(&mut cx);
         touched
+    }
+
+    /// Delivers a request to show a widget or a part of it to the closest widget
+    /// that contains `below` and handles such requests (see `WidgetWithScrollRequests`):
+    /// it gets the requested rect in its own coordinates. `below` is the widget
+    /// of the request or a widget that contains it and has already got the request.
+    /// Only the widgets of the window of the widget are considered.
+    ///
+    /// The layout should be up to date. Returns the widget that has got the request
+    /// and the widgets whose handlers have been called: they must be brought up to date
+    /// with `expand_many`, and the layout must be calculated before the request
+    /// is delivered again. Returns `None` if there is no widget to deliver the request to
+    /// or if the widget of the request is not in the layout.
+    pub(crate) fn deliver_scroll_request(
+        &mut self,
+        system: &mut System,
+        request: ScrollRequest,
+        below: WidgetId,
+    ) -> Option<(WidgetId, Vec<WidgetId>)> {
+        self.apply_changes(system);
+        let window = self.tree.get(request.widget)?.window()?;
+        let widget_rect = self.layout.rect_in_window(&self.tree, request.widget)?;
+        let whole = Rect::from_pos_size(Point::default(), widget_rect.size());
+        let rect_in_window = request
+            .rect
+            .unwrap_or(whole)
+            .translate(widget_rect.top_left());
+
+        let mut touched = Vec::new();
+        let mut next = self.tree.get(below)?.parent();
+        while let Some(id) = next {
+            let node = self.tree.get(id)?;
+            // A window in a window is shown separately.
+            if node.window() != Some(window) {
+                break;
+            }
+            next = node.parent();
+            let Some(container_rect) = self.layout.rect_in_window(&self.tree, id) else {
+                continue;
+            };
+            let rect = rect_in_window.translate(-container_rect.top_left());
+            let mut cx = InputContext {
+                tree: &mut self.tree,
+                styles: &mut self.styles,
+                layout: &self.layout,
+                system,
+                ime_resets: &mut self.ime_resets,
+                touched: &mut touched,
+            };
+            call_input_handler(&mut cx, id, "scroll_to_rect", |widget, context| {
+                let widget = widget.as_widget_with_scroll_requests_mut()?;
+                Some(widget.scroll_to_rect(Event::with_context(rect, context, id)))
+            });
+            if !touched.is_empty() {
+                return Some((id, touched));
+            }
+        }
+        None
     }
 
     /// Gives the focus of its window to the widget.

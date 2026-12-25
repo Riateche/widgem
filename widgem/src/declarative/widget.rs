@@ -8,7 +8,7 @@ use {
         draw::WidgetWithDraw,
         event::Event,
         input::{WidgetWithKeyEvents, WidgetWithMouseEvents},
-        layout::{WidgetWithLayout, WidgetWithSizeHint},
+        layout::{WidgetWithLayout, WidgetWithScrollRequests, WidgetWithSizeHint},
         style::{PseudoClasses, StyleComputer, WidgetWithStyle},
     },
     bitflags::bitflags,
@@ -135,8 +135,9 @@ pub trait Build {
 ///
 /// Every widget has a field of type `WidgetCommon`: the state required for this trait.
 /// *Widget extension traits* (`WidgetWithStyle`, `WidgetWithMouseEvents`,
-/// `WidgetWithKeyEvents`, `WidgetWithSizeHint`, `WidgetWithLayout`, `WidgetWithDraw`,
-/// `WidgetWithAccessibility`) add optional functionality to a widget.
+/// `WidgetWithKeyEvents`, `WidgetWithSizeHint`, `WidgetWithLayout`,
+/// `WidgetWithScrollRequests`, `WidgetWithDraw`, `WidgetWithAccessibility`)
+/// add optional functionality to a widget.
 /// Each of them has a method of `Widget` (`as_widget_with_style` etc.) that gives
 /// the system access to the implementation. Most of them have their own required state
 /// that the widget stores in a field and provides with `AsRef` and `AsMut`.
@@ -290,6 +291,18 @@ pub trait Widget: Build + Any + Debug + Send + Sync {
     /// `#[derive(Widget)]` returns the widget if the struct has
     /// the `#[provide_extensions(WidgetWithLayout)]` attribute.
     fn as_widget_with_layout(&self) -> Option<&dyn WidgetWithLayout> {
+        None
+    }
+
+    /// Returns this widget as an implementation of the `WidgetWithScrollRequests`
+    /// extension trait.
+    ///
+    /// Must return `Some(self)` if the widget implements the trait and `None` otherwise.
+    /// Only widgets that show a part of their content and can choose that part
+    /// implement it (e.g. `ScrollArea`).
+    /// `#[derive(Widget)]` returns the widget if the struct has
+    /// the `#[provide_extensions(WidgetWithScrollRequests)]` attribute.
+    fn as_widget_with_scroll_requests_mut(&mut self) -> Option<&mut dyn WidgetWithScrollRequests> {
         None
     }
 

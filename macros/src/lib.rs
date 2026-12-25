@@ -96,18 +96,19 @@ pub fn test(_attr: TokenStream, item: TokenStream) -> TokenStream {
 /// - `#[provide_extension]` also implements `AsRef` and `AsMut`. The trait must be
 ///   implemented by hand, which allows to override its provided functions.
 ///
-/// | Trait                     | State           | Can be derived |
-/// |---------------------------|-----------------|----------------|
-/// | `WidgetWithMouseEvents`   | `MouseEvents`   | yes            |
-/// | `WidgetWithKeyEvents`     | `KeyEvents`     | yes            |
-/// | `WidgetWithStyle`         | `Style`         | yes            |
-/// | `WidgetWithAccessibility` | `Accessibility` | no             |
-/// | `WidgetWithSizeHint`      |                 | no             |
-/// | `WidgetWithLayout`        |                 | no             |
-/// | `WidgetWithDraw`          |                 | no             |
-/// | `WidgetWithItemStyle`     |                 | yes            |
-/// | `WidgetWithBackground`    |                 | yes            |
-/// | `WidgetWithLayoutStyle`   |                 | yes            |
+/// | Trait                      | State           | Can be derived |
+/// |----------------------------|-----------------|----------------|
+/// | `WidgetWithMouseEvents`    | `MouseEvents`   | yes            |
+/// | `WidgetWithKeyEvents`      | `KeyEvents`     | yes            |
+/// | `WidgetWithStyle`          | `Style`         | yes            |
+/// | `WidgetWithAccessibility`  | `Accessibility` | no             |
+/// | `WidgetWithSizeHint`       |                 | no             |
+/// | `WidgetWithLayout`         |                 | no             |
+/// | `WidgetWithScrollRequests` |                 | no             |
+/// | `WidgetWithDraw`           |                 | no             |
+/// | `WidgetWithItemStyle`      |                 | yes            |
+/// | `WidgetWithBackground`     |                 | yes            |
+/// | `WidgetWithLayoutStyle`    |                 | yes            |
 ///
 /// A trait that cannot be derived has functions that the widget must provide.
 /// Each trait can only be enabled once.

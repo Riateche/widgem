@@ -1,4 +1,4 @@
-use super::*;
+use {super::*, crate::types::PpxSuffix};
 
 #[test]
 fn new_system_has_no_style_sheets() {
@@ -166,4 +166,34 @@ fn clipboard_is_available_to_event_handlers() {
     let mut event = Event::new((), &mut system, WidgetId::for_tests(0));
     event.system().set_clipboard_text("copied").unwrap();
     assert_eq!(event.system().clipboard_text().unwrap(), "copied");
+}
+
+#[test]
+fn scroll_requests_are_taken_in_order() {
+    let mut system = System::new();
+    assert!(!system.has_scroll_requests());
+    assert_eq!(system.take_scroll_requests(), []);
+
+    let rect = Rect::from_xywh(1.ppx(), 2.ppx(), 3.ppx(), 4.ppx());
+    let (first, second) = (WidgetId::for_tests(1), WidgetId::for_tests(2));
+    SystemContext::new(&mut system, first).scroll_to_rect(rect);
+    system.request_scroll(ScrollRequest {
+        widget: second,
+        rect: None,
+    });
+    assert!(system.has_scroll_requests());
+    assert_eq!(
+        system.take_scroll_requests(),
+        [
+            ScrollRequest {
+                widget: first,
+                rect: Some(rect),
+            },
+            ScrollRequest {
+                widget: second,
+                rect: None,
+            },
+        ]
+    );
+    assert!(!system.has_scroll_requests());
 }

@@ -945,6 +945,29 @@ fn provide_extensions_with_many_traits() {
 }
 
 #[test]
+fn provide_scroll_requests_extension() {
+    let code = text(
+        expand(quote! {
+            #[provide_extensions(WidgetWithScrollRequests)]
+            struct Sample {
+                common: WidgetCommon,
+            }
+        })
+        .unwrap(),
+    );
+    assert!(
+        code.contains(
+            "fn as_widget_with_scroll_requests_mut ( & mut self ) -> \
+             :: core :: option :: Option < & mut dyn :: widgem :: declarative :: layout :: \
+             WidgetWithScrollRequests > { :: core :: option :: Option :: Some ( self ) }"
+        ),
+        "{code}"
+    );
+    // The trait itself is implemented by hand.
+    assert!(!code.contains("WidgetWithScrollRequests for"), "{code}");
+}
+
+#[test]
 fn provide_layout_extension() {
     let code = text(
         expand(quote! {
@@ -1273,7 +1296,12 @@ fn traits_with_required_functions_cannot_be_derived() {
              and implement the trait by hand"
         );
     }
-    for name in ["WidgetWithSizeHint", "WidgetWithLayout", "WidgetWithDraw"] {
+    for name in [
+        "WidgetWithSizeHint",
+        "WidgetWithLayout",
+        "WidgetWithScrollRequests",
+        "WidgetWithDraw",
+    ] {
         let ident = format_ident!("{name}");
         assert_eq!(
             error(quote! {
@@ -1369,8 +1397,9 @@ fn extensions_attribute_errors() {
         }),
         "unknown extension `WidgetWithFocus` (supported: `WidgetWithMouseEvents`, \
          `WidgetWithKeyEvents`, `WidgetWithStyle`, `WidgetWithAccessibility`, \
-         `WidgetWithSizeHint`, `WidgetWithLayout`, `WidgetWithDraw`, `WidgetWithItemStyle`, \
-         `WidgetWithBackground`, `WidgetWithLayoutStyle`)"
+         `WidgetWithSizeHint`, `WidgetWithLayout`, `WidgetWithScrollRequests`, \
+         `WidgetWithDraw`, `WidgetWithItemStyle`, `WidgetWithBackground`, \
+         `WidgetWithLayoutStyle`)"
     );
     for input in [
         quote! {

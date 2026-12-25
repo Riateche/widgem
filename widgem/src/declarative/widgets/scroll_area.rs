@@ -6,7 +6,7 @@ use {
             event::{Event, WidgetGeometry},
             input::{MouseEvents, MouseScrollEvent, WidgetWithKeyEvents, WidgetWithMouseEvents},
             key::Key,
-            layout::{ArrangeContext, WidgetWithLayout},
+            layout::{ArrangeContext, WidgetWithLayout, WidgetWithScrollRequests},
             property::{ObservableProperty, Property},
             style::{Style, WidgetWithItemStyle, values::Position},
             widget::{Build, TypeMismatch, UpdateFlags, Widget, WidgetArc, WidgetCommon},
@@ -58,6 +58,11 @@ pub enum ScrollBarPolicy {
 /// changes these properties or, if they are specified, emits `scroll_x_change_requested`
 /// and `scroll_y_change_requested` (see `ObservableProperty`).
 ///
+/// The same is done to show a widget inside the content when it receives
+/// the keyboard focus from the Tab key or from an assistive technology
+/// (not from the mouse) and when it asks for that
+/// (see `SystemContext::scroll_to_rect`): the content is moved as little as it's needed.
+///
 /// The preferred size of the scroll area is the preferred size of the content,
 /// together with the scroll bars that are always shown. The built-in theme
 /// makes its minimal size zero.
@@ -65,7 +70,7 @@ pub enum ScrollBarPolicy {
 /// The scroll bars cannot receive the keyboard focus.
 #[derive(Debug, Clone, Widget)]
 #[derive_extensions(WidgetWithItemStyle, WidgetWithBackground)]
-#[provide_extensions(WidgetWithLayout)]
+#[provide_extensions(WidgetWithLayout, WidgetWithScrollRequests)]
 #[custom_update(Self::update_fields)]
 #[skip(new)]
 pub struct ScrollArea {
@@ -110,17 +115,46 @@ fn scroll_limits(geometry: Option<WidgetGeometry<'_>>) -> (i32, i32) {
     let Some(content) = geometry.child_size(&CONTENT) else {
         return (0, 0);
     };
-    let area = geometry.content_rect().size();
+    let viewport = viewport(geometry).size();
+    let limit = |content: PhysicalPixels, viewport: PhysicalPixels| {
+        max(content - viewport, PhysicalPixels::ZERO).to_i32()
+    };
+    (
+        limit(content.x(), viewport.x()),
+        limit(content.y(), viewport.y()),
+    )
+}
+
+/// Returns where a `ScrollArea` with this geometry shows its content,
+/// in its coordinates: its area without the scroll bars.
+fn viewport(geometry: WidgetGeometry<'_>) -> Rect {
+    let area = geometry.content_rect();
     // The size of a scroll bar that is not shown is zero.
     let bar_x = geometry.child_size(&BAR_X).unwrap_or_default();
     let bar_y = geometry.child_size(&BAR_Y).unwrap_or_default();
-    let limit = |content: PhysicalPixels, area: PhysicalPixels, bar: PhysicalPixels| {
-        max(content - (area - bar), PhysicalPixels::ZERO).to_i32()
-    };
-    (
-        limit(content.x(), area.x(), bar_y.x()),
-        limit(content.y(), area.y(), bar_x.y()),
+    Rect::from_xywh(
+        area.left(),
+        area.top(),
+        max(area.size_x() - bar_y.x(), PhysicalPixels::ZERO),
+        max(area.size_y() - bar_x.y(), PhysicalPixels::ZERO),
     )
+}
+
+/// Returns how far the content must be moved along an axis for the range
+/// from `start` to `end` to be in the range from `view_start` to `view_end`
+/// that is shown: the smallest change of the scroll position that shows
+/// the whole range or, if the range is larger than what is shown, as much of it
+/// as possible.
+fn scroll_delta(start: i32, end: i32, view_start: i32, view_end: i32) -> i32 {
+    let (before, after) = (start - view_start, end - view_end);
+    let fits = end - start <= view_end - view_start;
+    if fits {
+        if before < 0 { before } else { max(after, 0) }
+    } else if before > 0 {
+        before
+    } else {
+        min(after, 0)
+    }
 }
 
 /// What `plan` arranges.
@@ -383,6 +417,42 @@ impl Build for ScrollArea {
             output = output.with_child(BAR_Y.clone(), bar.arc())?;
         }
         Ok(output)
+    }
+}
+
+impl WidgetWithScrollRequests for ScrollArea {
+    /// Moves the content so that the rect is shown (see `SystemContext::scroll_to_rect`).
+    fn scroll_to_rect(&mut self, event: Event<'_, Rect>) -> anyhow::Result<()> {
+        let Some(geometry) = event.geometry() else {
+            return Ok(());
+        };
+        let (limit_x, limit_y) = scroll_limits(Some(geometry));
+        let (rect, viewport) = (*event.data(), viewport(geometry));
+        let delta_x = scroll_delta(
+            rect.left().to_i32(),
+            rect.right().to_i32(),
+            viewport.left().to_i32(),
+            viewport.right().to_i32(),
+        );
+        let delta_y = scroll_delta(
+            rect.top().to_i32(),
+            rect.bottom().to_i32(),
+            viewport.top().to_i32(),
+            viewport.bottom().to_i32(),
+        );
+        // A position outside of the range is shown as the closest one in the range.
+        // It's kept if the shown position doesn't change.
+        let shown_x = self.scroll_x().clamp(0, limit_x);
+        let shown_y = self.scroll_y().clamp(0, limit_y);
+        let scroll_x = shown_x.saturating_add(delta_x).clamp(0, limit_x);
+        let scroll_y = shown_y.saturating_add(delta_y).clamp(0, limit_y);
+        if scroll_x != shown_x {
+            self.scroll_x.set_or_emit(scroll_x);
+        }
+        if scroll_y != shown_y {
+            self.scroll_y.set_or_emit(scroll_y);
+        }
+        Ok(())
     }
 }
 

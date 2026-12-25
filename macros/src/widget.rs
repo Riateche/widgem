@@ -123,6 +123,16 @@ const EXTENSION_TRAITS: &[ExtensionTrait] = &[
         is_derivable: false,
     },
     ExtensionTrait {
+        trait_name: "WidgetWithScrollRequests",
+        module: "layout",
+        state_type: None,
+        cast_methods: &[CastMethod {
+            name: "as_widget_with_scroll_requests_mut",
+            is_mut: true,
+        }],
+        is_derivable: false,
+    },
+    ExtensionTrait {
         trait_name: "WidgetWithDraw",
         module: "draw",
         state_type: None,

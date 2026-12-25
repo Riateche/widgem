@@ -6,7 +6,7 @@
 
 use {
     crate::{
-        declarative::{key::Key, style::WidgetStyle, system::System},
+        declarative::{event::Event, key::Key, style::WidgetStyle, system::System},
         types::{Axis, PhysicalPixels, Rect, Size},
     },
     anyhow::Context,
@@ -126,6 +126,28 @@ pub(crate) struct ArrangedChild {
     pub expanding_y: bool,
     /// See `ArrangeContext::set_clip`.
     pub clip: Option<Rect>,
+}
+
+/// A widget extension trait for widgets that show a part of their content
+/// and can choose which part it is (e.g. `ScrollArea`).
+///
+/// To implement it, implement the trait for the widget and return the widget from
+/// `Widget::as_widget_with_scroll_requests_mut`. `#[derive(Widget)]` does the latter
+/// if the struct has the `#[provide_extensions(WidgetWithScrollRequests)]` attribute.
+pub trait WidgetWithScrollRequests {
+    /// Called when a widget inside this widget has asked to be shown
+    /// (see `SystemContext::scroll_to_rect`) or has received the keyboard focus
+    /// from the Tab key or from an assistive technology.
+    /// The data of the event is what should be shown, in the coordinates of this widget
+    /// according to the current layout (see `Event::geometry`). It can be outside
+    /// of this widget.
+    ///
+    /// The widget should change itself so that it shows as much of that rect
+    /// as possible. After that the widgets that contain this widget get the same request,
+    /// with the rect where the layout puts it then.
+    ///
+    /// If an error is returned, it is logged as a warning.
+    fn scroll_to_rect(&mut self, event: Event<'_, Rect>) -> anyhow::Result<()>;
 }
 
 /// What `WidgetWithLayout::arrange` has chosen for a child.

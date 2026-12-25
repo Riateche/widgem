@@ -14,6 +14,7 @@ use {
             widget::Widget,
         },
         pixmap::Pixmap,
+        types::Rect,
     },
     anyhow::{Context, bail},
     cosmic_text::{FontSystem, SwashCache, fontdb},
@@ -50,6 +51,8 @@ pub struct System {
     clipboard: Clipboard,
     /// Whether `cancel_ime_preedit` has been called and the tree has not handled it yet.
     ime_preedit_cancelled: bool,
+    /// See `request_scroll`.
+    scroll_requests: Vec<ScrollRequest>,
     clock: Clock,
     timers: Timers,
     style_images: StyleImages,
@@ -174,6 +177,7 @@ impl Default for System {
             fixed_scale: None,
             clipboard: Clipboard::default(),
             ime_preedit_cancelled: false,
+            scroll_requests: Vec::new(),
             clock: Clock::default(),
             timers: Timers::new(),
             style_images: StyleImages::default(),
@@ -395,6 +399,23 @@ impl System {
         self.ime_preedit_cancelled = true;
     }
 
+    /// Stores a request to show a widget or a part of it. `App` delivers it
+    /// to the widgets that contain the widget when the layout is calculated.
+    pub(crate) fn request_scroll(&mut self, request: ScrollRequest) {
+        self.scroll_requests.push(request);
+    }
+
+    /// Whether there are requests that `take_scroll_requests` would return.
+    pub(crate) fn has_scroll_requests(&self) -> bool {
+        !self.scroll_requests.is_empty()
+    }
+
+    /// Returns the requests made with `request_scroll` since the previous call,
+    /// in the order they were made.
+    pub(crate) fn take_scroll_requests(&mut self) -> Vec<ScrollRequest> {
+        mem::take(&mut self.scroll_requests)
+    }
+
     /// Returns whether `cancel_ime_preedit` has been called since the previous call.
     pub(crate) fn take_ime_preedit_cancelled(&mut self) -> bool {
         mem::take(&mut self.ime_preedit_cancelled)
@@ -502,6 +523,18 @@ impl System {
     }
 }
 
+/// A request to show a part of a widget that can be hidden because the widget
+/// is in a widget that shows only a part of its content, e.g. in a `ScrollArea`
+/// (see `SystemContext::scroll_to_rect`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct ScrollRequest {
+    /// The widget that should be shown.
+    pub widget: WidgetId,
+    /// The part of the widget that should be shown, in the coordinates of the widget.
+    /// `None` if it's the whole widget.
+    pub rect: Option<Rect>,
+}
+
 /// Global state of an application as it's available to a widget that handles an event
 /// (see `Event::system`).
 ///
@@ -521,6 +554,22 @@ impl<'a> SystemContext<'a> {
     /// The widget that handles the event.
     pub fn widget_id(&self) -> WidgetId {
         self.widget_id
+    }
+
+    /// Asks the widgets that contain the widget that handles the event to show
+    /// `rect`, a part of that widget in its coordinates: every `ScrollArea`
+    /// that the widget is in moves its content as little as it's needed
+    /// for `rect` to be shown, starting with the closest one. If `rect` is larger
+    /// than what a scroll area can show, as much of it as possible is shown.
+    ///
+    /// This is done after the handlers have returned and the layout is calculated,
+    /// so `rect` is a part of the widget as it will be then. Nothing is done
+    /// if the widget is not in the layout then.
+    pub fn scroll_to_rect(&mut self, rect: Rect) {
+        self.system.request_scroll(ScrollRequest {
+            widget: self.widget_id,
+            rect: Some(rect),
+        });
     }
 
     /// Creates a timer that ticks once after `duration`: `callback` is called

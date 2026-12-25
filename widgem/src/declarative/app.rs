@@ -37,6 +37,10 @@ mod tests;
 /// a different geometry in `build` (see `BuildContext::geometry`).
 const MAX_LAYOUT_PASSES: usize = 8;
 
+/// How many times `App` handles the requests to show widgets that are made
+/// while the previous ones are handled. See `App::update_styles_and_layout`.
+const MAX_SCROLL_PASSES: usize = 8;
+
 /// An application: the root widget and everything built from it.
 #[derive(Debug)]
 pub struct App {
@@ -627,7 +631,49 @@ impl App {
     /// The events they emit are handled, and everything is calculated again.
     /// This is repeated until no widget has to be built again, but the layout
     /// is calculated at most `MAX_LAYOUT_PASSES` times.
+    ///
+    /// Then the requests to show widgets are handled (see `SystemContext::scroll_to_rect`):
+    /// each request is delivered to the widgets that contain its widget, starting with
+    /// the closest one (see `Ui::deliver_scroll_request`). Everything above is done
+    /// after each of them, so the next one gets the request according to the new layout.
     fn update_styles_and_layout(&mut self) -> anyhow::Result<()> {
+        let mut result = self.settle_styles_and_layout();
+        let mut keep = |handled: anyhow::Result<()>| {
+            if result.is_ok() {
+                result = handled;
+            }
+        };
+        for pass in 1.. {
+            let requests = self.system.take_scroll_requests();
+            if requests.is_empty() {
+                break;
+            }
+            // A handler of a request can make another request.
+            if pass > MAX_SCROLL_PASSES {
+                warn!(
+                    "requests to show widgets are made in response to each other: \
+                     {requests:?} are not handled"
+                );
+                break;
+            }
+            for request in requests {
+                let mut below = request.widget;
+                while let Some((scrolled, touched)) =
+                    self.ui
+                        .deliver_scroll_request(&mut self.system, request, below)
+                {
+                    below = scrolled;
+                    keep(self.handle_events_and_expand_changed(touched));
+                    keep(self.settle_styles_and_layout());
+                }
+            }
+        }
+        result
+    }
+
+    /// Does what `update_styles_and_layout` does before the requests to show widgets
+    /// are handled.
+    fn settle_styles_and_layout(&mut self) -> anyhow::Result<()> {
         let mut result = Ok(());
         let mut keep = |handled: anyhow::Result<()>| {
             if result.is_ok() {
@@ -666,7 +712,8 @@ impl App {
     /// has to be built again, does the same as `update_styles_and_layout`.
     fn update_layout_and_rebuild(&mut self) -> anyhow::Result<()> {
         self.update_layout();
-        if self.ui.widgets_with_stale_geometry().is_empty() {
+        let is_settled = self.ui.widgets_with_stale_geometry().is_empty();
+        if is_settled && !self.system.has_scroll_requests() {
             return Ok(());
         }
         self.update_styles_and_layout()

@@ -1888,8 +1888,8 @@ fn restriction_applies_to_content_of_child() {
     let (left, top) = (x.max(5), y.max(5));
     let (right, bottom) = ((x + width).min(55), (y + height).min(35));
     assert!(left < right && top < bottom, "{t:?}");
-    assert_eq!(t.clip, rect(left - x, top - y, right - left, bottom - top));
-    assert_ne!(t.clip, rect(0, 0, width, height));
+    assert_eq!(t.clip, rect(left, top, right - left, bottom - top));
+    assert_ne!(t.clip, t.rect());
 }
 
 #[test]

@@ -4,9 +4,11 @@ use {
         declarative::{
             app::App,
             bind::bind,
+            input::{FocusReason, KeyboardInput},
             key::{Key, KeyPath},
             style::WidgetWithStyle,
-            test_widgets::{UpdateForTests, log_builds, mouse_button, test_app},
+            system::ScrollRequest,
+            test_widgets::{Proxy, UpdateForTests, log_builds, mouse_button, test_app},
             tree::WidgetId,
             widgets::{Button, Layout, Window},
         },
@@ -17,6 +19,7 @@ use {
     winit::{
         dpi::PhysicalPosition,
         event::{DeviceId, ElementState, MouseButton, MouseScrollDelta, TouchPhase},
+        keyboard::NamedKey,
     },
 };
 
@@ -971,4 +974,315 @@ fn plan_keeps_scroll_bars_inside_small_area() {
     assert!(input.area.contains_rect(plan.viewport));
     assert_eq!(plan.bar_x.size_y().to_i32(), 6);
     assert_eq!(plan.bar_y.size_x().to_i32(), 4);
+}
+
+// Showing widgets.
+
+#[test]
+fn scroll_delta_shows_as_much_as_possible() {
+    // The shown part is from 10 to 110.
+    for (start, end, expected) in [
+        // It's already shown.
+        (10, 110, 0),
+        (40, 60, 0),
+        // It's moved to the closest edge.
+        (0, 20, -10),
+        (-50, -30, -60),
+        (100, 120, 10),
+        (200, 220, 110),
+        // It's larger than the shown part: the shown part stays inside of it.
+        (0, 150, 0),
+        (10, 300, 0),
+        (-300, 110, 0),
+        // Otherwise its closest edge is moved to the edge of the shown part.
+        (50, 300, 40),
+        (-300, 60, -50),
+        (200, 500, 190),
+        (-500, -200, -310),
+    ] {
+        assert_eq!(
+            scroll_delta(start, end, 10, 110),
+            expected,
+            "{start}..{end}"
+        );
+    }
+}
+
+/// Creates a window of the specified size with a scroll area (`AREA`)
+/// that takes the whole window and shows `content`.
+fn content_app(content: WidgetArc, width: i32, height: i32) -> App {
+    let area = ScrollArea::new(content).with_style(EXPANDING);
+    let window = Window::new("test").with_child("area", area.arc()).unwrap();
+    app_of(Proxy::new(window.arc()), width, height)
+}
+
+fn app_of(root: impl Widget, width: i32, height: i32) -> App {
+    let mut app = test_app(root).unwrap();
+    resize(&mut app, width, height);
+    app
+}
+
+/// A column of buttons of 120x60 with the keys from 0.
+fn rows(count: i32) -> WidgetArc {
+    let mut rows = Layout::new();
+    for row in 0..count {
+        let button = Button::new("row").with_style("width: 120px; height: 60px");
+        rows = rows.with_child(row, button.arc()).unwrap();
+    }
+    rows.arc()
+}
+
+/// Path of a button of `rows` that is the content of the scroll area.
+fn row(index: i32) -> KeyPath {
+    part(&CONTENT).child(index)
+}
+
+/// Whether no part of the widget is cut off.
+fn is_fully_shown(app: &App, path: &KeyPath) -> bool {
+    let geometry = app.ui().geometry(id(app, path)).unwrap().unwrap();
+    // Both are in the coordinates of the parent.
+    !geometry.rect().is_empty() && geometry.clip == geometry.rect()
+}
+
+fn focus(app: &mut App, path: &KeyPath, reason: FocusReason) {
+    let id = id(app, path);
+    app.set_focus(id, reason).unwrap();
+}
+
+#[test]
+fn widget_that_receives_focus_is_shown() {
+    let mut app = content_app(rows(10), 200, 150);
+    // The first button has the focus.
+    assert_eq!(scroll(&app), (0, 0));
+    assert!(is_fully_shown(&app, &row(0)));
+    assert!(!is_fully_shown(&app, &row(9)));
+
+    for reason in [FocusReason::Tab, FocusReason::Accessibility] {
+        focus(&mut app, &row(9), reason);
+        assert!(is_fully_shown(&app, &row(9)), "{reason:?}");
+        assert!(!is_fully_shown(&app, &row(0)), "{reason:?}");
+        let (_, limit) = scroll_limits_of(&app);
+        assert_eq!(scroll(&app), (0, limit), "{reason:?}");
+
+        focus(&mut app, &row(0), reason);
+        assert!(is_fully_shown(&app, &row(0)), "{reason:?}");
+    }
+}
+
+/// The largest values of `scroll_x` and `scroll_y`.
+fn scroll_limits_of(app: &App) -> (i32, i32) {
+    (bar(app, &BAR_X).0, bar(app, &BAR_Y).0)
+}
+
+#[test]
+fn widget_that_receives_focus_from_mouse_is_not_shown() {
+    let mut app = content_app(rows(10), 200, 150);
+    focus(&mut app, &row(9), FocusReason::Mouse);
+    assert_eq!(scroll(&app), (0, 0));
+
+    // A click on a button that is partly shown gives it the focus.
+    let partly_shown = (0..10).find(|index| {
+        let geometry = *app.ui().geometry(id(&app, &row(*index))).unwrap().unwrap();
+        !geometry.clip.is_empty() && geometry.clip != geometry.rect()
+    });
+    let partly_shown = row(partly_shown.unwrap());
+    let button = id(&app, &partly_shown);
+    let top = app.ui().rect_in_window(button).unwrap().unwrap().top();
+    click(&mut app, 50, top.to_i32() + 2);
+    assert_eq!(app.ui().focused_widget(window(&app)), Some(button));
+    assert_eq!(scroll(&app), (0, 0));
+    assert!(!is_fully_shown(&app, &partly_shown));
+}
+
+#[test]
+fn widget_that_receives_focus_automatically_is_not_shown() {
+    // The only widget that can be focused is below the shown part.
+    let content = Layout::new()
+        .with_child("above", Layout::new().with_style("height: 300px").arc())
+        .unwrap()
+        .with_child("button", Button::new("button").arc())
+        .unwrap();
+    let app = content_app(content.arc(), 200, 150);
+    let button = id(&app, &part(&CONTENT).child("button"));
+    assert_eq!(app.ui().focused_widget(window(&app)), Some(button));
+    assert_eq!(scroll(&app), (0, 0));
+}
+
+#[test]
+fn content_is_moved_as_little_as_possible() {
+    let mut app = content_app(rows(10), 200, 150);
+    focus(&mut app, &row(5), FocusReason::Tab);
+    // The button is at the bottom of the shown part.
+    let (_, y) = scroll(&app);
+    assert!(is_fully_shown(&app, &row(5)));
+    assert!(!is_fully_shown(&app, &row(6)));
+
+    // A widget that is shown doesn't move the content.
+    focus(&mut app, &row(4), FocusReason::Tab);
+    assert_eq!(scroll(&app), (0, y));
+
+    // The button is at the top of the shown part.
+    focus(&mut app, &row(2), FocusReason::Tab);
+    assert!(scroll(&app).1 < y);
+    assert!(is_fully_shown(&app, &row(2)));
+    assert!(!is_fully_shown(&app, &row(1)));
+}
+
+#[test]
+fn tab_key_shows_next_widget() {
+    let mut app = content_app(rows(10), 200, 150);
+    let window = window(&app);
+    for index in 1..10 {
+        let tab = KeyboardInput::named(NamedKey::Tab, ElementState::Pressed);
+        app.window_keyboard_input(window, tab).unwrap();
+        assert_eq!(app.ui().focused_widget(window), Some(id(&app, &row(index))));
+        assert!(is_fully_shown(&app, &row(index)), "{index}");
+    }
+    // The focus returns to the first button.
+    let tab = KeyboardInput::named(NamedKey::Tab, ElementState::Pressed);
+    app.window_keyboard_input(window, tab).unwrap();
+    assert_eq!(scroll(&app), (0, 0));
+}
+
+#[test]
+fn widget_in_nested_scroll_areas_is_shown() {
+    // The inner scroll area is below the part of the outer one that is shown.
+    // Its scroll bar leaves enough space for the width of the buttons.
+    let inner = ScrollArea::new(rows(10)).with_style("width: 160px; height: 100px");
+    let content = Layout::new()
+        .with_child("above", Layout::new().with_style("height: 300px").arc())
+        .unwrap()
+        .with_child("inner", inner.arc())
+        .unwrap();
+    let mut app = content_app(content.arc(), 200, 150);
+    let inner = part(&CONTENT).child("inner");
+    let row = |index: i32| inner.clone().child(CONTENT.clone()).child(index);
+    assert!(!is_fully_shown(&app, &row(0)));
+
+    focus(&mut app, &row(9), FocusReason::Tab);
+    assert!(is_fully_shown(&app, &row(9)));
+    let inner_area = app.ui().widget_at::<ScrollArea>(&inner).unwrap();
+    assert!(inner_area.scroll_y() > 0);
+    assert!(scroll(&app).1 > 0);
+
+    // Only the inner scroll area has to move its content.
+    let outer_scroll = scroll(&app);
+    focus(&mut app, &row(0), FocusReason::Tab);
+    assert!(is_fully_shown(&app, &row(0)));
+    let inner_area = app.ui().widget_at::<ScrollArea>(&inner).unwrap();
+    assert_eq!(inner_area.scroll_y(), 0);
+    assert_eq!(scroll(&app), outer_scroll);
+}
+
+/// Builds a button of 300x400 and asks to show `rect` (x, y, width, height),
+/// a part of this widget, when the button is triggered.
+#[derive(Debug, Clone, Widget)]
+struct Beacon {
+    #[property(required, copy)]
+    rect: Property<(i32, i32, i32, i32)>,
+    #[debug(skip)]
+    common: WidgetCommon,
+}
+
+impl Beacon {
+    fn triggered(&mut self, mut event: Event<'_, ()>) -> anyhow::Result<()> {
+        let (x, y, width, height) = self.rect();
+        let rect = Rect::from_xywh(x.ppx(), y.ppx(), width.ppx(), height.ppx());
+        event.system().scroll_to_rect(rect);
+        Ok(())
+    }
+}
+
+impl Build for Beacon {
+    fn build(&self, ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
+        let button = Button::new("beacon")
+            .with_style("width: 300px; height: 400px")
+            .on_triggered(ctx, Self::triggered);
+        Ok(button.arc().into())
+    }
+}
+
+#[test]
+fn widget_asks_to_show_its_part() {
+    let mut app = content_app(Beacon::new((250, 350, 20, 20)).arc(), 200, 200);
+    let viewport = 200 - BAR;
+    click(&mut app, 50, 50);
+    assert_eq!(scroll(&app), (270 - viewport, 370 - viewport));
+    assert_eq!(
+        rect(&app, &CONTENT),
+        (viewport - 270, viewport - 370, 300, 400)
+    );
+
+    // The part is shown now.
+    click(&mut app, 50, 50);
+    assert_eq!(scroll(&app), (270 - viewport, 370 - viewport));
+}
+
+#[test]
+fn part_before_shown_part_is_moved_to_its_start() {
+    let mut app = content_app(Beacon::new((10, 20, 30, 30)).arc(), 200, 200);
+    move_to(&mut app, 50, 50);
+    wheel_pixels(&mut app, -10000.0, -10000.0);
+    assert_eq!(scroll(&app), scroll_limits_of(&app));
+
+    click(&mut app, 50, 50);
+    assert_eq!(scroll(&app), (10, 20));
+}
+
+#[test]
+fn part_outside_of_content_moves_content_to_its_end() {
+    let mut app = content_app(Beacon::new((1000, -1000, 20, 20)).arc(), 200, 200);
+    click(&mut app, 50, 50);
+    assert_eq!(scroll(&app), (scroll_limits_of(&app).0, 0));
+}
+
+#[test]
+fn request_to_show_is_a_change_request_when_position_is_specified() {
+    let mut app = app(
+        Host {
+            scroll: Some((0, 0)),
+            ..host()
+        },
+        200,
+        200,
+    );
+    let content = id(&app, &part(&CONTENT));
+    app.system_mut().request_scroll(ScrollRequest {
+        widget: content,
+        rect: Some(Rect::from_xywh(250.ppx(), 0.ppx(), 20.ppx(), 20.ppx())),
+    });
+    app.process_events().unwrap();
+    let viewport = 200 - BAR;
+    assert_eq!(take_log(&mut app), [format!("x?{}", 270 - viewport)]);
+    assert_eq!(scroll(&app), (0, 0));
+}
+
+#[test]
+fn request_for_widget_outside_of_layout_is_ignored() {
+    let mut app = app(host(), 200, 200);
+    let root = app.ui().root();
+    for widget in [root, WidgetId::for_tests(1000)] {
+        app.system_mut()
+            .request_scroll(ScrollRequest { widget, rect: None });
+        app.process_events().unwrap();
+        assert_eq!(scroll(&app), (0, 0));
+    }
+}
+
+#[test]
+fn content_stays_when_focus_does_not_move() {
+    let mut app = content_app(rows(10), 200, 150);
+    focus(&mut app, &row(9), FocusReason::Tab);
+    move_to(&mut app, 50, 50);
+    wheel_pixels(&mut app, 0.0, 10000.0);
+    assert_eq!(scroll(&app), (0, 0));
+
+    // The widget has the focus already.
+    focus(&mut app, &row(9), FocusReason::Tab);
+    assert_eq!(scroll(&app), (0, 0));
+
+    let window = window(&app);
+    app.window_focus_changed(window, false).unwrap();
+    app.window_focus_changed(window, true).unwrap();
+    assert_eq!(scroll(&app), (0, 0));
 }

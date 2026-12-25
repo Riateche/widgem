@@ -8,6 +8,7 @@ use {
         declarative::{
             input::{FocusEvent, FocusReason, InputMethodEvent, KeyboardInput},
             key::KeyPath,
+            system::ScrollRequest,
             tree::{Change, Tree, WidgetId},
             ui::{
                 dispatch::{ImeResets, InputContext, deliver},
@@ -124,7 +125,9 @@ struct FocusState {
 impl FocusState {
     /// Makes the widgets that have the focus (see `focused_delegates`) match
     /// `focused`: the widgets that are no longer among them are notified first,
-    /// then the new ones are, with `reason`.
+    /// then the new ones are, with `reason`. If another widget has become focused
+    /// because of the Tab key or an assistive technology, the widgets that contain it
+    /// are asked to show it (see `System::request_scroll`).
     fn apply_focus(&mut self, cx: &mut InputContext<'_>, reason: FocusReason) {
         let mut chain = Vec::new();
         let mut next = self.focused;
@@ -144,6 +147,20 @@ impl FocusState {
         for id in &self.focused_delegates {
             if !old_chain.contains(id) {
                 set_widget_focused(cx, *id, true, FocusEvent::In(reason));
+            }
+        }
+        // A widget that has received the focus from the keyboard should be shown.
+        // A mouse user scrolls with the mouse.
+        let is_shown_on_focus = match reason {
+            FocusReason::Tab | FocusReason::Accessibility => true,
+            FocusReason::Mouse | FocusReason::Auto => false,
+        };
+        if let Some(focused) = self.focused {
+            if is_shown_on_focus && old_chain.first() != Some(&focused) {
+                cx.system.request_scroll(ScrollRequest {
+                    widget: focused,
+                    rect: None,
+                });
             }
         }
     }
