@@ -1146,3 +1146,66 @@ fn label_without_a_node_is_not_referenced() {
     assert!(tree.contains(".b: Group label=\"B\" bounds="));
     assert!(!tree.contains("labelled_by"));
 }
+
+/// The root widget: builds a window with an `Item`, registers before and after
+/// handlers for its action requests and records the actions they receive in `log`.
+#[derive(Debug, Clone, Default, Widget)]
+struct Watcher {
+    /// Whether the before handler consumes the requests.
+    consume: bool,
+    log: Vec<String>,
+    common: WidgetCommon,
+}
+
+impl Watcher {
+    fn before_request(&mut self, event: Event<'_, ActionRequest>) -> anyhow::Result<bool> {
+        self.log.push(format!("before {:?}", event.data().action));
+        Ok(self.consume)
+    }
+
+    fn after_request(&mut self, event: Event<'_, ActionRequest>) -> anyhow::Result<()> {
+        self.log.push(format!("after {:?}", event.data().action));
+        Ok(())
+    }
+}
+
+impl Build for Watcher {
+    fn build(&self, ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
+        let item = Item::new("a")
+            .before_action_request(ctx, Self::before_request)
+            .after_action_request(ctx, Self::after_request);
+        Ok(window(vec![("a", item.arc())]).arc().into())
+    }
+}
+
+/// Requests a click on the item of a `Watcher` and returns the log of the watcher.
+fn click_watched_item(app: &mut App) -> Vec<String> {
+    tree(app, ".0");
+    let action = request(app, ".0.a", Action::Click);
+    app.accessibility_action(id(app, ".0"), action).unwrap();
+    let watcher = app.ui().widget(id(app, ROOT)).unwrap();
+    watcher.downcast_ref::<Watcher>().unwrap().log.clone()
+}
+
+#[test]
+fn before_and_after_handlers_receive_action_requests() {
+    let mut app = app(Watcher::default(), "");
+    assert_eq!(
+        click_watched_item(&mut app),
+        ["before Click", "after Click"]
+    );
+    assert_eq!(item(&app, ".0.a").requests.len(), 1);
+    // Registering the handlers doesn't modify the widget.
+    assert_eq!(item(&app, ".0.a").queries, 1);
+}
+
+#[test]
+fn action_request_consumed_by_before_handler_is_not_delivered_to_the_widget() {
+    let watcher = Watcher {
+        consume: true,
+        ..Watcher::default()
+    };
+    let mut app = app(watcher, "");
+    assert_eq!(click_watched_item(&mut app), ["before Click"]);
+    assert_eq!(item(&app, ".0.a").requests, []);
+}

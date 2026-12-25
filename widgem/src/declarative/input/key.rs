@@ -247,6 +247,7 @@ pub enum FocusEvent {
 pub struct KeyEvents {
     pub keyboard_input: DeliveredEvent<KeyboardInput>,
     pub input_method_event: DeliveredEvent<InputMethodEvent>,
+    pub focus_event: DeliveredEvent<FocusEvent>,
     /// Set by `WidgetWithKeyEvents::with_focusable`.
     is_focusable: Option<bool>,
 }
@@ -271,11 +272,13 @@ impl KeyEvents {
         let Self {
             keyboard_input,
             input_method_event,
+            focus_event,
             is_focusable,
         } = new;
         self.is_focusable = *is_focusable;
         self.keyboard_input.update(keyboard_input)
             | self.input_method_event.update(input_method_event)
+            | self.focus_event.update(focus_event)
     }
 }
 
@@ -289,6 +292,7 @@ impl Debug for KeyEvents {
                 "input_method_event",
                 self.input_method_event.handler_counts(),
             ),
+            ("focus_event", self.focus_event.handler_counts()),
         ];
         let mut list = f.debug_list();
         for (name, (before_count, after_count)) in events {
@@ -353,6 +357,10 @@ pub trait WidgetWithKeyEvents: Widget + AsRef<KeyEvents> + AsMut<KeyEvents> {
     /// Called when this widget, or the widget this one is a delegate of, receives
     /// or loses the keyboard focus, and when the window of the focused widget
     /// becomes active or inactive.
+    ///
+    /// The handlers that the parent has registered with `before_focus_event`
+    /// and `after_focus_event` are called before and after it. If a before handler
+    /// consumes the event, this function is not called, but the focus changes anyway.
     fn focus_event(&mut self, event: Event<'_, FocusEvent>) -> anyhow::Result<()> {
         let _ = event;
         Ok(())
@@ -467,6 +475,37 @@ pub trait WidgetWithKeyEvents: Widget + AsRef<KeyEvents> + AsMut<KeyEvents> {
         self.as_mut()
             .input_method_event
             .add_after_handler(ctx, handler);
+        self
+    }
+
+    /// Registers a handler that is called when a focus event is dispatched to this widget
+    /// (see `focus_event`), before `focus_event` of the widget. If the handler returns `true`,
+    /// the event is consumed: `focus_event` of the widget and the handlers registered
+    /// with `after_focus_event` are not called. It doesn't prevent the change of the focus.
+    fn before_focus_event<W: Widget>(
+        mut self,
+        ctx: &BuildContext<'_>,
+        handler: impl Handler<W, FocusEvent, bool>,
+    ) -> Self
+    where
+        Self: Sized,
+    {
+        self.as_mut().focus_event.add_before_handler(ctx, handler);
+        self
+    }
+
+    /// Registers a handler that is called when a focus event is dispatched to this widget
+    /// (see `focus_event`), after `focus_event` of the widget. It's not called if the event
+    /// was consumed by a handler registered with `before_focus_event`.
+    fn after_focus_event<W: Widget>(
+        mut self,
+        ctx: &BuildContext<'_>,
+        handler: impl Handler<W, FocusEvent>,
+    ) -> Self
+    where
+        Self: Sized,
+    {
+        self.as_mut().focus_event.add_after_handler(ctx, handler);
         self
     }
 }

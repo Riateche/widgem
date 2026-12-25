@@ -239,6 +239,10 @@ struct Scene {
     removed: Vec<&'static str>,
     /// Path of the delegate of `b`, relative to it.
     b_delegate: Option<&'static str>,
+    /// Whether before and after handlers are registered for the focus events of `a`
+    /// and whether the before handler consumes the events. The handlers report
+    /// the events to `log`, starting with `before a` and `after a`.
+    watching_a: Option<bool>,
     common: WidgetCommon,
 }
 
@@ -252,6 +256,7 @@ impl Default for Scene {
             unfocusable: vec!["inner"],
             removed: Vec::new(),
             b_delegate: Some(".inner"),
+            watching_a: None,
             common: WidgetCommon::default(),
         }
     }
@@ -268,6 +273,16 @@ impl Scene {
         self
     }
 
+    fn before_a_focus(&mut self, event: Event<'_, FocusEvent>) -> anyhow::Result<bool> {
+        self.log.push(format!("before a focus {:?}", event.data()));
+        Ok(self.watching_a == Some(true))
+    }
+
+    fn after_a_focus(&mut self, event: Event<'_, FocusEvent>) -> anyhow::Result<()> {
+        self.log.push(format!("after a focus {:?}", event.data()));
+        Ok(())
+    }
+
     /// Returns the probe unless it's removed.
     fn probe(&self, name: &'static str) -> Option<Probe> {
         (!self.removed.contains(&name)).then(|| Probe::new(name, self))
@@ -275,9 +290,14 @@ impl Scene {
 }
 
 impl Build for Scene {
-    fn build(&self, _ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
+    fn build(&self, ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
         let mut window = Window::new("main");
-        if let Some(a) = self.probe("a") {
+        if let Some(mut a) = self.probe("a") {
+            if self.watching_a.is_some() {
+                a = a
+                    .before_focus_event(ctx, Self::before_a_focus)
+                    .after_focus_event(ctx, Self::after_a_focus);
+            }
             window = window.with_child("a", a.arc())?;
         }
         if !self.removed.contains(&"box") {
@@ -970,4 +990,52 @@ fn window_methods_reject_other_widgets() {
         .unwrap_err();
     assert_eq!(error.to_string(), expected);
     assert_eq!(fixture.log.take(), [""; 0]);
+}
+
+#[test]
+fn before_and_after_handlers_receive_focus_events() {
+    let scene = Scene {
+        watching_a: Some(false),
+        ..Scene::default().without(&["popup"])
+    };
+    let mut fixture = Fixture::new(scene);
+    assert_eq!(
+        fixture.log.take(),
+        [
+            "before a focus In(Auto)",
+            "a focus In(Auto)",
+            "after a focus In(Auto)"
+        ]
+    );
+    let z = fixture.id(".0.z");
+    fixture.app.set_focus(z, FocusReason::Mouse).unwrap();
+    assert_eq!(
+        fixture.log.take(),
+        [
+            "before a focus Out",
+            "a focus Out",
+            "after a focus Out",
+            "z focus In(Mouse)"
+        ]
+    );
+}
+
+#[test]
+fn focus_event_consumed_by_before_handler_is_not_delivered_to_the_widget() {
+    let scene = Scene {
+        watching_a: Some(true),
+        ..Scene::default().without(&["popup"])
+    };
+    let mut fixture = Fixture::new(scene);
+    assert_eq!(fixture.log.take(), ["before a focus In(Auto)"]);
+    // The focus changes anyway.
+    assert_eq!(fixture.focused().as_deref(), Some(".0.a"));
+    assert_eq!(fixture.with_focus_pseudoclass(), [".0.a"]);
+    let z = fixture.id(".0.z");
+    fixture.app.set_focus(z, FocusReason::Mouse).unwrap();
+    assert_eq!(
+        fixture.log.take(),
+        ["before a focus Out", "z focus In(Mouse)"]
+    );
+    assert_eq!(fixture.focused().as_deref(), Some(".0.z"));
 }

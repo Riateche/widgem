@@ -6,7 +6,8 @@
 use {
     crate::{
         declarative::{
-            event::Event,
+            build_context::BuildContext,
+            event::{DeliveredEvent, Event, Handler},
             key::KeyPath,
             widget::{UpdateFlags, Widget},
         },
@@ -54,6 +55,9 @@ pub struct Accessibility {
     label_for: Option<LabelSlotId>,
     /// The slot whose labels describe this widget.
     labelled_by: Option<LabelSlotId>,
+    /// Handlers of the action requests registered by the parent of the widget
+    /// (see `WidgetWithAccessibility::before_action_request`).
+    pub action_request: DeliveredEvent<ActionRequest>,
 }
 
 impl Accessibility {
@@ -92,6 +96,7 @@ impl Accessibility {
 
     /// Replaces the content with the content of `new`.
     /// Returns `UpdateFlags::accessibility_modified` if the content was modified.
+    /// Replacing the handlers of the action requests doesn't count as a modification.
     ///
     /// To be called from `Widget::update`, which must include the result in its own result.
     pub fn update(&mut self, new: &Self) -> UpdateFlags {
@@ -99,7 +104,9 @@ impl Accessibility {
             is_enabled,
             label_for,
             labelled_by,
+            action_request,
         } = new;
+        let _ = self.action_request.update(action_request);
         if self.is_enabled == *is_enabled
             && self.label_for == *label_for
             && self.labelled_by == *labelled_by
@@ -120,11 +127,14 @@ impl Default for Accessibility {
             is_enabled: true,
             label_for: None,
             labelled_by: None,
+            action_request: DeliveredEvent::new(),
         }
     }
 }
 
 /// Shows only what is not the default, e.g. `Accessibility(disabled, labelled_by=7)`.
+/// The handlers registered for the action requests are shown as `before_action_request`
+/// and `after_action_request`.
 impl Debug for Accessibility {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let mut parts = Vec::new();
@@ -136,6 +146,13 @@ impl Debug for Accessibility {
         }
         if let Some(slot) = self.labelled_by {
             parts.push(format!("labelled_by={}", slot.0));
+        }
+        let (before_count, after_count) = self.action_request.handler_counts();
+        if before_count > 0 {
+            parts.push("before_action_request".to_string());
+        }
+        if after_count > 0 {
+            parts.push("after_action_request".to_string());
         }
         f.write_str("Accessibility")?;
         if !parts.is_empty() {
@@ -323,6 +340,10 @@ pub trait WidgetWithAccessibility: Widget + AsRef<Accessibility> + AsMut<Accessi
     /// The widget must return an error if it doesn't support the action, or if
     /// the data of the request is not what the action requires, instead of ignoring
     /// the request. The error is logged as a warning.
+    ///
+    /// The handlers that the parent has registered with `before_action_request`
+    /// and `after_action_request` are called before and after it (see `DeliveredEvent`).
+    /// If a before handler consumes the request, this function is not called.
     fn action_request(&mut self, event: Event<'_, ActionRequest>) -> anyhow::Result<()>;
 
     /// Returns the path, relative to this widget, of the widget inside it that
@@ -372,6 +393,39 @@ pub trait WidgetWithAccessibility: Widget + AsRef<Accessibility> + AsMut<Accessi
         Self: Sized,
     {
         self.as_mut().set_labelled_by(Some(slot.into()));
+        self
+    }
+
+    /// Registers a handler that is called when an assistive technology requests an action
+    /// for a node of this widget, before `action_request` of the widget. If the handler
+    /// returns `true`, the request is consumed: `action_request` of the widget
+    /// and the handlers registered with `after_action_request` are not called.
+    fn before_action_request<W: Widget>(
+        mut self,
+        ctx: &BuildContext<'_>,
+        handler: impl Handler<W, ActionRequest, bool>,
+    ) -> Self
+    where
+        Self: Sized,
+    {
+        self.as_mut()
+            .action_request
+            .add_before_handler(ctx, handler);
+        self
+    }
+
+    /// Registers a handler that is called when an assistive technology requests an action
+    /// for a node of this widget, after `action_request` of the widget. It's not called
+    /// if the request was consumed by a handler registered with `before_action_request`.
+    fn after_action_request<W: Widget>(
+        mut self,
+        ctx: &BuildContext<'_>,
+        handler: impl Handler<W, ActionRequest>,
+    ) -> Self
+    where
+        Self: Sized,
+    {
+        self.as_mut().action_request.add_after_handler(ctx, handler);
         self
     }
 }

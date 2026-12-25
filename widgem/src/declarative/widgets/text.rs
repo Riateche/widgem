@@ -812,6 +812,7 @@ impl Debug for Text {
         debug.field("mouse_events", mouse_events);
         let has_key_events = key_events.keyboard_input.handler_counts() != (0, 0)
             || key_events.input_method_event.handler_counts() != (0, 0)
+            || key_events.focus_event.handler_counts() != (0, 0)
             || key_events.is_focusable().is_some();
         if has_key_events {
             debug.field("key_events", key_events);

@@ -6,15 +6,12 @@
 use {
     crate::{
         declarative::{
-            event::Event,
             input::{FocusEvent, FocusReason, InputMethodEvent, KeyboardInput},
             key::KeyPath,
             tree::{Change, Tree, WidgetId},
             ui::{
-                dispatch::{ImeResets, InputContext},
-                keyboard::{
-                    call_key_handler, input_method_event, key_event_delegate, keyboard_input,
-                },
+                dispatch::{ImeResets, InputContext, deliver},
+                keyboard::{input_method_event, key_event_delegate, keyboard_input},
                 labels::Labels,
                 style::Styles,
             },
@@ -130,10 +127,20 @@ fn set_widget_focused(
     }
 }
 
+/// Delivers a focus event to the widget: calls the before handlers registered for it,
+/// then `focus_event` of the widget, then the after handlers (see `DeliveredEvent`).
 fn send_focus_event(cx: &mut InputContext<'_>, id: WidgetId, event: FocusEvent) {
-    call_key_handler(cx, id, "focus_event", |widget, system, id| {
-        widget.focus_event(Event::new(event, system, id))
-    });
+    deliver(
+        cx,
+        id,
+        "focus_event",
+        event,
+        |widget| Some(&widget.as_widget_with_key_events()?.as_ref().focus_event),
+        |widget, event| {
+            let widget = widget.as_widget_with_key_events_mut()?;
+            Some(widget.focus_event(event).map(|()| false))
+        },
+    );
 }
 
 impl Focus {

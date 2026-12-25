@@ -6,9 +6,8 @@ use {
     crate::declarative::{
         event::{DeliveredEvent, Event},
         input::{InputMethodEvent, KeyEvents, KeyboardInput, WidgetWithKeyEvents},
-        system::System,
         tree::{Tree, WidgetId},
-        ui::dispatch::{InputContext, call_input_handler, deliver},
+        ui::dispatch::{InputContext, deliver},
     },
     anyhow::bail,
     tracing::warn,
@@ -128,20 +127,4 @@ pub(super) fn key_event_delegate(tree: &Tree, id: WidgetId) -> Option<WidgetId> 
         return None;
     }
     Some(delegate_node.id())
-}
-
-/// Calls `handler` with the widget, which must have keyboard events,
-/// and returns its result. The widget is added to the touched ones.
-///
-/// If the handler fails, the error is logged and the default value is returned.
-/// `name` is the name of the callback for the log.
-pub(super) fn call_key_handler<R: Default>(
-    cx: &mut InputContext<'_>,
-    id: WidgetId,
-    name: &str,
-    handler: impl FnOnce(&mut dyn WidgetWithKeyEvents, &mut System, WidgetId) -> anyhow::Result<R>,
-) -> R {
-    call_input_handler(cx, id, name, |widget, system| {
-        Some(handler(widget.as_widget_with_key_events_mut()?, system, id))
-    })
 }

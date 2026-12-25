@@ -12,7 +12,7 @@ use {
             tree::{Change, LifecycleAction, Tree, WidgetId},
             ui::{
                 accessibility::{AccessibilityTrees, ResolvedAction, UpdateContext},
-                dispatch::{ImeResets, InputContext, call_input_handler},
+                dispatch::{ImeResets, InputContext, deliver},
                 focus::Focus,
                 labels::Labels,
                 layout::{Layout, LayoutContext},
@@ -1024,7 +1024,8 @@ impl Ui {
     ///
     /// `accesskit::Action::Focus` gives the keyboard focus to the widget of the node,
     /// or to the widget that it's a key event delegate of. Any other action is passed
-    /// to the widget (see `WidgetWithAccessibility::action_request`).
+    /// to the widget (see `WidgetWithAccessibility::action_request`), together with
+    /// the before and after handlers registered for it (see `DeliveredEvent`).
     ///
     /// A request that cannot be fulfilled is ignored and logged as a warning:
     /// the tree is not requested, there is no such node, or its widget is disabled
@@ -1068,10 +1069,20 @@ impl Ui {
                     warn!(%id, "accessibility action for a disabled widget");
                     return Ok(touched);
                 }
-                call_input_handler(&mut cx, id, "action_request", |widget, system| {
-                    let widget = widget.as_widget_with_accessibility_mut()?;
-                    Some(widget.action_request(Event::new(request, system, id)))
-                });
+                deliver(
+                    &mut cx,
+                    id,
+                    "action_request",
+                    request,
+                    |widget| {
+                        let widget = widget.as_widget_with_accessibility()?;
+                        Some(&widget.as_ref().action_request)
+                    },
+                    |widget, event| {
+                        let widget = widget.as_widget_with_accessibility_mut()?;
+                        Some(widget.action_request(event).map(|()| false))
+                    },
+                );
             }
         }
         Ok(touched)

@@ -1,5 +1,6 @@
 use {
     super::*,
+    crate::declarative::{event::event_queue, tree::WidgetId, widgets::Layout},
     accesskit::{Node, Role},
 };
 
@@ -117,4 +118,30 @@ fn update_reports_slot_changes_as_accessibility_modified() {
         UpdateFlags::accessibility_modified
     );
     assert_eq!(current.labelled_by(), Some(b));
+}
+
+#[test]
+fn action_request_handlers_are_replaced_without_modification() {
+    let (sender, _queue) = event_queue(1);
+    let ctx = BuildContext::new(WidgetId::for_tests(1), &sender);
+    let mut new = Accessibility::default();
+    new.action_request
+        .add_before_handler(&ctx, |_: &mut Layout, _: Event<'_, ActionRequest>| {
+            Ok(false)
+        });
+    new.action_request
+        .add_after_handler(&ctx, |_: &mut Layout, _: Event<'_, ActionRequest>| Ok(()));
+    assert_eq!(
+        format!("{new:?}"),
+        "Accessibility(before_action_request, after_action_request)"
+    );
+
+    let mut current = Accessibility::default();
+    assert_eq!(current.update(&new), UpdateFlags::empty());
+    assert_eq!(current.action_request.handler_counts(), (1, 1));
+    assert_eq!(
+        current.update(&Accessibility::default()),
+        UpdateFlags::empty()
+    );
+    assert_eq!(current.action_request.handler_counts(), (0, 0));
 }

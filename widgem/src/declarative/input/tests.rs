@@ -286,6 +286,16 @@ fn key_events_debug_and_update() {
     );
     persistent.update(&events);
     assert_eq!(persistent.input_method_event.handler_counts(), (1, 0));
+
+    events
+        .focus_event
+        .add_after_handler(&ctx, |_: &mut Layout, _: Event<'_, FocusEvent>| Ok(()));
+    assert_eq!(
+        format!("{events:?}"),
+        "[after_keyboard_input, before_input_method_event, after_focus_event]"
+    );
+    persistent.update(&events);
+    assert_eq!(persistent.focus_event.handler_counts(), (0, 1));
 }
 
 #[test]
