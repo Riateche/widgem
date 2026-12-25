@@ -18,11 +18,14 @@ use {
             widget::{Build, TypeMismatch, UpdateFlags, WidgetCommon},
             widgets::{Button, Image, Layout, Text, Window},
         },
-        types::Rect,
+        types::{PpxSuffix, Rect},
     },
     derive_more::Debug,
     std::{
-        sync::atomic::{AtomicUsize, Ordering},
+        sync::{
+            Arc, Mutex,
+            atomic::{AtomicUsize, Ordering},
+        },
         thread,
         time::Duration,
     },
@@ -918,4 +921,224 @@ fn widget_outside_window_has_style_but_no_geometry() {
         a: None,
     };
     assert_eq!(take_seen(&mut app, ".0"), [seen]);
+}
+
+// Geometry in `build`.
+
+/// What a `Gauge` reads in `build`.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+enum Reads {
+    #[default]
+    Nothing,
+    Size,
+    ContentRect,
+    /// Size of the child `c`.
+    ChildSize,
+    /// Position and size of the child `c`.
+    ChildRect,
+    /// Size of a child that doesn't exist.
+    MissingChild,
+}
+
+/// Builds a `Layout` (`c`) and records what `build` has read from its geometry.
+#[derive(Debug, Clone, Widget)]
+struct Gauge {
+    #[property(required, copy)]
+    reads: Property<Reads>,
+    /// Makes `build` fail when the widget has a geometry.
+    fail: Property<bool>,
+    /// Makes `c` wider than the widget by 10 pixels,
+    /// so the widget is larger each time it's built.
+    grow: Property<bool>,
+    /// `build` cannot change the widget, so what it reads is stored outside of it.
+    seen: Arc<Mutex<Vec<String>>>,
+    #[debug(skip)]
+    common: WidgetCommon,
+}
+
+impl Build for Gauge {
+    fn build(&self, ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
+        let c = Key::from("c");
+        let rect = |rect: Rect| {
+            let (x, y) = (rect.left().to_i32(), rect.top().to_i32());
+            format!(
+                "{x},{y} {}x{}",
+                rect.size_x().to_i32(),
+                rect.size_y().to_i32()
+            )
+        };
+        let size = |size: Size| format!("{}x{}", size.x().to_i32(), size.y().to_i32());
+        let seen = match self.reads() {
+            Reads::Nothing => Some("nothing".into()),
+            Reads::Size => ctx.geometry().map(|geometry| size(geometry.size())),
+            Reads::ContentRect => ctx.geometry().map(|geometry| rect(geometry.content_rect())),
+            Reads::ChildSize => {
+                let geometry = ctx.geometry();
+                geometry.and_then(|geometry| geometry.child_size(&c).map(size))
+            }
+            Reads::ChildRect => {
+                let geometry = ctx.geometry();
+                geometry.and_then(|geometry| geometry.child_rect(&c).map(rect))
+            }
+            Reads::MissingChild => {
+                let geometry = ctx.geometry();
+                geometry.and_then(|geometry| geometry.child_size(&Key::from("missing")).map(size))
+            }
+        };
+        self.seen
+            .lock()
+            .unwrap()
+            .push(seen.unwrap_or("none".into()));
+
+        let mut content = Layout::new().with_class("c");
+        if self.grow() {
+            let width = ctx
+                .geometry()
+                .map_or(0, |geometry| geometry.size().x().to_i32());
+            content = content.with_style(format!("width: {}px", width + 10));
+        }
+        if self.fail() && ctx.geometry().is_some() {
+            anyhow::bail!("gauge is broken");
+        }
+        BuildOutput::new().with_child("c", content.arc())
+    }
+}
+
+const GAUGE_CSS: &str = "
+    Gauge { size-policy-x: expanding; size-policy-y: expanding }
+    .c { width: 30px; height: 10px }
+";
+
+/// Creates an application with a `Gauge` (`.0.g`) in a window.
+fn gauge_app(gauge: Gauge) -> App {
+    let window = Window::new("window").with_child("g", gauge.arc()).unwrap();
+    test_app_builder(Proxy::new(window.arc()))
+        .with_theme(Theme::empty())
+        .with_css(GAUGE_CSS)
+        .unwrap()
+        .build()
+        .unwrap()
+}
+
+/// What the `Gauge` has read in `build` since the previous call.
+fn take_gauge(app: &App) -> Vec<String> {
+    let gauge = app.ui().widget_at::<Gauge>(&path(".0.g")).unwrap();
+    mem::take(&mut *gauge.seen.lock().unwrap())
+}
+
+fn resize_gauge_window(app: &mut App, width: i32, height: i32) {
+    let [window] = ids(app, [".0"]);
+    let size = Size::new(width.ppx(), height.ppx());
+    app.resized(window, Some(size)).unwrap();
+}
+
+/// Adds a stylesheet and brings the application up to date.
+fn add_gauge_css(app: &mut App, css: &str) {
+    app.system_mut().add_css(css).unwrap();
+    app.process_events().unwrap();
+}
+
+#[test]
+fn widget_that_reads_its_size_is_built_again_when_the_size_changes() {
+    let mut app = gauge_app(Gauge::new(Reads::Size));
+    // There is no geometry until the layout is calculated.
+    assert_eq!(take_gauge(&app), ["none", "30x10"]);
+
+    app.process_events().unwrap();
+    assert_eq!(take_gauge(&app), [] as [&str; 0]);
+
+    resize_gauge_window(&mut app, 50, 40);
+    assert_eq!(take_gauge(&app), ["50x40"]);
+
+    resize_gauge_window(&mut app, 50, 40);
+    assert_eq!(take_gauge(&app), [] as [&str; 0]);
+
+    // The position of the child changes, the size of the widget doesn't.
+    add_gauge_css(&mut app, "Gauge { padding: 5px }");
+    assert_eq!(take_gauge(&app), [] as [&str; 0]);
+}
+
+#[test]
+fn widget_that_does_not_read_geometry_is_not_built_again() {
+    let mut app = gauge_app(Gauge::new(Reads::Nothing));
+    assert_eq!(take_gauge(&app), ["nothing"]);
+    assert_eq!(app.ui().widgets_with_stale_geometry(), []);
+
+    let builds = log_builds(app.ui_mut());
+    resize_gauge_window(&mut app, 50, 40);
+    add_gauge_css(&mut app, "Gauge { padding: 5px }");
+    assert_eq!(take_gauge(&app), [] as [&str; 0]);
+    assert_eq!(builds.take(), []);
+}
+
+#[test]
+fn only_widget_that_reads_geometry_is_built_again() {
+    let mut app = gauge_app(Gauge::new(Reads::Size));
+    let [gauge] = ids(&app, [".0.g"]);
+    let builds = log_builds(app.ui_mut());
+    resize_gauge_window(&mut app, 50, 40);
+    assert_eq!(builds.take(), [gauge]);
+}
+
+#[test]
+fn widget_is_built_again_when_what_it_has_read_changes() {
+    for (reads, initial, with_padding, resized) in [
+        (
+            Reads::ContentRect,
+            "0,0 30x10",
+            Some("5,5 30x10"),
+            Some("5,5 50x30"),
+        ),
+        // The child only moves when the padding is added.
+        (Reads::ChildSize, "30x10", None, None),
+        (Reads::ChildRect, "0,0 30x10", Some("5,5 30x10"), None),
+        (Reads::MissingChild, "none", None, None),
+    ] {
+        let mut app = gauge_app(Gauge::new(reads));
+        // It's built again when it gets a geometry.
+        assert_eq!(take_gauge(&app), ["none", initial], "{reads:?}");
+
+        add_gauge_css(&mut app, "Gauge { padding: 5px }");
+        let expected: Vec<&str> = with_padding.into_iter().collect();
+        assert_eq!(take_gauge(&app), expected, "{reads:?}");
+
+        resize_gauge_window(&mut app, 60, 40);
+        let expected: Vec<&str> = resized.into_iter().collect();
+        assert_eq!(take_gauge(&app), expected, "{reads:?}");
+    }
+}
+
+#[test]
+fn widget_is_built_again_when_window_scale_changes_its_size() {
+    let mut app = gauge_app(Gauge::new(Reads::Size));
+    take_gauge(&app);
+    let [window] = ids(&app, [".0"]);
+    app.scale_factor_changed(window, 2.0).unwrap();
+    assert_eq!(take_gauge(&app), ["60x20"]);
+}
+
+#[traced_test]
+#[test]
+fn failed_build_is_not_repeated_until_geometry_changes() {
+    let mut app = gauge_app(Gauge::new(Reads::Size).with_fail(true));
+    assert_eq!(take_gauge(&app), ["none", "30x10"]);
+    assert!(logs_contain("gauge is broken"));
+    // The widget keeps what it has built before.
+    assert!(app.ui().find(&path(".0.g.c")).is_some());
+
+    app.process_events().unwrap();
+    assert_eq!(take_gauge(&app), [] as [&str; 0]);
+
+    let _ = app.resized(ids(&app, [".0"])[0], Some(Size::new(50.ppx(), 40.ppx())));
+    assert_eq!(take_gauge(&app), ["50x40"]);
+}
+
+#[traced_test]
+#[test]
+fn widget_whose_geometry_never_settles_is_not_built_forever() {
+    let app = gauge_app(Gauge::new(Reads::Size).with_grow(true));
+    let seen = take_gauge(&app);
+    assert_eq!(seen.len(), MAX_LAYOUT_PASSES, "{seen:?}");
+    assert_eq!(seen[..3], ["none", "10x10", "20x10"]);
+    assert!(logs_contain("read a different geometry in `build`"));
 }

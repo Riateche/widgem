@@ -7,9 +7,10 @@
 use {
     crate::{
         declarative::{key::Key, style::WidgetStyle, system::System},
-        types::{PhysicalPixels, Rect, Size},
+        types::{Axis, PhysicalPixels, Rect, Size},
     },
     anyhow::Context,
+    std::fmt::Debug,
 };
 
 pub mod align;
@@ -89,7 +90,8 @@ impl<'a> SizeHintRequest<'a> {
 /// Widget extension trait of a widget that takes part in arranging the widgets it contains.
 ///
 /// The widgets are arranged in a grid, as usual, and the widget can change the resulting
-/// positions and sizes (see `arrange`). It doesn't affect the size hints.
+/// positions and sizes and cut off parts of the widgets (see `arrange`).
+/// It doesn't affect the size hints.
 ///
 /// It has no effect on a widget that has content of its own (see `WidgetWithSizeHint`):
 /// such a widget doesn't contain other widgets.
@@ -99,7 +101,8 @@ impl<'a> SizeHintRequest<'a> {
 /// the `#[provide_extensions(WidgetWithLayout)]` attribute.
 pub trait WidgetWithLayout {
     /// Called after the layout has chosen the positions and the sizes of the children
-    /// and before they are applied. The widget can change them with `ArrangeContext::set_rect`.
+    /// and before they are applied. The widget can change them with `ArrangeContext::set_rect`
+    /// and restrict the part of a child that is shown with `ArrangeContext::set_clip`.
     ///
     /// The result may only depend on the data of the widget and on `ctx`. It's called again when
     /// the widget is modified, when its size, its scale or its font size changes,
@@ -109,7 +112,7 @@ pub trait WidgetWithLayout {
     /// geometry from the event (see `Event::geometry`).
     ///
     /// If an error is returned, it is logged as a warning, and the changes
-    /// made with `ArrangeContext::set_rect` are discarded.
+    /// made with `ArrangeContext::set_rect` and `ArrangeContext::set_clip` are discarded.
     fn arrange(&self, ctx: &mut ArrangeContext<'_>) -> anyhow::Result<()>;
 }
 
@@ -119,26 +122,53 @@ pub(crate) struct ArrangedChild {
     pub key: Key,
     pub rect: Rect,
     pub preferred_size: Size,
+    pub expanding_x: bool,
+    pub expanding_y: bool,
+    /// See `ArrangeContext::set_clip`.
+    pub clip: Option<Rect>,
 }
+
+/// What `WidgetWithLayout::arrange` has chosen for a child.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct ArrangedRect {
+    pub rect: Rect,
+    /// See `ArrangeContext::set_clip`.
+    pub clip: Option<Rect>,
+}
+
+/// Returns the preferred height that the child with the specified index
+/// in `ArrangeContext::children` has when it has the specified width.
+pub(crate) type HeightHintFn<'a> = dyn FnMut(usize, PhysicalPixels) -> PhysicalPixels + 'a;
 
 /// The size of a widget and the geometry of its children.
 /// See `WidgetWithLayout::arrange`.
 ///
 /// Only the children that take part in the layout are available: hidden widgets
 /// and nested windows don't.
-#[derive(Debug)]
+#[derive(derive_more::Debug)]
 pub struct ArrangeContext<'a> {
     size: Size,
+    content_rect: Rect,
     style: WidgetStyle<'a>,
     children: Vec<ArrangedChild>,
+    #[debug(skip)]
+    height_hint: Box<HeightHintFn<'a>>,
 }
 
 impl<'a> ArrangeContext<'a> {
-    pub(crate) fn new(size: Size, style: WidgetStyle<'a>, children: Vec<ArrangedChild>) -> Self {
+    pub(crate) fn new(
+        size: Size,
+        content_rect: Rect,
+        style: WidgetStyle<'a>,
+        children: Vec<ArrangedChild>,
+        height_hint: Box<HeightHintFn<'a>>,
+    ) -> Self {
         Self {
             size,
+            content_rect,
             style,
             children,
+            height_hint,
         }
     }
 
@@ -147,13 +177,29 @@ impl<'a> ArrangeContext<'a> {
         self.size
     }
 
+    /// The area of the widget inside its paddings and its border, in the coordinates
+    /// of the widget: where the grid arranges the children. The paddings are the ones
+    /// that are used when there is enough space.
+    pub fn content_rect(&self) -> Rect {
+        self.content_rect
+    }
+
     /// Style of the widget.
     pub fn style(&self) -> WidgetStyle<'a> {
         self.style
     }
 
+    fn index(&self, key: &Key) -> Option<usize> {
+        self.children.iter().position(|child| child.key == *key)
+    }
+
     fn child(&self, key: &Key) -> Option<&ArrangedChild> {
         self.children.iter().find(|child| child.key == *key)
+    }
+
+    fn child_mut(&mut self, key: &Key) -> anyhow::Result<&mut ArrangedChild> {
+        let child = self.children.iter_mut().find(|child| child.key == *key);
+        child.with_context(|| format!("no child with key {key:?} in the layout"))
     }
 
     /// Position and size of the child in the coordinates of the widget.
@@ -170,18 +216,48 @@ impl<'a> ArrangeContext<'a> {
         Some(self.child(key)?.preferred_size)
     }
 
+    /// Preferred height of the child when it has the specified width.
+    ///
+    /// Returns `None` if there is no such child or it doesn't take part in the layout.
+    pub fn preferred_height(&mut self, key: &Key, width: PhysicalPixels) -> Option<PhysicalPixels> {
+        let index = self.index(key)?;
+        Some((self.height_hint)(index, width))
+    }
+
+    /// Whether the child takes extra space along the axis when it's available.
+    ///
+    /// Returns `None` if there is no such child or it doesn't take part in the layout.
+    pub fn is_expanding(&self, key: &Key, axis: Axis) -> Option<bool> {
+        let child = self.child(key)?;
+        Some(match axis {
+            Axis::X => child.expanding_x,
+            Axis::Y => child.expanding_y,
+        })
+    }
+
     /// Changes the position and the size of the child. An empty rect makes it not shown.
     ///
     /// Returns an error if there is no such child or it doesn't take part in the layout.
     pub fn set_rect(&mut self, key: &Key, rect: Rect) -> anyhow::Result<()> {
-        let child = self.children.iter_mut().find(|child| child.key == *key);
-        child
-            .with_context(|| format!("no child with key {key:?} in the layout"))?
-            .rect = rect;
+        self.child_mut(key)?.rect = rect;
         Ok(())
     }
 
-    pub(crate) fn into_rects(self) -> impl Iterator<Item = Rect> {
-        self.children.into_iter().map(|child| child.rect)
+    /// Restricts the part of the child that is shown to `clip`, which is
+    /// in the coordinates of the widget: the rest of the child and of the widgets
+    /// it contains is not drawn and doesn't receive mouse events. `None` removes
+    /// the restriction, so the child is only cut off by the boundary of the widget.
+    ///
+    /// Returns an error if there is no such child or it doesn't take part in the layout.
+    pub fn set_clip(&mut self, key: &Key, clip: Option<Rect>) -> anyhow::Result<()> {
+        self.child_mut(key)?.clip = clip;
+        Ok(())
+    }
+
+    pub(crate) fn into_rects(self) -> impl Iterator<Item = ArrangedRect> {
+        self.children.into_iter().map(|child| ArrangedRect {
+            rect: child.rect,
+            clip: child.clip,
+        })
     }
 }

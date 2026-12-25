@@ -8,13 +8,17 @@ mod expand;
 
 pub use change::Change;
 use {
-    crate::declarative::{
-        build_output::BuildOutput,
-        event::{Event, EventQueueSender, QueuedCall},
-        key::{Key, KeyPath},
-        system::System,
-        widget::{TypeMismatch, UpdateFlags, Widget, WidgetArc, WidgetBox},
-        widgets::Window,
+    self::expand::GeometryQuery,
+    crate::{
+        declarative::{
+            build_output::BuildOutput,
+            event::{Event, EventQueueSender, GeometrySource, QueuedCall},
+            key::{Key, KeyPath},
+            system::System,
+            widget::{TypeMismatch, UpdateFlags, Widget, WidgetArc, WidgetBox},
+            widgets::Window,
+        },
+        types::Rect,
     },
     anyhow::{Context, bail},
     std::{
@@ -79,6 +83,9 @@ pub struct Node {
     /// (see `Tree::path`), so it's empty until then. The path of a widget
     /// never changes.
     path: OnceLock<KeyPath>,
+    /// What the last `build` of the widget has read from its geometry
+    /// (see `BuildContext::geometry`), with the answers it has got.
+    geometry_queries: Vec<(GeometryQuery, Option<Rect>)>,
 }
 
 impl Node {
@@ -145,6 +152,9 @@ pub struct Tree {
     event_sender: EventQueueSender,
     /// All `Window` widgets of the tree.
     windows: BTreeSet<WidgetId>,
+    /// The widgets whose last `build` has read their geometry
+    /// (see `Node::geometry_queries`).
+    geometry_users: BTreeSet<WidgetId>,
     /// What has happened to the widgets since the last `take_changes`.
     changes: Vec<Change>,
     hooks: Hooks,
@@ -191,6 +201,7 @@ impl Tree {
             next_id: 1,
             event_sender,
             windows: BTreeSet::new(),
+            geometry_users: BTreeSet::new(),
             changes: Vec::new(),
             hooks: Hooks::default(),
         };
@@ -349,6 +360,26 @@ impl Tree {
     /// Returns all `Window` widgets of the tree, ordered by id.
     pub fn windows(&self) -> impl Iterator<Item = WidgetId> + '_ {
         self.windows.iter().copied()
+    }
+
+    /// Returns the widgets that have to be built again because of the layout:
+    /// their last `build` has read their geometry (see `BuildContext::geometry`),
+    /// and it would get something else from `geometry` now. They must be brought
+    /// up to date with `expand_many_with_geometry`.
+    pub(crate) fn stale_geometry_users(&self, geometry: &dyn GeometrySource) -> Vec<WidgetId> {
+        let is_stale = |id: &WidgetId| {
+            let Some(node) = self.nodes.get(id) else {
+                return false;
+            };
+            node.geometry_queries
+                .iter()
+                .any(|(query, answer)| query.answer(*id, &node.children, geometry) != *answer)
+        };
+        self.geometry_users
+            .iter()
+            .copied()
+            .filter(is_stale)
+            .collect()
     }
 
     /// Returns the window that contains the widget: the closest `Window` among
@@ -658,6 +689,7 @@ impl Tree {
                 children: BTreeMap::new(),
                 window,
                 path: OnceLock::new(),
+                geometry_queries: Vec::new(),
             },
         );
     }
@@ -741,6 +773,7 @@ impl Tree {
             } else {
                 let id = node.id;
                 self.windows.remove(&id);
+                self.geometry_users.remove(&id);
                 if let Some(hook) = &mut self.hooks.on_lifecycle {
                     hook(id, LifecycleAction::Removed);
                 }

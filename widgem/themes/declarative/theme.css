@@ -51,6 +51,10 @@ Button:focus {
     border-color: var(--focus-border);
 }
 
+ScrollArea:min {
+    width: 0px;
+    height: 0px;
+}
 ScrollBar {
     border-collapse: collapse;
 }

@@ -12,7 +12,7 @@ use {
             tree::{Change, LifecycleAction, Tree, WidgetId},
             ui::{
                 accessibility::{AccessibilityTrees, ResolvedAction, UpdateContext},
-                dispatch::{ImeResets, InputContext, UiView, deliver},
+                dispatch::{ImeResets, InputContext, LayoutGeometry, UiView, deliver},
                 focus::Focus,
                 labels::Labels,
                 layout::{Layout, LayoutContext},
@@ -246,22 +246,43 @@ impl Ui {
         self.apply_changes(system);
     }
 
-    /// See `Tree::expand`.
+    /// See `Tree::expand`. `build` of a widget can read the geometry of the widget
+    /// (see `BuildContext::geometry`).
     pub fn expand(&mut self, system: &mut System, start: WidgetId) -> anyhow::Result<()> {
-        let result = self.tree.expand(system, start);
-        self.apply_changes(system);
-        result
+        self.tree.node(start)?;
+        self.expand_many(system, [start])
     }
 
-    /// See `Tree::expand_many`.
+    /// See `Tree::expand_many`. `build` of a widget can read the geometry of the widget
+    /// (see `BuildContext::geometry`).
     pub fn expand_many(
         &mut self,
         system: &mut System,
         starts: impl IntoIterator<Item = WidgetId>,
     ) -> anyhow::Result<()> {
-        let result = self.tree.expand_many(system, starts);
+        let geometry = LayoutGeometry {
+            styles: &self.styles,
+            layout: &self.layout,
+        };
+        let result = self
+            .tree
+            .expand_many_with_geometry(system, starts, &geometry);
         self.apply_changes(system);
         result
+    }
+
+    /// Returns the widgets that have to be built again because of the layout:
+    /// `build` of such a widget has read its geometry (see `BuildContext::geometry`),
+    /// and what it has read is different now. They must be brought up to date
+    /// with `expand_many`, and then the styles and the layout must be calculated again.
+    ///
+    /// The layout should be up to date (see `update_layout`).
+    pub fn widgets_with_stale_geometry(&self) -> Vec<WidgetId> {
+        let geometry = LayoutGeometry {
+            styles: &self.styles,
+            layout: &self.layout,
+        };
+        self.tree.stale_geometry_users(&geometry)
     }
 
     /// Brings the styles of all widgets up to date.
@@ -465,6 +486,8 @@ impl Ui {
     /// (see `WidgetWithDraw`), and the widgets it builds are drawn over it
     /// in the order of their keys. Everything that a widget draws is cut off
     /// by the boundary of its parent, and so by the boundaries of all its ancestors.
+    /// A parent can show a smaller part of a widget (see `ArrangeContext::set_clip`):
+    /// then the widget and the widgets it builds are cut off by that part as well.
     ///
     /// The widgets are drawn where the layout has put them, so the styles
     /// and the layout should be up to date (see `update_styles` and `update_layout`).

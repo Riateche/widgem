@@ -1776,3 +1776,217 @@ fn widget_with_layout_survives_invalidation() {
     app.update_layout();
     assert_eq!(app.ui().layout_dump(), dump);
 }
+
+// Widgets that restrict the shown part of their children.
+
+/// What `Peephole` has learned about `c`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Probed {
+    content_rect: Rect,
+    /// Preferred height of `c` for `Peephole::width`.
+    height: PhysicalPixels,
+    expanding_x: bool,
+    expanding_y: bool,
+}
+
+/// Contains `c` that contains the text `t`. Only the part of `c` that is `inset` pixels
+/// away from the boundary of the widget is shown, unless `inset` is negative.
+#[derive(Debug, Clone, Widget)]
+#[provide_extensions(WidgetWithLayout)]
+struct Peephole {
+    #[property(required)]
+    inset: Property<i32>,
+    /// The width that the preferred height of `c` is requested for.
+    #[property(required)]
+    width: Property<i32>,
+    #[property(required, copy)]
+    text: Property<&'static str>,
+    /// `arrange` cannot change the widget, so what it learns is stored outside of it.
+    probed: Arc<Mutex<Option<Probed>>>,
+    #[debug(skip)]
+    common: WidgetCommon,
+}
+
+impl Build for Peephole {
+    fn build(&self, _ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
+        let text = Text::new().with_text(self.text()).arc();
+        let content = Layout::new().with_class("c").with_child("t", text)?;
+        BuildOutput::new().with_child("c", content.arc())
+    }
+}
+
+impl WidgetWithLayout for Peephole {
+    fn arrange(&self, ctx: &mut ArrangeContext<'_>) -> anyhow::Result<()> {
+        let c = Key::from("c");
+        let missing = Key::from("missing");
+        assert_eq!(ctx.preferred_height(&missing, 10.ppx()), None);
+        assert_eq!(ctx.is_expanding(&missing, Axis::X), None);
+        assert!(ctx.set_clip(&missing, None).is_err());
+
+        *self.probed.lock().unwrap() = Some(Probed {
+            content_rect: ctx.content_rect(),
+            height: ctx.preferred_height(&c, self.width().ppx()).unwrap(),
+            expanding_x: ctx.is_expanding(&c, Axis::X).unwrap(),
+            expanding_y: ctx.is_expanding(&c, Axis::Y).unwrap(),
+        });
+        let inset = self.inset();
+        if inset >= 0 {
+            let (width, height) = (ctx.size().x().to_i32(), ctx.size().y().to_i32());
+            let clip = rect(inset, inset, width - 2 * inset, height - 2 * inset);
+            ctx.set_clip(&c, Some(clip))?;
+        }
+        Ok(())
+    }
+}
+
+const LONG_TEXT: &str = "Hello world hello world";
+
+/// Allows a text to be narrower than its content, so it can be wrapped.
+const WRAPPING: &str = "Text:min { width: 40px }";
+
+/// Creates a window with `Peephole` (`.p.0`) in a `Proxy`.
+fn peephole_app(peephole: Peephole, css: &str) -> App {
+    let proxy = Proxy::new(peephole.arc()).arc();
+    app(window(vec![("p", proxy)]), css)
+}
+
+fn probed(app: &App) -> Probed {
+    let peephole = app.ui().widget_at::<Peephole>(&".p.0".parse().unwrap());
+    peephole.unwrap().probed.lock().unwrap().unwrap()
+}
+
+fn geometry(app: &App, path: &str) -> Geometry {
+    *app.ui().geometry(id(app, path)).unwrap().unwrap()
+}
+
+#[test]
+fn widget_restricts_shown_part_of_its_child() {
+    let app = peephole_app(
+        Peephole::new(5, 100, "Hello"),
+        ".c { width: 60px; height: 40px }",
+    );
+    let c = geometry(&app, ".p.0.c");
+    assert_eq!(c.rect(), rect(0, 0, 60, 40));
+    assert_eq!(c.clip, rect(5, 5, 50, 30));
+    let dump = app.ui().layout_dump();
+    assert!(
+        dump.contains(".p.0.c 0,0 60x40 (shown: 5,5 50x30)\n"),
+        "{dump}"
+    );
+}
+
+#[test]
+fn restriction_applies_to_content_of_child() {
+    let app = peephole_app(
+        Peephole::new(5, 100, "Hello"),
+        ".c { width: 60px; height: 40px }",
+    );
+    let t = geometry(&app, ".p.0.c.t");
+    let (x, y) = (t.origin.x().to_i32(), t.origin.y().to_i32());
+    let (width, height) = (t.size.x().to_i32(), t.size.y().to_i32());
+    // The part of the text that is in the shown part of `c`, in the coordinates of `c`.
+    let (left, top) = (x.max(5), y.max(5));
+    let (right, bottom) = ((x + width).min(55), (y + height).min(35));
+    assert!(left < right && top < bottom, "{t:?}");
+    assert_eq!(t.clip, rect(left - x, top - y, right - left, bottom - top));
+    assert_ne!(t.clip, rect(0, 0, width, height));
+}
+
+#[test]
+fn child_is_not_shown_when_restriction_is_empty() {
+    let app = peephole_app(
+        Peephole::new(30, 100, "Hello"),
+        ".c { width: 60px; height: 40px }",
+    );
+    let dump = app.ui().layout_dump();
+    assert!(dump.contains(".p.0.c 0,0 60x40 (not shown)\n"), "{dump}");
+    assert!(geometry(&app, ".p.0.c.t").clip.is_empty());
+}
+
+#[test]
+fn child_without_restriction_is_cut_off_by_widget() {
+    let app = peephole_app(
+        Peephole::new(-1, 100, "Hello"),
+        ".c { width: 60px; height: 40px }",
+    );
+    assert_eq!(geometry(&app, ".p.0.c").clip, rect(0, 0, 60, 40));
+}
+
+#[test]
+fn restriction_changes_when_widget_is_modified() {
+    let mut app = peephole_app(
+        Peephole::new(5, 100, "Hello"),
+        ".c { width: 60px; height: 40px }",
+    );
+    let proxy = id(&app, ".p");
+    let set_inset = |app: &mut App, inset: i32| {
+        let widget = app.ui_mut().widget_mut(proxy).unwrap();
+        let content = Peephole::new(inset, 100, "Hello").arc();
+        widget.downcast_mut::<Proxy>().unwrap().content = content;
+        let (ui, system) = app.ui_and_system_mut();
+        ui.expand(system, proxy).unwrap();
+        app.process_events().unwrap();
+    };
+    set_inset(&mut app, 10);
+    assert_eq!(geometry(&app, ".p.0.c").clip, rect(10, 10, 40, 20));
+    set_inset(&mut app, -1);
+    assert_eq!(geometry(&app, ".p.0.c").clip, rect(0, 0, 60, 40));
+}
+
+#[test]
+fn widget_gets_height_of_child_for_any_width() {
+    let mut app = peephole_app(Peephole::new(-1, 80, LONG_TEXT), WRAPPING);
+    let wrapped = probed(&app).height;
+    assert!(wrapped >= 32.ppx(), "{wrapped:?}");
+    assert_eq!(hints(&mut app, ".p.0.c", Some(80)).preferred.y(), wrapped);
+    // The child has its preferred width in the grid, so the text is not wrapped there.
+    assert_eq!(geometry(&app, ".p.0.c").size.y(), 16.ppx());
+
+    let app = peephole_app(Peephole::new(-1, 1000, LONG_TEXT), WRAPPING);
+    assert_eq!(probed(&app).height, 16.ppx());
+}
+
+#[test]
+fn widget_is_arranged_again_when_height_of_child_changes() {
+    let mut app = peephole_app(Peephole::new(-1, 80, LONG_TEXT), WRAPPING);
+    let (proxy, peephole) = (id(&app, ".p"), id(&app, ".p.0"));
+    assert!(probed(&app).height >= 32.ppx());
+
+    let layouts = log_layouts(app.ui_mut());
+    let widget = app.ui_mut().widget_mut(proxy).unwrap();
+    let content = Peephole::new(-1, 80, "Hello").arc();
+    widget.downcast_mut::<Proxy>().unwrap().content = content;
+    let (ui, system) = app.ui_and_system_mut();
+    ui.expand(system, proxy).unwrap();
+    app.process_events().unwrap();
+    assert!(layouts.take().contains(&peephole));
+    assert_eq!(probed(&app).height, 16.ppx());
+}
+
+#[test]
+fn widget_knows_which_children_take_extra_space() {
+    let app = peephole_app(Peephole::new(-1, 80, "Hello"), "");
+    let probed_fixed = probed(&app);
+    assert!(!probed_fixed.expanding_x && !probed_fixed.expanding_y);
+
+    let app = peephole_app(
+        Peephole::new(-1, 80, "Hello"),
+        ".c { size-policy-y: expanding }",
+    );
+    let probed_expanding = probed(&app);
+    assert!(!probed_expanding.expanding_x && probed_expanding.expanding_y);
+}
+
+#[test]
+fn widget_knows_its_area_inside_padding_and_border() {
+    let app = peephole_app(
+        Peephole::new(-1, 80, "Hello"),
+        "
+        .c { width: 60px; height: 40px }
+        Peephole { padding: 3px 7px; border: 1px solid #000000 }
+        ",
+    );
+    assert_eq!(geometry(&app, ".p.0").size, size(76, 48));
+    assert_eq!(probed(&app).content_rect, rect(8, 4, 60, 40));
+    assert_eq!(geometry(&app, ".p.0.c").rect(), rect(8, 4, 60, 40));
+}

@@ -12,7 +12,8 @@
 //!   For example, it's an `Image` without an image.
 //! - A widget with `position: absolute` is not in the grid: it's placed
 //!   at its `left` and `top` with its preferred size.
-//! - A widget can change how the widgets it contains are arranged (see `WidgetWithLayout`).
+//! - A widget can change how the widgets it contains are arranged and cut off
+//!   parts of them (see `WidgetWithLayout`).
 
 use {
     crate::{
@@ -21,7 +22,7 @@ use {
             layout::{
                 ArrangeContext, ArrangedChild, SizeHintRequest,
                 align::{absolute_rect, clip_rect, rects},
-                container::{Grid, item_hint},
+                container::{Grid, content_rect, item_hint},
                 grid::{Placement, place_items},
                 track::AxisHint,
             },
@@ -60,7 +61,9 @@ pub struct Geometry {
     pub origin: Point,
     /// The part of the widget that is shown in the window, in the same coordinates
     /// as `origin`: what remains of the rect of the widget after it's cut off
-    /// by all its ancestors. An empty rect at zero position if no part is shown.
+    /// by all its ancestors and by what its parent has chosen to show
+    /// (see `ArrangeContext::set_clip`). An empty rect at zero position
+    /// if no part is shown.
     pub clip: Rect,
 }
 
@@ -283,41 +286,69 @@ struct ArrangedItem {
     id: WidgetId,
     rect: Rect,
     preferred_size: Size,
-}
-
-/// Lets the widget `id`, which has the size `size`, change the rects of the widgets
-/// that it contains (see `WidgetWithLayout::arrange`).
-fn adjust_rects(cx: &mut LayoutContext<'_>, id: WidgetId, size: Size, items: &mut [ArrangedItem]) {
-    let Some(style) = cx.styles.widget_style(id) else {
-        return;
-    };
-    let mut children = Vec::with_capacity(items.len());
-    for item in &*items {
-        // Every item is a child of the widget, so it has a key.
-        let Some(key) = cx.tree.get(item.id).and_then(|node| node.key()) else {
-            return;
-        };
-        children.push(ArrangedChild {
-            key: key.clone(),
-            rect: item.rect,
-            preferred_size: item.preferred_size,
-        });
-    }
-    let node = cx.tree.get(id);
-    let Some(widget) = node.and_then(|node| node.widget().as_widget_with_layout()) else {
-        return;
-    };
-    let mut ctx = ArrangeContext::new(size, style, children);
-    if let Err(error) = widget.arrange(&mut ctx) {
-        warn!(%id, "failed to arrange the children of a widget: {error:#}");
-        return;
-    }
-    for (item, rect) in items.iter_mut().zip(ctx.into_rects()) {
-        item.rect = rect;
-    }
+    expanding_x: bool,
+    expanding_y: bool,
+    /// The part of the parent where the widget is shown, if the parent restricts it
+    /// (see `ArrangeContext::set_clip`).
+    clip: Option<Rect>,
 }
 
 impl Layout {
+    /// Lets the widget `id`, which has the size `size`, change the rects of the widgets
+    /// that it contains and cut off parts of them (see `WidgetWithLayout::arrange`).
+    fn adjust_rects(
+        &mut self,
+        cx: &mut LayoutContext<'_>,
+        id: WidgetId,
+        size: Size,
+        items: &mut [ArrangedItem],
+    ) {
+        let (tree, styles) = (cx.tree, cx.styles);
+        let Some(style) = styles.widget_style(id) else {
+            return;
+        };
+        let mut children = Vec::with_capacity(items.len());
+        for item in &*items {
+            // Every item is a child of the widget, so it has a key.
+            let Some(key) = tree.get(item.id).and_then(|node| node.key()) else {
+                return;
+            };
+            children.push(ArrangedChild {
+                key: key.clone(),
+                rect: item.rect,
+                preferred_size: item.preferred_size,
+                expanding_x: item.expanding_x,
+                expanding_y: item.expanding_y,
+                clip: item.clip,
+            });
+        }
+        let node = tree.get(id);
+        let Some(widget) = node.and_then(|node| node.widget().as_widget_with_layout()) else {
+            return;
+        };
+        let content_rect = match style.container() {
+            Some(container) => content_rect(container, size),
+            None => Rect::from_pos_size(Point::default(), size),
+        };
+        let ids: Vec<WidgetId> = items.iter().map(|item| item.id).collect();
+        // The hints calculated here are stored like any other hints, so the widget
+        // arranges its items again when they change.
+        let height_hint = move |index: usize, width: PhysicalPixels| match ids.get(index) {
+            Some(item) => self.height_hint(cx, *item, width).preferred,
+            None => PhysicalPixels::ZERO,
+        };
+        let mut ctx =
+            ArrangeContext::new(size, content_rect, style, children, Box::new(height_hint));
+        if let Err(error) = widget.arrange(&mut ctx) {
+            warn!(%id, "failed to arrange the children of a widget: {error:#}");
+            return;
+        }
+        for (item, arranged) in items.iter_mut().zip(ctx.into_rects()) {
+            item.rect = arranged.rect;
+            item.clip = arranged.clip;
+        }
+    }
+
     /// See `Ui::on_size_hint`.
     pub(super) fn on_size_hint(
         &mut self,
@@ -814,22 +845,33 @@ impl Layout {
                 id: *item,
                 rect,
                 preferred_size: Size::new(width.preferred, height.preferred),
+                expanding_x: width.expanding,
+                expanding_y: height.expanding,
+                clip: None,
             })
             .collect();
         items.extend(grid.empty.iter().map(|item| ArrangedItem {
             id: *item,
             rect: Rect::default(),
             preferred_size: Size::default(),
+            expanding_x: false,
+            expanding_y: false,
+            clip: None,
         }));
         for item in &grid.absolute {
             let Some(styles) = layout_styles(cx.styles, *item) else {
                 continue;
             };
-            let size = self.preferred_size(cx, *item);
+            let width = self.width_hint(cx, *item);
+            let height = self.height_hint(cx, *item, width.preferred);
+            let size = Size::new(width.preferred, height.preferred);
             items.push(ArrangedItem {
                 id: *item,
                 rect: absolute_rect(styles.item.left, styles.item.top, size),
                 preferred_size: size,
+                expanding_x: width.expanding,
+                expanding_y: height.expanding,
+                clip: None,
             });
         }
         if self
@@ -837,9 +879,13 @@ impl Layout {
             .get(&id)
             .is_some_and(|entry| entry.has_layout_extension)
         {
-            adjust_rects(cx, id, geometry.size, &mut items);
+            self.adjust_rects(cx, id, geometry.size, &mut items);
         }
         for item in items {
+            let visible_area = match item.clip {
+                Some(clip) => clip_rect(clip, visible_area),
+                None => visible_area,
+            };
             self.set_geometry(item.id, item.rect, visible_area);
         }
     }

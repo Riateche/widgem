@@ -117,6 +117,9 @@ pub trait Build {
     ///
     /// The implementation should be deterministic
     /// and should only use the widget's fields and the context.
+    /// The system calls it again when the widget is modified. The geometry
+    /// of the widget is available through the context: a widget that reads it
+    /// is also built again when what it has read changes (see `BuildContext::geometry`).
     ///
     /// If an error is returned, it is logged as a warning, and the widgets
     /// previously derived from this widget are left unchanged.

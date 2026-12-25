@@ -22,7 +22,7 @@ use {
     tracing_test::traced_test,
     winit::{
         dpi::PhysicalPosition,
-        event::{DeviceId, TouchPhase},
+        event::{DeviceId, MouseScrollDelta, TouchPhase},
     },
 };
 

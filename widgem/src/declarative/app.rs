@@ -33,6 +33,10 @@ use {
 #[cfg(test)]
 mod tests;
 
+/// How many times the layout is calculated in a row while widgets keep reading
+/// a different geometry in `build` (see `BuildContext::geometry`).
+const MAX_LAYOUT_PASSES: usize = 8;
+
 /// An application: the root widget and everything built from it.
 #[derive(Debug)]
 pub struct App {
@@ -250,10 +254,10 @@ impl App {
     }
 
     /// Sets the size of a `Window` and updates the layout (see `Ui::set_window_size`).
+    /// The widgets that read their geometry in `build` are built again if it has changed.
     pub fn resized(&mut self, id: WidgetId, size: Option<Size>) -> anyhow::Result<()> {
         self.ui.set_window_size(id, size)?;
-        self.update_layout();
-        Ok(())
+        self.update_layout_and_rebuild()
     }
 
     /// Draws a `Window` and the widgets in it into `pixmap` (see `Ui::draw_window`).
@@ -292,8 +296,7 @@ impl App {
             window.set_scale(scale);
         }
         self.update_styles();
-        self.update_layout();
-        Ok(())
+        self.update_layout_and_rebuild()
     }
 
     /// Emits the `close_requested` event of a `Window` and processes all events:
@@ -606,27 +609,67 @@ impl App {
     /// The widgets that are notified of a change of the grab or the focus are built again, and the events
     /// they emit are handled, so this can return an error like `process_events`.
     fn update_all(&mut self) -> anyhow::Result<()> {
-        let mut result = Ok(());
-        loop {
-            self.update_styles();
-            // The styles tell which widgets can grab the mouse and which can be focused.
-            let mut touched = self.ui.update_mouse_grab(&mut self.system);
-            touched.extend(self.ui.update_focus(&mut self.system));
-            if touched.is_empty() {
-                break;
-            }
-            let handled = self.handle_events_and_expand_changed(touched);
-            if result.is_ok() {
-                result = handled;
-            }
-        }
-        self.update_layout();
+        let result = self.update_styles_and_layout();
         self.update_windows();
         self.sync_native_ime();
         if self.ui.windows().next().is_some() {
             self.had_windows = true;
         }
         result
+    }
+
+    /// Calculates the styles, brings the mouse grab and the keyboard focus up to date
+    /// and calculates the layout.
+    ///
+    /// The widgets that are notified of a change of the grab or the focus are built again,
+    /// as well as the widgets that have read their geometry in `build`
+    /// (see `BuildContext::geometry`) when it's different after the layout is calculated.
+    /// The events they emit are handled, and everything is calculated again.
+    /// This is repeated until no widget has to be built again, but the layout
+    /// is calculated at most `MAX_LAYOUT_PASSES` times.
+    fn update_styles_and_layout(&mut self) -> anyhow::Result<()> {
+        let mut result = Ok(());
+        let mut keep = |handled: anyhow::Result<()>| {
+            if result.is_ok() {
+                result = handled;
+            }
+        };
+        for pass in 1.. {
+            loop {
+                self.update_styles();
+                // The styles tell which widgets can grab the mouse and which can be focused.
+                let mut touched = self.ui.update_mouse_grab(&mut self.system);
+                touched.extend(self.ui.update_focus(&mut self.system));
+                if touched.is_empty() {
+                    break;
+                }
+                keep(self.handle_events_and_expand_changed(touched));
+            }
+            self.update_layout();
+            let stale = self.ui.widgets_with_stale_geometry();
+            if stale.is_empty() {
+                break;
+            }
+            if pass >= MAX_LAYOUT_PASSES {
+                warn!(
+                    "widgets {stale:?} read a different geometry in `build` \
+                     after each of {pass} calculations of the layout"
+                );
+                break;
+            }
+            keep(self.handle_events_and_expand_changed(stale));
+        }
+        result
+    }
+
+    /// Calculates the layout. If a widget that has read its geometry in `build`
+    /// has to be built again, does the same as `update_styles_and_layout`.
+    fn update_layout_and_rebuild(&mut self) -> anyhow::Result<()> {
+        self.update_layout();
+        if self.ui.widgets_with_stale_geometry().is_empty() {
+            return Ok(());
+        }
+        self.update_styles_and_layout()
     }
 
     /// Creates the OS windows of the `Window` widgets that don't have them,
@@ -656,7 +699,9 @@ impl App {
             if is_rescaled {
                 // The preferred size was calculated for another scale.
                 self.update_styles();
-                self.update_layout();
+                if let Err(error) = self.update_layout_and_rebuild() {
+                    warn!(%id, "failed to update a window after a change of the scale: {error:#}");
+                }
                 if let (Some(size), Ok(window)) = (self.window_size(id), self.window(id)) {
                     window.request_native_size(size);
                 }

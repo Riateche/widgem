@@ -9,7 +9,7 @@ use {
     },
     crate::{
         declarative::style::{computed::ContainerStyle, values::SizePolicy},
-        types::{Axis, PhysicalPixels},
+        types::{Axis, PhysicalPixels, Rect, Size},
     },
     std::cmp::{max, min},
 };
@@ -66,6 +66,21 @@ pub fn axis_options(
         gap: gap - collapse,
         min_gap: min_gap - collapse,
     }
+}
+
+/// Returns the area of a container of the specified size that is inside its paddings
+/// and its border (see `axis_options`), in the coordinates of the container.
+///
+/// The paddings are the ones that are used when there is enough space. If the container
+/// is smaller than its paddings, the area is empty.
+pub fn content_rect(style: &ContainerStyle, size: Size) -> Rect {
+    let horizontal = axis_options(style, Axis::X, PhysicalPixels::ZERO);
+    let vertical = axis_options(style, Axis::Y, PhysicalPixels::ZERO);
+    let left = min(horizontal.padding_start, size.x());
+    let top = min(vertical.padding_start, size.y());
+    let right = max(size.x() - horizontal.padding_end, left);
+    let bottom = max(size.y() - vertical.padding_end, top);
+    Rect::from_x1y1x2y2(left, top, right, bottom)
 }
 
 /// Applies the style of an item to its size hint along one axis.

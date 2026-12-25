@@ -256,7 +256,8 @@ impl MouseState {
             }
             Propagating::Move { device_id } => {
                 if !self.entered.iter().any(|(_, entered)| *entered == id) {
-                    let rect = Rect::from_pos_size(pos_in_window - pos, size);
+                    // The pointer leaves the widget when it leaves the part that is shown.
+                    let rect = geometry.visible_area().translate(pos_in_window - pos);
                     self.entered.push((rect, id));
                     cx.styles.set_hovered(id, true);
                     let data = MouseEnterEvent::new(device_id, pos);
@@ -511,7 +512,8 @@ fn mouse_frame(
         let Some(geometry) = layout.geometry(*child) else {
             continue;
         };
-        if geometry.rect().contains(pos) {
+        // The part of a widget that is cut off doesn't receive events.
+        if geometry.clip.contains(pos) {
             children.push((*child, pos - geometry.origin));
         }
     }

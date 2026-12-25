@@ -4,6 +4,7 @@ mod button;
 mod image;
 mod label;
 mod layout;
+mod scroll_area;
 mod scroll_bar;
 mod text;
 mod text_area;
@@ -15,6 +16,7 @@ pub use self::{
     image::Image,
     label::{Label, LabelSlot},
     layout::Layout,
+    scroll_area::{ScrollArea, ScrollBarPolicy},
     scroll_bar::ScrollBar,
     text::Text,
     text_area::TextArea,

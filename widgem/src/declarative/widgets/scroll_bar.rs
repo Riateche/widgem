@@ -29,7 +29,7 @@ use {
         ops::RangeInclusive,
     },
     winit::{
-        event::{ElementState, MouseButton, MouseScrollDelta},
+        event::{ElementState, MouseButton},
         keyboard::{self, NamedKey},
     },
 };
@@ -616,13 +616,7 @@ impl WidgetWithMouseEvents for ScrollBar {
     /// in both directions, the larger distance is used, regardless of the axis.
     fn mouse_scroll(&mut self, event: Event<'_, MouseScrollEvent>) -> anyhow::Result<bool> {
         let arranged = self.arranged(&event);
-        let (x, y) = match event.data().delta() {
-            MouseScrollDelta::LineDelta(x, y) => {
-                let line_height = f64::from(arranged.line_height.to_i32());
-                (f64::from(x) * line_height, f64::from(y) * line_height)
-            }
-            MouseScrollDelta::PixelDelta(delta) => (delta.x, delta.y),
-        };
+        let (x, y) = event.data().pixel_delta(arranged.line_height);
         let delta = if x.abs() > y.abs() { x } else { y };
         self.change_value_by(-delta.round() as i64);
         Ok(true)

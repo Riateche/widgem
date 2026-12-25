@@ -3,15 +3,18 @@
 use {
     crate::{
         declarative::{
-            event::{DeliveredEvent, DeliveredHandler, Event, EventContext, WidgetView},
+            event::{
+                DeliveredEvent, DeliveredHandler, Event, EventContext, GeometrySource, WidgetView,
+            },
             key::Key,
+            layout::container::content_rect,
             style::WidgetStyle,
             system::System,
             tree::{Change, Node, Tree, WidgetId},
             ui::{layout::Layout, style::Styles},
             widget::Widget,
         },
-        types::{Rect, Size},
+        types::{Point, Rect, Size},
     },
     std::collections::{BTreeMap, HashSet},
     tracing::warn,
@@ -40,6 +43,31 @@ impl ImeResets {
     }
 }
 
+/// Where the layout has put the widgets (see `BuildContext::geometry`).
+pub(super) struct LayoutGeometry<'a> {
+    pub styles: &'a Styles,
+    pub layout: &'a Layout,
+}
+
+impl GeometrySource for LayoutGeometry<'_> {
+    fn size(&self, id: WidgetId) -> Option<Size> {
+        Some(self.layout.geometry(id)?.size)
+    }
+
+    fn rect(&self, id: WidgetId) -> Option<Rect> {
+        Some(self.layout.geometry(id)?.rect())
+    }
+
+    fn content_rect(&self, id: WidgetId) -> Option<Rect> {
+        let size = self.size(id)?;
+        Some(match self.styles.container(id) {
+            Ok(container) => content_rect(container, size),
+            // The widget cannot contain other widgets.
+            Err(_) => Rect::from_pos_size(Point::default(), size),
+        })
+    }
+}
+
 /// What the styles and the layout know about a widget that handles an event
 /// (see `Event::style` and `Event::geometry`).
 pub(super) struct UiView<'a> {
@@ -57,6 +85,14 @@ impl WidgetView for UiView<'_> {
 
     fn size(&self) -> Option<Size> {
         Some(self.layout.geometry(self.id)?.size)
+    }
+
+    fn content_rect(&self) -> Option<Rect> {
+        let geometry = LayoutGeometry {
+            styles: self.styles,
+            layout: self.layout,
+        };
+        geometry.content_rect(self.id)
     }
 
     fn child_rect(&self, key: &Key) -> Option<Rect> {

@@ -45,6 +45,8 @@ struct Pending {
 /// (see `WidgetWithDraw`), and the widgets it builds are drawn over it
 /// in the order of their keys. Everything that a widget draws is cut off
 /// by the boundary of its parent, and so by the boundaries of all its ancestors.
+/// A parent can show a smaller part of a widget (see `ArrangeContext::set_clip`):
+/// then the widget and the widgets it builds are cut off by that part as well.
 ///
 /// The widgets are drawn where the layout has put them, so the styles
 /// and the layout should be up to date (see `Ui::update_styles` and `Ui::update_layout`).
@@ -112,8 +114,24 @@ pub(super) fn draw_window(
             continue;
         }
         let origin = pending.parent_origin + geometry.origin;
+        let rect = Rect::from_pos_size(origin, geometry.size);
+        // The parent can show a smaller part of the widget than its own boundary
+        // leaves (see `ArrangeContext::set_clip`). Then the widget and the widgets
+        // it contains are cut off by that part.
+        let shown = geometry
+            .clip
+            .translate(pending.parent_origin)
+            .intersect(pending.clip);
+        let (own_clip, own_mask) = if shown == rect.intersect(pending.clip) {
+            (pending.clip, pending.mask)
+        } else {
+            let Ok(mask) = narrowed_mask(pixmap, pixmap_rect, shown, &pending) else {
+                continue;
+            };
+            (shown, mask)
+        };
 
-        let mut painter = Painter::new(pixmap, origin, pending.mask.as_deref());
+        let mut painter = Painter::new(pixmap, origin, own_mask.as_deref());
         if let Ok(container) = styles.container(pending.id) {
             let background = if pending.id == window && is_background_drawn {
                 None
@@ -140,21 +158,15 @@ pub(super) fn draw_window(
         if node.children().is_empty() {
             continue;
         }
-        let rect = Rect::from_pos_size(origin, geometry.size);
-        let clip = pending.clip.intersect(rect);
-        if clip.is_empty() {
+        let own = Pending {
+            id: pending.id,
+            parent_origin: pending.parent_origin,
+            clip: own_clip,
+            mask: own_mask,
+        };
+        let clip = own.clip.intersect(rect);
+        let Ok(mask) = narrowed_mask(pixmap, pixmap_rect, clip, &own) else {
             continue;
-        }
-        let mask = if clip == pending.clip {
-            pending.mask
-        } else if clip.intersect(pixmap_rect) == pixmap_rect {
-            None
-        } else {
-            let Some(mask) = clip_mask(pixmap.width(), pixmap.height(), clip) else {
-                warn!(id = %pending.id, "failed to create a mask for {clip:?}");
-                continue;
-            };
-            Some(Rc::new(mask))
         };
         // The widget that is drawn first is the last in the stack.
         for child in node.children().values().rev() {
@@ -167,6 +179,33 @@ pub(super) fn draw_window(
         }
     }
     Ok(ime_cursor_area)
+}
+
+/// Returns the mask of `clip`, which is a part of the clip of `pending`.
+/// It's `None` if `clip` contains the whole pixmap, which has the rect `pixmap_rect`.
+///
+/// Returns an error if nothing can be drawn: `clip` is empty or the mask
+/// cannot be created (which is logged as a warning).
+fn narrowed_mask(
+    pixmap: &Pixmap,
+    pixmap_rect: Rect,
+    clip: Rect,
+    pending: &Pending,
+) -> Result<Option<Rc<Mask>>, ()> {
+    if clip.is_empty() {
+        return Err(());
+    }
+    if clip == pending.clip {
+        return Ok(pending.mask.clone());
+    }
+    if clip.intersect(pixmap_rect) == pixmap_rect {
+        return Ok(None);
+    }
+    let Some(mask) = clip_mask(pixmap.width(), pixmap.height(), clip) else {
+        warn!(id = %pending.id, "failed to create a mask for {clip:?}");
+        return Err(());
+    };
+    Ok(Some(Rc::new(mask)))
 }
 
 /// Draws `color` over the whole pixmap.

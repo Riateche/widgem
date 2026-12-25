@@ -7,7 +7,7 @@ use {
             event::{DeliveredEvent, Event, Handler},
             widget::{UpdateFlags, Widget},
         },
-        types::Point,
+        types::{PhysicalPixels, Point},
     },
     derive_more::Debug,
     winit::{
@@ -138,6 +138,18 @@ impl MouseScrollEvent {
 
     pub fn delta(&self) -> MouseScrollDelta {
         self.delta
+    }
+
+    /// The scrolled distance in physical pixels along each axis. A distance in lines
+    /// is multiplied by `line_height`.
+    pub fn pixel_delta(&self, line_height: PhysicalPixels) -> (f64, f64) {
+        match self.delta {
+            MouseScrollDelta::LineDelta(x, y) => {
+                let line_height = f64::from(line_height.to_i32());
+                (f64::from(x) * line_height, f64::from(y) * line_height)
+            }
+            MouseScrollDelta::PixelDelta(delta) => (delta.x, delta.y),
+        }
     }
 
     pub fn touch_phase(&self) -> TouchPhase {

@@ -1,7 +1,8 @@
 //! Shows a window using the declarative widgets: a text, an image, a text input
 //! and a text area with their labels, a button, and a scroll bar with its value
 //! in a window with a background and a border. A click on a label gives the focus
-//! to its field.
+//! to its field. The content is in a scroll area, so it can be scrolled
+//! when the window is smaller than the content.
 //! The application quits when the window is closed.
 
 use {
@@ -19,7 +20,8 @@ use {
             style::WidgetWithStyle,
             widget::{Build, Widget, WidgetCommon},
             widgets::{
-                Button, Image, LabelSlot, Layout, ScrollBar, Text, TextArea, TextInput, Window,
+                Button, Image, LabelSlot, Layout, ScrollArea, ScrollBar, Text, TextArea, TextInput,
+                Window,
             },
         },
         types::Axis,
@@ -27,7 +29,9 @@ use {
 };
 
 const CSS: &str = "
-    Window { background: #e8f0ff; padding: 12px; gap: 8px }
+    Window { background: #e8f0ff; padding: 12px }
+    ScrollArea { size-policy-x: expanding; size-policy-y: expanding }
+    .content { gap: 8px }
     .frame { background: #ffffff; border: 2px solid #4060a0; border-radius: 6px; padding: 8px }
     Text { color: #203050 }
 ";
@@ -92,8 +96,8 @@ impl Build for Root {
                 self.notes.lines().count(),
                 self.notes.chars().count()
             ));
-            let window = Window::new("Declarative window")
-                .on_close_requested(ctx, Self::close_requested)
+            let content = Layout::new()
+                .with_class("content")
                 .with_child("1 frame", frame.arc())?
                 .with_child("2 name label", name.label().arc())?
                 .with_child(
@@ -146,6 +150,9 @@ impl Build for Root {
                         .with_text(format!("Scroll bar value: {}", self.scroll_value))
                         .arc(),
                 )?;
+            let window = Window::new("Declarative window")
+                .on_close_requested(ctx, Self::close_requested)
+                .with_child("content", ScrollArea::new(content.arc()).arc())?;
             layout = layout.with_child("window", window.arc())?;
         }
         Ok(layout.arc().into())

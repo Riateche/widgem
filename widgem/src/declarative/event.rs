@@ -11,7 +11,7 @@ use {
             tree::WidgetId,
             widget::{UpdateFlags, Widget},
         },
-        types::{Rect, Size},
+        types::{Point, Rect, Size},
     },
     anyhow::bail,
     crossbeam_channel::{Sender, TrySendError},
@@ -26,20 +26,67 @@ use {
 #[cfg(test)]
 mod tests;
 
-/// What the system knows about a widget that handles an event, apart from the widget
-/// itself: its style and where the layout has put it and its children.
+/// What the system knows about a widget that handles an event or is being built,
+/// apart from the widget itself: its style and where the layout has put it
+/// and its children.
 ///
 /// It's as of the last calculation of the styles and the layout.
 pub(crate) trait WidgetView {
-    /// Style of the widget. `None` if it's not calculated yet.
+    /// Style of the widget. `None` if it's not calculated yet or not available.
     fn style(&self) -> Option<WidgetStyle<'_>>;
 
     /// Size of the widget. `None` if the widget is not in the layout.
     fn size(&self) -> Option<Size>;
 
+    /// Whether the widget is in the layout.
+    fn is_arranged(&self) -> bool {
+        self.size().is_some()
+    }
+
+    /// The area of the widget inside its paddings and its border, in the coordinates
+    /// of the widget. `None` if the widget is not in the layout.
+    fn content_rect(&self) -> Option<Rect>;
+
     /// Position and size of the child with this key in the coordinates of the widget.
     /// `None` if there is no such child or it's not in the layout.
     fn child_rect(&self, key: &Key) -> Option<Rect>;
+
+    /// Size of the child with this key.
+    /// `None` if there is no such child or it's not in the layout.
+    fn child_size(&self, key: &Key) -> Option<Size> {
+        Some(self.child_rect(key)?.size())
+    }
+}
+
+/// Where the layout has put the widgets of a tree.
+pub(crate) trait GeometrySource {
+    /// Size of the widget. `None` if the widget is not in the layout.
+    fn size(&self, id: WidgetId) -> Option<Size>;
+
+    /// Position and size of the widget in the coordinates of its parent.
+    /// `None` if the widget is not in the layout.
+    fn rect(&self, id: WidgetId) -> Option<Rect>;
+
+    /// The area of the widget inside its paddings and its border, in the coordinates
+    /// of the widget. `None` if the widget is not in the layout.
+    fn content_rect(&self, id: WidgetId) -> Option<Rect>;
+}
+
+/// A tree without a layout: no widget has a geometry.
+pub(crate) struct NoGeometry;
+
+impl GeometrySource for NoGeometry {
+    fn size(&self, _id: WidgetId) -> Option<Size> {
+        None
+    }
+
+    fn rect(&self, _id: WidgetId) -> Option<Rect> {
+        None
+    }
+
+    fn content_rect(&self, _id: WidgetId) -> Option<Rect> {
+        None
+    }
 }
 
 /// What an event is created from, besides its data: the global state of the application
@@ -59,17 +106,46 @@ impl<'a> EventContext<'a> {
 }
 
 /// Size of a widget and the positions of its children, as calculated by the layout.
-/// See `Event::geometry`.
+/// See `Event::geometry` and `BuildContext::geometry`.
 #[derive(Clone, Copy)]
 pub struct WidgetGeometry<'a> {
-    size: Size,
     view: &'a dyn WidgetView,
 }
 
-impl WidgetGeometry<'_> {
+impl<'a> WidgetGeometry<'a> {
+    /// Returns the geometry of the widget that `view` describes,
+    /// or `None` if the widget is not in the layout.
+    pub(crate) fn new(view: &'a dyn WidgetView) -> Option<Self> {
+        if view.is_arranged() {
+            Some(Self { view })
+        } else {
+            None
+        }
+    }
+
     /// Size of the widget.
     pub fn size(&self) -> Size {
-        self.size
+        self.view.size().unwrap_or_default()
+    }
+
+    /// The area of the widget inside its paddings and its border, in the coordinates
+    /// of the widget: where the grid arranges the children. The paddings are the ones
+    /// that are used when there is enough space.
+    pub fn content_rect(&self) -> Rect {
+        let whole = Rect::from_pos_size(Point::default(), self.size());
+        self.view.content_rect().unwrap_or(whole)
+    }
+
+    /// Size of the child with this key.
+    ///
+    /// Unlike `child_rect`, it doesn't depend on the position of the child. A widget
+    /// that reads the geometry in `build` is built again when what it has read
+    /// changes (see `BuildContext::geometry`), so this should be preferred
+    /// if the position is not needed.
+    ///
+    /// Returns `None` if there is no such child or it doesn't take part in the layout.
+    pub fn child_size(&self, key: &Key) -> Option<Size> {
+        self.view.child_size(key)
     }
 
     /// Position and size of the child with this key in the coordinates of the widget:
@@ -83,9 +159,8 @@ impl WidgetGeometry<'_> {
 
 impl Debug for WidgetGeometry<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("WidgetGeometry")
-            .field("size", &self.size)
-            .finish_non_exhaustive()
+        // Reading the size here would count as a use of it (see `BuildContext::geometry`).
+        f.debug_struct("WidgetGeometry").finish_non_exhaustive()
     }
 }
 
@@ -143,11 +218,7 @@ impl<'a, E> Event<'a, E> {
     /// the widget is hidden or it's not in a window. It's always `None`
     /// in `Widget::update`, `Widget::added` and `Widget::removed`.
     pub fn geometry(&self) -> Option<WidgetGeometry<'a>> {
-        let view = self.view?;
-        Some(WidgetGeometry {
-            size: view.size()?,
-            view,
-        })
+        WidgetGeometry::new(self.view?)
     }
 
     /// Data sent by the emitter of the event.
