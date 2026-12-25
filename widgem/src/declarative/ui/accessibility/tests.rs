@@ -14,7 +14,7 @@ use {
             widget::{
                 Build, TypeMismatch, Widget, WidgetArc, WidgetBox, WidgetCommon, update_field,
             },
-            widgets::{Layout, Window},
+            widgets::{Block, Window},
         },
         types::PpxSuffix,
     },
@@ -324,8 +324,8 @@ fn window(children: Vec<(&'static str, WidgetArc)>) -> Window {
     window
 }
 
-fn layout(children: Vec<(&'static str, WidgetArc)>) -> Layout {
-    let mut layout = Layout::new();
+fn layout(children: Vec<(&'static str, WidgetArc)>) -> Block {
+    let mut layout = Block::new();
     for (key, child) in children {
         layout = layout.with_child(key, child).unwrap();
     }
@@ -380,7 +380,7 @@ fn additional_node(number: u64) -> NodeId {
     NodeId(ADDITIONAL_NODE_BIT | number)
 }
 
-/// A window with the items `a` and `g.b`, where `g` is a `Layout`.
+/// A window with the items `a` and `g.b`, where `g` is a `Block`.
 fn two_items() -> Window {
     let b = Item::new("B").with_class("b").arc();
     window(vec![

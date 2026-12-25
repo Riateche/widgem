@@ -10,7 +10,7 @@ use {
             system::ScrollRequest,
             test_widgets::{Proxy, UpdateForTests, log_builds, mouse_button, test_app},
             tree::WidgetId,
-            widgets::{Button, Layout, Window},
+            widgets::{Block, Button, Window},
         },
         types::{Point, PpxSuffix, Size},
     },
@@ -119,7 +119,7 @@ impl Build for Host {
         }
         let mut window = Window::new("test").with_child("area", area.arc())?;
         if self.has_widget_below {
-            let below = Layout::new().with_style("height: 100px");
+            let below = Block::new().with_style("height: 100px");
             window = window.with_child("below", below.arc())?;
         }
         Ok(window.arc().into())
@@ -264,7 +264,7 @@ const HIDDEN: (i32, i32, i32, i32) = (0, 0, 0, 0);
 
 #[test]
 fn defaults() {
-    let area = ScrollArea::new(Layout::new().arc());
+    let area = ScrollArea::new(Block::new().arc());
     assert_eq!(area.x_policy(), ScrollBarPolicy::AsNeeded);
     assert_eq!(area.y_policy(), ScrollBarPolicy::AsNeeded);
     assert!(area.allow_expand_x());
@@ -276,7 +276,7 @@ fn defaults() {
 
 #[test]
 fn update_takes_properties_and_content() {
-    let content = Layout::new().arc();
+    let content = Block::new().arc();
     let mut persistent = ScrollArea::new(content.clone());
 
     let same = ScrollArea::new(content.clone());
@@ -285,7 +285,7 @@ fn update_takes_properties_and_content() {
         UpdateFlags::empty()
     );
 
-    let other = Layout::new().arc();
+    let other = Block::new().arc();
     let flags = persistent
         .update_for_tests(&ScrollArea::new(other.clone()))
         .unwrap();
@@ -310,7 +310,7 @@ fn update_takes_properties_and_content() {
         .unwrap();
     assert!(flags.contains(UpdateFlags::style_modified));
     assert_eq!(
-        persistent.update_for_tests(&Layout::new()),
+        persistent.update_for_tests(&Block::new()),
         Err(TypeMismatch)
     );
 }
@@ -1024,7 +1024,7 @@ fn app_of(root: impl Widget, width: i32, height: i32) -> App {
 
 /// A column of buttons of 120x60 with the keys from 0.
 fn rows(count: i32) -> WidgetArc {
-    let mut rows = Layout::new();
+    let mut rows = Block::vertical();
     for row in 0..count {
         let button = Button::new("row").with_style("width: 120px; height: 60px");
         rows = rows.with_child(row, button.arc()).unwrap();
@@ -1097,8 +1097,8 @@ fn widget_that_receives_focus_from_mouse_is_not_shown() {
 #[test]
 fn widget_that_receives_focus_automatically_is_not_shown() {
     // The only widget that can be focused is below the shown part.
-    let content = Layout::new()
-        .with_child("above", Layout::new().with_style("height: 300px").arc())
+    let content = Block::vertical()
+        .with_child("above", Block::new().with_style("height: 300px").arc())
         .unwrap()
         .with_child("button", Button::new("button").arc())
         .unwrap();
@@ -1149,8 +1149,8 @@ fn widget_in_nested_scroll_areas_is_shown() {
     // The inner scroll area is below the part of the outer one that is shown.
     // Its scroll bar leaves enough space for the width of the buttons.
     let inner = ScrollArea::new(rows(10)).with_style("width: 160px; height: 100px");
-    let content = Layout::new()
-        .with_child("above", Layout::new().with_style("height: 300px").arc())
+    let content = Block::vertical()
+        .with_child("above", Block::new().with_style("height: 300px").arc())
         .unwrap()
         .with_child("inner", inner.arc())
         .unwrap();

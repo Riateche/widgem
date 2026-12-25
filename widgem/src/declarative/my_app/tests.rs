@@ -107,7 +107,7 @@ fn initial_tree() {
             "root MyApp",
             ".0 Window",
             ".0.form MyForm",
-            ".0.form.0 Layout",
+            ".0.form.0 Block",
             ".0.form.0.comment TextInput",
             ".0.form.0.comment.text Text",
             ".0.form.0.name TextInput",
@@ -342,7 +342,7 @@ fn window_background(app: &App) -> Option<Background> {
 fn styles_come_from_theme_added_css_and_handlers() {
     let mut app = test_app_builder(MyApp::new())
         .with_css(
-            "MyForm > Layout { padding: 5px }
+            "MyForm > Block { padding: 5px }
              Text { color: #0000ff }
              Button Text { color: #008000 }
              Button:active Text { color: #ff0000 }",

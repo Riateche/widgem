@@ -20,7 +20,7 @@ use {
             style::WidgetWithStyle,
             widget::{Build, Widget, WidgetCommon},
             widgets::{
-                Button, Image, LabelSlot, Layout, ScrollArea, ScrollBar, Text, TextArea, TextInput,
+                Block, Button, Image, LabelSlot, ScrollArea, ScrollBar, Text, TextArea, TextInput,
                 Window,
             },
         },
@@ -81,9 +81,9 @@ impl Root {
 
 impl Build for Root {
     fn build(&self, ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
-        let mut layout = Layout::new();
+        let mut layout = Block::new();
         if !self.closed {
-            let frame = Layout::new()
+            let frame = Block::vertical()
                 .with_class("frame")
                 .with_child("image", Image::new(IMAGE.clone()).arc())?
                 .with_child(
@@ -96,7 +96,7 @@ impl Build for Root {
                 self.notes.lines().count(),
                 self.notes.chars().count()
             ));
-            let content = Layout::new()
+            let content = Block::vertical()
                 .with_class("content")
                 .with_child("1 frame", frame.arc())?
                 .with_child("2 name label", name.label().arc())?

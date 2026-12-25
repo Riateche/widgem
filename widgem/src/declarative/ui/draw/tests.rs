@@ -5,7 +5,7 @@ use {
         style::{Theme, WidgetWithStyle},
         test_widgets::{test_app_builder, test_font_path},
         widget::{Widget, WidgetArc},
-        widgets::{Image, Layout, Text, Window},
+        widgets::{Block, Image, Text, Window},
     },
 };
 
@@ -36,12 +36,12 @@ fn app(root: impl Widget, css: &str) -> App {
 }
 
 /// A widget whose size is specified by the rule for `class` in `SIZES`.
-fn sized(class: &'static str) -> Layout {
-    Layout::new().with_class(class)
+fn sized(class: &'static str) -> Block {
+    Block::new().with_class(class)
 }
 
-fn layout(children: Vec<(&'static str, WidgetArc)>) -> Layout {
-    let mut layout = Layout::new();
+fn layout(children: Vec<(&'static str, WidgetArc)>) -> Block {
+    let mut layout = Block::new();
     for (key, child) in children {
         layout = layout.with_child(key, child).unwrap();
     }

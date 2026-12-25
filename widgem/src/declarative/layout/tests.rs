@@ -7,7 +7,7 @@ use crate::{
         test_widgets::{test_app_builder, test_font_path},
         tree::WidgetId,
         widget::{Widget, WidgetArc},
-        widgets::{Button, Layout, Text, TextInput, Window},
+        widgets::{Block, Button, Text, TextInput, Window},
     },
     types::{PpxSuffix, Size},
 };
@@ -34,8 +34,8 @@ fn window(children: Vec<(&'static str, WidgetArc)>) -> Window {
     window
 }
 
-fn layout(children: Vec<(&'static str, WidgetArc)>) -> Layout {
-    let mut layout = Layout::new();
+fn layout(children: Vec<(&'static str, WidgetArc)>) -> Block {
+    let mut layout = Block::new();
     for (key, child) in children {
         layout = layout.with_child(key, child).unwrap();
     }
@@ -340,51 +340,83 @@ fn form_shrinks_gaps_and_inputs() {
 }
 
 #[test]
-fn row_with_collapsed_borders() {
-    let cell = || Layout::new().with_class("cell").arc();
-    let row = layout(vec![("1", cell()), ("2", cell()), ("3", cell())])
-        .with_class("row")
-        .arc();
+fn horizontal_and_vertical_blocks() {
+    let cell = || Block::new().with_class("cell").arc();
+    let block = |block: Block| {
+        block
+            .with_child("1", cell())
+            .unwrap()
+            .with_child("2", cell())
+            .unwrap()
+            .arc()
+    };
     let css = "
-        .row { grid-auto-flow: column; gap: 0; border-collapse: collapse }
+        Block { gap: 0 }
+        Block:min { gap: 0 }
+        .cell { width: 30px; height: 20px }
+    ";
+    let app = app(
+        window(vec![
+            ("h", block(Block::horizontal())),
+            ("v", block(Block::vertical())),
+        ]),
+        css,
+    );
+    assert_eq!(
+        app.ui().layout_dump(),
+        "\
+        root 0,0 60x60\n\
+        .h 0,0 60x20\n\
+        .h.\"1\" 0,0 30x20\n\
+        .h.\"2\" 30,0 30x20\n\
+        .v 0,20 30x40\n\
+        .v.\"1\" 0,0 30x20\n\
+        .v.\"2\" 0,20 30x20\n"
+    );
+}
+
+#[test]
+fn row_with_collapsed_borders() {
+    let cell = || Block::new().with_class("cell").arc();
+    let row = |count: i32| {
+        let mut row = Block::horizontal().with_class("row");
+        for key in 1..=count {
+            row = row.with_child(key, cell()).unwrap();
+        }
+        row.arc()
+    };
+    let css = "
+        .row { gap: 0; border-collapse: collapse }
         .row:min { gap: 0 }
         .cell { border: 2px solid black; width: 30px; height: 20px }
     ";
-    let app = app(window(vec![("r", row)]), css);
+    let app = app(window(vec![("r", row(3))]), css);
     // The borders of adjacent cells are in the same place.
     assert_eq!(
         app.ui().layout_dump(),
         "\
         root 0,0 86x20\n\
         .r 0,0 86x20\n\
-        .r.\"1\" 0,0 30x20\n\
-        .r.\"2\" 28,0 30x20\n\
-        .r.\"3\" 56,0 30x20\n"
+        .r.1 0,0 30x20\n\
+        .r.2 28,0 30x20\n\
+        .r.3 56,0 30x20\n"
     );
 
     let separate = css.replace("collapse }", "separate }");
-    let app = self::app(
-        window(vec![(
-            "r",
-            layout(vec![("1", cell()), ("2", cell())])
-                .with_class("row")
-                .arc(),
-        )]),
-        &separate,
-    );
+    let app = self::app(window(vec![("r", row(2))]), &separate);
     assert_eq!(
         app.ui().layout_dump(),
         "\
         root 0,0 60x20\n\
         .r 0,0 60x20\n\
-        .r.\"1\" 0,0 30x20\n\
-        .r.\"2\" 30,0 30x20\n"
+        .r.1 0,0 30x20\n\
+        .r.2 30,0 30x20\n"
     );
 }
 
 #[test]
 fn container_that_ignores_its_border() {
-    let content = Layout::new().with_class("content").arc();
+    let content = Block::new().with_class("content").arc();
     let frame = |class: &'static str| {
         window(vec![(
             "f",

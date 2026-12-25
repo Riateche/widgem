@@ -12,7 +12,7 @@ use {
             },
             tree::WidgetId,
             widgets::{
-                Layout, Window,
+                Block, Window,
                 button::{AUTO_REPEAT_DELAY, AUTO_REPEAT_INTERVAL},
             },
         },
@@ -1029,7 +1029,7 @@ fn change_of_value_only_arranges_scroll_bar() {
     let window = Window::new("window")
         .with_child("bar", horizontal_bar().arc())
         .unwrap()
-        .with_child("other", Layout::new().arc())
+        .with_child("other", Block::new().arc())
         .unwrap();
     let mut app = test_app(window).unwrap();
     let log = log_layouts(app.ui_mut());

@@ -15,7 +15,7 @@ pub use self::{
     button::Button,
     image::Image,
     label::{Label, LabelSlot},
-    layout::Layout,
+    layout::Block,
     scroll_area::{ScrollArea, ScrollBarPolicy},
     scroll_bar::ScrollBar,
     text::Text,

@@ -1,6 +1,6 @@
 use {
     super::*,
-    crate::declarative::{event::event_queue, tree::WidgetId, widgets::Layout},
+    crate::declarative::{event::event_queue, tree::WidgetId, widgets::Block},
     accesskit::{Node, Role},
 };
 
@@ -127,11 +127,9 @@ fn action_request_handlers_are_replaced_without_modification() {
     let ctx = BuildContext::new(WidgetId::for_tests(1), &sender);
     let mut new = Accessibility::default();
     new.action_request
-        .add_before_handler(&ctx, |_: &mut Layout, _: Event<'_, ActionRequest>| {
-            Ok(false)
-        });
+        .add_before_handler(&ctx, |_: &mut Block, _: Event<'_, ActionRequest>| Ok(false));
     new.action_request
-        .add_after_handler(&ctx, |_: &mut Layout, _: Event<'_, ActionRequest>| Ok(()));
+        .add_after_handler(&ctx, |_: &mut Block, _: Event<'_, ActionRequest>| Ok(()));
     assert_eq!(new.action_request.handler_counts(), (1, 1));
 
     let mut current = Accessibility::default();

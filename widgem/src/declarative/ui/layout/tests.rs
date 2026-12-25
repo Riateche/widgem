@@ -14,7 +14,7 @@ use {
                 test_app_builder, test_font_path,
             },
             widget::{Build, Widget, WidgetArc, WidgetCommon},
-            widgets::{Image, Layout, Text, Window},
+            widgets::{Block, Image, Text, Window},
         },
         pixmap::Pixmap,
         types::PpxSuffix,
@@ -46,11 +46,11 @@ fn app(root: impl Widget, css: &str) -> App {
 
 /// A widget whose size is specified by the rule for `class` in `SIZES`.
 fn sized(class: &'static str) -> WidgetArc {
-    Layout::new().with_class(class).arc()
+    Block::new().with_class(class).arc()
 }
 
-fn layout(children: Vec<(&'static str, WidgetArc)>) -> Layout {
-    let mut layout = Layout::new();
+fn layout(children: Vec<(&'static str, WidgetArc)>) -> Block {
+    let mut layout = Block::new();
     for (key, child) in children {
         layout = layout.with_child(key, child).unwrap();
     }
@@ -218,7 +218,7 @@ fn widgets_outside_windows_are_not_arranged() {
 
 #[test]
 fn windows_are_tracked_when_widgets_are_added_and_removed() {
-    let mut tree = new_tree(Layout::new().boxed());
+    let mut tree = new_tree(Block::new().boxed());
     let root = tree.root();
     assert_eq!(tree.windows().count(), 0);
     let first = tree
@@ -231,7 +231,7 @@ fn windows_are_tracked_when_widgets_are_added_and_removed() {
         .add_child(first, "nested", Window::new("nested").boxed())
         .unwrap();
     let inner = tree
-        .add_child(nested, "inner", Layout::new().boxed())
+        .add_child(nested, "inner", Block::new().boxed())
         .unwrap();
     assert_eq!(tree.windows().collect::<Vec<_>>(), [first, second, nested]);
     assert_eq!(tree.window_of(inner).unwrap(), Some(nested));
@@ -420,7 +420,7 @@ fn absolute_widget_is_not_in_the_grid() {
 /// Returns a window with the widgets `a`, `b` and `c` in a row with gaps. `b` has the class `e`
 /// and no content.
 fn row_with_empty_widget(css: &str) -> App {
-    let empty = Layout::new().with_class("e").arc();
+    let empty = Block::new().with_class("e").arc();
     let items = vec![("a", sized("a")), ("b", empty), ("c", sized("b"))];
     let mut app = app(window(items), "Window { grid-auto-flow: column; gap: 5px }");
     add_css(&mut app, css);
@@ -856,13 +856,13 @@ fn layout_follows_the_tree() {
 #[test]
 fn deep_tree_does_not_overflow_stack() {
     const DEPTH: usize = 20_000;
-    // Each level is a `Nest` and the `Layout` it builds;
+    // Each level is a `Nest` and the `Block` it builds;
     // the last `Nest` builds a `Text` instead.
     let mut tree = new_tree(window(vec![("n", Nest::new(DEPTH).arc())]).boxed());
     let root = tree.root();
     tree.expand(root).unwrap();
     tree.system_mut()
-        .add_css("Layout { padding-left: 1px; padding-top: 2px }")
+        .add_css("Block { padding-left: 1px; padding-top: 2px }")
         .unwrap();
     tree.update_styles();
     tree.update_layout();
@@ -1627,7 +1627,7 @@ impl Build for Custom {
         BuildOutput::new()
             .with_child("a", sized("a"))?
             .with_child("b", sized("b"))?
-            .with_child("c", Layout::new().with_class("a").with_class("c").arc())
+            .with_child("c", Block::new().with_class("a").with_class("c").arc())
     }
 }
 
@@ -1810,7 +1810,7 @@ struct Peephole {
 impl Build for Peephole {
     fn build(&self, _ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
         let text = Text::new().with_text(self.text()).arc();
-        let content = Layout::new().with_class("c").with_child("t", text)?;
+        let content = Block::new().with_class("c").with_child("t", text)?;
         BuildOutput::new().with_child("c", content.arc())
     }
 }

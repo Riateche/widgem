@@ -16,7 +16,7 @@ use {
             },
             tree::WidgetId,
             widget::{Build, TypeMismatch, UpdateFlags, WidgetCommon},
-            widgets::{Button, Image, Layout, Text, Window},
+            widgets::{Block, Button, Image, Text, Window},
         },
         types::{PpxSuffix, Rect},
     },
@@ -38,7 +38,7 @@ fn new_expands_root() {
         Window::new("window")
             .with_child(
                 "content",
-                Layout::new()
+                Block::new()
                     .with_child("label", Caption::new("hello").arc())
                     .unwrap()
                     .arc(),
@@ -102,9 +102,9 @@ fn press(app: &mut App, at: &str, key: KeyCode) {
 ///
 /// ```text
 /// root               Panel
-/// .0                 Layout
+/// .0                 Block
 /// .0.clicker         Clicker
-/// .0.clicker.0       Layout
+/// .0.clicker.0       Block
 /// .0.clicker.0.text  Text
 /// .0.summary         Text
 /// ```
@@ -181,7 +181,7 @@ fn handler_is_not_called_after_it_is_no_longer_registered() {
     assert_eq!(text(&app, ".0.text"), r#"clicks=2 typed="""#);
     assert_eq!(events.take().len(), 2);
     // The last build has not registered the mouse handler.
-    let layout = app.ui().widget_at::<Layout>(&path(".0")).unwrap();
+    let layout = app.ui().widget_at::<Block>(&path(".0")).unwrap();
     assert_eq!(
         layout
             .as_widget_with_mouse_events()
@@ -336,7 +336,7 @@ fn input_at_unknown_path_is_an_error() {
 
 #[test]
 fn input_on_widget_without_events_is_an_error() {
-    let layout = Layout::new()
+    let layout = Block::new()
         .with_child("a", Text::new().with_text("a").arc())
         .unwrap();
     let mut app = test_app(Proxy::new(layout.arc())).unwrap();
@@ -577,7 +577,7 @@ fn widgets_are_added_with_the_fonts_of_the_app() {
 
 // Windows and quitting.
 
-/// Builds a `Layout` with a `main` window and, if `with_extra` is set,
+/// Builds a `Block` with a `main` window and, if `with_extra` is set,
 /// an `extra` window that ignores close requests.
 ///
 /// When the `main` window is requested to close, the widget stops building it,
@@ -606,7 +606,7 @@ impl Closable {
 
 impl Build for Closable {
     fn build(&self, ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
-        let mut layout = Layout::new();
+        let mut layout = Block::new();
         if !self.closed {
             let window = Window::new("main").on_close_requested(ctx, Self::close_requested);
             layout = layout.with_child("main", window.arc())?;
@@ -771,7 +771,7 @@ struct Seen {
 
 /// Records what its events tell about its style and its geometry: a press
 /// of a mouse button, the `triggered` event of the `Button` it builds (`b`)
-/// and the tick of the timer that the press starts. Also builds a `Layout` (`a`).
+/// and the tick of the timer that the press starts. Also builds a `Block` (`a`).
 #[derive(Debug, Clone, Widget)]
 struct Observer {
     #[provide_extension]
@@ -819,7 +819,7 @@ impl Build for Observer {
     fn build(&self, ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
         let button = Button::new("b").on_triggered(ctx, Self::triggered);
         BuildOutput::new()
-            .with_child("a", Layout::new().with_class("a").arc())?
+            .with_child("a", Block::new().with_class("a").arc())?
             .with_child("b", button.arc())
     }
 }
@@ -940,7 +940,7 @@ enum Reads {
     MissingChild,
 }
 
-/// Builds a `Layout` (`c`) and records what `build` has read from its geometry.
+/// Builds a `Block` (`c`) and records what `build` has read from its geometry.
 #[derive(Debug, Clone, Widget)]
 struct Gauge {
     #[property(required, copy)]
@@ -990,7 +990,7 @@ impl Build for Gauge {
             .unwrap()
             .push(seen.unwrap_or("none".into()));
 
-        let mut content = Layout::new().with_class("c");
+        let mut content = Block::new().with_class("c");
         if self.grow() {
             let width = ctx
                 .geometry()

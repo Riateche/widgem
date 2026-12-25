@@ -20,14 +20,26 @@ fn keys(children: &Children) -> Vec<String> {
 
 #[test]
 fn new_uses_defaults() {
-    let layout = Layout::new();
+    let layout = Block::new();
     assert!(built_children(&layout).is_empty());
     assert!(layout.style.declarations().is_empty());
 }
 
 #[test]
+fn horizontal_and_vertical_add_classes() {
+    let classes =
+        |block: &Block| ["horizontal", "vertical"].map(|class| block.style.has_class(class));
+    assert_eq!(classes(&Block::new()), [false, false]);
+    assert_eq!(classes(&Block::horizontal()), [true, false]);
+    assert_eq!(classes(&Block::vertical()), [false, true]);
+    // The direction is set by the theme.
+    assert!(Block::horizontal().style.declarations().is_empty());
+    assert!(Block::vertical().style.declarations().is_empty());
+}
+
+#[test]
 fn builders() {
-    let layout = Layout::new()
+    let layout = Block::new()
         .with_child("b", Text::new().with_text("text").arc())
         .unwrap()
         .with_child("a", Image::new(test_pixmap()).arc())
@@ -38,10 +50,10 @@ fn builders() {
 
 #[test]
 fn nested_children_are_plain_values() {
-    let layout = Layout::new()
+    let layout = Block::new()
         .with_child(
             "outer",
-            Layout::new()
+            Block::new()
                 .with_child("inner", Text::new().with_text("text").arc())
                 .unwrap()
                 .arc(),
@@ -49,20 +61,20 @@ fn nested_children_are_plain_values() {
         .unwrap();
     let children = built_children(&layout);
     let outer = children.get(&Key::from("outer")).unwrap();
-    let outer = outer.downcast_ref::<Layout>().unwrap();
+    let outer = outer.downcast_ref::<Block>().unwrap();
     assert_eq!(keys(&built_children(outer)), ["inner"]);
 }
 
 #[test]
 fn update_replaces_children() {
-    let mut layout = Layout::new()
+    let mut layout = Block::new()
         .with_child("a", Text::new().with_text("old a").arc())
         .unwrap()
         .with_child("b", Text::new().with_text("old b").arc())
         .unwrap();
     layout
         .update_for_tests(
-            &Layout::new()
+            &Block::new()
                 .with_child("c", Text::new().with_text("new c").arc())
                 .unwrap()
                 .with_child("a", Image::new(test_pixmap()).arc())
@@ -73,13 +85,13 @@ fn update_replaces_children() {
     let children = built_children(&layout);
     assert!(children.get(&Key::from("a")).unwrap().is::<Image>());
 
-    layout.update_for_tests(&Layout::new()).unwrap();
+    layout.update_for_tests(&Block::new()).unwrap();
     assert!(built_children(&layout).is_empty());
 }
 
 #[test]
 fn update_rejects_other_type() {
-    let mut layout = Layout::new()
+    let mut layout = Block::new()
         .with_child("a", Text::new().with_text("text").arc())
         .unwrap();
     assert_eq!(
@@ -91,7 +103,7 @@ fn update_rejects_other_type() {
 
 #[test]
 fn children_returns_shared_copy() {
-    let widget = Layout::new()
+    let widget = Block::new()
         .with_child("a", Text::new().with_text("a").arc())
         .unwrap();
     let first = built_children(&widget);
@@ -101,24 +113,23 @@ fn children_returns_shared_copy() {
     // The widget is not modified.
     assert_eq!(keys(&built_children(&widget)), ["a"]);
 
-    assert!(built_children(&Layout::new()).is_empty());
+    assert!(built_children(&Block::new()).is_empty());
 }
 
 #[test]
 fn clone_box_copies_children() {
-    let layout = Layout::new()
-        .with_class("row")
+    let layout = Block::horizontal()
         .with_child("a", Text::new().with_text("text").arc())
         .unwrap();
     let copy = layout.clone_box();
-    let copy = copy.downcast_ref::<Layout>().unwrap();
-    assert!(copy.style.has_class("row"));
+    let copy = copy.downcast_ref::<Block>().unwrap();
+    assert!(copy.style.has_class("horizontal"));
     assert_eq!(keys(&built_children(copy)), ["a"]);
 }
 
 #[test]
 fn with_child_rejects_duplicate_key() {
-    let error = Layout::new()
+    let error = Block::new()
         .with_child("a", Text::new().with_text("first").arc())
         .unwrap()
         .with_child("a", Text::new().with_text("second").arc())
@@ -130,9 +141,9 @@ fn with_child_rejects_duplicate_key() {
 fn mouse_events_are_registered_and_replaced_by_update() {
     let (sender, _queue) = event_queue(10);
     let ctx = BuildContext::new(WidgetId::for_tests(1), &sender);
-    let handler = |_: &mut Layout, _: Event<'_, MouseInputEvent>| Ok(());
+    let handler = |_: &mut Block, _: Event<'_, MouseInputEvent>| Ok(());
     assert_eq!(
-        Layout::new()
+        Block::new()
             .as_widget_with_mouse_events()
             .unwrap()
             .as_ref()
@@ -142,10 +153,10 @@ fn mouse_events_are_registered_and_replaced_by_update() {
     );
 
     // Registering a handler does not modify the widget.
-    let mut persistent = Layout::new();
+    let mut persistent = Block::new();
     assert!(
         !persistent
-            .update_for_tests(&Layout::new().after_mouse_input(&ctx, handler))
+            .update_for_tests(&Block::new().after_mouse_input(&ctx, handler))
             .unwrap()
             .contains(UpdateFlags::data_modified)
     );
@@ -155,13 +166,13 @@ fn mouse_events_are_registered_and_replaced_by_update() {
     // Replacing or removing handlers does not modify the widget.
     assert!(
         !persistent
-            .update_for_tests(&Layout::new().after_mouse_input(&ctx, handler))
+            .update_for_tests(&Block::new().after_mouse_input(&ctx, handler))
             .unwrap()
             .contains(UpdateFlags::data_modified)
     );
     assert!(
         !persistent
-            .update_for_tests(&Layout::new())
+            .update_for_tests(&Block::new())
             .unwrap()
             .contains(UpdateFlags::data_modified)
     );
@@ -179,7 +190,7 @@ fn mouse_events_are_registered_and_replaced_by_update() {
 #[test]
 fn has_no_key_events() {
     // It doesn't handle the keyboard, so it cannot be focused.
-    let mut widget = Layout::new();
+    let mut widget = Block::new();
     assert!(widget.as_widget_with_key_events().is_none());
     assert!(widget.as_widget_with_key_events_mut().is_none());
 }
@@ -187,11 +198,11 @@ fn has_no_key_events() {
 #[test]
 fn update_reports_new_children_as_modification() {
     let with_child = || {
-        Layout::new()
+        Block::new()
             .with_child("a", Text::new().with_text("a").arc())
             .unwrap()
     };
-    let mut layout = Layout::new();
+    let mut layout = Block::new();
     let new = with_child();
     assert!(
         layout
@@ -221,13 +232,13 @@ fn update_reports_new_children_as_modification() {
     );
     assert!(
         layout
-            .update_for_tests(&Layout::new())
+            .update_for_tests(&Block::new())
             .unwrap()
             .contains(UpdateFlags::data_modified)
     );
     assert!(
         !layout
-            .update_for_tests(&Layout::new())
+            .update_for_tests(&Block::new())
             .unwrap()
             .contains(UpdateFlags::data_modified)
     );
@@ -235,20 +246,18 @@ fn update_reports_new_children_as_modification() {
 
 #[test]
 fn style_builders_and_update() {
-    let plain = Layout::new();
+    let plain = Block::new();
     let properties = plain.as_widget_with_style().unwrap().as_ref();
     assert!(!properties.has_class("dark"));
     assert_eq!(properties.inline(), "");
 
-    let mut widget = Layout::new()
-        .with_class("dark")
-        .with_style("color: #ffffff");
+    let mut widget = Block::new().with_class("dark").with_style("color: #ffffff");
     let properties = widget.as_widget_with_style().unwrap().as_ref();
     assert!(properties.has_class("dark"));
     assert_eq!(properties.inline(), "color: #ffffff");
 
     // A change of style doesn't require building the widget again.
-    let new = Layout::new().with_class("light");
+    let new = Block::new().with_class("light");
     assert_eq!(
         widget.update_for_tests(&new),
         Ok(UpdateFlags::style_modified)
@@ -262,7 +271,7 @@ fn style_builders_and_update() {
 
 #[test]
 fn direction_is_a_style_property() {
-    let row = Layout::new().with_grid_auto_flow(GridAutoFlow::Column);
+    let row = Block::new().with_grid_auto_flow(GridAutoFlow::Column);
     let declarations = row.style.declarations();
     assert_eq!(declarations.len(), 1);
     assert_eq!(declarations[0].property, Property::GridAutoFlow);
@@ -272,40 +281,40 @@ fn direction_is_a_style_property() {
     );
 
     // A change of the direction doesn't require building the widget again.
-    let mut widget = Layout::new();
+    let mut widget = Block::new();
     assert_eq!(
         widget.update_for_tests(&row),
         Ok(UpdateFlags::style_modified)
     );
     assert_eq!(widget.update_for_tests(&row), Ok(UpdateFlags::empty()));
     assert_eq!(
-        widget.update_for_tests(&Layout::new()),
+        widget.update_for_tests(&Block::new()),
         Ok(UpdateFlags::style_modified)
     );
 }
 
 #[test]
 fn tag() {
-    assert_eq!(Layout::new().tag(), "Layout");
+    assert_eq!(Block::new().tag(), "Block");
 }
 
 #[test]
 fn enabled_state_change_is_style_modification() {
-    let mut widget = Layout::new();
+    let mut widget = Block::new();
     assert!(widget.common().is_enabled());
     assert_eq!(
-        widget.update_for_tests(&Layout::new().with_enabled(false)),
+        widget.update_for_tests(&Block::new().with_enabled(false)),
         Ok(UpdateFlags::style_modified)
     );
     assert!(!widget.common().is_enabled());
     assert_eq!(
-        widget.update_for_tests(&Layout::new()),
+        widget.update_for_tests(&Block::new()),
         Ok(UpdateFlags::style_modified)
     );
     assert!(widget.common().is_enabled());
     // Nothing changes.
     assert_eq!(
-        widget.update_for_tests(&Layout::new()),
+        widget.update_for_tests(&Block::new()),
         Ok(UpdateFlags::empty())
     );
 }

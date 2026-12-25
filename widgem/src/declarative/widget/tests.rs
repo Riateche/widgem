@@ -9,7 +9,7 @@ use {
         system::System,
         test_widgets::{UpdateForTests, built_children, single_built, test_pixmap},
         tree::WidgetId,
-        widgets::{Image, Layout, Text},
+        widgets::{Block, Image, Text},
     },
     derive_more::Debug,
 };
@@ -83,7 +83,7 @@ impl Build for Optional {
 
 #[test]
 fn widget_has_no_size_hint_by_default() {
-    assert!(Layout::new().as_widget_with_size_hint().is_none());
+    assert!(Block::new().as_widget_with_size_hint().is_none());
     assert!(
         Text::new()
             .with_text("a")
@@ -100,13 +100,13 @@ fn widget_has_no_size_hint_by_default() {
 
 #[test]
 fn widget_does_not_arrange_children_by_default() {
-    let layout = Layout::new();
+    let layout = Block::new();
     assert!(layout.as_widget_with_layout().is_none());
 }
 
 #[test]
 fn widget_does_not_draw_by_default() {
-    assert!(Layout::new().as_widget_with_draw().is_none());
+    assert!(Block::new().as_widget_with_draw().is_none());
     assert!(Text::new().with_text("a").as_widget_with_draw().is_some());
     // `#[provide_extensions(WidgetWithDraw)]`
     assert!(Image::new(test_pixmap()).as_widget_with_draw().is_some());
@@ -344,7 +344,7 @@ fn is() {
     let widget: &dyn Widget = &Text::new().with_text("a");
     assert!(widget.is::<Text>());
     assert!(!widget.is::<Image>());
-    assert!(!widget.is::<Layout>());
+    assert!(!widget.is::<Block>());
 }
 
 #[test]

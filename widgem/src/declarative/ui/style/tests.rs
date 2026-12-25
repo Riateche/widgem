@@ -23,7 +23,7 @@ use {
             widget::{
                 Build, TypeMismatch, UpdateFlags, Widget, WidgetArc, WidgetBox, WidgetCommon,
             },
-            widgets::{Button, Image, Layout, Text, Window},
+            widgets::{Block, Button, Image, Text, Window},
         },
         types::{LpxSuffix, PpxSuffix},
     },
@@ -96,8 +96,8 @@ fn app(content: impl Widget, css: &str) -> App {
     app
 }
 
-fn layout(children: Vec<(&str, WidgetArc)>) -> Layout {
-    let mut layout = Layout::new();
+fn layout(children: Vec<(&str, WidgetArc)>) -> Block {
+    let mut layout = Block::new();
     for (key, child) in children {
         layout = layout.with_child(key, child).unwrap();
     }
@@ -338,11 +338,11 @@ fn variables_from_later_stylesheet_apply_to_earlier_one() {
 fn selectors_see_all_widgets() {
     let app = my_app(
         "MyApp > Window { background: #ff0000 } \
-        Window > Layout { width: 1px } \
-        Window > MyForm > Layout { height: 2px } \
+        Window > Block { width: 1px } \
+        Window > MyForm > Block { height: 2px } \
         MyForm Text { width: 3px } \
         Button > Text { height: 4px } \
-        Layout > TextInput { width: 5px } \
+        Block > TextInput { width: 5px } \
         MyForm > Text { height: 6px }",
     );
     assert_eq!(
@@ -398,7 +398,7 @@ fn classes_are_used_in_selectors() {
         ".big { width: 1px } \
         .big.red { width: 2px } \
         .panel > Text { width: 3px } \
-        Layout.panel { width: 4px } \
+        Block.panel { width: 4px } \
         Text.panel { width: 5px }",
     );
     assert_eq!(width(&app, ".0"), None);
@@ -462,7 +462,7 @@ fn inline_style() {
     let app = app(
         content,
         ":root { --size: 7px } Text { width: 5px; height: 6px } \
-         Layout > Text { width: 9px !important }",
+         Block > Text { width: 9px !important }",
     );
     assert_eq!(width(&app, ".0.a"), Some(9));
     assert_eq!(item_style(&app, ".0.a").height, Some(6.ppx()));
@@ -495,8 +495,8 @@ fn inline_style_wins_over_stylesheet() {
     let app = app(
         content,
         ":root { --size: 7px } \
-        Layout > Text { width: 9px } \
-        Layout { padding: 8px; gap: 4px }",
+        Block > Text { width: 9px } \
+        Block { padding: 8px; gap: 4px }",
     );
     assert_eq!(width(&app, ".0.a"), Some(1));
     assert_eq!(width(&app, ".0.b"), Some(7));
@@ -760,10 +760,10 @@ fn widget_is_the_parent_of_all_widgets_it_builds_for_selectors() {
     ]);
     let app = app(
         content,
-        "Layout > Text { width: 1px } \
+        "Block > Text { width: 1px } \
         Group > Text { width: 2px } \
         Group { color: #ff0000 } \
-        Layout { color: #00ff00 }",
+        Block { color: #00ff00 }",
     );
     assert_eq!(width(&app, ".0.group.a"), Some(2));
     assert_eq!(width(&app, ".0.group.inner.b"), Some(2));
@@ -869,7 +869,7 @@ fn set_properties_win_over_stylesheet_and_lose_to_inline_style() {
     .with_style("padding-right: 6px");
     let app = app(
         content,
-        "Layout { padding: 8px; gap: 4px } \
+        "Block { padding: 8px; gap: 4px } \
          Text { width: 9px; height: 7px !important; display: none }",
     );
     let style = container_style(&app, ".0");
@@ -1011,7 +1011,7 @@ fn restyled(app: &App, log: &IdLog) -> Vec<String> {
 }
 
 /// A layout with a class that contains a text and a nested layout with a text.
-fn nested(class: &'static str) -> Layout {
+fn nested(class: &'static str) -> Block {
     layout(vec![
         ("a", Text::new().with_text("a").arc()),
         (
@@ -1111,7 +1111,7 @@ fn class_change_without_dependent_rules_restyles_one_widget() {
         nested("x"),
         ".x { width: 1px } \
         .y { width: 2px } \
-        Layout > .z { top: 1px }",
+        Block > .z { top: 1px }",
     );
     let log = log_styles(app.ui_mut());
     set_content(&mut app, nested("y"));
@@ -1163,7 +1163,7 @@ fn restyling_stops_at_unchanged_inherited_style() {
     let mut app = app(
         nested("x"),
         ".y { color: #ff0000 } \
-        Layout > Layout { color: #00ff00 }",
+        Block > Block { color: #00ff00 }",
     );
     let log = log_styles(app.ui_mut());
     set_content(&mut app, nested("y"));
@@ -1326,7 +1326,7 @@ fn equal_styles_keep_their_allocations() {
     assert!(ptr::eq(item_before, item_style(&app, ".0")));
 }
 
-/// Builds a `Layout` with a `text`. A mouse press on the layout adds `css`
+/// Builds a `Block` with a `text`. A mouse press on the layout adds `css`
 /// to the application and remembers whether that succeeded.
 #[derive(Debug, Clone, Widget)]
 struct Themer {
@@ -1351,7 +1351,7 @@ impl Themer {
 
 impl Build for Themer {
     fn build(&self, ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
-        Ok(Layout::new()
+        Ok(Block::new()
             .after_mouse_input(ctx, Self::mouse_input)
             .with_child(
                 "text",
@@ -1534,7 +1534,7 @@ fn widgets_with_different_types_do_not_share_styles() {
     let content = layout(vec![
         ("a", Text::new().with_text("a").arc()),
         ("b", Image::new(test_pixmap()).arc()),
-        ("c", Layout::new().arc()),
+        ("c", Block::new().arc()),
     ]);
     let app = app(content, "* { width: 1px }");
     let tree = app.ui();

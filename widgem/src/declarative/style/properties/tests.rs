@@ -4,7 +4,7 @@ use {
         declarative::{
             style::values::EmSuffix,
             test_widgets::test_pixmap,
-            widgets::{Button, Image, Layout, Text, TextInput, Window},
+            widgets::{Block, Button, Image, Text, TextInput, Window},
         },
         types::LpxSuffix,
     },
@@ -273,7 +273,7 @@ fn item_property_methods() {
         [(Property::Width, px(1.0))]
     );
     assert_eq!(
-        declarations(&Layout::new().with_width(1.lpx())),
+        declarations(&Block::new().with_width(1.lpx())),
         [(Property::Width, px(1.0))]
     );
 }
@@ -390,7 +390,7 @@ fn grid_methods() {
 fn background_method() {
     let background = Value::Background(Background::Color(red()));
     assert_eq!(
-        declarations(&Layout::new().with_background(red())),
+        declarations(&Block::new().with_background(red())),
         [(Property::Background, background.clone())]
     );
     assert_eq!(
@@ -401,7 +401,7 @@ fn background_method() {
 
 #[test]
 fn padding_methods() {
-    let layout = Layout::new().with_padding(10.lpx());
+    let layout = Block::new().with_padding(10.lpx());
     assert_eq!(
         declarations(&layout),
         [
@@ -412,7 +412,7 @@ fn padding_methods() {
         ]
     );
 
-    let layout = Layout::new()
+    let layout = Block::new()
         .with_padding_top(1.lpx())
         .with_padding_right(2.lpx())
         .with_padding_bottom(3.lpx())
@@ -430,7 +430,7 @@ fn padding_methods() {
 
 #[test]
 fn later_method_replaces_earlier_one() {
-    let layout = Layout::new()
+    let layout = Block::new()
         .with_padding_left(1.lpx())
         .with_padding(2.lpx())
         .with_padding_top(3.lpx());
@@ -447,7 +447,7 @@ fn later_method_replaces_earlier_one() {
 
 #[test]
 fn border_methods() {
-    let layout = Layout::new().with_border(2.lpx(), BorderStyle::Solid, red());
+    let layout = Block::new().with_border(2.lpx(), BorderStyle::Solid, red());
     assert_eq!(
         declarations(&layout),
         [
@@ -460,7 +460,7 @@ fn border_methods() {
         ]
     );
 
-    let layout = Layout::new()
+    let layout = Block::new()
         .with_border_width(1.lpx())
         .with_border_style(BorderStyle::None)
         .with_border_color(red())
@@ -478,13 +478,13 @@ fn border_methods() {
 
 #[test]
 fn gap_and_alignment_methods() {
-    let layout = Layout::new().with_gap(5.lpx());
+    let layout = Block::new().with_gap(5.lpx());
     assert_eq!(
         declarations(&layout),
         [(Property::RowGap, px(5.0)), (Property::ColumnGap, px(5.0))]
     );
 
-    let layout = Layout::new()
+    let layout = Block::new()
         .with_row_gap(1.lpx())
         .with_column_gap(2.lpx())
         .with_text_align(Alignment::Middle)
@@ -511,7 +511,7 @@ fn gap_and_alignment_methods() {
 
 #[test]
 fn set_properties_are_independent_of_classes_and_inline_style() {
-    let layout = Layout::new()
+    let layout = Block::new()
         .with_style("padding: 1px")
         .with_padding(2.lpx())
         .with_class("a")

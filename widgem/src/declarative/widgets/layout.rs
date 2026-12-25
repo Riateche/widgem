@@ -20,10 +20,11 @@ mod tests;
 
 /// A widget that arranges its children and clips them to its area.
 ///
-/// The children are arranged vertically by default. Use `with_grid_auto_flow`
-/// (or `grid-auto-flow` in CSS) to arrange them horizontally.
+/// Use `Block::horizontal()` for a single row of children and `Block::vertical()`
+/// for a single column. Use `Block::new()` for any other arrangement and position
+/// the children with the grid properties (e.g. `with_grid_column` or `grid-auto-flow` in CSS).
 #[derive(Debug, Clone, Default)]
-pub struct Layout {
+pub struct Block {
     children: Children,
     #[debug(skip)]
     mouse_events: MouseEvents,
@@ -33,9 +34,23 @@ pub struct Layout {
     common: WidgetCommon,
 }
 
-impl Layout {
+impl Block {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Creates a block that arranges its children in a single row.
+    ///
+    /// The block has the `horizontal` class. The theme sets `grid-auto-flow` for it.
+    pub fn horizontal() -> Self {
+        Self::new().with_class("horizontal")
+    }
+
+    /// Creates a block that arranges its children in a single column.
+    ///
+    /// The block has the `vertical` class. The theme sets `grid-auto-flow` for it.
+    pub fn vertical() -> Self {
+        Self::new().with_class("vertical")
     }
 
     /// Adds a child. Returns an error if a child with this key already exists.
@@ -45,14 +60,14 @@ impl Layout {
     }
 }
 
-impl Build for Layout {
+impl Build for Block {
     /// Returns the children.
     fn build(&self, _ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
         Ok(self.children.clone().into())
     }
 }
 
-impl Widget for Layout {
+impl Widget for Block {
     fn update(
         &mut self,
         new: &dyn Widget,
@@ -97,34 +112,34 @@ impl Widget for Layout {
     }
 }
 
-impl AsRef<MouseEvents> for Layout {
+impl AsRef<MouseEvents> for Block {
     fn as_ref(&self) -> &MouseEvents {
         &self.mouse_events
     }
 }
 
-impl AsMut<MouseEvents> for Layout {
+impl AsMut<MouseEvents> for Block {
     fn as_mut(&mut self) -> &mut MouseEvents {
         &mut self.mouse_events
     }
 }
 
-impl WidgetWithMouseEvents for Layout {}
+impl WidgetWithMouseEvents for Block {}
 
-impl AsRef<Style> for Layout {
+impl AsRef<Style> for Block {
     fn as_ref(&self) -> &Style {
         &self.style
     }
 }
 
-impl AsMut<Style> for Layout {
+impl AsMut<Style> for Block {
     fn as_mut(&mut self) -> &mut Style {
         &mut self.style
     }
 }
 
-impl WidgetWithStyle for Layout {}
+impl WidgetWithStyle for Block {}
 
-impl WidgetWithItemStyle for Layout {}
-impl WidgetWithBackground for Layout {}
-impl WidgetWithLayoutStyle for Layout {}
+impl WidgetWithItemStyle for Block {}
+impl WidgetWithBackground for Block {}
+impl WidgetWithLayoutStyle for Block {}

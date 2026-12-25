@@ -6,7 +6,7 @@ use {
             event::{Event, event_queue},
             tree::WidgetId,
             widget::{UpdateFlags, Widget},
-            widgets::{Button, Layout},
+            widgets::{Block, Button},
         },
         shortcut::standard_shortcuts,
         types::{Point, PpxSuffix},
@@ -262,13 +262,13 @@ fn events_debug_skips_handlers() {
     let mut mouse_events = MouseEvents::default();
     mouse_events
         .mouse_input
-        .add_after_handler(&ctx, |_: &mut Layout, _: Event<'_, MouseInputEvent>| Ok(()));
+        .add_after_handler(&ctx, |_: &mut Block, _: Event<'_, MouseInputEvent>| Ok(()));
     assert_eq!(format!("{mouse_events:?}"), "MouseEvents { .. }");
 
     let mut key_events = KeyEvents::default();
     key_events
         .keyboard_input
-        .add_after_handler(&ctx, |_: &mut Layout, _: Event<'_, KeyboardInput>| Ok(()));
+        .add_after_handler(&ctx, |_: &mut Block, _: Event<'_, KeyboardInput>| Ok(()));
     assert_eq!(
         format!("{key_events:?}"),
         "KeyEvents { is_focusable: None, .. }"
@@ -279,7 +279,7 @@ fn events_debug_skips_handlers() {
 fn mouse_events_update() {
     let (sender, _queue) = event_queue(1);
     let ctx = BuildContext::new(WidgetId::for_tests(1), &sender);
-    let handler = |_: &mut Layout, _: Event<'_, MouseInputEvent>| Ok(());
+    let handler = |_: &mut Block, _: Event<'_, MouseInputEvent>| Ok(());
     let mut events = MouseEvents::default();
     assert_eq!(mouse_handlers(&events), "[]");
 
@@ -287,15 +287,15 @@ fn mouse_events_update() {
     assert_eq!(mouse_handlers(&events), "[after_mouse_input]");
     events
         .mouse_input
-        .add_before_handler(&ctx, |_: &mut Layout, _: Event<'_, MouseInputEvent>| {
+        .add_before_handler(&ctx, |_: &mut Block, _: Event<'_, MouseInputEvent>| {
             Ok(true)
         });
     events
         .mouse_leave
-        .add_after_handler(&ctx, |_: &mut Layout, _: Event<'_, MouseLeaveEvent>| Ok(()));
+        .add_after_handler(&ctx, |_: &mut Block, _: Event<'_, MouseLeaveEvent>| Ok(()));
     events
         .mouse_scroll
-        .add_before_handler(&ctx, |_: &mut Layout, _: Event<'_, MouseScrollEvent>| {
+        .add_before_handler(&ctx, |_: &mut Block, _: Event<'_, MouseScrollEvent>| {
             Ok(false)
         });
     assert_eq!(
@@ -318,7 +318,7 @@ fn mouse_events_update() {
 fn key_events_update() {
     let (sender, _queue) = event_queue(1);
     let ctx = BuildContext::new(WidgetId::for_tests(1), &sender);
-    let handler = |_: &mut Layout, _: Event<'_, KeyboardInput>| Ok(());
+    let handler = |_: &mut Block, _: Event<'_, KeyboardInput>| Ok(());
     let mut events = KeyEvents::default();
     assert_eq!(key_handlers(&events), "[]");
 
@@ -333,7 +333,7 @@ fn key_events_update() {
 
     events
         .input_method_event
-        .add_before_handler(&ctx, |_: &mut Layout, _: Event<'_, InputMethodEvent>| {
+        .add_before_handler(&ctx, |_: &mut Block, _: Event<'_, InputMethodEvent>| {
             Ok(false)
         });
     assert_eq!(
@@ -345,7 +345,7 @@ fn key_events_update() {
 
     events
         .focus_event
-        .add_after_handler(&ctx, |_: &mut Layout, _: Event<'_, FocusEvent>| Ok(()));
+        .add_after_handler(&ctx, |_: &mut Block, _: Event<'_, FocusEvent>| Ok(()));
     assert_eq!(
         key_handlers(&events),
         "[after_keyboard_input, before_input_method_event, after_focus_event]"
@@ -412,23 +412,23 @@ fn widget_with_key_events_defaults() {
 fn methods_macros_define_builders() {
     let (sender, _queue) = event_queue(1);
     let ctx = BuildContext::new(WidgetId::for_tests(1), &sender);
-    let layout = Layout::new()
-        .before_mouse_input(&ctx, |_: &mut Layout, _: Event<'_, MouseInputEvent>| {
+    let layout = Block::new()
+        .before_mouse_input(&ctx, |_: &mut Block, _: Event<'_, MouseInputEvent>| {
             Ok(false)
         })
-        .before_mouse_scroll(&ctx, |_: &mut Layout, _: Event<'_, MouseScrollEvent>| {
+        .before_mouse_scroll(&ctx, |_: &mut Block, _: Event<'_, MouseScrollEvent>| {
             Ok(false)
         })
-        .before_mouse_enter(&ctx, |_: &mut Layout, _: Event<'_, MouseEnterEvent>| {
+        .before_mouse_enter(&ctx, |_: &mut Block, _: Event<'_, MouseEnterEvent>| {
             Ok(false)
         })
-        .before_mouse_move(&ctx, |_: &mut Layout, _: Event<'_, MouseMoveEvent>| {
+        .before_mouse_move(&ctx, |_: &mut Block, _: Event<'_, MouseMoveEvent>| {
             Ok(false)
         })
-        .before_mouse_leave(&ctx, |_: &mut Layout, _: Event<'_, MouseLeaveEvent>| {
+        .before_mouse_leave(&ctx, |_: &mut Block, _: Event<'_, MouseLeaveEvent>| {
             Ok(false)
         })
-        .before_mouse_grab_lost(&ctx, |_: &mut Layout, _: Event<'_, MouseGrabLostEvent>| {
+        .before_mouse_grab_lost(&ctx, |_: &mut Block, _: Event<'_, MouseGrabLostEvent>| {
             Ok(false)
         });
     let mouse_events = layout.as_widget_with_mouse_events().unwrap().as_ref();
@@ -437,16 +437,13 @@ fn methods_macros_define_builders() {
         "[before_mouse_input, before_mouse_scroll, before_mouse_enter, before_mouse_move, \
          before_mouse_leave, before_mouse_grab_lost]"
     );
-    let layout = Layout::new()
-        .after_mouse_input(&ctx, |_: &mut Layout, _: Event<'_, MouseInputEvent>| Ok(()))
-        .after_mouse_scroll(
-            &ctx,
-            |_: &mut Layout, _: Event<'_, MouseScrollEvent>| Ok(()),
-        )
-        .after_mouse_enter(&ctx, |_: &mut Layout, _: Event<'_, MouseEnterEvent>| Ok(()))
-        .after_mouse_move(&ctx, |_: &mut Layout, _: Event<'_, MouseMoveEvent>| Ok(()))
-        .after_mouse_leave(&ctx, |_: &mut Layout, _: Event<'_, MouseLeaveEvent>| Ok(()))
-        .after_mouse_grab_lost(&ctx, |_: &mut Layout, _: Event<'_, MouseGrabLostEvent>| {
+    let layout = Block::new()
+        .after_mouse_input(&ctx, |_: &mut Block, _: Event<'_, MouseInputEvent>| Ok(()))
+        .after_mouse_scroll(&ctx, |_: &mut Block, _: Event<'_, MouseScrollEvent>| Ok(()))
+        .after_mouse_enter(&ctx, |_: &mut Block, _: Event<'_, MouseEnterEvent>| Ok(()))
+        .after_mouse_move(&ctx, |_: &mut Block, _: Event<'_, MouseMoveEvent>| Ok(()))
+        .after_mouse_leave(&ctx, |_: &mut Block, _: Event<'_, MouseLeaveEvent>| Ok(()))
+        .after_mouse_grab_lost(&ctx, |_: &mut Block, _: Event<'_, MouseGrabLostEvent>| {
             Ok(())
         });
     let mouse_events = layout.as_widget_with_mouse_events().unwrap().as_ref();
@@ -457,17 +454,12 @@ fn methods_macros_define_builders() {
     );
 
     let button = Button::new("a")
-        .before_keyboard_input(&ctx, |_: &mut Layout, _: Event<'_, KeyboardInput>| {
+        .before_keyboard_input(&ctx, |_: &mut Block, _: Event<'_, KeyboardInput>| Ok(false))
+        .after_keyboard_input(&ctx, |_: &mut Block, _: Event<'_, KeyboardInput>| Ok(()))
+        .before_input_method_event(&ctx, |_: &mut Block, _: Event<'_, InputMethodEvent>| {
             Ok(false)
         })
-        .after_keyboard_input(&ctx, |_: &mut Layout, _: Event<'_, KeyboardInput>| Ok(()))
-        .before_input_method_event(&ctx, |_: &mut Layout, _: Event<'_, InputMethodEvent>| {
-            Ok(false)
-        })
-        .after_input_method_event(
-            &ctx,
-            |_: &mut Layout, _: Event<'_, InputMethodEvent>| Ok(()),
-        );
+        .after_input_method_event(&ctx, |_: &mut Block, _: Event<'_, InputMethodEvent>| Ok(()));
     let key_events = button.as_widget_with_key_events().unwrap().as_ref();
     assert_eq!(
         key_handlers(key_events),

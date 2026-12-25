@@ -9,7 +9,7 @@ use {
         tree::Tree,
         ui::Ui,
         widget::{Widget, WidgetArc},
-        widgets::{Image, Layout, Text, Window},
+        widgets::{Block, Image, Text, Window},
     },
     tracing_test::traced_test,
 };
@@ -21,8 +21,8 @@ fn build(root: impl Widget) -> TestTree {
     tree
 }
 
-fn layout(children: Vec<(&str, WidgetArc)>) -> Layout {
-    let mut layout = Layout::new();
+fn layout(children: Vec<(&str, WidgetArc)>) -> Block {
+    let mut layout = Block::new();
     for (key, widget) in children {
         layout = layout.with_child(key, widget).unwrap();
     }
@@ -83,7 +83,7 @@ fn text_root() {
 #[test]
 fn layout_root_with_children() {
     let tree = build(layout(vec![("a", text("A")), ("b", text("B"))]));
-    assert_eq!(shape(&tree), ["root Layout", ".a Text", ".b Text"]);
+    assert_eq!(shape(&tree), ["root Block", ".a Text", ".b Text"]);
 }
 
 #[test]
@@ -123,7 +123,7 @@ fn nested_tree_shape() {
             ".0 Proxy",
             ".0.0 Window",
             ".0.0.key1 Proxy",
-            ".0.0.key1.0 Layout",
+            ".0.0.key1.0 Block",
             ".0.0.key1.0.x Text",
             ".0.0.key1.0.y Text",
             ".0.0.key2 Text",
@@ -137,11 +137,11 @@ fn persistent_containers_keep_their_children() {
     let tree = build(Proxy::new(
         layout(vec![("a", text("A")), ("b", Caption::new("B").arc())]).arc(),
     ));
-    // The persistent `Layout` still contains the children it was built with,
+    // The persistent `Block` still contains the children it was built with,
     // and each of them also has a separate persistent widget.
     let expected = [
-        r#"root Proxy { content: Layout { children: { a: Text { text: Specified("A"), editable: Unspecified(false), multiline: Unspecified(true), .. }, b: Caption { text: Specified("B"), highlighted: Unspecified(false), clicks: 0, .. } }, .. }, .. }"#,
-        r#".0 Layout { children: { a: Text { text: Specified("A"), editable: Unspecified(false), multiline: Unspecified(true), .. }, b: Caption { text: Specified("B"), highlighted: Unspecified(false), clicks: 0, .. } }, .. }"#,
+        r#"root Proxy { content: Block { children: { a: Text { text: Specified("A"), editable: Unspecified(false), multiline: Unspecified(true), .. }, b: Caption { text: Specified("B"), highlighted: Unspecified(false), clicks: 0, .. } }, .. }, .. }"#,
+        r#".0 Block { children: { a: Text { text: Specified("A"), editable: Unspecified(false), multiline: Unspecified(true), .. }, b: Caption { text: Specified("B"), highlighted: Unspecified(false), clicks: 0, .. } }, .. }"#,
         r#".0.a Text { text: Specified("A"), editable: Unspecified(false), multiline: Unspecified(true), .. }"#,
         r#".0.b Caption { text: Specified("B"), highlighted: Unspecified(false), clicks: 0, .. }"#,
         r#".0.b.0 Text { text: Specified("B clicks=0 highlighted=false"), editable: Unspecified(false), multiline: Unspecified(true), .. }"#,
@@ -160,7 +160,7 @@ fn all_built_widgets_become_children() {
     assert_eq!(
         shape(&tree),
         [
-            "root Layout",
+            "root Block",
             ".a Text",
             ".group Group",
             ".group.b Caption",
@@ -276,7 +276,7 @@ fn child_added() {
         shape(&tree),
         [
             "root Proxy",
-            ".0 Layout",
+            ".0 Block",
             ".0.a Text",
             ".0.b Caption",
             ".0.b.0 Text"
@@ -306,7 +306,7 @@ fn child_removed_with_its_subtree() {
     );
     assert_eq!(
         shape(&tree),
-        ["root Proxy", ".0 Layout", ".0.a Text", ".0.c Text"]
+        ["root Proxy", ".0 Block", ".0.a Text", ".0.c Text"]
     );
     assert_eq!(id(&tree, ".0.a"), a);
     assert_eq!(id(&tree, ".0.c"), c);
@@ -322,7 +322,7 @@ fn children_are_ordered_by_key() {
     ));
     let expected = [
         "root Proxy",
-        ".0 Layout",
+        ".0 Block",
         ".0.a Text",
         ".0.b Text",
         ".0.c Text",
@@ -361,7 +361,7 @@ fn child_type_changed() {
     );
     assert_eq!(
         shape(&tree),
-        ["root Proxy", ".0 Layout", ".0.a Image", ".0.b Text"]
+        ["root Proxy", ".0 Block", ".0.a Image", ".0.b Text"]
     );
     assert_ne!(id(&tree, ".0.a"), a);
     assert!(!tree.contains(a));
@@ -524,7 +524,7 @@ fn build_error_leaves_new_widget_without_successor() {
         shape(&tree),
         [
             "root Proxy",
-            ".0 Layout",
+            ".0 Block",
             ".0.after Caption",
             ".0.after.0 Text",
             ".0.bad Flaky",
@@ -584,7 +584,7 @@ fn build_error_of_start_widget_is_tolerated() {
 #[test]
 fn duplicate_child_key_in_build_is_a_build_error() {
     let tree = build(Proxy::new(layout(vec![("bad", Broken::new().arc())]).arc()));
-    assert_eq!(shape(&tree), ["root Proxy", ".0 Layout", ".0.bad Broken"]);
+    assert_eq!(shape(&tree), ["root Proxy", ".0 Block", ".0.bad Broken"]);
 }
 
 #[traced_test]
@@ -637,7 +637,7 @@ fn expand_reports_missing_start_widget() {
 #[test]
 fn deep_tree_does_not_overflow_stack() {
     const DEPTH: usize = 100_000;
-    // Each level is a `Nest` and the `Layout` it builds;
+    // Each level is a `Nest` and the `Block` it builds;
     // the last `Nest` builds a `Text` instead.
     let mut tree = build(Nest::new(DEPTH));
     assert_eq!(tree.len(), 2 * DEPTH + 2);
@@ -672,9 +672,9 @@ fn deep_tree_does_not_overflow_stack() {
         shape(&tree),
         [
             "root Nest",
-            ".0 Layout",
+            ".0 Block",
             ".0.next Nest",
-            ".0.next.0 Layout",
+            ".0.next.0 Block",
             ".0.next.0.next Nest",
             ".0.next.0.next.0 Text",
         ]
@@ -935,7 +935,7 @@ fn removed_is_called_for_removed_child_and_its_subtree() {
     assert_eq!(log.take(), ["removed inner", "removed a"]);
     assert_eq!(
         shape(&tree),
-        ["root Proxy", ".0 Layout", ".0.b Tracked", ".0.b.0 Text"]
+        ["root Proxy", ".0 Block", ".0.b Tracked", ".0.b.0 Text"]
     );
 }
 
@@ -989,7 +989,7 @@ fn added_and_removed_errors_are_logged_as_warnings() {
     assert!(logs_contain("`added` handler failed: cannot add \"a\""));
 
     rebuild_root(&mut tree, layout(vec![]).arc());
-    assert_eq!(shape(&tree), ["root Proxy", ".0 Layout"]);
+    assert_eq!(shape(&tree), ["root Proxy", ".0 Block"]);
     assert!(logs_contain(
         "`removed` handler failed: cannot remove \"a\""
     ));

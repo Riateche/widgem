@@ -12,7 +12,7 @@ use {
                 log_builds, test_app_with_font,
             },
             tree::WidgetId,
-            widgets::{Layout, Text, TextArea, TextInput},
+            widgets::{Block, Text, TextArea, TextInput},
         },
         types::PpxSuffix,
     },
@@ -30,7 +30,7 @@ fn builders() {
     assert!(built_children(&window).is_empty());
 
     let window = window
-        .with_child("content", Layout::new().arc())
+        .with_child("content", Block::new().arc())
         .unwrap()
         .with_child("status", Text::new().with_text("ready").arc())
         .unwrap();
@@ -58,7 +58,7 @@ fn update_rejects_other_type() {
     let mut window = Window::new("old")
         .with_child("a", Text::new().with_text("a").arc())
         .unwrap();
-    assert_eq!(window.update_for_tests(&Layout::new()), Err(TypeMismatch));
+    assert_eq!(window.update_for_tests(&Block::new()), Err(TypeMismatch));
     assert_eq!(window.title(), "old");
     assert_eq!(keys(&built_children(&window)), ["a"]);
 }
@@ -294,7 +294,7 @@ fn two_windows() -> App {
     let second = Window::new("second")
         .with_child("input", TextInput::new().arc())
         .unwrap();
-    let windows = Layout::new()
+    let windows = Block::new()
         .with_child("first", first.arc())
         .unwrap()
         .with_child("second", second.arc())

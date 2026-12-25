@@ -12,7 +12,7 @@ use {
         },
         tree::WidgetId,
         widget::{TypeMismatch, UpdateFlags},
-        widgets::{Layout, TextInput, Window},
+        widgets::{Block, TextInput, Window},
     },
     derive_more::Debug,
 };
@@ -190,7 +190,7 @@ impl Build for Form {
         let b = TextInput::new()
             .with_label(slot)
             .with_enabled(!self.is_target_disabled);
-        let form = Layout::new()
+        let form = Block::vertical()
             .with_child("a", TextInput::new().arc())?
             .with_child("label", label.arc())?
             .with_child("b", b.arc())?;

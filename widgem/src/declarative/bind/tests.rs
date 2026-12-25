@@ -8,7 +8,7 @@ use {
         key::KeyPath,
         test_widgets::test_app_with_font,
         widget::{Build, Widget, WidgetCommon},
-        widgets::{Layout, TextInput},
+        widgets::{Block, TextInput},
     },
     derive_more::Debug,
 };
@@ -31,7 +31,7 @@ struct Form {
 impl Build for Form {
     fn build(&self, ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
         let input = TextInput::new;
-        let mut layout = Layout::new()
+        let mut layout = Block::vertical()
             .with_child("name", input().bind_value(ctx, bind!(self.name)).arc())?
             // Another view of the same value.
             .with_child("same", input().bind_value(ctx, bind!(self.name)).arc())?

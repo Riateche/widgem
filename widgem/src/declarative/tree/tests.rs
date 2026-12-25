@@ -7,7 +7,7 @@ use {
             Caption, Group, LifecycleLog, Proxy, TestTree, Tracked, UpdateForTests, built_children,
             log_events, log_lifecycle, new_tree, test_pixmap,
         },
-        widgets::{Image, Layout, Text, Window},
+        widgets::{Block, Image, Text, Window},
     },
     tracing_test::traced_test,
 };
@@ -69,7 +69,7 @@ struct Sample {
 /// .0              Window
 /// .0.title        Text("title")
 /// .0.form         Caption("form")
-/// .0.form.0       Layout
+/// .0.form.0       Block
 /// .0.form.0.name  Text("name")
 /// .0.form.0.icon  Image
 /// ```
@@ -85,7 +85,7 @@ fn sample() -> Sample {
     let form = tree
         .add_child(window, "form", Caption::new("form").boxed())
         .unwrap();
-    let form_layout = tree.reconcile_built(form, &Layout::new().arc()).unwrap();
+    let form_layout = tree.reconcile_built(form, &Block::new().arc()).unwrap();
     let name = tree
         .add_child(form_layout, "name", Text::new().with_text("name").boxed())
         .unwrap();
@@ -215,7 +215,7 @@ fn dump() {
             "root Caption",
             ".0 Window",
             ".0.form Caption",
-            ".0.form.0 Layout",
+            ".0.form.0 Block",
             ".0.form.0.icon Image",
             ".0.form.0.name Text",
             ".0.title Text",
@@ -400,11 +400,11 @@ fn reconcile_built_updates_widget_of_same_type() {
     let mut s = sample();
     let id = s
         .tree
-        .reconcile_built(s.form, &Layout::new().with_class("row").arc())
+        .reconcile_built(s.form, &Block::new().with_class("row").arc())
         .unwrap();
     assert_eq!(id, s.form_layout);
     assert_eq!(child_ids(&s.tree, s.form), [s.form_layout]);
-    let layout = s.tree.widget_at::<Layout>(&path(".0.form.0")).unwrap();
+    let layout = s.tree.widget_at::<Block>(&path(".0.form.0")).unwrap();
     assert!(AsRef::<Style>::as_ref(layout).has_class("row"));
     // The subtree is intact.
     assert_eq!(s.tree.find(&path(".0.form.0.name")), Some(s.name));
@@ -516,14 +516,14 @@ fn reconcile_built_works_for_any_widget() {
     assert_eq!(tree.len(), 3);
 }
 
-/// Adds a child to `id`: a `Caption` with a key if it is a `Layout`,
-/// a built `Layout` otherwise.
+/// Adds a child to `id`: a `Caption` with a key if it is a `Block`,
+/// a built `Block` otherwise.
 fn add_successor(tree: &mut TestTree, id: WidgetId) -> WidgetId {
-    if tree.widget(id).unwrap().is::<Layout>() {
+    if tree.widget(id).unwrap().is::<Block>() {
         tree.add_child(id, "child", Caption::new("label").boxed())
             .unwrap()
     } else {
-        tree.reconcile_built(id, &Layout::new().arc()).unwrap()
+        tree.reconcile_built(id, &Block::new().arc()).unwrap()
     }
 }
 
@@ -679,7 +679,7 @@ fn dropping_tree_removes_all_widgets_root_last() {
     let log = LifecycleLog::default();
     let mut tree = new_tree(Tracked::new("root", &log).boxed());
     let root = tree.root();
-    let layout = tree.reconcile_built(root, &Layout::new().arc()).unwrap();
+    let layout = tree.reconcile_built(root, &Block::new().arc()).unwrap();
     let a = tree
         .add_child(layout, "a", Tracked::new("a", &log).boxed())
         .unwrap();
@@ -745,7 +745,7 @@ fn on_lifecycle_reports_added_and_removed_widgets() {
 
 #[test]
 fn on_lifecycle_replaces_previous_hook() {
-    let mut tree = new_tree(Layout::new().boxed());
+    let mut tree = new_tree(Block::new().boxed());
     let root = tree.root();
     let old_actions = log_lifecycle(&mut tree);
     let actions = log_lifecycle(&mut tree);
@@ -759,7 +759,7 @@ fn on_lifecycle_replaces_previous_hook() {
 #[test]
 fn add_child_and_remove_subtree_notify_widgets() {
     let log = LifecycleLog::default();
-    let mut tree = new_tree(Layout::new().boxed());
+    let mut tree = new_tree(Block::new().boxed());
     let root = tree.root();
     let a = tree
         .add_child(root, "a", Tracked::new("a", &log).boxed())
@@ -782,7 +782,7 @@ fn add_child_and_remove_subtree_notify_widgets() {
 #[test]
 fn rejected_child_is_not_notified() {
     let log = LifecycleLog::default();
-    let mut tree = new_tree(Layout::new().boxed());
+    let mut tree = new_tree(Block::new().boxed());
     let root = tree.root();
     tree.add_child(root, "a", Text::new().with_text("a").boxed())
         .unwrap();
@@ -827,7 +827,7 @@ fn clear_removes_all_widgets_root_last() {
     let mut tree = new_tree(Tracked::new("root", &log).boxed());
     let root = tree.root();
     tree.expand(root).unwrap();
-    let layout = tree.reconcile_built(root, &Layout::new().arc()).unwrap();
+    let layout = tree.reconcile_built(root, &Block::new().arc()).unwrap();
     tree.add_child(layout, "a", Tracked::new("a", &log).boxed())
         .unwrap();
     log.take();
@@ -873,7 +873,7 @@ fn cleared_tree_is_dropped_silently() {
 fn changes_are_recorded_for_added_modified_and_removed_widgets() {
     let (sender, _receiver) = event_queue(1);
     let mut system = System::new();
-    let mut tree = Tree::new(&mut system, Layout::new().boxed(), sender);
+    let mut tree = Tree::new(&mut system, Block::new().boxed(), sender);
     let root = tree.root();
     let window = tree
         .add_child(&mut system, root, "w", Window::new("window").boxed())
@@ -988,7 +988,7 @@ fn changes_are_recorded_for_added_modified_and_removed_widgets() {
 fn changes_are_recorded_for_reconciled_widgets() {
     let (sender, _receiver) = event_queue(1);
     let mut system = System::new();
-    let mut tree = Tree::new(&mut system, Layout::new().boxed(), sender);
+    let mut tree = Tree::new(&mut system, Block::new().boxed(), sender);
     let root = tree.root();
     let mut reconcile = |tree: &mut Tree, widget: WidgetArc| -> WidgetId {
         let output = BuildOutput::from(widget);
@@ -1016,7 +1016,7 @@ fn changes_are_recorded_for_reconciled_widgets() {
     );
 
     // A widget of another type replaces the old one.
-    let layout = reconcile(&mut tree, Layout::new().arc());
+    let layout = reconcile(&mut tree, Block::new().arc());
     assert_eq!(
         tree.take_changes(),
         [

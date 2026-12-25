@@ -14,7 +14,7 @@ use {
         test_widgets::test_app_builder,
         tree::WidgetId,
         widget::{Build, TypeMismatch, UpdateFlags, Widget, WidgetArc, WidgetBox, WidgetCommon},
-        widgets::{Layout, Text, Window},
+        widgets::{Block, Text, Window},
     },
     derive_more::Debug,
     std::{
@@ -216,7 +216,7 @@ const CSS: &str = "
 /// ```text
 /// .0              Window
 /// .0.a            Probe
-/// .0.box          Layout
+/// .0.box          Block
 /// .0.box.b        Probe; its delegate is `inner`
 /// .0.box.b.inner  Probe, not focusable
 /// .0.box.c        Probe
@@ -306,7 +306,7 @@ impl Build for Scene {
             window = window.with_child("a", a.arc())?;
         }
         if !self.removed.contains(&"box") {
-            let mut layout = Layout::new().with_enabled(!self.disabled.contains(&"box"));
+            let mut layout = Block::new().with_enabled(!self.disabled.contains(&"box"));
             if self.hidden.contains(&"box") {
                 layout = layout.with_class("hidden");
             }

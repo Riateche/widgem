@@ -56,7 +56,7 @@ impl Clone for NativeWindow {
 
 /// A widget that displays an OS window.
 ///
-/// The children are arranged like the children of a `Layout`.
+/// The children are arranged like the children of a `Block`.
 ///
 /// The OS window exists while the widget is in the tree of an application
 /// that is running in an event loop (see `AppBuilder::run`). It's created

@@ -10,7 +10,7 @@ use {
         test_widgets::{log_builds, test_app},
         tree::WidgetId,
         widget::{Build, TypeMismatch, UpdateFlags, Widget, WidgetArc, WidgetBox, WidgetCommon},
-        widgets::Layout,
+        widgets::Block,
     },
     anyhow::bail,
     derive_more::Debug,
@@ -177,7 +177,7 @@ impl WidgetWithKeyEvents for Probe {
 /// .0              Probe "host"
 /// .0.inner        Probe "inner"
 /// .0.inner.leaf   Probe "leaf"
-/// .0.label        Layout
+/// .0.label        Block
 /// ```
 #[derive(Debug, Clone, Default, Widget)]
 struct Scene {
@@ -282,7 +282,7 @@ impl Build for Scene {
         let inner = inner.with_child("leaf", leaf.arc());
         let host = host
             .with_child("inner", inner.arc())
-            .with_child("label", Layout::new().arc());
+            .with_child("label", Block::new().arc());
         Ok(host.arc().into())
     }
 }

@@ -5,7 +5,7 @@ use {
         event::{Event, EventQueueReceiver, EventQueueSender, event_queue},
         system::System,
         tree::WidgetId,
-        widgets::Layout,
+        widgets::Block,
     },
     std::{
         mem,
@@ -120,18 +120,15 @@ impl Log {
     fn observe(&self, mut property: ObservableProperty<i32>) -> ObservableProperty<i32> {
         let ctx = BuildContext::new(WidgetId::for_tests(1), &self.sender);
         let events = self.events.clone();
-        property.add_changed_handler(&ctx, move |_: &mut Layout, event: Event<'_, i32>| {
+        property.add_changed_handler(&ctx, move |_: &mut Block, event: Event<'_, i32>| {
             events.lock().unwrap().push(Changed(event.into_data()));
             Ok(())
         });
         let events = self.events.clone();
-        property.add_change_requested_handler(
-            &ctx,
-            move |_: &mut Layout, event: Event<'_, i32>| {
-                events.lock().unwrap().push(Requested(event.into_data()));
-                Ok(())
-            },
-        );
+        property.add_change_requested_handler(&ctx, move |_: &mut Block, event: Event<'_, i32>| {
+            events.lock().unwrap().push(Requested(event.into_data()));
+            Ok(())
+        });
         property
     }
 
@@ -145,7 +142,7 @@ impl Log {
 
     /// Returns the events emitted since the previous call.
     fn take(&self) -> Vec<Emitted> {
-        let mut widget = Layout::new();
+        let mut widget = Block::new();
         let mut system = System::new();
         while let Some(call) = self.receiver.pop() {
             call.invoke(&mut widget, &mut system);

@@ -78,7 +78,7 @@ impl Build for Label {
 ///
 /// ```ignore
 /// let username = LabelSlot::new("Username");
-/// Layout::new()
+/// Block::vertical()
 ///     .with_child("label_username", username.label().arc())?
 ///     .with_child("input_username", TextInput::new().with_label(username).arc())?
 /// ```

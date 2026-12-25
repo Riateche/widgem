@@ -18,11 +18,17 @@
 Window {
     background: var(--background);
 }
-Layout {
+Block {
     gap: 7px;
 }
-Layout:min {
+Block:min {
     gap: 1px;
+}
+Block.horizontal {
+    grid-auto-flow: column;
+}
+Block.vertical {
+    grid-auto-flow: row;
 }
 
 Button:disabled {

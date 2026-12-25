@@ -8,7 +8,7 @@ use {
         event::{Event, EventEmitter},
         input::{KeyCode, KeyboardInput, WidgetWithKeyEvents},
         widget::{Build, Widget, WidgetCommon},
-        widgets::{Button, Layout, Text, TextInput, Window},
+        widgets::{Block, Button, Text, TextInput, Window},
     },
     derive_more::Debug,
 };
@@ -129,7 +129,7 @@ impl MyForm {
 
 impl Build for MyForm {
     fn build(&self, ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
-        let mut layout = Layout::new()
+        let mut layout = Block::vertical()
             .with_child(
                 "name",
                 TextInput::new().bind_value(ctx, bind!(self.name)).arc(),

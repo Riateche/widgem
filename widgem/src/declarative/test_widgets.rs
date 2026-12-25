@@ -21,7 +21,7 @@ use {
                 Build, TypeMismatch, UpdateFlags, Widget, WidgetArc, WidgetBox, WidgetCommon,
                 update_field,
             },
-            widgets::{Layout, Text},
+            widgets::{Block, Text},
         },
         pixmap::Pixmap,
         shortcut::{KeyCombinations, Modifiers, ShortcutKey},
@@ -709,7 +709,7 @@ impl Build for Caption {
     }
 }
 
-/// Produces a tree of arbitrary depth: builds a `Layout` containing a `Nest`
+/// Produces a tree of arbitrary depth: builds a `Block` containing a `Nest`
 /// with `depth` reduced by one, down to a `Text` at depth 0.
 #[derive(Debug, Clone, Widget)]
 pub struct Nest {
@@ -724,7 +724,7 @@ impl Build for Nest {
         let Some(next_depth) = self.depth().checked_sub(1) else {
             return Ok(Text::new().with_text("leaf").arc().into());
         };
-        Ok(Layout::new()
+        Ok(Block::new()
             .with_child("next", Nest::new(next_depth).arc())?
             .arc()
             .into())
@@ -740,7 +740,7 @@ pub struct Broken {
 
 impl Build for Broken {
     fn build(&self, _ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
-        Ok(Layout::new()
+        Ok(Block::new()
             .with_child("a", Text::new().with_text("first").arc())?
             .with_child("a", Text::new().with_text("second").arc())?
             .arc()
@@ -812,7 +812,7 @@ impl Widget for Flaky {
     }
 }
 
-/// Builds a `Layout` with a `text` child that shows the number of clicks
+/// Builds a `Block` with a `text` child that shows the number of clicks
 /// and the typed characters.
 ///
 /// A mouse button press on the layout is a click; it emits `clicked` with the new number
@@ -866,7 +866,7 @@ impl WidgetWithKeyEvents for Clicker {
 impl Build for Clicker {
     fn build(&self, ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
         let text = Text::new().with_text(format!("clicks={} typed={:?}", self.clicks, self.typed));
-        let mut layout = Layout::new().with_child("text", text.arc())?;
+        let mut layout = Block::new().with_child("text", text.arc())?;
         if self.clicks < self.max_clicks() {
             layout = layout.after_mouse_input(ctx, Self::mouse_input);
         }
@@ -874,7 +874,7 @@ impl Build for Clicker {
     }
 }
 
-/// Builds a `Layout` with a `summary` text and a `clicker` child.
+/// Builds a `Block` with a `summary` text and a `clicker` child.
 ///
 /// The summary shows the number of clicks reported by the clicker's `clicked` event.
 /// A key press on the panel itself hides the clicker, the next one shows it again.
@@ -914,7 +914,7 @@ impl Build for Panel {
             bail!("panel failed");
         }
         let summary = Text::new().with_text(format!("clicker clicks={}", self.clicker_clicks));
-        let mut layout = Layout::new().with_child("summary", summary.arc())?;
+        let mut layout = Block::vertical().with_child("summary", summary.arc())?;
         if !self.clicker_hidden {
             let clicker = Clicker::new(10).on_clicked(ctx, Self::clicker_clicked);
             layout = layout.with_child("clicker", clicker.arc())?;

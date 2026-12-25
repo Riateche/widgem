@@ -7,7 +7,7 @@ use {
         key::KeyPath,
         test_widgets::{Proxy, accessibility_tree, click_at, test_app_with_font},
         widget::{Widget, WidgetArc},
-        widgets::{Label, LabelSlot, Layout, TextInput, Window},
+        widgets::{Block, Label, LabelSlot, TextInput, Window},
     },
     std::cell::Cell,
     tracing_test::traced_test,
@@ -29,8 +29,8 @@ fn window(children: Vec<(&'static str, WidgetArc)>) -> Window {
     window
 }
 
-fn layout(children: Vec<(&'static str, WidgetArc)>) -> Layout {
-    let mut layout = Layout::new();
+fn layout(children: Vec<(&'static str, WidgetArc)>) -> Block {
+    let mut layout = Block::new();
     for (key, child) in children {
         layout = layout.with_child(key, child).unwrap();
     }
@@ -212,7 +212,7 @@ fn label_of_two_inputs_focuses_first_focusable() {
 
 /// Two windows inside a layout: `inputs` with the inputs `a` and `input`,
 /// and `labels` with the input `b` and the label of `input`.
-fn two_windows() -> Layout {
+fn two_windows() -> Block {
     let slot = LabelSlot::new("Name");
     let inputs = window(vec![
         ("a", TextInput::new().arc()),
