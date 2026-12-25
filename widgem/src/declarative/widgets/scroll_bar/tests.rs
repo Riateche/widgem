@@ -18,6 +18,7 @@ use {
         },
         types::PpxSuffix,
     },
+    derive_more::Debug,
     tracing_test::traced_test,
     winit::{
         dpi::PhysicalPosition,
@@ -44,6 +45,7 @@ struct Host {
     changes: Vec<i32>,
     /// The values received with `value_change_requested`.
     requests: Vec<i32>,
+    #[debug(skip)]
     common: WidgetCommon,
 }
 
@@ -1138,6 +1140,7 @@ fn accessibility_actions() {
 #[derive(Debug, Clone, Default, Widget)]
 struct Bound {
     value: i32,
+    #[debug(skip)]
     common: WidgetCommon,
 }
 

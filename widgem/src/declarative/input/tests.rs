@@ -219,16 +219,72 @@ fn default_has_no_handlers() {
     assert_eq!(KeyEvents::default().keyboard_input.handler_counts(), (0, 0));
 }
 
+/// Lists the registered handlers, e.g. `[before_mouse_input, after_mouse_move]`.
+fn list_handlers(events: &[(&str, (usize, usize))]) -> String {
+    let mut names = Vec::new();
+    for (name, (before_count, after_count)) in events {
+        if *before_count > 0 {
+            names.push(format!("before_{name}"));
+        }
+        if *after_count > 0 {
+            names.push(format!("after_{name}"));
+        }
+    }
+    format!("[{}]", names.join(", "))
+}
+
+fn mouse_handlers(events: &MouseEvents) -> String {
+    list_handlers(&[
+        ("mouse_input", events.mouse_input.handler_counts()),
+        ("mouse_scroll", events.mouse_scroll.handler_counts()),
+        ("mouse_enter", events.mouse_enter.handler_counts()),
+        ("mouse_move", events.mouse_move.handler_counts()),
+        ("mouse_leave", events.mouse_leave.handler_counts()),
+        ("mouse_grab_lost", events.mouse_grab_lost.handler_counts()),
+    ])
+}
+
+fn key_handlers(events: &KeyEvents) -> String {
+    list_handlers(&[
+        ("keyboard_input", events.keyboard_input.handler_counts()),
+        (
+            "input_method_event",
+            events.input_method_event.handler_counts(),
+        ),
+        ("focus_event", events.focus_event.handler_counts()),
+    ])
+}
+
 #[test]
-fn mouse_events_debug_and_update() {
+fn events_debug_skips_handlers() {
+    let (sender, _queue) = event_queue(1);
+    let ctx = BuildContext::new(WidgetId::for_tests(1), &sender);
+    let mut mouse_events = MouseEvents::default();
+    mouse_events
+        .mouse_input
+        .add_after_handler(&ctx, |_: &mut Layout, _: Event<'_, MouseInputEvent>| Ok(()));
+    assert_eq!(format!("{mouse_events:?}"), "MouseEvents { .. }");
+
+    let mut key_events = KeyEvents::default();
+    key_events
+        .keyboard_input
+        .add_after_handler(&ctx, |_: &mut Layout, _: Event<'_, KeyboardInput>| Ok(()));
+    assert_eq!(
+        format!("{key_events:?}"),
+        "KeyEvents { is_focusable: None, .. }"
+    );
+}
+
+#[test]
+fn mouse_events_update() {
     let (sender, _queue) = event_queue(1);
     let ctx = BuildContext::new(WidgetId::for_tests(1), &sender);
     let handler = |_: &mut Layout, _: Event<'_, MouseInputEvent>| Ok(());
     let mut events = MouseEvents::default();
-    assert_eq!(format!("{events:?}"), "[]");
+    assert_eq!(mouse_handlers(&events), "[]");
 
     events.mouse_input.add_after_handler(&ctx, handler);
-    assert_eq!(format!("{events:?}"), "[after_mouse_input]");
+    assert_eq!(mouse_handlers(&events), "[after_mouse_input]");
     events
         .mouse_input
         .add_before_handler(&ctx, |_: &mut Layout, _: Event<'_, MouseInputEvent>| {
@@ -243,7 +299,7 @@ fn mouse_events_debug_and_update() {
             Ok(false)
         });
     assert_eq!(
-        format!("{events:?}"),
+        mouse_handlers(&events),
         "[before_mouse_input, after_mouse_input, before_mouse_scroll, after_mouse_leave]"
     );
 
@@ -255,19 +311,19 @@ fn mouse_events_debug_and_update() {
     assert_eq!(persistent.mouse_move.handler_counts(), (0, 0));
     assert_eq!(persistent.mouse_leave.handler_counts(), (0, 1));
     persistent.update(&MouseEvents::default());
-    assert_eq!(format!("{persistent:?}"), "[]");
+    assert_eq!(mouse_handlers(&persistent), "[]");
 }
 
 #[test]
-fn key_events_debug_and_update() {
+fn key_events_update() {
     let (sender, _queue) = event_queue(1);
     let ctx = BuildContext::new(WidgetId::for_tests(1), &sender);
     let handler = |_: &mut Layout, _: Event<'_, KeyboardInput>| Ok(());
     let mut events = KeyEvents::default();
-    assert_eq!(format!("{events:?}"), "[]");
+    assert_eq!(key_handlers(&events), "[]");
 
     events.keyboard_input.add_after_handler(&ctx, handler);
-    assert_eq!(format!("{events:?}"), "[after_keyboard_input]");
+    assert_eq!(key_handlers(&events), "[after_keyboard_input]");
 
     let mut persistent = KeyEvents::default();
     persistent.update(&events);
@@ -281,7 +337,7 @@ fn key_events_debug_and_update() {
             Ok(false)
         });
     assert_eq!(
-        format!("{events:?}"),
+        key_handlers(&events),
         "[after_keyboard_input, before_input_method_event]"
     );
     persistent.update(&events);
@@ -291,7 +347,7 @@ fn key_events_debug_and_update() {
         .focus_event
         .add_after_handler(&ctx, |_: &mut Layout, _: Event<'_, FocusEvent>| Ok(()));
     assert_eq!(
-        format!("{events:?}"),
+        key_handlers(&events),
         "[after_keyboard_input, before_input_method_event, after_focus_event]"
     );
     persistent.update(&events);
@@ -304,7 +360,10 @@ fn key_events_focusable_setting() {
     assert_eq!(events.is_focusable(), None);
     events.set_focusable(false);
     assert_eq!(events.is_focusable(), Some(false));
-    assert_eq!(format!("{events:?}"), "[focusable=false]");
+    assert_eq!(
+        format!("{events:?}"),
+        "KeyEvents { is_focusable: Some(false), .. }"
+    );
 
     // `update` takes the setting and reports no modification.
     let mut persistent = KeyEvents::default();
@@ -313,7 +372,10 @@ fn key_events_focusable_setting() {
     events.set_focusable(true);
     assert_eq!(persistent.update(&events), UpdateFlags::default());
     assert_eq!(persistent.is_focusable(), Some(true));
-    assert_eq!(format!("{persistent:?}"), "[focusable=true]");
+    assert_eq!(
+        format!("{persistent:?}"),
+        "KeyEvents { is_focusable: Some(true), .. }"
+    );
     // The setting is no longer specified.
     assert_eq!(
         persistent.update(&KeyEvents::default()),
@@ -371,7 +433,7 @@ fn methods_macros_define_builders() {
         });
     let mouse_events = layout.as_widget_with_mouse_events().unwrap().as_ref();
     assert_eq!(
-        format!("{mouse_events:?}"),
+        mouse_handlers(mouse_events),
         "[before_mouse_input, before_mouse_scroll, before_mouse_enter, before_mouse_move, \
          before_mouse_leave, before_mouse_grab_lost]"
     );
@@ -389,7 +451,7 @@ fn methods_macros_define_builders() {
         });
     let mouse_events = layout.as_widget_with_mouse_events().unwrap().as_ref();
     assert_eq!(
-        format!("{mouse_events:?}"),
+        mouse_handlers(mouse_events),
         "[after_mouse_input, after_mouse_scroll, after_mouse_enter, after_mouse_move, \
          after_mouse_leave, after_mouse_grab_lost]"
     );
@@ -408,7 +470,7 @@ fn methods_macros_define_builders() {
         );
     let key_events = button.as_widget_with_key_events().unwrap().as_ref();
     assert_eq!(
-        format!("{key_events:?}"),
+        key_handlers(key_events),
         "[before_keyboard_input, after_keyboard_input, before_input_method_event, \
          after_input_method_event]"
     );

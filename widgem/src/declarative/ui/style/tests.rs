@@ -27,6 +27,7 @@ use {
         },
         types::{LpxSuffix, PpxSuffix},
     },
+    derive_more::Debug,
     std::ptr,
     tiny_skia::Color,
     tracing_test::traced_test,
@@ -682,6 +683,7 @@ fn enabled_state_follows_the_built_widget() {
 /// A widget that reports pseudo-classes it is not allowed to report.
 #[derive(Debug, Clone, Default)]
 struct Liar {
+    #[debug(skip)]
     common: WidgetCommon,
 }
 
@@ -1331,6 +1333,7 @@ struct Themer {
     #[property(required)]
     css: Property<&'static str>,
     failures: u32,
+    #[debug(skip)]
     common: WidgetCommon,
 }
 

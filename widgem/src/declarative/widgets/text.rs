@@ -35,9 +35,9 @@ use {
     },
     anyhow::{Context, bail},
     cosmic_text::{Attrs, Buffer, Cursor, FontSystem, Metrics, Motion, Selection, Shaping, Wrap},
+    derive_more::Debug,
     std::{
         borrow::Cow,
-        fmt::{self, Debug},
         sync::{Mutex, MutexGuard, PoisonError},
         time::Duration,
     },
@@ -85,35 +85,47 @@ mod tests;
 ///
 /// Assistive technologies see the widget as a label, or as a text input
 /// if it's editable (see `WidgetWithAccessibility::accessibility_nodes`).
-#[derive(Clone)]
+#[derive(Debug, Clone)]
 pub struct Text {
     text: ObservableProperty<String>,
     editable: Property<bool>,
     multiline: Property<bool>,
+    #[debug(skip)]
     mouse_events: MouseEvents,
+    #[debug(skip)]
     key_events: KeyEvents,
+    #[debug(skip)]
     style: Style,
+    #[debug(skip)]
     accessibility: Accessibility,
+    #[debug(skip)]
     common: WidgetCommon,
     /// Whether the widget has the keyboard focus or is a key event delegate
     /// of the widget that has it.
+    #[debug(skip)]
     is_focused: bool,
     /// Whether the text is being selected with the left mouse button that is held.
+    #[debug(skip)]
     is_selecting_with_mouse: bool,
     /// The selected text as it was when the primary selection was updated last.
+    #[debug(skip)]
     published_selection: String,
     /// Shaped text. It exists only in a persistent widget: it's created by `added`.
     ///
     /// The text, the cursor and the selection are the state of the widget:
     /// they are changed only by its event handlers. The layout of the text
     /// is changed by everything that measures or shows it.
+    #[debug(skip)]
     editor: Option<Locked<Editor<'static>>>,
     /// Image of the text that was drawn last. It exists only in a persistent widget.
+    #[debug(skip)]
     image: Locked<Option<TextImage>>,
     /// The timer that makes the cursor blink. It ticks while the widget is editable
     /// and has the focus.
+    #[debug(skip)]
     blink_timer: Option<Timer>,
     /// Whether the cursor is in the phase of blinking in which it's not shown.
+    #[debug(skip)]
     is_cursor_blinked_out: bool,
 }
 
@@ -842,50 +854,6 @@ fn typed_text(input: &KeyboardInput) -> Option<&str> {
         return None;
     }
     Some(text)
-}
-
-impl Debug for Text {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let Self {
-            text,
-            editable: _,
-            multiline: _,
-            mouse_events,
-            key_events,
-            style,
-            accessibility,
-            common,
-            is_focused: _,
-            is_selecting_with_mouse: _,
-            published_selection: _,
-            editor: _,
-            image: _,
-            blink_timer: _,
-            is_cursor_blinked_out: _,
-        } = self;
-        // What is specific to an edited text is shown only if it's not the default.
-        let mut debug = f.debug_struct("Text");
-        debug.field("text", text.get());
-        if *self.editable.get() {
-            debug.field("is_editable", &true);
-        }
-        if !*self.multiline.get() {
-            debug.field("is_multiline", &false);
-        }
-        debug.field("mouse_events", mouse_events);
-        let has_key_events = key_events.keyboard_input.handler_counts() != (0, 0)
-            || key_events.input_method_event.handler_counts() != (0, 0)
-            || key_events.focus_event.handler_counts() != (0, 0)
-            || key_events.is_focusable().is_some();
-        if has_key_events {
-            debug.field("key_events", key_events);
-        }
-        debug.field("style", style);
-        if !accessibility.is_enabled() {
-            debug.field("accessibility", accessibility);
-        }
-        debug.field("common", common).finish()
-    }
 }
 
 impl Build for Text {

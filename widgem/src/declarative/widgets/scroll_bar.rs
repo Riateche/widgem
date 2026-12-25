@@ -23,6 +23,7 @@ use {
         types::{Axis, PhysicalPixels, Point, Rect, Size},
     },
     anyhow::bail,
+    derive_more::Debug,
     std::{
         cmp::{max, min},
         ops::RangeInclusive,
@@ -96,17 +97,22 @@ pub struct ScrollBar {
     /// How much the arrow buttons and the arrow keys change the value. Default is 5.
     step: Property<i32>,
     #[provide_extension]
+    #[debug(skip)]
     mouse_events: MouseEvents,
     #[provide_extension]
+    #[debug(skip)]
     key_events: KeyEvents,
     #[derive_extension]
+    #[debug(skip)]
     style: Style,
     #[provide_extension]
+    #[debug(skip)]
     accessibility: Accessibility,
     /// Exists while the grip is held down with the mouse.
     drag: Option<Drag>,
     /// Exists while the pager is held down with the mouse.
     paging: Option<Paging>,
+    #[debug(skip)]
     common: WidgetCommon,
 }
 

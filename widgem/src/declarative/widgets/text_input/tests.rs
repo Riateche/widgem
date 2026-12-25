@@ -20,6 +20,7 @@ use {
         shortcut::standard_shortcuts,
         types::Point,
     },
+    derive_more::Debug,
     winit::{
         event::{DeviceId, ElementState, MouseButton},
         keyboard::NamedKey,
@@ -36,6 +37,7 @@ struct Host {
     read_only: bool,
     name: String,
     edits: Vec<String>,
+    #[debug(skip)]
     common: WidgetCommon,
 }
 
@@ -436,6 +438,7 @@ fn enter_and_tab_are_not_consumed() {
 /// Builds a window with the text inputs `a` and `b`.
 #[derive(Debug, Clone, Default, Widget)]
 struct TwoInputs {
+    #[debug(skip)]
     common: WidgetCommon,
 }
 
@@ -586,6 +589,7 @@ struct DigitsOnly {
     #[property(required)]
     input: Property<Input>,
     digits: String,
+    #[debug(skip)]
     common: WidgetCommon,
 }
 
@@ -618,6 +622,7 @@ impl Build for DigitsOnly {
 #[derive(Debug, Clone, Default, Widget)]
 struct Observer {
     values: Vec<String>,
+    #[debug(skip)]
     common: WidgetCommon,
 }
 

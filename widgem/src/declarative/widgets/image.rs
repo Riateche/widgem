@@ -17,6 +17,7 @@ use {
         pixmap::Pixmap,
         types::{Point, Size},
     },
+    derive_more::Debug,
     tiny_skia::Transform,
 };
 
@@ -35,8 +36,11 @@ mod tests;
 #[derive(Debug, Clone)]
 pub struct Image {
     pixmap: Property<Option<Pixmap>>,
+    #[debug(skip)]
     mouse_events: MouseEvents,
+    #[debug(skip)]
     style: Style,
+    #[debug(skip)]
     common: WidgetCommon,
 }
 

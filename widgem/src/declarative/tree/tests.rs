@@ -180,7 +180,7 @@ fn widget_at() {
     let error = s.tree.widget_at::<Image>(&path(".0.title")).unwrap_err();
     assert_eq!(
         error.to_string(),
-        r#"widget at .0.title is not widgem::declarative::widgets::image::Image: Text { text: "title", mouse_events: [], style: Style, common: WidgetCommon }"#
+        r#"widget at .0.title is not widgem::declarative::widgets::image::Image: Text { text: Specified("title"), editable: Unspecified(false), multiline: Unspecified(true), .. }"#
     );
 }
 
@@ -230,8 +230,8 @@ fn dump_shows_widget_debug() {
         .unwrap();
     assert_eq!(
         tree.dump(),
-        "root Caption { text: Specified(\"root\"), highlighted: Unspecified(false), clicks: 0, common: WidgetCommon }\n\
-         .0 Image { pixmap: Specified(Some(Pixmap(Pixmap { data: \"...\", width: 1, height: 1 }))), mouse_events: [], style: Style, common: WidgetCommon }\n"
+        "root Caption { text: Specified(\"root\"), highlighted: Unspecified(false), clicks: 0, .. }\n\
+         .0 Image { pixmap: Specified(Some(Pixmap(Pixmap { data: \"...\", width: 1, height: 1 }))), .. }\n"
     );
 }
 

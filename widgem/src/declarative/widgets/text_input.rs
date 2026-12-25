@@ -1,17 +1,20 @@
-use crate::declarative::{
-    accessibility::{
-        Accessibility, AccessibilityNodes, AccessibilityQuery, ActionRequest,
-        WidgetWithAccessibility,
+use {
+    crate::declarative::{
+        accessibility::{
+            Accessibility, AccessibilityNodes, AccessibilityQuery, ActionRequest,
+            WidgetWithAccessibility,
+        },
+        build_context::BuildContext,
+        build_output::BuildOutput,
+        event::Event,
+        input::{KeyEvents, WidgetWithKeyEvents},
+        key::KeyPath,
+        property::ObservableProperty,
+        style::Style,
+        widget::{Build, Widget, WidgetCommon},
+        widgets::Text,
     },
-    build_context::BuildContext,
-    build_output::BuildOutput,
-    event::Event,
-    input::{KeyEvents, WidgetWithKeyEvents},
-    key::KeyPath,
-    property::ObservableProperty,
-    style::Style,
-    widget::{Build, Widget, WidgetCommon},
-    widgets::Text,
+    derive_more::Debug,
 };
 
 #[cfg(test)]
@@ -35,11 +38,15 @@ pub struct TextInput {
     /// The edited text.
     value: ObservableProperty<String>,
     #[provide_extension]
+    #[debug(skip)]
     key_events: KeyEvents,
     #[derive_extension]
+    #[debug(skip)]
     style: Style,
     #[provide_extension]
+    #[debug(skip)]
     accessibility: Accessibility,
+    #[debug(skip)]
     common: WidgetCommon,
 }
 

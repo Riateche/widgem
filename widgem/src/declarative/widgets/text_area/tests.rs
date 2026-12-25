@@ -15,6 +15,7 @@ use {
         },
         shortcut::standard_shortcuts,
     },
+    derive_more::Debug,
     winit::{event::ElementState, keyboard::NamedKey},
 };
 
@@ -24,6 +25,7 @@ use {
 struct Host {
     notes: String,
     edits: Vec<String>,
+    #[debug(skip)]
     common: WidgetCommon,
 }
 

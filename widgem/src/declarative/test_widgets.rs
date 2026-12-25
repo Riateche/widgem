@@ -28,6 +28,7 @@ use {
         types::{PhysicalPixels, Point, Size},
     },
     anyhow::{Context, bail},
+    derive_more::Debug,
     std::{
         collections::BTreeMap,
         mem,
@@ -570,6 +571,7 @@ pub fn new_tree(root: WidgetBox) -> TestTree {
 #[derive(Debug, Clone)]
 pub struct Proxy {
     pub content: WidgetArc,
+    #[debug(skip)]
     pub common: WidgetCommon,
 }
 
@@ -624,6 +626,7 @@ impl Widget for Proxy {
 #[derive(Debug, Clone)]
 pub struct Group {
     pub content: Children,
+    #[debug(skip)]
     pub common: WidgetCommon,
 }
 
@@ -690,6 +693,7 @@ pub struct Caption {
     pub highlighted: ObservableProperty<bool>,
     /// Internal state: not controlled by the creator of the widget.
     pub clicks: u32,
+    #[debug(skip)]
     common: WidgetCommon,
 }
 
@@ -711,6 +715,7 @@ impl Build for Caption {
 pub struct Nest {
     #[property(required)]
     pub depth: Property<usize>,
+    #[debug(skip)]
     common: WidgetCommon,
 }
 
@@ -729,6 +734,7 @@ impl Build for Nest {
 /// A widget whose `build` fails because it adds two children with the same key.
 #[derive(Debug, Clone, Widget)]
 pub struct Broken {
+    #[debug(skip)]
     common: WidgetCommon,
 }
 
@@ -747,6 +753,7 @@ impl Build for Broken {
 pub struct Flaky {
     pub text: String,
     pub fail: bool,
+    #[debug(skip)]
     pub common: WidgetCommon,
 }
 
@@ -816,11 +823,14 @@ impl Widget for Flaky {
 pub struct Clicker {
     #[property(required)]
     pub max_clicks: Property<u32>,
+    #[debug(skip)]
     pub clicked: EventEmitter<u32>,
     pub clicks: u32,
     pub typed: String,
     #[provide_extension]
+    #[debug(skip)]
     key_events: KeyEvents,
+    #[debug(skip)]
     common: WidgetCommon,
 }
 
@@ -875,7 +885,9 @@ pub struct Panel {
     pub clicker_hidden: bool,
     pub fail: bool,
     #[provide_extension]
+    #[debug(skip)]
     key_events: KeyEvents,
+    #[debug(skip)]
     common: WidgetCommon,
 }
 
@@ -921,6 +933,7 @@ pub struct Tracked {
     pub log: LifecycleLog,
     pub content: Option<WidgetArc>,
     pub fail: bool,
+    #[debug(skip)]
     pub common: WidgetCommon,
 }
 

@@ -7,7 +7,10 @@ use {
 #[test]
 fn accessibility_is_enabled_by_default() {
     assert!(Accessibility::default().is_enabled());
-    assert_eq!(format!("{:?}", Accessibility::default()), "Accessibility");
+    assert_eq!(
+        format!("{:?}", Accessibility::default()),
+        "Accessibility { is_enabled: true, label_for: None, labelled_by: None, .. }"
+    );
 }
 
 #[test]
@@ -25,7 +28,6 @@ fn update_reports_only_changes() {
         UpdateFlags::accessibility_modified
     );
     assert!(!current.is_enabled());
-    assert_eq!(format!("{current:?}"), "Accessibility(disabled)");
     assert_eq!(current.update(&disabled), UpdateFlags::empty());
 }
 
@@ -92,10 +94,6 @@ fn update_reports_slot_changes_as_accessibility_modified() {
     assert_eq!(current.update(&label), UpdateFlags::accessibility_modified);
     assert_eq!(current.label_for(), Some(a));
     assert_eq!(current.update(&label), UpdateFlags::empty());
-    assert_eq!(
-        format!("{current:?}"),
-        format!("Accessibility(label_for={})", a.0)
-    );
 
     let mut labelled = Accessibility::default();
     labelled.set_enabled(false);
@@ -106,9 +104,12 @@ fn update_reports_slot_changes_as_accessibility_modified() {
     );
     assert_eq!(current.label_for(), None);
     assert_eq!(current.labelled_by(), Some(a));
+    assert!(!current.is_enabled());
     assert_eq!(
         format!("{current:?}"),
-        format!("Accessibility(disabled, labelled_by={})", a.0)
+        format!(
+            "Accessibility {{ is_enabled: false, label_for: None, labelled_by: Some({a:?}), .. }}"
+        )
     );
 
     // A new slot is a change even though the rest is the same.
@@ -131,10 +132,7 @@ fn action_request_handlers_are_replaced_without_modification() {
         });
     new.action_request
         .add_after_handler(&ctx, |_: &mut Layout, _: Event<'_, ActionRequest>| Ok(()));
-    assert_eq!(
-        format!("{new:?}"),
-        "Accessibility(before_action_request, after_action_request)"
-    );
+    assert_eq!(new.action_request.handler_counts(), (1, 1));
 
     let mut current = Accessibility::default();
     assert_eq!(current.update(&new), UpdateFlags::empty());

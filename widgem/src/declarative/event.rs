@@ -624,7 +624,8 @@ impl<E> DeliveredEvent<E> {
     }
 
     /// Numbers of the before handlers and of the after handlers.
-    /// For debug output and tests only: widgets must not depend on these handlers.
+    /// For tests only: widgets must not depend on these handlers.
+    #[cfg(test)]
     pub(crate) fn handler_counts(&self) -> (usize, usize) {
         (self.before.len(), self.after.len())
     }

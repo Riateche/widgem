@@ -23,6 +23,7 @@ use {
         shortcut::KeyCombinations,
         types::PpxSuffix,
     },
+    derive_more::Debug,
     std::{
         mem,
         sync::{Arc, Mutex},
@@ -202,16 +203,15 @@ fn update_overwrites_editing_properties() {
 }
 
 #[test]
-fn debug_shows_editing_properties_that_are_not_default() {
+fn debug_shows_editing_properties() {
     let text = Text::new()
         .with_text("a")
         .with_editable(true)
         .with_multiline(false);
-    let debug = format!("{:?}", text.with_focusable(true));
+    let debug = format!("{text:?}");
     assert_eq!(
         debug,
-        "Text { text: \"a\", is_editable: true, is_multiline: false, mouse_events: [], \
-         key_events: [focusable=true], style: Style, common: WidgetCommon }"
+        "Text { text: Specified(\"a\"), editable: Specified(true), multiline: Specified(false), .. }"
     );
 }
 
@@ -243,7 +243,7 @@ fn debug_omits_editor() {
     let root = tree.root();
     let persistent = format!("{:?}", tree.widget(root).unwrap());
     assert_eq!(persistent, format!("{:?}", Text::new().with_text("a")));
-    assert!(persistent.starts_with("Text { text: \"a\", mouse_events: "));
+    assert!(persistent.starts_with("Text { text: Specified(\"a\"), editable: "));
     tree.update_styles();
     assert_eq!(format!("{:?}", tree.widget(root).unwrap()), persistent);
 }
@@ -652,6 +652,7 @@ struct Host {
     is_multiline: bool,
     rejects_edits: bool,
     edits: Arc<Mutex<Vec<String>>>,
+    #[debug(skip)]
     common: WidgetCommon,
 }
 
@@ -1980,6 +1981,7 @@ struct Owner {
     bound: String,
     changes: Vec<String>,
     requests: Vec<String>,
+    #[debug(skip)]
     common: WidgetCommon,
 }
 

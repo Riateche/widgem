@@ -23,6 +23,7 @@ use {
         types::Size,
     },
     anyhow::bail,
+    derive_more::Debug,
     std::sync::Arc,
     tracing::info,
     winit::{
@@ -73,10 +74,15 @@ impl Clone for NativeWindow {
 pub struct Window {
     title: Property<String>,
     children: Children,
+    #[debug(skip)]
     close_requested: EventEmitter<()>,
+    #[debug(skip)]
     mouse_events: MouseEvents,
+    #[debug(skip)]
     style: Style,
+    #[debug(skip)]
     accessibility: Accessibility,
+    #[debug(skip)]
     common: WidgetCommon,
     /// Number of physical pixels in a logical pixel in this window.
     /// It's a state of a persistent widget: it's set by `added`.

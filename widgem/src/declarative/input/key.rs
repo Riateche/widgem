@@ -11,7 +11,7 @@ use {
         },
         shortcut::KeyCombinations,
     },
-    std::fmt::{self, Debug},
+    derive_more::Debug,
     winit::{
         event::{ElementState, Ime, KeyEvent},
         keyboard::{self, ModifiersState, NamedKey, NativeKeyCode, PhysicalKey, SmolStr},
@@ -243,10 +243,13 @@ pub enum FocusEvent {
 /// Widgets that handle the keyboard store this in a field and implement
 /// `WidgetWithKeyEvents`. `#[derive(Widget)]` does the latter for a field of this type
 /// marked with `#[derive_extension]`.
-#[derive(Clone, Default)]
+#[derive(Debug, Clone, Default)]
 pub struct KeyEvents {
+    #[debug(skip)]
     pub keyboard_input: DeliveredEvent<KeyboardInput>,
+    #[debug(skip)]
     pub input_method_event: DeliveredEvent<InputMethodEvent>,
+    #[debug(skip)]
     pub focus_event: DeliveredEvent<FocusEvent>,
     /// Set by `WidgetWithKeyEvents::with_focusable`.
     is_focusable: Option<bool>,
@@ -279,34 +282,6 @@ impl KeyEvents {
         self.keyboard_input.update(keyboard_input)
             | self.input_method_event.update(input_method_event)
             | self.focus_event.update(focus_event)
-    }
-}
-
-/// Lists the handlers registered for the events (e.g. `before_keyboard_input`),
-/// and the focusable setting if it's specified.
-impl Debug for KeyEvents {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let events = [
-            ("keyboard_input", self.keyboard_input.handler_counts()),
-            (
-                "input_method_event",
-                self.input_method_event.handler_counts(),
-            ),
-            ("focus_event", self.focus_event.handler_counts()),
-        ];
-        let mut list = f.debug_list();
-        for (name, (before_count, after_count)) in events {
-            if before_count > 0 {
-                list.entry(&format_args!("before_{name}"));
-            }
-            if after_count > 0 {
-                list.entry(&format_args!("after_{name}"));
-            }
-        }
-        if let Some(focusable) = self.is_focusable {
-            list.entry(&format_args!("focusable={focusable}"));
-        }
-        list.finish()
     }
 }
 

@@ -41,6 +41,10 @@ pub fn test(_attr: TokenStream, item: TokenStream) -> TokenStream {
 /// `Debug`, `Clone` and `Build` (`Build::build` is the part of a widget
 /// that is always written by hand).
 ///
+/// `Debug` should be derived with `derive_more::Debug`, and the fields that have
+/// nothing to show (`EventEmitter`, `MouseEvents`, `KeyEvents`) or that the widget
+/// cannot read (`Style`, `Accessibility`, `WidgetCommon`) should be marked with `#[debug(skip)]`.
+///
 /// # Style
 ///
 /// `#[style_computer(path)]` on the struct specifies the function returned by
@@ -181,7 +185,7 @@ pub fn test(_attr: TokenStream, item: TokenStream) -> TokenStream {
 /// # Example
 ///
 /// ```ignore
-/// #[derive(Debug, Clone, Widget)]
+/// #[derive(derive_more::Debug, Clone, Widget)]
 /// #[derive_extensions(WidgetWithItemStyle, WidgetWithBackground)]
 /// pub struct Button {
 ///     #[property(required)]
@@ -190,13 +194,17 @@ pub fn test(_attr: TokenStream, item: TokenStream) -> TokenStream {
 ///     checked: ObservableProperty<bool>,
 ///     #[property(default = true)]
 ///     visible: Property<bool>,
+///     #[debug(skip)]
 ///     triggered: EventEmitter<()>,
 ///     #[pseudoclass(active)]
 ///     is_active: bool,
 ///     #[derive_extension]
+///     #[debug(skip)]
 ///     style: Style,
 ///     #[provide_extension]
+///     #[debug(skip)]
 ///     key_events: KeyEvents,
+///     #[debug(skip)]
 ///     common: WidgetCommon,
 /// }
 ///

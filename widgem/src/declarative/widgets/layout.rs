@@ -1,14 +1,18 @@
-use crate::declarative::{
-    build_context::BuildContext,
-    build_output::BuildOutput,
-    children::Children,
-    event::Event,
-    input::{MouseEvents, WidgetWithMouseEvents},
-    key::Key,
-    style::{
-        Style, WidgetWithBackground, WidgetWithItemStyle, WidgetWithLayoutStyle, WidgetWithStyle,
+use {
+    crate::declarative::{
+        build_context::BuildContext,
+        build_output::BuildOutput,
+        children::Children,
+        event::Event,
+        input::{MouseEvents, WidgetWithMouseEvents},
+        key::Key,
+        style::{
+            Style, WidgetWithBackground, WidgetWithItemStyle, WidgetWithLayoutStyle,
+            WidgetWithStyle,
+        },
+        widget::{Build, TypeMismatch, UpdateFlags, Widget, WidgetArc, WidgetBox, WidgetCommon},
     },
-    widget::{Build, TypeMismatch, UpdateFlags, Widget, WidgetArc, WidgetBox, WidgetCommon},
+    derive_more::Debug,
 };
 
 #[cfg(test)]
@@ -21,8 +25,11 @@ mod tests;
 #[derive(Debug, Clone, Default)]
 pub struct Layout {
     children: Children,
+    #[debug(skip)]
     mouse_events: MouseEvents,
+    #[debug(skip)]
     style: Style,
+    #[debug(skip)]
     common: WidgetCommon,
 }
 

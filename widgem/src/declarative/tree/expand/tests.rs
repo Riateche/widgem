@@ -140,11 +140,11 @@ fn persistent_containers_keep_their_children() {
     // The persistent `Layout` still contains the children it was built with,
     // and each of them also has a separate persistent widget.
     let expected = [
-        r#"root Proxy { content: Layout { children: { a: Text { text: "A", mouse_events: [], style: Style, common: WidgetCommon }, b: Caption { text: Specified("B"), highlighted: Unspecified(false), clicks: 0, common: WidgetCommon } }, mouse_events: [], style: Style, common: WidgetCommon }, common: WidgetCommon }"#,
-        r#".0 Layout { children: { a: Text { text: "A", mouse_events: [], style: Style, common: WidgetCommon }, b: Caption { text: Specified("B"), highlighted: Unspecified(false), clicks: 0, common: WidgetCommon } }, mouse_events: [], style: Style, common: WidgetCommon }"#,
-        r#".0.a Text { text: "A", mouse_events: [], style: Style, common: WidgetCommon }"#,
-        r#".0.b Caption { text: Specified("B"), highlighted: Unspecified(false), clicks: 0, common: WidgetCommon }"#,
-        r#".0.b.0 Text { text: "B clicks=0 highlighted=false", mouse_events: [], style: Style, common: WidgetCommon }"#,
+        r#"root Proxy { content: Layout { children: { a: Text { text: Specified("A"), editable: Unspecified(false), multiline: Unspecified(true), .. }, b: Caption { text: Specified("B"), highlighted: Unspecified(false), clicks: 0, .. } }, .. }, .. }"#,
+        r#".0 Layout { children: { a: Text { text: Specified("A"), editable: Unspecified(false), multiline: Unspecified(true), .. }, b: Caption { text: Specified("B"), highlighted: Unspecified(false), clicks: 0, .. } }, .. }"#,
+        r#".0.a Text { text: Specified("A"), editable: Unspecified(false), multiline: Unspecified(true), .. }"#,
+        r#".0.b Caption { text: Specified("B"), highlighted: Unspecified(false), clicks: 0, .. }"#,
+        r#".0.b.0 Text { text: Specified("B clicks=0 highlighted=false"), editable: Unspecified(false), multiline: Unspecified(true), .. }"#,
     ];
     assert_eq!(tree.dump().lines().collect::<Vec<_>>(), expected);
 }

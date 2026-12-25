@@ -1,13 +1,16 @@
-use crate::declarative::{
-    app::App,
-    bind::bind,
-    build_context::BuildContext,
-    build_output::BuildOutput,
-    input::{Action, KeyCode, KeyboardInput},
-    key::KeyPath,
-    test_widgets::test_app_with_font,
-    widget::{Build, Widget, WidgetCommon},
-    widgets::{Layout, TextInput},
+use {
+    crate::declarative::{
+        app::App,
+        bind::bind,
+        build_context::BuildContext,
+        build_output::BuildOutput,
+        input::{Action, KeyCode, KeyboardInput},
+        key::KeyPath,
+        test_widgets::test_app_with_font,
+        widget::{Build, Widget, WidgetCommon},
+        widgets::{Layout, TextInput},
+    },
+    derive_more::Debug,
 };
 
 #[derive(Debug, Clone, Default)]
@@ -21,6 +24,7 @@ struct Form {
     name: String,
     address: Address,
     items: Vec<String>,
+    #[debug(skip)]
     common: WidgetCommon,
 }
 

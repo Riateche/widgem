@@ -9,7 +9,7 @@ use {
         },
         types::Point,
     },
-    std::fmt::{self, Debug},
+    derive_more::Debug,
     winit::{
         event::{DeviceId, ElementState, MouseButton, MouseScrollDelta, TouchPhase},
         keyboard::ModifiersState,
@@ -245,13 +245,19 @@ impl MouseGrabLostEvent {
 /// Widgets that are visible store this in a field and implement
 /// `WidgetWithMouseEvents`. `#[derive(Widget)]` does the latter for a field of this type
 /// marked with `#[derive_extension]`.
-#[derive(Clone, Default)]
+#[derive(Debug, Clone, Default)]
 pub struct MouseEvents {
+    #[debug(skip)]
     pub mouse_input: DeliveredEvent<MouseInputEvent>,
+    #[debug(skip)]
     pub mouse_scroll: DeliveredEvent<MouseScrollEvent>,
+    #[debug(skip)]
     pub mouse_enter: DeliveredEvent<MouseEnterEvent>,
+    #[debug(skip)]
     pub mouse_move: DeliveredEvent<MouseMoveEvent>,
+    #[debug(skip)]
     pub mouse_leave: DeliveredEvent<MouseLeaveEvent>,
+    #[debug(skip)]
     pub mouse_grab_lost: DeliveredEvent<MouseGrabLostEvent>,
 }
 
@@ -266,30 +272,6 @@ impl MouseEvents {
             | self.mouse_move.update(&new.mouse_move)
             | self.mouse_leave.update(&new.mouse_leave)
             | self.mouse_grab_lost.update(&new.mouse_grab_lost)
-    }
-}
-
-/// Lists the handlers registered for the events, e.g. `[before_mouse_input, after_mouse_move]`.
-impl Debug for MouseEvents {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let events = [
-            ("mouse_input", self.mouse_input.handler_counts()),
-            ("mouse_scroll", self.mouse_scroll.handler_counts()),
-            ("mouse_enter", self.mouse_enter.handler_counts()),
-            ("mouse_move", self.mouse_move.handler_counts()),
-            ("mouse_leave", self.mouse_leave.handler_counts()),
-            ("mouse_grab_lost", self.mouse_grab_lost.handler_counts()),
-        ];
-        let mut list = f.debug_list();
-        for (name, (before_count, after_count)) in events {
-            if before_count > 0 {
-                list.entry(&format_args!("before_{name}"));
-            }
-            if after_count > 0 {
-                list.entry(&format_args!("after_{name}"));
-            }
-        }
-        list.finish()
     }
 }
 

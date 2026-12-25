@@ -19,6 +19,7 @@ use {
         pixmap::Pixmap,
         types::PpxSuffix,
     },
+    derive_more::Debug,
     std::sync::{Arc, Mutex},
     tracing_test::traced_test,
 };
@@ -1617,6 +1618,7 @@ struct Custom {
     fail: Property<bool>,
     /// `arrange` cannot change the widget, so what it learns is stored outside of it.
     arranged: Arc<Mutex<Option<Arranged>>>,
+    #[debug(skip)]
     common: WidgetCommon,
 }
 

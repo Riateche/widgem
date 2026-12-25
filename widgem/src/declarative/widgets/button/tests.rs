@@ -17,6 +17,7 @@ use {
         },
         types::{Point, PpxSuffix},
     },
+    derive_more::Debug,
     std::{
         sync::{Arc, LazyLock},
         time::Duration,
@@ -49,6 +50,7 @@ struct Host {
     auto_repeat: bool,
     disabled: bool,
     triggered_count: u32,
+    #[debug(skip)]
     common: WidgetCommon,
 }
 
@@ -128,7 +130,9 @@ impl Widget for Host {
 /// Builds a button and passes its `triggered` event on as its own.
 #[derive(Debug, Clone, Default, Widget)]
 struct Wrapper {
+    #[debug(skip)]
     triggered: EventEmitter<()>,
+    #[debug(skip)]
     common: WidgetCommon,
 }
 
@@ -430,11 +434,11 @@ fn tree_shape() {
                 "icon: Specified(Some(Pixmap(Pixmap { data: \"...\", width: 1, height: 1 }))), ",
                 "auto_repeat: Unspecified(false), trigger_on_press: Unspecified(false), ",
                 "mouse_leave_sensitive: Unspecified(true), ",
-                "triggered: EventEmitter { receivers: 1 }, mouse_events: [], key_events: [], style: Style, accessibility: Accessibility, is_active: false, ",
-                "is_pressed_by_mouse: false, was_pressed_but_moved_out: false, repeat_timer: None, common: WidgetCommon }",
+                "is_active: false, is_pressed_by_mouse: false, was_pressed_but_moved_out: false, ",
+                "repeat_timer: None, .. }",
             ),
-            ".0.button.icon Image { pixmap: Specified(Some(Pixmap(Pixmap { data: \"...\", width: 1, height: 1 }))), mouse_events: [], style: Style, common: WidgetCommon }",
-            ".0.button.text Text { text: \"OK\", mouse_events: [], style: Style, accessibility: Accessibility(disabled), common: WidgetCommon }",
+            ".0.button.icon Image { pixmap: Specified(Some(Pixmap(Pixmap { data: \"...\", width: 1, height: 1 }))), .. }",
+            ".0.button.text Text { text: Specified(\"OK\"), editable: Unspecified(false), multiline: Unspecified(true), .. }",
         ]
     );
 }

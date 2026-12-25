@@ -11,6 +11,7 @@ use {
         widget::{Build, TypeMismatch, UpdateFlags, Widget, WidgetBox, WidgetCommon, update_field},
         widgets::Text,
     },
+    derive_more::Debug,
     tracing_test::traced_test,
 };
 
@@ -302,6 +303,7 @@ fn handle_dropped_after_timers_is_reported() {
 #[derive(Debug, Clone)]
 struct Ticker {
     label: String,
+    #[debug(skip)]
     common: WidgetCommon,
     ticks: u32,
     /// Number of calls of `postpone`.
@@ -405,6 +407,7 @@ enum Child {
 #[derive(Debug, Clone, Default)]
 struct Host {
     child: Child,
+    #[debug(skip)]
     common: WidgetCommon,
 }
 

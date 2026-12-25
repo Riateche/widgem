@@ -142,7 +142,7 @@ fn debug() {
         .unwrap();
     assert_eq!(
         format!("{children:?}"),
-        r#"{ a: Text { text: "second", mouse_events: [], style: Style, common: WidgetCommon }, b: Text { text: "first", mouse_events: [], style: Style, common: WidgetCommon } }"#
+        r#"{ a: Text { text: Specified("second"), editable: Unspecified(false), multiline: Unspecified(true), .. }, b: Text { text: Specified("first"), editable: Unspecified(false), multiline: Unspecified(true), .. } }"#
     );
 }
 

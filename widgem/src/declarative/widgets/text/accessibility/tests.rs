@@ -20,6 +20,7 @@ use {
         shortcut::standard_shortcuts,
     },
     accesskit::NodeId,
+    derive_more::Debug,
     std::sync::{Arc, Mutex},
     tracing_test::traced_test,
 };
@@ -128,6 +129,7 @@ struct Host {
     is_editable: bool,
     is_multiline: bool,
     edits: Arc<Mutex<Vec<String>>>,
+    #[debug(skip)]
     common: WidgetCommon,
 }
 

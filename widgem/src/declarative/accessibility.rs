@@ -13,10 +13,8 @@ use {
         },
         types::Size,
     },
-    std::{
-        fmt::{self, Debug},
-        sync::atomic::{AtomicU64, Ordering},
-    },
+    derive_more::Debug,
+    std::sync::atomic::{AtomicU64, Ordering},
 };
 
 #[cfg(test)]
@@ -48,7 +46,7 @@ impl LabelSlotId {
 ///
 /// It also stores the label slots of the widget, which link a label to the widget
 /// that it describes (see `LabelSlot`).
-#[derive(Clone)]
+#[derive(Debug, Clone)]
 pub struct Accessibility {
     is_enabled: bool,
     /// The slot that this widget is a label of.
@@ -57,6 +55,7 @@ pub struct Accessibility {
     labelled_by: Option<LabelSlotId>,
     /// Handlers of the action requests registered by the parent of the widget
     /// (see `WidgetWithAccessibility::before_action_request`).
+    #[debug(skip)]
     pub action_request: DeliveredEvent<ActionRequest>,
 }
 
@@ -129,36 +128,6 @@ impl Default for Accessibility {
             labelled_by: None,
             action_request: DeliveredEvent::new(),
         }
-    }
-}
-
-/// Shows only what is not the default, e.g. `Accessibility(disabled, labelled_by=7)`.
-/// The handlers registered for the action requests are shown as `before_action_request`
-/// and `after_action_request`.
-impl Debug for Accessibility {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let mut parts = Vec::new();
-        if !self.is_enabled {
-            parts.push("disabled".to_string());
-        }
-        if let Some(slot) = self.label_for {
-            parts.push(format!("label_for={}", slot.0));
-        }
-        if let Some(slot) = self.labelled_by {
-            parts.push(format!("labelled_by={}", slot.0));
-        }
-        let (before_count, after_count) = self.action_request.handler_counts();
-        if before_count > 0 {
-            parts.push("before_action_request".to_string());
-        }
-        if after_count > 0 {
-            parts.push("after_action_request".to_string());
-        }
-        f.write_str("Accessibility")?;
-        if !parts.is_empty() {
-            write!(f, "({})", parts.join(", "))?;
-        }
-        Ok(())
     }
 }
 

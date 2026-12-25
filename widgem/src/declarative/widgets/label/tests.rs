@@ -14,6 +14,7 @@ use {
         widget::{TypeMismatch, UpdateFlags},
         widgets::{Layout, TextInput, Window},
     },
+    derive_more::Debug,
 };
 
 fn path(path: &str) -> KeyPath {
@@ -174,6 +175,7 @@ struct Form {
     is_unlinked: bool,
     /// Whether `b` is disabled.
     is_target_disabled: bool,
+    #[debug(skip)]
     common: WidgetCommon,
 }
 

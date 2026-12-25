@@ -9,6 +9,7 @@ use {
         widgets::Text,
     },
     anyhow::bail,
+    derive_more::Debug,
     std::{
         sync::{Mutex, OnceLock, mpsc},
         thread,
@@ -19,7 +20,9 @@ use {
 /// Emits `triggered` when a test asks it to.
 #[derive(Debug, Clone, Default, Widget)]
 struct Source {
+    #[debug(skip)]
     triggered: EventEmitter<u32>,
+    #[debug(skip)]
     common: WidgetCommon,
 }
 
@@ -32,7 +35,9 @@ impl Build for Source {
 /// Builds a `Source` and forwards its `triggered` event to its own `triggered` event.
 #[derive(Debug, Clone, Default, Widget)]
 struct Relay {
+    #[debug(skip)]
     triggered: EventEmitter<u32>,
+    #[debug(skip)]
     common: WidgetCommon,
 }
 
@@ -53,7 +58,9 @@ struct Counter {
     handlers: usize,
     use_relay: bool,
     total: u32,
+    #[debug(skip)]
     total_changed: EventEmitter<u32>,
+    #[debug(skip)]
     common: WidgetCommon,
 }
 

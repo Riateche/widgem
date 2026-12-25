@@ -16,6 +16,7 @@ use {
         widget::{Build, TypeMismatch, UpdateFlags, Widget, WidgetArc, WidgetBox, WidgetCommon},
         widgets::{Layout, Text, Window},
     },
+    derive_more::Debug,
     std::{
         mem,
         sync::{Arc, Mutex},
@@ -52,8 +53,11 @@ struct Probe {
     /// Path of the key event delegate relative to this widget.
     delegate: Option<&'static str>,
     children: Children,
+    #[debug(skip)]
     key_events: KeyEvents,
+    #[debug(skip)]
     style: Style,
+    #[debug(skip)]
     common: WidgetCommon,
 }
 
@@ -243,6 +247,7 @@ struct Scene {
     /// and whether the before handler consumes the events. The handlers report
     /// the events to `log`, starting with `before a` and `after a`.
     watching_a: Option<bool>,
+    #[debug(skip)]
     common: WidgetCommon,
 }
 

@@ -1,13 +1,16 @@
 //! Example application used by the end-to-end tests.
 
-use crate::declarative::{
-    bind::bind,
-    build_context::BuildContext,
-    build_output::BuildOutput,
-    event::{Event, EventEmitter},
-    input::{KeyCode, KeyboardInput, WidgetWithKeyEvents},
-    widget::{Build, Widget, WidgetCommon},
-    widgets::{Button, Layout, Text, TextInput, Window},
+use {
+    crate::declarative::{
+        bind::bind,
+        build_context::BuildContext,
+        build_output::BuildOutput,
+        event::{Event, EventEmitter},
+        input::{KeyCode, KeyboardInput, WidgetWithKeyEvents},
+        widget::{Build, Widget, WidgetCommon},
+        widgets::{Button, Layout, Text, TextInput, Window},
+    },
+    derive_more::Debug,
 };
 
 #[cfg(test)]
@@ -29,6 +32,7 @@ pub const DARK_THEME_CSS: &str = "
 pub struct MyApp {
     submitted_name: Option<String>,
     is_dark: bool,
+    #[debug(skip)]
     common: WidgetCommon,
 }
 
@@ -80,9 +84,12 @@ pub struct MyForm {
     name: String,
     submit_count: u32,
     /// Emitted with the name when the form is submitted.
+    #[debug(skip)]
     submitted: EventEmitter<String>,
     /// Emitted when the user asks for the dark theme.
+    #[debug(skip)]
     dark_theme_requested: EventEmitter<()>,
+    #[debug(skip)]
     common: WidgetCommon,
 }
 

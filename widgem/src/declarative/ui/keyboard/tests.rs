@@ -13,6 +13,7 @@ use {
         widgets::Layout,
     },
     anyhow::bail,
+    derive_more::Debug,
     std::{
         mem,
         sync::{Arc, Mutex},
@@ -48,7 +49,9 @@ struct Probe {
     /// Path of the key event delegate relative to this widget.
     delegate: Option<&'static str>,
     children: Children,
+    #[debug(skip)]
     key_events: KeyEvents,
+    #[debug(skip)]
     common: WidgetCommon,
     /// The widget that the last keyboard event was created for, according to the event.
     handled_as: Option<WidgetId>,
@@ -191,6 +194,7 @@ struct Scene {
     before_handlers: bool,
     /// Names of the probes whose events are consumed by the before handlers.
     consuming_before: Vec<&'static str>,
+    #[debug(skip)]
     common: WidgetCommon,
 }
 

@@ -22,6 +22,7 @@ use {
         pixmap::Pixmap,
     },
     anyhow::bail,
+    derive_more::Debug,
     std::time::Duration,
     winit::event::{ElementState, MouseButton},
 };
@@ -73,14 +74,19 @@ pub struct Button {
     #[property(default = true)]
     mouse_leave_sensitive: Property<bool>,
     /// Emitted when the button is triggered.
+    #[debug(skip)]
     triggered: EventEmitter<()>,
     #[provide_extension]
+    #[debug(skip)]
     mouse_events: MouseEvents,
     #[provide_extension]
+    #[debug(skip)]
     key_events: KeyEvents,
     #[derive_extension]
+    #[debug(skip)]
     style: Style,
     #[provide_extension]
+    #[debug(skip)]
     accessibility: Accessibility,
     #[pseudoclass(active)]
     is_active: bool,
@@ -91,6 +97,7 @@ pub struct Button {
     was_pressed_but_moved_out: bool,
     /// The timer of `auto_repeat`. It ticks while the button is pressed with the mouse.
     repeat_timer: Option<Timer>,
+    #[debug(skip)]
     common: WidgetCommon,
 }
 

@@ -18,6 +18,7 @@ use {
         types::PpxSuffix,
     },
     anyhow::bail,
+    derive_more::Debug,
     std::{
         mem,
         sync::{Arc, Mutex},
@@ -51,9 +52,13 @@ struct Probe {
     /// Whether `mouse_input` fails.
     fail: bool,
     children: Children,
+    #[debug(skip)]
     mouse_events: MouseEvents,
+    #[debug(skip)]
     key_events: KeyEvents,
+    #[debug(skip)]
     style: Style,
+    #[debug(skip)]
     common: WidgetCommon,
 }
 
@@ -313,6 +318,7 @@ struct Scene {
     before_a: Option<bool>,
     /// Whether the before handlers fail.
     before_a_fails: bool,
+    #[debug(skip)]
     common: WidgetCommon,
 }
 

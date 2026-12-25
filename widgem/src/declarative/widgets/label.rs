@@ -1,16 +1,19 @@
-use crate::declarative::{
-    accessibility::{
-        Accessibility, AccessibilityNodes, AccessibilityQuery, ActionRequest, LabelSlotId,
-        WidgetWithAccessibility,
+use {
+    crate::declarative::{
+        accessibility::{
+            Accessibility, AccessibilityNodes, AccessibilityQuery, ActionRequest, LabelSlotId,
+            WidgetWithAccessibility,
+        },
+        build_context::BuildContext,
+        build_output::BuildOutput,
+        event::Event,
+        key::KeyPath,
+        property::Property,
+        style::Style,
+        widget::{Build, Widget, WidgetCommon},
+        widgets::Text,
     },
-    build_context::BuildContext,
-    build_output::BuildOutput,
-    event::Event,
-    key::KeyPath,
-    property::Property,
-    style::Style,
-    widget::{Build, Widget, WidgetCommon},
-    widgets::Text,
+    derive_more::Debug,
 };
 
 #[cfg(test)]
@@ -33,9 +36,12 @@ pub struct Label {
     #[property(required)]
     text: Property<String>,
     #[derive_extension]
+    #[debug(skip)]
     style: Style,
     #[provide_extension]
+    #[debug(skip)]
     accessibility: Accessibility,
+    #[debug(skip)]
     common: WidgetCommon,
 }
 

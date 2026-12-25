@@ -18,6 +18,7 @@ use {
         },
         types::PpxSuffix,
     },
+    derive_more::Debug,
     std::sync::{Arc, Mutex},
     tracing_test::traced_test,
 };
@@ -47,9 +48,13 @@ struct Item {
     delegate: Option<Key>,
     /// The widget inside this one that is the accessibility delegate.
     accessibility_delegate: Option<KeyPath>,
+    #[debug(skip)]
     key_events: KeyEvents,
+    #[debug(skip)]
     style: Style,
+    #[debug(skip)]
     accessibility: Accessibility,
+    #[debug(skip)]
     common: WidgetCommon,
     /// The sizes that the nodes have been requested for. The nodes are requested
     /// from a widget that cannot be changed, so the sizes are stored outside of it.
@@ -1162,6 +1167,7 @@ struct Watcher {
     /// Whether the before handler consumes the requests.
     consume: bool,
     log: Vec<String>,
+    #[debug(skip)]
     common: WidgetCommon,
 }
 

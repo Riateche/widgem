@@ -20,6 +20,7 @@ use {
         },
         types::Rect,
     },
+    derive_more::Debug,
     std::{
         sync::atomic::{AtomicUsize, Ordering},
         thread,
@@ -57,7 +58,7 @@ fn new_with_text_root() {
     let app = test_app(Text::new().with_text("only")).unwrap();
     assert_eq!(
         app.ui().dump(),
-        "root Text { text: \"only\", mouse_events: [], style: Style, common: WidgetCommon }\n"
+        "root Text { text: Specified(\"only\"), editable: Unspecified(false), multiline: Unspecified(true), .. }\n"
     );
 }
 
@@ -585,6 +586,7 @@ struct Closable {
     #[property(required)]
     exit_status: Property<Option<i32>>,
     closed: bool,
+    #[debug(skip)]
     common: WidgetCommon,
 }
 
@@ -770,8 +772,10 @@ struct Seen {
 #[derive(Debug, Clone, Widget)]
 struct Observer {
     #[provide_extension]
+    #[debug(skip)]
     mouse_events: MouseEvents,
     seen: Vec<Seen>,
+    #[debug(skip)]
     common: WidgetCommon,
 }
 

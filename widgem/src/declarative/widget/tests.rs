@@ -11,6 +11,7 @@ use {
         tree::WidgetId,
         widgets::{Image, Layout, Text},
     },
+    derive_more::Debug,
 };
 
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
@@ -38,8 +39,10 @@ struct Sample {
     #[property(copy)]
     alt_mode: Property<Mode>,
     note: Property<String>,
+    #[debug(skip)]
     changed: EventEmitter<u32>,
     clicks: u32,
+    #[debug(skip)]
     common: WidgetCommon,
 }
 
@@ -68,6 +71,7 @@ impl Build for Sample {
 struct Optional {
     #[property(default = true)]
     visible: Property<bool>,
+    #[debug(skip)]
     common: WidgetCommon,
 }
 
@@ -485,7 +489,9 @@ struct Styled {
     #[property(required)]
     title: Property<String>,
     #[derive_extension]
+    #[debug(skip)]
     style: Style,
+    #[debug(skip)]
     common: WidgetCommon,
 }
 
@@ -499,6 +505,7 @@ impl Build for Styled {
 #[derive(Debug, Clone, Widget)]
 struct Generic<T: Debug + Clone + Default + Send + Sync + 'static> {
     value: T,
+    #[debug(skip)]
     common: WidgetCommon,
 }
 
@@ -584,11 +591,15 @@ fn derived_style_and_builders() {
 struct Extended<T: Debug + Clone + Default + Send + Sync + 'static> {
     value: T,
     state: (MouseEvents,),
+    #[debug(skip)]
     key_events: KeyEvents,
     #[derive_extension]
+    #[debug(skip)]
     style: Style,
     #[provide_extension]
+    #[debug(skip)]
     accessibility: Accessibility,
+    #[debug(skip)]
     common: WidgetCommon,
 }
 
@@ -674,6 +685,7 @@ fn attributes_enable_extension_traits() {
 struct Pressable {
     #[pseudoclass(active)]
     is_pressed: bool,
+    #[debug(skip)]
     common: WidgetCommon,
 }
 
@@ -856,6 +868,6 @@ fn style_is_not_shown_in_debug() {
         .with_style("width: 1px");
     assert_eq!(
         format!("{widget:?}"),
-        r#"Styled { title: Specified("title"), style: Style, common: WidgetCommon }"#
+        r#"Styled { title: Specified("title"), .. }"#
     );
 }
