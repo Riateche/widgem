@@ -1,82 +1,86 @@
 use {
+    crate::common::TestWindow,
     anyhow::{Context as _, ensure},
     widgem::{
-        Widget, WidgetBaseOf, WidgetExt, WidgetId, WidgetInitializer, impl_widget_base,
-        widget_initializer,
-        widgets::{Button, Menu, MenuAction, Window},
+        declarative::{
+            build_context::BuildContext,
+            build_output::BuildOutput,
+            event::Event,
+            menu::MenuItem,
+            style::WidgetWithLayoutStyle,
+            widget::{Build, Widget, WidgetCommon},
+            widgets::{Button, Menu, MenuAction, Window},
+        },
+        types::Point,
     },
     widgem_tester::Context,
 };
 
-pub struct RootWidget {
-    base: WidgetBaseOf<Self>,
-    button_id: WidgetId<Button>,
+/// A button that shows a menu at the mouse pointer and displays the number
+/// of the item that was chosen.
+#[derive(Debug, Clone, Default, Widget)]
+pub struct MenuButton {
+    /// Where the menu is on the desktop while it's shown.
+    menu_position: Option<Point>,
+    number: Option<u32>,
+    common: WidgetCommon,
 }
 
-const KEY_BUTTON: u32 = 0;
-const KEY_MENU: u32 = 1;
-
-impl RootWidget {
-    fn on_triggered(&mut self, _event: ()) -> anyhow::Result<()> {
-        let callbacks = self.base.callback_creator();
-        let button = self.base.find_child(self.button_id)?;
-        let rect = button.base().rect_in_window_or_err()?;
-        let window = button.base().window_or_err()?;
-        let pos_in_window = window
-            .cursor_position()
-            .unwrap_or_else(|| rect.bottom_right());
-        let global_pos = window.inner_position()? + pos_in_window;
-
-        let mut menu = self
-            .base
-            .set_child(KEY_MENU, Menu::init(global_pos))?
-            .contents_mut();
-        menu.set_next_item(MenuAction::init("Item 1".into()))?
-            .on_triggered(callbacks.create(|this, _| this.set_number(1)));
-        menu.set_next_item(MenuAction::init("Item 2".into()))?
-            .on_triggered(callbacks.create(|this, _| this.set_number(2)));
-        menu.set_next_item(MenuAction::init("Long item 3".into()))?
-            .on_triggered(callbacks.create(|this, _| this.set_number(3)));
-        // for i in 4..100 {
-        //     menu.base_mut().add_child::<MenuItem>(format!("Item {i}"));
-        // }
+impl MenuButton {
+    fn on_triggered(&mut self, mut event: Event<'_, ()>) -> anyhow::Result<()> {
+        // This widget has the geometry of the button.
+        let bottom_right = match (event.pos_on_desktop(), event.geometry()) {
+            (Some(pos), Some(geometry)) => {
+                let size = geometry.size();
+                Some(pos + Point::new(size.x(), size.y()))
+            }
+            _ => None,
+        };
+        let position = event.system().cursor_pos_on_desktop().or(bottom_right);
+        self.menu_position = Some(position.context("unknown position of the window")?);
         Ok(())
     }
 
-    fn set_number(&mut self, number: u32) -> anyhow::Result<()> {
-        let button = self.base.find_child_mut(self.button_id)?;
-        button.set_text(format!("#{}", number));
+    fn close_menu(&mut self, _event: Event<'_, ()>) -> anyhow::Result<()> {
+        self.menu_position = None;
         Ok(())
     }
 }
 
-impl RootWidget {
-    pub fn init() -> impl WidgetInitializer<Output = Self> {
-        widget_initializer::from_fallible_new(|mut base| {
-            let callbacks = base.callback_creator();
-
-            let window = base.set_main_child(Window::init(module_path!().into()))?;
-
-            let button_id = window
-                .base_mut()
-                .set_child(KEY_BUTTON, Button::init("Open menu".into()))?
-                .on_triggered(callbacks.create(RootWidget::on_triggered))
-                .id();
-
-            Ok(RootWidget { base, button_id })
-        })
+impl Build for MenuButton {
+    fn build(&self, ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
+        let text = match self.number {
+            Some(number) => format!("#{number}"),
+            None => "Open menu".into(),
+        };
+        let button = Button::new(text).on_triggered(ctx, Self::on_triggered);
+        let mut output = BuildOutput::new().with_child(0, button.arc())?;
+        if let Some(position) = self.menu_position {
+            let action = |text: &str, number: u32| {
+                MenuAction::new(text).on_triggered(ctx, move |this: &mut Self, _| {
+                    this.number = Some(number);
+                    Ok(())
+                })
+            };
+            let menu = Menu::new(position)
+                .with_item(1, action("Item 1", 1).arc())?
+                .with_item(2, action("Item 2", 2).arc())?
+                .with_item(3, action("Long item 3", 3).arc())?
+                .on_close_requested(ctx, Self::close_menu);
+            output = output.with_child(1, menu.arc())?;
+        }
+        Ok(output)
     }
-}
-
-impl Widget for RootWidget {
-    impl_widget_base!();
 }
 
 #[widgem_tester::test]
 fn main(ctx: &mut Context) -> anyhow::Result<()> {
-    ctx.run(|r| {
-        r.set_main_content(RootWidget::init())?;
-        Ok(())
+    ctx.run(|| {
+        TestWindow::new(|| {
+            Window::new(module_path!())
+                .with_default_padding()
+                .with_child(0, MenuButton::new().arc())
+        })
     })?;
     let main_window = ctx.wait_for_window_by_pid()?;
     main_window.snapshot("main window")?;

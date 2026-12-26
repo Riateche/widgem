@@ -1,129 +1,112 @@
 use {
     std::ops::RangeInclusive,
     widgem::{
-        Widget, WidgetBaseOf, WidgetExt, WidgetInitializer, impl_widget_base,
-        shortcut::{KeyCombinations, Shortcut, ShortcutScope},
+        declarative::{
+            bind::bind,
+            build_context::BuildContext,
+            build_output::BuildOutput,
+            event::Event,
+            input::WidgetWithKeyEvents,
+            style::{WidgetWithLayoutStyle, WidgetWithStyle},
+            widget::{Build, Widget, WidgetCommon},
+            widgets::{Block, Label, ScrollBar, Window},
+        },
+        shortcut::KeyCombinations,
         types::Axis,
-        widget_initializer,
-        widgets::{Column, Label, Row, ScrollBar, Window},
     },
     widgem_tester::{Context, Key},
 };
 
+/// Builds a window with a scroll bar and its value, until the user requests
+/// to close the window. Shortcuts of the window change the settings.
+#[derive(Debug, Clone, Widget)]
+#[skip(new)]
 pub struct RootWidget {
-    base: WidgetBaseOf<Self>,
     range: RangeInclusive<i32>,
     axis: Axis,
     focusable: bool,
     value: i32,
     placeholder_visible: bool,
+    closed: bool,
+    common: WidgetCommon,
 }
 
 impl RootWidget {
-    fn on_scroll_bar_value_changed(&mut self, value: i32) -> anyhow::Result<()> {
-        self.value = value;
-        self.base.update();
-        Ok(())
-    }
-
-    fn new(mut base: WidgetBaseOf<Self>) -> Self {
-        let callbacks = base.callback_creator();
-        base.add_shortcut(Shortcut::new(
-            KeyCombinations::from_str_portable("R").unwrap(),
-            ShortcutScope::Application,
-            callbacks.create(|this, _| {
-                this.axis = match this.axis {
-                    Axis::X => Axis::Y,
-                    Axis::Y => Axis::X,
-                };
-                this.base.update();
-                Ok(())
-            }),
-        ));
-        base.add_shortcut(Shortcut::new(
-            KeyCombinations::from_str_portable("1; numpad1").unwrap(),
-            ShortcutScope::Application,
-            callbacks.create(|this, _| {
-                this.range = 0..=10000;
-                this.base.update();
-                Ok(())
-            }),
-        ));
-        base.add_shortcut(Shortcut::new(
-            KeyCombinations::from_str_portable("f").unwrap(),
-            ShortcutScope::Application,
-            callbacks.create(|this, _| {
-                this.focusable = !this.focusable;
-                this.base.update();
-                Ok(())
-            }),
-        ));
-        base.add_shortcut(Shortcut::new(
-            KeyCombinations::from_str_portable("t").unwrap(),
-            ShortcutScope::Application,
-            callbacks.create(|this, _| {
-                this.placeholder_visible = !this.placeholder_visible;
-                this.base.update();
-                Ok(())
-            }),
-        ));
-
-        RootWidget {
-            base,
+    pub fn new() -> Self {
+        Self {
             range: 0..=100,
             axis: Axis::X,
             focusable: false,
             value: 0,
             placeholder_visible: false,
+            closed: false,
+            common: WidgetCommon::default(),
         }
     }
 
-    pub fn init() -> impl WidgetInitializer<Output = Self> {
-        widget_initializer::from_new(Self::new)
+    fn close_requested(&mut self, _event: Event<'_, ()>) -> anyhow::Result<()> {
+        self.closed = true;
+        Ok(())
+    }
+
+    fn toggle_axis(&mut self, _event: Event<'_, ()>) -> anyhow::Result<()> {
+        self.axis = match self.axis {
+            Axis::X => Axis::Y,
+            Axis::Y => Axis::X,
+        };
+        Ok(())
+    }
+
+    fn increase_range(&mut self, _event: Event<'_, ()>) -> anyhow::Result<()> {
+        self.range = 0..=10000;
+        Ok(())
+    }
+
+    fn toggle_focusable(&mut self, _event: Event<'_, ()>) -> anyhow::Result<()> {
+        self.focusable = !self.focusable;
+        Ok(())
+    }
+
+    fn toggle_placeholder(&mut self, _event: Event<'_, ()>) -> anyhow::Result<()> {
+        self.placeholder_visible = !self.placeholder_visible;
+        Ok(())
     }
 }
 
-impl Widget for RootWidget {
-    impl_widget_base!();
+impl Build for RootWidget {
+    fn build(&self, ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
+        let mut output = BuildOutput::new();
+        if self.closed {
+            return Ok(output);
+        }
+        let scroll_bar = ScrollBar::new(self.axis, self.range.clone())?
+            .with_focusable(self.focusable)
+            .bind_value(ctx, bind!(self.value))?;
+        let column = Block::vertical()
+            .with_child(0, scroll_bar.arc())?
+            .with_child(1, Label::new(self.value.to_string()).arc())?;
+        let placeholder = Label::new("placeholder").with_visible(self.placeholder_visible);
+        let row = Block::horizontal()
+            .with_child(0, placeholder.arc())?
+            .with_child(1, column.arc())?;
 
-    fn handle_declare_children_request(&mut self) -> anyhow::Result<()> {
-        let callbacks = self.base.callback_creator();
-
-        let mut window = self
-            .base
-            .set_child(0, Window::init(module_path!().into()))?
-            .contents_mut();
-
-        let mut row_items = window
-            .set_next_item(Row::init())?
-            .set_padding_enabled(false)
-            .contents_mut();
-        row_items
-            .set_next_item(Label::init("placeholder".into()))?
-            .set_visible(self.placeholder_visible);
-        let mut column_items = row_items
-            .set_next_item(Column::init())?
-            .set_padding_enabled(false)
-            .contents_mut();
-        column_items
-            .set_next_item(ScrollBar::init(self.axis))?
-            .set_value_range(self.range.clone())
-            .set_focusable(self.focusable)
-            .set_value(self.value)
-            .on_value_changed(callbacks.create(Self::on_scroll_bar_value_changed));
-
-        column_items.set_next_item(Label::init(self.value.to_string()))?;
-
-        Ok(())
+        let shortcut = KeyCombinations::from_str_portable;
+        let window = Window::new(module_path!())
+            .with_default_padding()
+            .on_close_requested(ctx, Self::close_requested)
+            .on_shortcut(ctx, shortcut("R")?, Self::toggle_axis)
+            .on_shortcut(ctx, shortcut("1; numpad1")?, Self::increase_range)
+            .on_shortcut(ctx, shortcut("f")?, Self::toggle_focusable)
+            .on_shortcut(ctx, shortcut("t")?, Self::toggle_placeholder)
+            .with_child(0, row.arc())?;
+        output = output.with_child("window", window.arc())?;
+        Ok(output)
     }
 }
 
 #[widgem_tester::test]
 pub fn main(ctx: &mut Context) -> anyhow::Result<()> {
-    ctx.run(|r| {
-        r.base_mut().set_child(0, RootWidget::init())?;
-        Ok(())
-    })?;
+    ctx.run(RootWidget::new)?;
     let window = ctx.wait_for_window_by_pid()?;
     window.mouse_move(0, 0)?;
     window.snapshot("scroll bar and label")?;
@@ -136,10 +119,7 @@ pub fn main(ctx: &mut Context) -> anyhow::Result<()> {
 
 #[widgem_tester::test]
 pub fn keyboard(ctx: &mut Context) -> anyhow::Result<()> {
-    ctx.run(|r| {
-        r.base_mut().set_child(0, RootWidget::init())?;
-        Ok(())
-    })?;
+    ctx.run(RootWidget::new)?;
     let window = ctx.wait_for_window_by_pid()?;
     window.resize(160, 66)?;
     window.snapshot("scroll bar")?;
@@ -179,10 +159,7 @@ pub fn keyboard(ctx: &mut Context) -> anyhow::Result<()> {
 
 #[widgem_tester::test]
 pub fn mouse_scroll(ctx: &mut Context) -> anyhow::Result<()> {
-    ctx.run(|r| {
-        r.base_mut().set_child(0, RootWidget::init())?;
-        Ok(())
-    })?;
+    ctx.run(RootWidget::new)?;
     let window = ctx.wait_for_window_by_pid()?;
     window.resize(160, 66)?;
     window.snapshot("scroll bar")?;
@@ -228,10 +205,7 @@ pub fn mouse_scroll(ctx: &mut Context) -> anyhow::Result<()> {
 
 #[widgem_tester::test]
 pub fn pager(ctx: &mut Context) -> anyhow::Result<()> {
-    ctx.run(|r| {
-        r.base_mut().set_child(0, RootWidget::init())?;
-        Ok(())
-    })?;
+    ctx.run(RootWidget::new)?;
     let window = ctx.wait_for_window_by_pid()?;
     window.resize(160, 66)?;
     window.snapshot("scroll bar")?;
@@ -277,10 +251,7 @@ pub fn pager(ctx: &mut Context) -> anyhow::Result<()> {
 
 #[widgem_tester::test]
 pub fn resize(ctx: &mut Context) -> anyhow::Result<()> {
-    ctx.run(|r| {
-        r.base_mut().set_child(0, RootWidget::init())?;
-        Ok(())
-    })?;
+    ctx.run(RootWidget::new)?;
     let window = ctx.wait_for_window_by_pid()?;
     ctx.input_key(Key::Unicode('t'))?;
     window.resize(234, 66)?;
@@ -322,10 +293,7 @@ pub fn resize(ctx: &mut Context) -> anyhow::Result<()> {
 
 #[widgem_tester::test]
 pub fn right_arrow(ctx: &mut Context) -> anyhow::Result<()> {
-    ctx.run(|r| {
-        r.base_mut().set_child(0, RootWidget::init())?;
-        Ok(())
-    })?;
+    ctx.run(RootWidget::new)?;
     let window = ctx.wait_for_window_by_pid()?;
     window.resize(160, 66)?;
     window.snapshot("scroll bar")?;
@@ -350,10 +318,7 @@ pub fn right_arrow(ctx: &mut Context) -> anyhow::Result<()> {
 
 #[widgem_tester::test]
 pub fn slider_extremes(ctx: &mut Context) -> anyhow::Result<()> {
-    ctx.run(|r| {
-        r.base_mut().set_child(0, RootWidget::init())?;
-        Ok(())
-    })?;
+    ctx.run(RootWidget::new)?;
     let window = ctx.wait_for_window_by_pid()?;
     window.resize(160, 66)?;
     window.snapshot("scroll bar")?;
@@ -387,10 +352,7 @@ pub fn slider_extremes(ctx: &mut Context) -> anyhow::Result<()> {
 
 #[widgem_tester::test]
 pub fn slider(ctx: &mut Context) -> anyhow::Result<()> {
-    ctx.run(|r| {
-        r.base_mut().set_child(0, RootWidget::init())?;
-        Ok(())
-    })?;
+    ctx.run(RootWidget::new)?;
     let window = ctx.wait_for_window_by_pid()?;
     window.resize(160, 66)?;
     window.snapshot("scroll bar")?;

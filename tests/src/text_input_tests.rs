@@ -1,43 +1,68 @@
 use {
     std::{thread::sleep, time::Duration},
-    widgem::{
-        Widget, WidgetBaseOf, WidgetExt, WidgetInitializer, impl_widget_base,
-        layout::Layout,
-        widget_initializer,
+    widgem::declarative::{
+        bind::bind,
+        build_context::BuildContext,
+        build_output::BuildOutput,
+        event::Event,
+        style::{WidgetWithLayoutStyle, values::GridAutoFlow},
+        widget::{Build, Widget, WidgetCommon},
         widgets::{Label, TextInput, Window},
     },
     widgem_tester::{Context, Key},
 };
 
+/// Builds a window with a text input, until the user requests to close the window.
+#[derive(Debug, Clone, Widget)]
+#[skip(new)]
 pub struct RootWidget {
-    base: WidgetBaseOf<Self>,
+    /// Whether the window has a label to the left of the text input.
+    with_placeholder: bool,
+    text: String,
+    closed: bool,
+    common: WidgetCommon,
 }
 
 impl RootWidget {
-    pub fn init() -> impl WidgetInitializer<Output = Self> {
-        widget_initializer::from_fallible_new(|mut base| {
-            let window = base.set_child(0, Window::init(module_path!().into()))?;
+    pub fn new(with_placeholder: bool) -> Self {
+        Self {
+            with_placeholder,
+            text: "Hello world".into(),
+            closed: false,
+            common: WidgetCommon::default(),
+        }
+    }
 
-            window
-                .base_mut()
-                .set_child(0, TextInput::init())?
-                .set_text("Hello world");
-
-            Ok(RootWidget { base })
-        })
+    fn close_requested(&mut self, _event: Event<'_, ()>) -> anyhow::Result<()> {
+        self.closed = true;
+        Ok(())
     }
 }
 
-impl Widget for RootWidget {
-    impl_widget_base!();
+impl Build for RootWidget {
+    fn build(&self, ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
+        let mut output = BuildOutput::new();
+        if self.closed {
+            return Ok(output);
+        }
+        let mut window = Window::new(module_path!())
+            .with_default_padding()
+            .on_close_requested(ctx, Self::close_requested);
+        if self.with_placeholder {
+            window = window
+                .with_grid_auto_flow(GridAutoFlow::Column)
+                .with_child(0, Label::new("Placeholder").arc())?;
+        }
+        let input = TextInput::new().bind_value(ctx, bind!(self.text));
+        window = window.with_child(1, input.arc())?;
+        output = output.with_child("window", window.arc())?;
+        Ok(output)
+    }
 }
 
 #[widgem_tester::test]
 pub fn keys(ctx: &mut Context) -> anyhow::Result<()> {
-    ctx.run(|r| {
-        r.base_mut().set_child(0, RootWidget::init())?;
-        Ok(())
-    })?;
+    ctx.run(|| RootWidget::new(false))?;
     ctx.set_blinking_expected(true);
     let window = ctx.wait_for_window_by_pid()?;
     window.snapshot("window with text input - text Hello world")?;
@@ -104,10 +129,7 @@ pub fn keys(ctx: &mut Context) -> anyhow::Result<()> {
 
 #[widgem_tester::test]
 pub fn empty(ctx: &mut Context) -> anyhow::Result<()> {
-    ctx.run(|r| {
-        r.base_mut().set_child(0, RootWidget::init())?;
-        Ok(())
-    })?;
+    ctx.run(|| RootWidget::new(false))?;
     ctx.set_blinking_expected(true);
     let window = ctx.wait_for_window_by_pid()?;
     window.snapshot("window with text input - text Hello world")?;
@@ -131,10 +153,7 @@ pub fn empty(ctx: &mut Context) -> anyhow::Result<()> {
 
 #[widgem_tester::test]
 pub fn mouse(ctx: &mut Context) -> anyhow::Result<()> {
-    ctx.run(|r| {
-        r.base_mut().set_child(0, RootWidget::init())?;
-        Ok(())
-    })?;
+    ctx.run(|| RootWidget::new(false))?;
     ctx.set_blinking_expected(true);
     let window = ctx.wait_for_window_by_pid()?;
     window.snapshot("text input")?;
@@ -165,18 +184,7 @@ pub fn mouse(ctx: &mut Context) -> anyhow::Result<()> {
 
 #[widgem_tester::test]
 pub fn resize(ctx: &mut Context) -> anyhow::Result<()> {
-    ctx.run(|r| {
-        let mut items = r
-            .base_mut()
-            .set_child(0, Window::init(module_path!().into()))?
-            .set_layout(Layout::HorizontalFirst)
-            .contents_mut();
-        items.set_next_item(Label::init("Placeholder".into()))?;
-        items
-            .set_next_item(TextInput::init())?
-            .set_text("Hello world");
-        Ok(())
-    })?;
+    ctx.run(|| RootWidget::new(true))?;
     ctx.set_blinking_expected(true);
     let window = ctx.wait_for_window_by_pid()?;
     window.snapshot("text input")?;

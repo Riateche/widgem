@@ -1,16 +1,22 @@
 use {
-    widgem::widgets::{TextArea, Window},
+    crate::common::TestWindow,
+    widgem::declarative::{
+        style::WidgetWithLayoutStyle,
+        widget::Widget,
+        widgets::{TextArea, Window},
+    },
     widgem_tester::Context,
 };
 
 #[widgem_tester::test]
 pub fn main(ctx: &mut Context) -> anyhow::Result<()> {
-    ctx.run(|root| {
-        let window = root.set_main_content(Window::init(module_path!().into()))?;
-        window
-            .set_main_content(TextArea::init())?
-            .set_text("Hello world!\nBye world!");
-        Ok(())
+    ctx.run(|| {
+        TestWindow::new(|| {
+            let text_area = TextArea::new().with_value("Hello world!\nBye world!");
+            Window::new(module_path!())
+                .with_default_padding()
+                .with_child(0, text_area.arc())
+        })
     })?;
     let window = ctx.wait_for_window_by_pid()?;
     window.snapshot("label")?;

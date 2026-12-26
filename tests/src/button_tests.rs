@@ -1,35 +1,21 @@
 use {
-    widgem::{
-        Widget, WidgetBaseOf, WidgetInitializer, impl_widget_base, widget_initializer,
+    crate::common::TestWindow,
+    widgem::declarative::{
+        style::WidgetWithLayoutStyle,
+        widget::Widget,
         widgets::{Button, Window},
     },
     widgem_tester::Context,
 };
 
-pub struct RootWidget {
-    base: WidgetBaseOf<Self>,
-}
-
-impl RootWidget {
-    pub fn init() -> impl WidgetInitializer<Output = Self> {
-        widget_initializer::from_fallible_new(|mut base| {
-            let window = base.set_main_child(Window::init(module_path!().into()))?;
-            window.set_main_content(Button::init("Test".into()))?;
-
-            Ok(RootWidget { base })
-        })
-    }
-}
-
-impl Widget for RootWidget {
-    impl_widget_base!();
-}
-
 #[widgem_tester::test]
 pub fn main(ctx: &mut Context) -> anyhow::Result<()> {
-    ctx.run(|root| {
-        root.set_main_content(RootWidget::init())?;
-        Ok(())
+    ctx.run(|| {
+        TestWindow::new(|| {
+            Window::new(module_path!())
+                .with_default_padding()
+                .with_child(0, Button::new("Test").arc())
+        })
     })?;
     let window = ctx.wait_for_window_by_pid()?;
     window.snapshot("button")?;

@@ -1,40 +1,84 @@
 use {
+    crate::common::TestWindow,
     std::{thread::sleep, time::Duration},
     widgem::{
-        Widget, WidgetExt, Window,
-        shortcut::{KeyCombinations, Shortcut, ShortcutScope},
-        widgets::{Column, Label, ScrollArea},
+        declarative::{
+            build_context::BuildContext,
+            build_output::BuildOutput,
+            event::Event,
+            style::{WidgetWithItemStyle, WidgetWithLayoutStyle, values::SizePolicy},
+            widget::{Build, Widget, WidgetCommon},
+            widgets::{Block, Label, ScrollArea, Window},
+        },
+        shortcut::KeyCombinations,
     },
     widgem_tester::{Context, Key},
 };
 
+/// Creates a column of 20 labels.
+fn text_items() -> anyhow::Result<Block> {
+    let mut column = Block::vertical();
+    for i in 0..20 {
+        column = column.with_child(i, Label::new(format!("text item {i}")).arc())?;
+    }
+    Ok(column)
+}
+
+/// Builds a window with a scroll area, until the user requests to close the window.
+/// The "R" shortcut of the window changes whether the window is resizable.
+#[derive(Debug, Clone, Widget)]
+#[skip(new)]
+pub struct RootWidget {
+    resizable: bool,
+    closed: bool,
+    common: WidgetCommon,
+}
+
+impl RootWidget {
+    pub fn new() -> Self {
+        Self {
+            resizable: true,
+            closed: false,
+            common: WidgetCommon::default(),
+        }
+    }
+
+    fn close_requested(&mut self, _event: Event<'_, ()>) -> anyhow::Result<()> {
+        self.closed = true;
+        Ok(())
+    }
+
+    fn toggle_resizable(&mut self, _event: Event<'_, ()>) -> anyhow::Result<()> {
+        self.resizable = !self.resizable;
+        Ok(())
+    }
+}
+
+impl Build for RootWidget {
+    fn build(&self, ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
+        let mut output = BuildOutput::new();
+        if self.closed {
+            return Ok(output);
+        }
+        let content = text_items()?.with_default_padding();
+        let scroll_area = ScrollArea::new(content.arc()).with_size_policy_x(SizePolicy::Expanding);
+        let window = Window::new(module_path!())
+            .with_resizable(self.resizable)
+            .on_close_requested(ctx, Self::close_requested)
+            .on_shortcut(
+                ctx,
+                KeyCombinations::from_str_portable("R")?,
+                Self::toggle_resizable,
+            )
+            .with_child(0, scroll_area.arc())?;
+        output = output.with_child("window", window.arc())?;
+        Ok(output)
+    }
+}
+
 #[widgem_tester::test]
 pub fn main(ctx: &mut Context) -> anyhow::Result<()> {
-    ctx.run(|root| {
-        let window = root
-            .set_main_content(Window::init(module_path!().into()))?
-            .set_padding_enabled(false);
-        let on_r = window.callback(move |window, _| {
-            let is_resizable = window.is_resizable();
-            window.set_resizable(!is_resizable);
-            Ok(())
-        });
-        window.base_mut().add_shortcut(Shortcut::new(
-            KeyCombinations::from_str_portable("R").unwrap(),
-            ShortcutScope::Application,
-            on_r,
-        ));
-        let mut content_items = window
-            .set_main_content(ScrollArea::init())?
-            .set_size_x_fixed(Some(false))
-            .set_content(Column::init())?
-            .contents_mut();
-
-        for i in 0..20 {
-            content_items.set_next_item(Label::init(format!("text item {i}")))?;
-        }
-        Ok(())
-    })?;
+    ctx.run(RootWidget::new)?;
     let window = ctx.wait_for_window_by_pid()?;
     window.snapshot("scroll area")?;
     window.resize(150, 150)?;
@@ -95,22 +139,14 @@ pub fn main(ctx: &mut Context) -> anyhow::Result<()> {
 
 #[widgem_tester::test]
 pub fn layout(ctx: &mut Context) -> anyhow::Result<()> {
-    ctx.run(|root| {
-        let mut window_contents = root
-            .set_main_content(Window::init(module_path!().into()))?
-            .contents_mut();
-        window_contents.set_next_item(Label::init("before".into()))?;
-        let mut content = window_contents
-            .set_next_item(ScrollArea::init())?
-            .set_content(Column::init())?
-            .set_padding_enabled(false)
-            .contents_mut();
-
-        for i in 0..20 {
-            content.set_next_item(Label::init(format!("text item {i}")))?;
-        }
-        window_contents.set_next_item(Label::init("after".into()))?;
-        Ok(())
+    ctx.run(|| {
+        TestWindow::new(|| {
+            Window::new(module_path!())
+                .with_default_padding()
+                .with_child(0, Label::new("before").arc())?
+                .with_child(1, ScrollArea::new(text_items()?.arc()).arc())?
+                .with_child(2, Label::new("after").arc())
+        })
     })?;
 
     let window = ctx.wait_for_window_by_pid()?;
