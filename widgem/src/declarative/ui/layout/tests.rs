@@ -1089,7 +1089,10 @@ fn window_resize_calculates_no_horizontal_hints() {
     resize(&mut app, "root", 100, 80);
     let b = id(&app, ".b");
     // The second widget has another width now.
-    assert_eq!(hint_log.take(), [(b, Some(100.ppx()))]);
+    assert_eq!(
+        hint_log.take(),
+        [(b, SizeHintKind::HeightForWidth(100.ppx()))]
+    );
     assert_eq!(layout_paths(&app, &layouts), ["root", ".b"]);
 
     // Nothing changes inside the window.
@@ -2313,4 +2316,328 @@ fn container_that_fails_has_size_hints_of_its_grid() {
         frame_hints((30, 18), (50, 30))
     );
     assert!(logs_contain("failed to calculate size hint: no size"));
+}
+
+// Widgets whose width depends on their height.
+
+/// A widget whose content prefers the size `size` and can be lower. When it's lower
+/// than that, it prefers to be wider by `extra`.
+#[derive(Debug, Clone, Widget)]
+#[provide_extensions(WidgetWithSizeHint)]
+struct Squeezed {
+    #[property(required, copy)]
+    size: Property<(i32, i32)>,
+    #[property(required, copy)]
+    extra: Property<i32>,
+    /// The heights that `size_hint` has been asked for.
+    /// It cannot change the widget, so they are stored outside of it.
+    heights: Arc<Mutex<Vec<i32>>>,
+    #[debug(skip)]
+    common: WidgetCommon,
+}
+
+impl Build for Squeezed {
+    fn build(&self, _ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
+        Ok(BuildOutput::new())
+    }
+}
+
+impl WidgetWithSizeHint for Squeezed {
+    fn size_hint(&self, request: &mut SizeHintRequest<'_>) -> anyhow::Result<SizeHint> {
+        let (width, height) = self.size();
+        let Some(request_height) = request.height() else {
+            assert_eq!(request.unrestricted_hint(), SizeHint::default());
+            return Ok(SizeHint {
+                min: size(width, 0),
+                preferred: size(width, height),
+            });
+        };
+        self.heights.lock().unwrap().push(request_height.to_i32());
+        assert_eq!(request.width(), None);
+        let unrestricted = SizeHint {
+            min: size(width, 0),
+            preferred: size(width, 0),
+        };
+        assert_eq!(request.unrestricted_hint(), unrestricted);
+        Ok(SizeHint {
+            min: size(width, 0),
+            preferred: size(width + self.extra(), 0),
+        })
+    }
+
+    fn width_depends_on_height(&self) -> bool {
+        true
+    }
+}
+
+/// A `Squeezed` that prefers 40x60 and 50 pixels of width when it's lower.
+fn squeezed() -> WidgetArc {
+    Squeezed::new((40, 60), 10).arc()
+}
+
+/// Places the widgets of a window side by side.
+const ROW_CSS: &str = "Window { grid-auto-flow: column }";
+
+/// Creates a window with `widget` (`.s`) and a widget of the size 50x20 (`.z`)
+/// to the right of it.
+fn squeezed_app(widget: WidgetArc, css: &str) -> App {
+    app(
+        window(vec![("s", widget), ("z", sized("b"))]),
+        &format!("{ROW_CSS}\n{css}"),
+    )
+}
+
+/// The heights that the `Squeezed` at `path` has been asked for since the previous
+/// call, without repetitions.
+fn take_heights(app: &App, path: &str) -> Vec<i32> {
+    let widget = app.ui().widget_at::<Squeezed>(&path.parse().unwrap());
+    let mut heights = mem::take(&mut *widget.unwrap().heights.lock().unwrap());
+    heights.sort();
+    heights.dedup();
+    heights
+}
+
+#[test]
+fn widget_gets_width_for_its_restricted_height() {
+    let mut app = squeezed_app(squeezed(), "");
+    assert_eq!(
+        app.ui().layout_dump(),
+        "\
+        root 0,0 90x60\n\
+        .s 0,0 40x60\n\
+        .z 40,0 50x20\n"
+    );
+    resize(&mut app, "root", 120, 30);
+    assert_eq!(
+        app.ui().layout_dump(),
+        "\
+        root 0,0 120x30\n\
+        .s 0,0 50x30\n\
+        .z 50,0 50x20\n"
+    );
+    assert_eq!(take_heights(&app, ".s"), [30]);
+}
+
+#[test]
+fn height_that_is_not_smaller_than_preferred_does_not_restrict_widget() {
+    let mut app = squeezed_app(squeezed(), "");
+    for height in [60, 80] {
+        resize(&mut app, "root", 120, height);
+        let dump = app.ui().layout_dump();
+        assert!(dump.contains(".s 0,0 40x60\n"), "{dump}");
+        assert!(dump.contains(".z 40,0 50x20\n"), "{dump}");
+    }
+    // The widget is not asked.
+    assert!(take_heights(&app, ".s").is_empty());
+}
+
+#[test]
+fn hints_of_unrestricted_widgets_do_not_depend_on_height() {
+    let mut app = squeezed_app(squeezed(), "");
+    resize(&mut app, "root", 120, 30);
+    let squeezed_hints = SizeHints {
+        min: size(40, 0),
+        preferred: size(40, 60),
+        expanding_x: false,
+        expanding_y: false,
+    };
+    assert_eq!(hints(&mut app, ".s", None), squeezed_hints);
+    assert_eq!(hints(&mut app, "root", None).preferred, size(90, 60));
+    // The window has its preferred size again.
+    let root = id(&app, "root");
+    app.resized(root, None).unwrap();
+    let dump = app.ui().layout_dump();
+    assert!(dump.starts_with("root 0,0 90x60\n.s 0,0 40x60\n"), "{dump}");
+}
+
+#[test]
+fn widget_gets_width_for_height_if_there_is_space_for_it() {
+    let mut app = squeezed_app(squeezed(), ".b:min { width: 0px }");
+    // The widgets share the space according to their hints: the widget
+    // that prefers to be wider takes a part of the space of the other one.
+    resize(&mut app, "root", 90, 30);
+    assert_eq!(
+        app.ui().layout_dump(),
+        "\
+        root 0,0 90x30\n\
+        .s 0,0 48x30\n\
+        .z 48,0 42x20\n"
+    );
+    // Without the restriction, both widgets have their preferred widths.
+    resize(&mut app, "root", 90, 60);
+    let dump = app.ui().layout_dump();
+    assert!(dump.contains(".s 0,0 40x60\n"), "{dump}");
+    assert!(dump.contains(".z 40,0 50x20\n"), "{dump}");
+}
+
+#[test]
+fn width_for_height_reaches_widget_through_containers() {
+    let inner = layout(vec![("s", squeezed())]).arc();
+    let outer = layout(vec![("i", inner), ("k", sized("a"))]).arc();
+    let mut app = squeezed_app(outer, "");
+    assert_eq!(
+        app.ui().layout_dump(),
+        "\
+        root 0,0 90x70\n\
+        .s 0,0 40x70\n\
+        .s.i 0,0 40x60\n\
+        .s.i.s 0,0 40x60\n\
+        .s.k 0,60 30x10\n\
+        .z 40,0 50x20\n"
+    );
+    // The containers ask for the width that the widget needs for the height
+    // that it gets in them.
+    resize(&mut app, "root", 120, 40);
+    assert_eq!(
+        app.ui().layout_dump(),
+        "\
+        root 0,0 120x40\n\
+        .s 0,0 50x40\n\
+        .s.i 0,0 50x30\n\
+        .s.i.s 0,0 50x30\n\
+        .s.k 0,30 30x10\n\
+        .z 50,0 50x20\n"
+    );
+    assert_eq!(take_heights(&app, ".s.i.s"), [30]);
+    resize(&mut app, "root", 120, 70);
+    let dump = app.ui().layout_dump();
+    assert!(dump.contains(".s 0,0 40x70\n"), "{dump}");
+    assert!(dump.contains(".s.i.s 0,0 40x60\n"), "{dump}");
+}
+
+#[test]
+fn width_set_by_stylesheet_does_not_depend_on_height() {
+    let mut app = squeezed_app(squeezed(), "Squeezed { width: 45px }");
+    resize(&mut app, "root", 120, 30);
+    let dump = app.ui().layout_dump();
+    assert!(dump.contains(".s 0,0 45x30\n"), "{dump}");
+    assert!(dump.contains(".z 45,0 50x20\n"), "{dump}");
+}
+
+#[test]
+fn height_set_by_stylesheet_restricts_widget() {
+    let mut app = squeezed_app(squeezed(), "Squeezed { height: 30px }");
+    // The preferred size of the window is for the widths of the widgets
+    // that nothing restricts.
+    assert_eq!(
+        app.ui().layout_dump(),
+        "\
+        root 0,0 90x30\n\
+        .s 0,0 40x30\n\
+        .z 40,0 50x20\n"
+    );
+    resize(&mut app, "root", 120, 30);
+    let dump = app.ui().layout_dump();
+    assert!(dump.contains(".s 0,0 50x30\n"), "{dump}");
+    assert!(dump.contains(".z 50,0 50x20\n"), "{dump}");
+}
+
+/// Contains a `Squeezed` (`s`). Its preferred size is larger than the one of its grid
+/// by `extra`.
+#[derive(Debug, Clone, Widget)]
+#[provide_extensions(WidgetWithSizeHint)]
+struct Wrapper {
+    #[property(required, copy)]
+    extra: Property<i32>,
+    #[debug(skip)]
+    common: WidgetCommon,
+}
+
+impl Build for Wrapper {
+    fn build(&self, _ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
+        BuildOutput::new().with_child("s", squeezed())
+    }
+}
+
+impl WidgetWithSizeHint for Wrapper {
+    fn size_hint(&self, request: &mut SizeHintRequest<'_>) -> anyhow::Result<SizeHint> {
+        let grid = request.default_hint();
+        let (extra, zero) = (self.extra().ppx(), 0.ppx());
+        let preferred = if request.width().is_none() {
+            Size::new(grid.preferred.x() + extra, zero)
+        } else {
+            Size::new(zero, grid.preferred.y() + extra)
+        };
+        Ok(SizeHint {
+            min: grid.min,
+            preferred,
+        })
+    }
+}
+
+#[test]
+fn container_that_replaces_its_size_hints_is_asked_for_width_for_height() {
+    let mut app = squeezed_app(Wrapper::new(5).arc(), "");
+    assert_eq!(
+        app.ui().layout_dump(),
+        "\
+        root 0,0 95x65\n\
+        .s 0,0 45x65\n\
+        .s.s 0,0 40x60\n\
+        .z 45,0 50x20\n"
+    );
+    // The hint of the grid is the one for the height.
+    resize(&mut app, "root", 120, 30);
+    assert_eq!(
+        app.ui().layout_dump(),
+        "\
+        root 0,0 120x30\n\
+        .s 0,0 55x30\n\
+        .s.s 0,0 50x30\n\
+        .z 55,0 50x20\n"
+    );
+}
+
+#[test]
+fn width_for_height_follows_changes_of_widget() {
+    let content = |height: i32, extra: i32| {
+        let inner = layout(vec![("s", Squeezed::new((40, height), extra).arc())]);
+        window(vec![("s", inner.arc()), ("z", sized("b"))]).arc()
+    };
+    let mut app = app(Proxy::new(content(60, 10)), ROW_CSS);
+    resize(&mut app, ".0", 120, 30);
+    let dump = app.ui().layout_dump();
+    assert!(dump.contains(".0.s.s 0,0 50x30\n"), "{dump}");
+    assert!(dump.contains(".0.z 50,0 50x20\n"), "{dump}");
+
+    // The width for the height changes, and the other hints stay.
+    set_content(&mut app, content(60, 25));
+    let dump = app.ui().layout_dump();
+    assert!(dump.contains(".0.s.s 0,0 65x30\n"), "{dump}");
+    assert!(dump.contains(".0.z 65,0 50x20\n"), "{dump}");
+    assert_same_as_full_layout(&mut app, "extra");
+
+    // The height doesn't restrict the widget anymore.
+    set_content(&mut app, content(20, 25));
+    let dump = app.ui().layout_dump();
+    assert!(dump.contains(".0.s.s 0,0 40x20\n"), "{dump}");
+    assert!(dump.contains(".0.z 40,0 50x20\n"), "{dump}");
+    assert_same_as_full_layout(&mut app, "not restricted");
+
+    set_content(&mut app, content(60, 25));
+    let dump = app.ui().layout_dump();
+    assert!(dump.contains(".0.s.s 0,0 65x30\n"), "{dump}");
+    assert_same_as_full_layout(&mut app, "restricted again");
+}
+
+#[test]
+fn width_for_height_is_stored() {
+    let inner = layout(vec![("s", squeezed())]).arc();
+    let mut app = squeezed_app(inner, "");
+    resize(&mut app, "root", 120, 30);
+    let (hint_log, layouts) = logs(&mut app);
+    app.update_styles();
+    app.update_layout();
+    assert_eq!(hint_log.take(), []);
+    assert_eq!(layouts.take(), []);
+
+    // The widgets have the same sizes in a wider window.
+    resize(&mut app, "root", 130, 30);
+    assert_eq!(hint_log.take(), []);
+    assert_eq!(layout_paths(&app, &layouts), ["root"]);
+
+    resize(&mut app, "root", 130, 25);
+    let (inner, widget) = (id(&app, ".s"), id(&app, ".s.s"));
+    let kind = SizeHintKind::WidthForHeight(25.ppx());
+    assert_eq!(hint_log.take(), [(widget, kind), (inner, kind)]);
 }

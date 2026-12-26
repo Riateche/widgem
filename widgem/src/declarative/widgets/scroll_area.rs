@@ -398,6 +398,43 @@ impl ScrollArea {
         }))
     }
 
+    /// Returns the width that the vertical scroll bar takes in addition to the preferred
+    /// width of the scroll area when the content of the area has the height `height`:
+    /// the preferred width of the bar if it's shown as needed and the content
+    /// of the scroll area doesn't fit, and zero otherwise.
+    fn bar_y_width_for_height(
+        &self,
+        request: &mut SizeHintRequest<'_>,
+        height: PhysicalPixels,
+    ) -> PhysicalPixels {
+        let zero = PhysicalPixels::ZERO;
+        if self.y_policy() != ScrollBarPolicy::AsNeeded {
+            return zero;
+        }
+        // The hint of a scroll bar that is hidden by the stylesheet is empty.
+        let Some(bar_y_width) = request.child_width_hint(&BAR_Y) else {
+            return zero;
+        };
+        let mut preferred_height = |key: &Key| {
+            let width = request.child_width_hint(key)?;
+            let height = request.child_height_hint(key, width.preferred)?;
+            Some(height.preferred)
+        };
+        let Some(content_height) = preferred_height(&CONTENT) else {
+            return zero;
+        };
+        let bar_x_height = if self.effective_x_policy() == ScrollBarPolicy::AlwaysOn {
+            preferred_height(&BAR_X).unwrap_or_default()
+        } else {
+            zero
+        };
+        if content_height + bar_x_height <= height {
+            zero
+        } else {
+            bar_y_width.preferred
+        }
+    }
+
     fn bar_x_change_requested(&mut self, event: Event<'_, i32>) -> anyhow::Result<()> {
         self.scroll_x.set_or_emit(event.into_data());
         Ok(())
@@ -471,8 +508,18 @@ impl WidgetWithSizeHint for ScrollArea {
     /// that are always shown. The area can be smaller than its content, but not smaller
     /// than its scroll bars, so the minimal size is the sum of their minimal sizes.
     /// A scroll bar that is never shown is not built.
+    ///
+    /// If the vertical scroll bar is shown as needed and the content is taller than
+    /// the height of the request, the preferred width includes the vertical scroll bar:
+    /// the content doesn't have to be scrolled horizontally because of it.
     fn size_hint(&self, request: &mut SizeHintRequest<'_>) -> anyhow::Result<SizeHint> {
         let zero = PhysicalPixels::ZERO;
+        if let Some(height) = request.height() {
+            let mut hint = request.unrestricted_hint();
+            let extra = self.bar_y_width_for_height(request, height);
+            hint.preferred = Size::new(hint.preferred.x() + extra, zero);
+            return Ok(hint);
+        }
         let is_horizontal = request.width().is_none();
         let mut min = zero;
         for key in [&*BAR_X, &*BAR_Y] {
@@ -495,6 +542,10 @@ impl WidgetWithSizeHint for ScrollArea {
             min,
             preferred: request.default_hint().preferred,
         })
+    }
+
+    fn width_depends_on_height(&self) -> bool {
+        true
     }
 }
 
@@ -543,36 +594,6 @@ impl WidgetWithLayout for ScrollArea {
             ctx.set_rect(&BAR_Y, plan.bar_y)?;
         }
         Ok(())
-    }
-
-    fn width_depends_on_height(&self) -> bool {
-        true
-    }
-
-    /// Asks for the width of the vertical scroll bar if the bar is shown as needed
-    /// and the content is taller than the area: the content doesn't have to be scrolled
-    /// horizontally because of the vertical scroll bar.
-    fn extra_width(&self, ctx: &mut ArrangeContext<'_>) -> PhysicalPixels {
-        let zero = PhysicalPixels::ZERO;
-        if self.y_policy() != ScrollBarPolicy::AsNeeded {
-            return zero;
-        }
-        // A scroll bar is not in the layout if it's hidden by the stylesheet.
-        let Some(bar_y_size) = ctx.preferred_size(&BAR_Y) else {
-            return zero;
-        };
-        let Some(content_size) = ctx.preferred_size(&CONTENT) else {
-            return zero;
-        };
-        let bar_x_height = match (self.effective_x_policy(), ctx.preferred_size(&BAR_X)) {
-            (ScrollBarPolicy::AlwaysOn, Some(size)) => size.y(),
-            _ => zero,
-        };
-        if content_size.y() + bar_x_height <= ctx.content_rect().size_y() {
-            zero
-        } else {
-            bar_y_size.x()
-        }
     }
 }
 

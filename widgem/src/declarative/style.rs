@@ -41,7 +41,7 @@ pub mod values;
 
 pub use {
     computed::{
-        ComputedStyle, CommonStyle, ImageStyle, InheritedStyle, ItemStyle, StyleComputer,
+        CommonStyle, ComputedStyle, ImageStyle, InheritedStyle, ItemStyle, StyleComputer,
         StyleInput, TextStyle, WidgetStyle,
     },
     properties::{

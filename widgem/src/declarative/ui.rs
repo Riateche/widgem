@@ -46,7 +46,7 @@ mod layout;
 mod mouse;
 mod style;
 
-pub use layout::{Geometry, SizeHints};
+pub use layout::{Geometry, SizeHintKind, SizeHints};
 
 /// The user interface: the persistent widget tree and the state of everything
 /// that works on it (styles, layout, mouse, keyboard focus, links between labels
@@ -129,14 +129,10 @@ impl Ui {
         self.tree.on_lifecycle(hook);
     }
 
-    /// Sets a function that is called with the id of a widget each time
-    /// a size hint of the widget is calculated: with `None` for the horizontal hint,
-    /// and with a width for the vertical hint of the widget that has this width.
+    /// Sets a function that is called with the id of a widget and the kind of the hint
+    /// each time a size hint of the widget is calculated.
     /// It replaces the previous one. Intended for tests and debugging.
-    pub fn on_size_hint(
-        &mut self,
-        hook: impl FnMut(WidgetId, Option<PhysicalPixels>) + Send + 'static,
-    ) {
+    pub fn on_size_hint(&mut self, hook: impl FnMut(WidgetId, SizeHintKind) + Send + 'static) {
         self.layout.on_size_hint(hook);
     }
 

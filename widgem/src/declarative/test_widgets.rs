@@ -16,7 +16,7 @@ use {
             property::{ObservableProperty, Property},
             system::System,
             tree::{LifecycleAction, WidgetId},
-            ui::{SizeHints, Ui},
+            ui::{SizeHintKind, SizeHints, Ui},
             widget::{
                 Build, TypeMismatch, UpdateFlags, Widget, WidgetArc, WidgetBox, WidgetCommon,
                 update_field,
@@ -309,9 +309,8 @@ pub fn log_layouts(ui: &mut Ui) -> IdLog {
 }
 
 /// A size hint reported by the `on_size_hint` hook of a `Tree`: the widget
-/// and the width that its vertical size hint is calculated for,
-/// or `None` for its horizontal size hint.
-pub type SizeHintReport = (WidgetId, Option<PhysicalPixels>);
+/// and the kind of the hint that is calculated.
+pub type SizeHintReport = (WidgetId, SizeHintKind);
 
 /// List of size hints reported by the `on_size_hint` hook of a `Tree`.
 /// Clones share the list.
@@ -329,7 +328,7 @@ impl SizeHintLog {
 pub fn log_size_hints(ui: &mut Ui) -> SizeHintLog {
     let log = SizeHintLog::default();
     let hook_log = log.clone();
-    ui.on_size_hint(move |id, width| hook_log.0.lock().unwrap().push((id, width)));
+    ui.on_size_hint(move |id, kind| hook_log.0.lock().unwrap().push((id, kind)));
     log
 }
 

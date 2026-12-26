@@ -59,6 +59,8 @@ struct Host {
     ignores_changes: bool,
     /// Whether a widget that is 100 pixels high is placed below the scroll area.
     has_widget_below: bool,
+    /// Whether the scroll area is in two containers (`.0.outer.inner.area`).
+    is_nested: bool,
     /// What has happened: `x=1` and `y=1` for the changes of the position,
     /// `x?1` and `y?1` for the requested changes, `clicked` for the content.
     log: Vec<String>,
@@ -120,7 +122,14 @@ impl Build for Host {
         if self.is_bound {
             area = area.bind_scroll_y(ctx, bind!(self.bound_y));
         }
-        let mut window = Window::new("test").with_child("area", area.arc())?;
+        let mut window = Window::new("test");
+        window = if self.is_nested {
+            let inner = Block::new().with_child("area", area.arc())?;
+            let outer = Block::new().with_child("inner", inner.arc())?;
+            window.with_child("outer", outer.arc())?
+        } else {
+            window.with_child("area", area.arc())?
+        };
         if self.has_widget_below {
             let below = Block::new().with_style("height: 100px");
             window = window.with_child("below", below.arc())?;
@@ -151,7 +160,7 @@ fn id(app: &App, path: &KeyPath) -> WidgetId {
 }
 
 fn window(app: &App) -> WidgetId {
-    app.ui().window_of(id(app, &path(AREA))).unwrap().unwrap()
+    app.ui().find(&path(".0")).unwrap()
 }
 
 fn resize(app: &mut App, width: i32, height: i32) {
@@ -1402,7 +1411,34 @@ fn area_gets_width_of_vertical_scroll_bar_when_its_height_is_restricted() {
 }
 
 #[test]
-fn preferred_size_does_not_include_extra_width() {
+fn area_in_containers_gets_width_of_vertical_scroll_bar() {
+    let host = Host {
+        is_nested: true,
+        ..Host::default()
+    };
+    let mut app = app(host, 500, 200);
+    let size = |app: &App, path_in_window: &str| {
+        let id = id(app, &path(path_in_window));
+        let geometry = app.ui().geometry(id).unwrap().unwrap();
+        (geometry.size.x().to_i32(), geometry.size.y().to_i32())
+    };
+    let paths = [".0.outer", ".0.outer.inner", ".0.outer.inner.area"];
+    for path in paths {
+        assert_eq!(size(&app, path), (300 + BAR, 200), "{path}");
+    }
+    let bar_y = path(".0.outer.inner.area").child(BAR_Y.clone());
+    let bar_y = app.ui().geometry(id(&app, &bar_y)).unwrap().unwrap();
+    assert_eq!(tuple(bar_y.rect()), (300, 0, BAR, 200));
+
+    // The content fits, so the scroll bar is not needed.
+    resize(&mut app, 500, 400);
+    for path in paths {
+        assert_eq!(size(&app, path), (300, 400), "{path}");
+    }
+}
+
+#[test]
+fn preferred_size_does_not_include_width_of_scroll_bar_shown_as_needed() {
     let mut app = app(Host::default(), 500, 200);
     assert_eq!(area_size(&app), (300 + BAR, 200));
     let (area, window) = (id(&app, &path(AREA)), window(&app));
@@ -1445,7 +1481,7 @@ fn width_is_not_extended_without_vertical_scroll_bar_shown_as_needed() {
 }
 
 #[test]
-fn extra_width_counts_horizontal_scroll_bar_that_is_always_shown() {
+fn width_for_height_counts_horizontal_scroll_bar_that_is_always_shown() {
     let host = Host {
         content_size: Some((300, 190)),
         x_policy: ScrollBarPolicy::AlwaysOn,
@@ -1462,7 +1498,7 @@ fn extra_width_counts_horizontal_scroll_bar_that_is_always_shown() {
 }
 
 #[test]
-fn extra_width_follows_content_when_hints_of_area_stay() {
+fn width_for_height_follows_content_when_hints_of_area_stay() {
     let host = Host {
         content_size: Some((300, 100)),
         area_css: "height: 200px",

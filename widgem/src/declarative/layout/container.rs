@@ -112,7 +112,7 @@ pub fn item_hint(
 
 /// A container with items placed in its grid.
 ///
-/// Sizes are calculated separately for each axis, and widths never depend on heights:
+/// Sizes are calculated separately for each axis:
 ///
 /// 1. `hint(Axis::X, widths)` is the width hint of the container.
 /// 2. `extents(Axis::X, width, widths)` gives the widths of the items for a width
@@ -120,6 +120,11 @@ pub fn item_hint(
 /// 3. With the height hints of the items for these widths, `hint(Axis::Y, heights)`
 ///    is the height hint of the container for that width, and
 ///    `extents(Axis::Y, height, heights)` gives the heights of the items.
+///
+/// The width hint of an item can depend on its height. Then the items are arranged
+/// twice: the steps 2 and 3 are repeated with the width hints that the items have
+/// for the heights of the first pass. With the same hints, `hint(Axis::X, widths)`
+/// is the width hint of the container for the height of the first pass.
 #[derive(Debug, Clone, Copy)]
 pub struct Grid<'a> {
     pub style: &'a CommonStyle,
