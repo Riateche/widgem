@@ -315,7 +315,7 @@ fn is_active(app: &App, at: &str) -> bool {
 }
 
 fn border_color(app: &App, at: &str) -> tiny_skia::Color {
-    app.ui().container_style(id(app, at)).unwrap().border.color
+    app.ui().common_style(id(app, at)).unwrap().border.color
 }
 
 #[test]
@@ -892,7 +892,7 @@ fn theme_gives_padding_only_to_window_with_default_padding() {
         .with_child("padded", Window::new("padded").with_default_padding().arc())
         .unwrap();
     let app = test_app_with_font(Proxy::new(windows.arc()));
-    let style = |at| app.ui().container_style(id(&app, at)).unwrap();
+    let style = |at| app.ui().common_style(id(&app, at)).unwrap();
     let padding = |size: i32| Padding {
         top: size.ppx(),
         right: size.ppx(),

@@ -300,7 +300,7 @@ pub fn log_styles(ui: &mut Ui) -> IdLog {
     log
 }
 
-/// Starts recording the widgets that arrange the widgets they contain in `tree`.
+/// Starts recording the widgets whose content is arranged in `tree`.
 pub fn log_layouts(ui: &mut Ui) -> IdLog {
     let log = IdLog::default();
     let hook_log = log.clone();

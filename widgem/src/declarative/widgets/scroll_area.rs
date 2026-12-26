@@ -496,10 +496,6 @@ impl WidgetWithSizeHint for ScrollArea {
             preferred: request.default_hint().preferred,
         })
     }
-
-    fn is_container(&self) -> bool {
-        true
-    }
 }
 
 impl WidgetWithLayout for ScrollArea {

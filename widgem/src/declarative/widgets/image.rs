@@ -15,7 +15,7 @@ use {
             widget::{Build, TypeMismatch, UpdateFlags, Widget, WidgetBox, WidgetCommon},
         },
         pixmap::Pixmap,
-        types::{Point, Size},
+        types::Size,
     },
     derive_more::Debug,
     tiny_skia::Transform,
@@ -200,12 +200,14 @@ impl WidgetWithSizeHint for Image {
 
 impl WidgetWithDraw for Image {
     /// Draws the image scaled by the zoom and the window scale of the style,
-    /// so it takes the size returned by `size_hint`.
+    /// so it takes the size returned by `size_hint`. It's inside the paddings
+    /// and the border of the widget.
     fn draw(&self, ctx: &mut DrawContext<'_>) -> anyhow::Result<()> {
         let style = ctx.style();
+        let top_left = ctx.content_rect().top_left();
         if let Some((pixmap, scale)) = self.displayed(ctx.system(), style) {
             ctx.painter().draw_pixmap(
-                Point::default(),
+                top_left,
                 pixmap.as_tiny_skia_ref(),
                 Transform::from_scale(scale, scale),
             );

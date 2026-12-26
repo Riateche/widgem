@@ -8,7 +8,7 @@ use {
         track::{AxisHint, TrackItem, track_hints},
     },
     crate::{
-        declarative::style::{computed::ContainerStyle, values::SizePolicy},
+        declarative::style::{computed::CommonStyle, values::SizePolicy},
         types::{Axis, PhysicalPixels, Rect, Size},
     },
     std::cmp::{max, min},
@@ -25,7 +25,7 @@ mod tests;
 ///   the largest width of the borders of the items of the grid. A gap can
 ///   become negative: then the borders of adjacent items overlap.
 pub fn axis_options(
-    style: &ContainerStyle,
+    style: &CommonStyle,
     axis: Axis,
     max_item_border: PhysicalPixels,
 ) -> AxisOptions {
@@ -73,7 +73,7 @@ pub fn axis_options(
 ///
 /// The paddings are the ones that are used when there is enough space. If the container
 /// is smaller than its paddings, the area is empty.
-pub fn content_rect(style: &ContainerStyle, size: Size) -> Rect {
+pub fn content_rect(style: &CommonStyle, size: Size) -> Rect {
     let horizontal = axis_options(style, Axis::X, PhysicalPixels::ZERO);
     let vertical = axis_options(style, Axis::Y, PhysicalPixels::ZERO);
     let left = min(horizontal.padding_start, size.x());
@@ -122,7 +122,7 @@ pub fn item_hint(
 ///    `extents(Axis::Y, height, heights)` gives the heights of the items.
 #[derive(Debug, Clone, Copy)]
 pub struct Grid<'a> {
-    pub style: &'a ContainerStyle,
+    pub style: &'a CommonStyle,
     pub placement: &'a Placement,
     /// The largest width of the borders of the items. Only used
     /// if `border_collapse` is set.

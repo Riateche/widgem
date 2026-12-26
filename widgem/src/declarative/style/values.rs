@@ -142,8 +142,9 @@ pub enum BorderStyle {
 }
 
 /// Value of `text-align` and `vertical-align`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Alignment {
+    #[default]
     Start,
     Middle,
     End,

@@ -3,7 +3,7 @@
 use {
     crate::declarative::{
         style::{
-            ComputedStyle, ContainerStyle, ImageStyle, InheritedStyle, ItemStyle, PseudoClasses,
+            CommonStyle, ComputedStyle, ImageStyle, InheritedStyle, ItemStyle, PseudoClasses,
             Style, StyleComputer, StyleInput, StyleUrl, WidgetStyle, cascade::Cascade,
             declaration::Declaration, selector::Element, sheet::StyleSheets,
         },
@@ -57,10 +57,6 @@ struct StyleEntry {
     tag: &'static str,
     /// The function that creates the style that is specific to the type of the widget.
     computer: Option<StyleComputer>,
-    /// Whether the widget can contain other widgets (the widgets it builds),
-    /// so it has a `ContainerStyle`: it doesn't have content of its own
-    /// (see `WidgetWithSizeHint`).
-    is_container: bool,
     /// The pseudo-classes of the widget that are determined by the system:
     ///
     /// - `:hover` if the mouse pointer has entered the widget and not left it.
@@ -105,9 +101,8 @@ struct StyleSet {
     computed: Option<Arc<dyn ComputedStyle>>,
     /// Style of the widget as an item of the layout.
     item: Arc<ItemStyle>,
-    /// Style of the widget as a container. `None` if the widget cannot contain
-    /// other widgets.
-    container: Option<Arc<ContainerStyle>>,
+    /// Common style of the widget.
+    common: Arc<CommonStyle>,
 }
 
 /// What the layout has to do after the styles of a widget are calculated.
@@ -115,11 +110,10 @@ struct StyleSet {
 pub(super) enum LayoutImpact {
     /// The styles that the layout uses are the same.
     None,
-    /// The widget can contain other widgets, and its font size, line height or scale
-    /// has changed. It's only important for a widget that takes part in arranging
-    /// the widgets it contains (see `WidgetWithLayout`).
-    Inherited,
-    /// The size of the content of the widget could have changed.
+    /// The font size, the line height, the scale or the image of the widget
+    /// has changed. It's only important for a widget that calculates its size hints
+    /// (see `WidgetWithSizeHint`) or takes part in arranging the widgets
+    /// it contains (see `WidgetWithLayout`).
     Content,
     /// The widget could have changed as an item of the layout or as a container,
     /// or it has been shown or hidden.
@@ -156,34 +150,14 @@ impl StyleSet {
         }
         let affects_content_size = !Arc::ptr_eq(&self.inherited, &old.inherited)
             && self.inherited.affects_content_size(&old.inherited);
-        match (&self.container, &old.container) {
-            (Some(container), Some(old_container)) => {
-                // A change of how the widget is painted is not important.
-                if !Arc::ptr_eq(container, old_container) && container.affects_layout(old_container)
-                {
-                    return LayoutImpact::Structure;
-                }
-                if affects_content_size {
-                    return LayoutImpact::Inherited;
-                }
-            }
-            (None, None) => {
-                if affects_content_size || self.image_content() != old.image_content() {
-                    return LayoutImpact::Content;
-                }
-            }
-            (Some(_), None) | (None, Some(_)) => return LayoutImpact::Structure,
+        // A change of how the widget is painted is not important.
+        if !Arc::ptr_eq(&self.common, &old.common) && self.common.affects_layout(&old.common) {
+            return LayoutImpact::Structure;
+        }
+        if affects_content_size || self.image_content() != old.image_content() {
+            return LayoutImpact::Content;
         }
         LayoutImpact::None
-    }
-}
-
-/// Replaces `new` with `old` if they are equal, so that the previous allocation is kept.
-fn keep_equal<T: PartialEq>(old: &Option<Arc<T>>, new: &mut Option<Arc<T>>) {
-    if let (Some(old), Some(new_value)) = (old, &*new) {
-        if **old == **new_value {
-            *new = Some(Arc::clone(old));
-        }
     }
 }
 
@@ -287,7 +261,6 @@ struct SharedStyleKey {
     pseudoclasses: PseudoClasses,
     /// Address of the `StyleComputer`: widgets of different types can have the same tag.
     computer: Option<usize>,
-    is_container: bool,
     /// Bits of the scale of the widget, if it's a `Window`.
     window_scale: Option<u32>,
 }
@@ -384,14 +357,12 @@ fn restyle(
         let input = StyleInput::new(&cascade, &inherited);
         let computed = entry.computer.map(|computer| computer(&input));
         let item = Arc::new(ItemStyle::new(&input));
-        let container = entry
-            .is_container
-            .then(|| Arc::new(ContainerStyle::new(&input)));
+        let common = Arc::new(CommonStyle::new(&input));
         StyleSet {
             inherited,
             computed,
             item,
-            container,
+            common,
         }
     };
     let parent_id = node.parent().filter(|_| inline.is_empty());
@@ -402,7 +373,6 @@ fn restyle(
             classes: widget_style.map_or_else(Vec::new, |properties| properties.classes().to_vec()),
             pseudoclasses: effective_pseudoclasses(own_pseudoclasses, is_enabled),
             computer: entry.computer.map(|computer| computer as usize),
-            is_container: entry.is_container,
             window_scale: window_scale.map(f32::to_bits),
         };
         shared.entry(key).or_insert_with(calculate).clone()
@@ -426,7 +396,9 @@ fn restyle(
         if *old.styles.item == *styles.item {
             styles.item = Arc::clone(&old.styles.item);
         }
-        keep_equal(&old.styles.container, &mut styles.container);
+        if *old.styles.common == *styles.common {
+            styles.common = Arc::clone(&old.styles.common);
+        }
 
         // Rules can apply to descendants depending on the classes
         // and pseudo-classes of this widget.
@@ -474,14 +446,11 @@ impl Styles {
     pub(super) fn apply_changes(&mut self, tree: &Tree, changes: &[Change]) {
         for change in changes {
             match change {
-                Change::Added {
-                    id, is_container, ..
-                } => {
+                Change::Added { id, .. } => {
                     if let Some(node) = tree.get(*id) {
                         let entry = StyleEntry {
                             tag: node.widget().tag(),
                             computer: node.widget().style_computer(),
-                            is_container: *is_container,
                             system_pseudoclasses: PseudoClasses::empty(),
                             style: None,
                         };
@@ -600,7 +569,7 @@ impl Styles {
             &styles.inherited,
             styles.computed.as_deref(),
             &styles.item,
-            styles.container.as_deref(),
+            &styles.common,
         ))
     }
 
@@ -614,14 +583,9 @@ impl Styles {
         Ok(&self.widget_styles(id)?.styles.item)
     }
 
-    /// See `Ui::container_style`.
-    pub(super) fn container(&self, id: WidgetId) -> anyhow::Result<&ContainerStyle> {
-        let style = self.widget_styles(id)?;
-        style
-            .styles
-            .container
-            .as_deref()
-            .with_context(|| format!("widget {id} cannot contain other widgets"))
+    /// See `Ui::common_style`.
+    pub(super) fn common(&self, id: WidgetId) -> anyhow::Result<&CommonStyle> {
+        Ok(&self.widget_styles(id)?.styles.common)
     }
 
     /// See `Ui::style`.

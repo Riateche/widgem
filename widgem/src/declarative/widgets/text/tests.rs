@@ -9,7 +9,7 @@ use {
             event::{Event, event_queue},
             input::{MouseInputEvent, WidgetWithMouseEvents},
             key::KeyPath,
-            layout::WidgetWithScrollRequests,
+            layout::{WidgetWithScrollRequests, container::content_rect},
             style::{Theme, WidgetStyle},
             system::System,
             test_widgets::{
@@ -552,6 +552,57 @@ fn image_has_size_of_widget() {
 }
 
 #[test]
+fn padding_and_border_are_around_text() {
+    let mut plain_app = window_app("Hello", "");
+    let plain = draw_window(&mut plain_app);
+    let id = drawn_text_id(&plain_app);
+    let plain_size = plain_app.ui().geometry(id).unwrap().unwrap().size;
+    let (width, height) = image_size(&mut plain_app);
+
+    let css = "Text { padding: 3px 7px; border: 1px solid #0000ff; background: #ffff00 }";
+    let mut app = window_app("Hello", css);
+    let pixmap = draw_window(&mut app);
+    let id = drawn_text_id(&app);
+    let size = app.ui().geometry(id).unwrap().unwrap().size;
+    assert_eq!(
+        size,
+        Size::new(plain_size.x() + 16.ppx(), plain_size.y() + 8.ppx())
+    );
+    // The text has the same size and is moved by the left and the top paddings
+    // and the border.
+    assert_eq!(image_size(&mut app), (width, height));
+    assert_eq!(pixel(&pixmap, 10, 0), [0, 0, 255, 255]);
+    assert_eq!(pixel(&pixmap, 1, 1), [255, 255, 0, 255]);
+    let yellow = [255, 255, 0, 255];
+    let mut has_text = false;
+    for y in 0..height {
+        for x in 0..width {
+            let is_text = pixel(&plain, x, y) != pixel(&plain, 199, 99);
+            has_text |= is_text;
+            let is_text_in_padded = pixel(&pixmap, x + 8, y + 4) != yellow;
+            assert_eq!(is_text_in_padded, is_text, "{x},{y}");
+        }
+    }
+    assert!(has_text);
+}
+
+#[test]
+fn text_is_wrapped_at_width_inside_padding() {
+    let mut app = window_app("Hello world hello world", "Text:min { width: 0px }");
+    let id = drawn_text_id(&app);
+    let (ui, system) = app.ui_and_system_mut();
+    let plain = ui.size_hint(system, id, Some(80.ppx())).unwrap().preferred;
+
+    add_css(&mut app, "Text { padding: 0px 10px }");
+    app.update_layout();
+    let (ui, system) = app.ui_and_system_mut();
+    let padded = ui.size_hint(system, id, Some(100.ppx())).unwrap().preferred;
+    assert_eq!(padded.y(), plain.y());
+    let narrow = ui.size_hint(system, id, Some(80.ppx())).unwrap().preferred;
+    assert!(narrow.y() > plain.y(), "{narrow:?}");
+}
+
+#[test]
 fn image_is_stored_while_nothing_changes() {
     let mut app = window_app("Hello", "");
     let first = draw_window(&mut app);
@@ -903,7 +954,10 @@ impl Editing {
         drop(editor);
         let id = self.app.ui().find(&key_path(EDITED)).unwrap();
         let rect = self.app.ui().rect_in_window(id).unwrap().unwrap();
-        let pos = rect.top_left() + Point::new(x.ppx(), y.ppx());
+        // The text is inside the paddings and the border of the widget.
+        let container = self.app.ui().common_style(id).unwrap();
+        let origin = content_rect(container, rect.size()).top_left();
+        let pos = rect.top_left() + origin + Point::new(x.ppx(), y.ppx());
         self.app
             .cursor_moved(self.window, DeviceId::dummy(), pos)
             .unwrap();
@@ -1692,6 +1746,26 @@ fn press_with_shift_selects_from_cursor_to_pointer() {
     editing.single_click();
     assert_eq!(editing.selected(), None);
     assert_eq!(editing.cursor(), (0, 3));
+}
+
+#[test]
+fn press_puts_cursor_at_pointer_in_text_with_padding_and_border() {
+    let mut editing = Editing::new(Host::new("one two\nthree"));
+    let css = "Text { padding: 9px 23px; border: 2px solid #000000 }";
+    editing.app.system_mut().add_css(css).unwrap();
+    editing.app.process_events().unwrap();
+    for (line, index) in [(0, 2), (1, 4), (0, 6)] {
+        editing.move_mouse_to(line, index);
+        editing.mouse_press();
+        editing.mouse_release();
+        assert_eq!(editing.cursor(), (line, index));
+    }
+    // The pointer selects up to the place where it is.
+    editing.move_mouse_to(0, 1);
+    editing.mouse_press();
+    editing.move_mouse_to(0, 5);
+    editing.mouse_release();
+    assert_eq!(editing.selected().as_deref(), Some("ne t"));
 }
 
 #[test]

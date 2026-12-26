@@ -14,8 +14,8 @@ use {
 };
 
 /// A style without any spacing.
-fn style() -> ContainerStyle {
-    ContainerStyle {
+fn style() -> CommonStyle {
+    CommonStyle {
         background: None,
         border: Border {
             width: 0.ppx(),
@@ -82,7 +82,7 @@ fn column(column: i32) -> GridPlacement {
 /// Returns the options as numbers: paddings (start, end, minimal start, minimal end)
 /// and gaps (normal, minimal).
 fn options(
-    style: &ContainerStyle,
+    style: &CommonStyle,
     axis: Axis,
     max_item_border: i32,
 ) -> ((i32, i32, i32, i32), (i32, i32)) {
@@ -131,7 +131,7 @@ fn item_hint_values(
 
 #[test]
 fn options_use_the_values_of_the_axis() {
-    let style = ContainerStyle {
+    let style = CommonStyle {
         padding: padding(1, 2, 3, 4),
         min_padding: padding(5, 6, 7, 8),
         gap: gap(9, 10),
@@ -144,7 +144,7 @@ fn options_use_the_values_of_the_axis() {
 
 #[test]
 fn border_is_added_to_paddings() {
-    let mut style = ContainerStyle {
+    let mut style = CommonStyle {
         padding: padding(1, 2, 3, 4),
         ..style()
     };
@@ -159,7 +159,7 @@ fn border_is_added_to_paddings() {
 
 #[test]
 fn border_collapse_reduces_gaps() {
-    let mut style = ContainerStyle {
+    let mut style = CommonStyle {
         gap: gap(5, 0),
         min_gap: gap(2, 0),
         ..style()
@@ -250,7 +250,7 @@ fn policy_replaces_expanding() {
 
 #[test]
 fn empty_container() {
-    let style = ContainerStyle {
+    let style = CommonStyle {
         padding: padding(1, 2, 3, 4),
         min_padding: padding(0, 1, 0, 1),
         gap: gap(10, 10),
@@ -291,7 +291,7 @@ fn single_item() {
 
 #[test]
 fn items_side_by_side() {
-    let style = ContainerStyle {
+    let style = CommonStyle {
         padding: padding(0, 3, 0, 2),
         min_padding: padding(0, 1, 0, 1),
         gap: gap(0, 4),
@@ -336,7 +336,7 @@ fn items_side_by_side() {
 
 #[test]
 fn free_space_is_placed_according_to_alignment() {
-    let mut style = ContainerStyle {
+    let mut style = CommonStyle {
         padding: padding(0, 3, 0, 2),
         gap: gap(0, 4),
         ..style()
@@ -380,7 +380,7 @@ fn free_space_is_placed_according_to_alignment() {
 
 #[test]
 fn alignment_is_not_used_if_there_is_expanding_item() {
-    let style = ContainerStyle {
+    let style = CommonStyle {
         text_align: Alignment::End,
         ..style()
     };
@@ -398,7 +398,7 @@ fn alignment_is_not_used_if_there_is_expanding_item() {
 
 #[test]
 fn form_with_two_columns() {
-    let style = ContainerStyle {
+    let style = CommonStyle {
         gap: gap(3, 5),
         min_gap: gap(3, 5),
         ..style()
@@ -463,7 +463,7 @@ fn item_that_spans_two_columns() {
 
 #[test]
 fn collapsed_borders_overlap() {
-    let style = ContainerStyle {
+    let style = CommonStyle {
         border_collapse: true,
         ..style()
     };
@@ -485,7 +485,7 @@ fn collapsed_borders_overlap() {
 
 #[test]
 fn border_of_container_takes_space() {
-    let mut style = ContainerStyle {
+    let mut style = CommonStyle {
         padding: padding(1, 1, 1, 1),
         min_padding: padding(1, 1, 1, 1),
         ..style()
@@ -516,7 +516,7 @@ fn border_of_container_takes_space() {
 
 #[test]
 fn paddings_shrink_when_minimal_size_does_not_fit() {
-    let style = ContainerStyle {
+    let style = CommonStyle {
         padding: padding(0, 5, 0, 5),
         min_padding: padding(0, 5, 0, 5),
         text_align: Alignment::End,
@@ -537,7 +537,7 @@ fn paddings_shrink_when_minimal_size_does_not_fit() {
 
 #[test]
 fn hint_matches_the_space_that_extents_use() {
-    let style = ContainerStyle {
+    let style = CommonStyle {
         padding: padding(0, 7, 0, 3),
         min_padding: padding(0, 2, 0, 1),
         gap: gap(0, 6),

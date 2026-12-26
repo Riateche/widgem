@@ -1,8 +1,8 @@
 //! Final, typed styles of widgets.
 //!
 //! Every widget has an [`InheritedStyle`]: the properties that propagate to descendants.
-//! Every widget that takes part in the layout has an [`ItemStyle`], and every widget
-//! that can contain other widgets has a [`ContainerStyle`]. Some widgets also have
+//! Every widget that takes part in the layout has an [`ItemStyle`]
+//! and a [`ContainerStyle`]. Some widgets also have
 //! a style of a type that is specific to the type of the widget (e.g. [`TextStyle`]),
 //! created by the [`StyleComputer`] of the widget.
 //!
@@ -321,7 +321,7 @@ pub struct WidgetStyle<'a> {
     inherited: &'a InheritedStyle,
     computed: Option<&'a dyn ComputedStyle>,
     item: &'a ItemStyle,
-    container: Option<&'a ContainerStyle>,
+    common: &'a CommonStyle,
 }
 
 impl<'a> WidgetStyle<'a> {
@@ -330,20 +330,26 @@ impl<'a> WidgetStyle<'a> {
     #[cfg(test)]
     pub(crate) fn for_tests(inherited: &'a InheritedStyle) -> Self {
         static ITEM: std::sync::OnceLock<ItemStyle> = std::sync::OnceLock::new();
-        Self::new(inherited, None, ITEM.get_or_init(ItemStyle::default), None)
+        static COMMON: std::sync::OnceLock<CommonStyle> = std::sync::OnceLock::new();
+        Self::new(
+            inherited,
+            None,
+            ITEM.get_or_init(ItemStyle::default),
+            COMMON.get_or_init(CommonStyle::default),
+        )
     }
 
     pub(crate) fn new(
         inherited: &'a InheritedStyle,
         computed: Option<&'a dyn ComputedStyle>,
         item: &'a ItemStyle,
-        container: Option<&'a ContainerStyle>,
+        common: &'a CommonStyle,
     ) -> Self {
         Self {
             inherited,
             computed,
             item,
-            container,
+            common,
         }
     }
 
@@ -367,10 +373,10 @@ impl<'a> WidgetStyle<'a> {
         self.item
     }
 
-    /// Style of the widget as a container. `None` if the widget cannot contain
-    /// other widgets.
-    pub fn container(&self) -> Option<&'a ContainerStyle> {
-        self.container
+    /// Style of any widget: background, border, paddings
+    /// and how the widgets it contains are arranged.
+    pub fn common(&self) -> &'a CommonStyle {
+        self.common
     }
 }
 
@@ -472,13 +478,24 @@ pub struct Border {
     pub radius: PhysicalPixels,
 }
 
-/// Style properties of a widget as a box that contains other widgets.
+impl Default for Border {
+    /// No border.
+    fn default() -> Self {
+        Self {
+            width: PhysicalPixels::ZERO,
+            color: Color::TRANSPARENT,
+            radius: PhysicalPixels::ZERO,
+        }
+    }
+}
+
+/// Style properties of a widget as a box that has content: the widgets it builds
+/// or content of its own (see `WidgetWithSizeHint`).
 ///
-/// Every widget that can contain other widgets has it: a widget that doesn't have
-/// content of its own (see `WidgetWithSizeHint`). It contains the widgets it builds.
-/// Lengths are in physical pixels.
-#[derive(Debug, Clone, PartialEq)]
-pub struct ContainerStyle {
+/// Every widget has it. The properties that arrange the content in a grid only
+/// matter for a widget that contains other widgets. Lengths are in physical pixels.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct CommonStyle {
     pub background: Option<Background>,
     pub border: Border,
     pub padding: Padding,
@@ -499,7 +516,7 @@ pub struct ContainerStyle {
     pub layout_ignores_border: bool,
 }
 
-impl ContainerStyle {
+impl CommonStyle {
     /// Returns `true` if the layout of a widget with this style can be different
     /// from the layout of a widget with the style `old`: something other than
     /// the background, the color and the radius of the border is different.

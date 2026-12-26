@@ -5,7 +5,7 @@ use {
             app::App,
             input::KeyboardInput,
             key::KeyPath,
-            style::{ContainerStyle, InheritedStyle, TextStyle, values::Background},
+            style::{CommonStyle, InheritedStyle, TextStyle, values::Background},
             test_widgets::{
                 KeyCode, click_at, key_input, log_builds, log_events, mouse_button, move_mouse_to,
                 test_app_builder, test_app_with_font,
@@ -331,12 +331,12 @@ fn inherited<'a>(app: &'a App, at: &str) -> &'a InheritedStyle {
     app.ui().inherited_style(id(app, at)).unwrap()
 }
 
-fn container_style<'a>(app: &'a App, at: &str) -> &'a ContainerStyle {
-    app.ui().container_style(id(app, at)).unwrap()
+fn common_style<'a>(app: &'a App, at: &str) -> &'a CommonStyle {
+    app.ui().common_style(id(app, at)).unwrap()
 }
 
 fn window_background(app: &App) -> Option<Background> {
-    container_style(app, ".0").background.clone()
+    common_style(app, ".0").background.clone()
 }
 
 #[test]
@@ -360,7 +360,7 @@ fn styles_come_from_theme_added_css_and_handlers() {
     assert_eq!(inherited(&app, FORM).color, black);
     assert_eq!(inherited(&app, FORM).font_size, 13.0.lpx());
     assert_eq!(inherited(&app, STATUS).line_height(), 18.0.lpx());
-    let button = container_style(&app, SUBMIT);
+    let button = common_style(&app, SUBMIT);
     assert_eq!(button.padding.top, 4.ppx());
     assert_eq!(button.min_padding.top, 0.ppx());
     assert_eq!(button.border.width, 1.ppx());
@@ -376,8 +376,8 @@ fn styles_come_from_theme_added_css_and_handlers() {
     assert_eq!(selection.selection_color, Some(white));
 
     // Stylesheet added to the application.
-    assert_eq!(container_style(&app, ".0.form.0").padding.left, 5.ppx());
-    assert_eq!(container_style(&app, ".0.form.0").gap.row, 7.ppx());
+    assert_eq!(common_style(&app, ".0.form.0").padding.left, 5.ppx());
+    assert_eq!(common_style(&app, ".0.form.0").gap.row, 7.ppx());
     assert_eq!(inherited(&app, STATUS).color, rgb(0, 0, 255));
     assert_eq!(inherited(&app, submit_text).color, rgb(0, 128, 0));
 
@@ -386,13 +386,13 @@ fn styles_come_from_theme_added_css_and_handlers() {
     move_mouse_to(&mut app, &path(SUBMIT));
     mouse_button(&mut app, &path(SUBMIT), ElementState::Pressed, button);
     assert_eq!(
-        container_style(&app, SUBMIT).background,
+        common_style(&app, SUBMIT).background,
         Some(Background::Color(rgb(0xdb, 0xdb, 0xdb)))
     );
     assert_eq!(inherited(&app, submit_text).color, rgb(255, 0, 0));
     mouse_button(&mut app, &path(SUBMIT), ElementState::Released, button);
     assert!(matches!(
-        container_style(&app, SUBMIT).background,
+        common_style(&app, SUBMIT).background,
         Some(Background::LinearGradient(_))
     ));
     assert_eq!(inherited(&app, submit_text).color, rgb(0, 128, 0));
@@ -409,7 +409,7 @@ fn styles_come_from_theme_added_css_and_handlers() {
     assert_eq!(inherited(&app, FORM).color, white);
     // Rules that don't use the variables are not affected.
     assert_eq!(inherited(&app, STATUS).color, rgb(0, 0, 255));
-    assert_eq!(container_style(&app, ".0.form.0").padding.left, 5.ppx());
+    assert_eq!(common_style(&app, ".0.form.0").padding.left, 5.ppx());
     // Widgets created later get the new styles too.
     assert!(exists(&app, RESET));
     assert_eq!(inherited(&app, RESET).color, white);

@@ -26,16 +26,14 @@ mod tests;
 
 /// Widget extension trait of a widget that calculates its size hints.
 ///
-/// There are two kinds of such widgets:
+/// The size of any other widget is determined by the widgets it contains: the size hints
+/// follow from arranging them in a grid. A widget with this extension replaces them:
 ///
-/// - A widget that has content of its own and knows the size of it (e.g. `Text`
-///   and `Image`). It cannot contain other widgets: the widgets it builds
-///   are not arranged. This is the default.
-/// - A widget that contains other widgets (`is_container` returns `true`) and replaces
-///   the size hints that follow from arranging them in a grid (e.g. `ScrollArea`,
-///   which can be smaller than its content). The widgets are still arranged as usual.
-///
-/// The size of any other widget is determined by the widgets it contains.
+/// - A widget that has content of its own knows the size of it (e.g. `Text`
+///   and `Image`). It usually doesn't build other widgets.
+/// - A widget that contains other widgets can have other size hints than its grid
+///   (e.g. `ScrollArea`, which can be smaller than its content).
+///   The widgets are still arranged as usual.
 ///
 /// `Widget::as_widget_with_size_hint` of the widget must return the widget.
 /// `#[derive(Widget)]` does it if the struct has
@@ -51,11 +49,15 @@ pub trait WidgetWithSizeHint {
     /// be wrapped) usually becomes higher. The returned widths can be larger than
     /// the requested one if the content cannot be made that narrow.
     ///
-    /// For a widget that contains other widgets, the content is what is inside
-    /// its paddings and its border, which are added to the result. Only the widths
-    /// of the result are used if the width of the request is `None`, and only
-    /// the heights are used otherwise. The size hints of the children
-    /// and the result of the usual calculation are available from the request.
+    /// The content is what is inside the paddings and the border of the widget,
+    /// which are added to the result.
+    ///
+    /// If the widget has children, only the widths of the result are used if the width
+    /// of the request is `None`, and only the heights are used otherwise. The size hints
+    /// of the children and the result of the usual calculation are available
+    /// from the request. If the widget has no children, the heights that are returned
+    /// when the width of the request is `None` are also used for any width that
+    /// the preferred width fits into.
     ///
     /// The result may only depend on the data of the widget and on the request:
     /// its style, its width, the fonts and the images of its system, and what
@@ -66,17 +68,10 @@ pub trait WidgetWithSizeHint {
     /// The widget cannot be changed by this. If something has to be kept between calls
     /// (e.g. a shaped text), the widget stores it in a field with interior mutability.
     ///
-    /// If an error is returned, it is logged as a warning. The content has no size then,
-    /// and a widget that contains other widgets has the size hints
-    /// of the usual calculation.
+    /// If an error is returned, it is logged as a warning, and the widget has
+    /// the size hints of the usual calculation: without children, they are its paddings
+    /// and its border.
     fn size_hint(&self, request: &mut SizeHintRequest<'_>) -> anyhow::Result<SizeHint>;
-
-    /// Whether the widget contains other widgets: the widgets it builds are arranged,
-    /// and `size_hint` replaces the size hints that follow from them.
-    /// The result must always be the same for a widget.
-    fn is_container(&self) -> bool {
-        false
-    }
 }
 
 /// Sizes of the content of a widget, in physical pixels.
@@ -131,7 +126,7 @@ impl<'a> SizeHintRequest<'a> {
         }
     }
 
-    /// Makes it a request to a widget that contains other widgets.
+    /// Adds what the layout knows about the children of the widget.
     /// See `grid_hint`, `child_width_hint` and `child_height_hint`.
     pub(crate) fn with_children(
         mut self,
@@ -149,7 +144,7 @@ impl<'a> SizeHintRequest<'a> {
     ///
     /// Only the sizes along the requested axis are available: the widths if `width`
     /// is `None`, and the heights for this width otherwise. The rest is zero,
-    /// and everything is zero for a widget that doesn't contain other widgets.
+    /// and everything is zero for a widget without children.
     pub fn default_hint(&self) -> SizeHint {
         self.default_hint
     }
@@ -157,8 +152,7 @@ impl<'a> SizeHintRequest<'a> {
     /// Returns the horizontal size hint of the child with this key, with its paddings
     /// and its border. It's available whether or not the child is in the grid.
     ///
-    /// Returns `None` if there is no such child and for a widget that doesn't contain
-    /// other widgets. The hint of a hidden child is empty.
+    /// Returns `None` if there is no such child. The hint of a hidden child is empty.
     pub fn child_width_hint(&mut self, key: &Key) -> Option<AxisHint> {
         self.child_hint.as_mut()?(key, None)
     }
@@ -193,9 +187,8 @@ impl<'a> SizeHintRequest<'a> {
 /// It doesn't affect the size hints (see `WidgetWithSizeHint` for that).
 /// It can ask for more width when its height is restricted (see `extra_width`).
 ///
-/// A widget that has content of its own (see `WidgetWithSizeHint`) doesn't contain
-/// other widgets, so it has nothing to arrange. It can still ask for a part of its content
-/// to be shown (see `ArrangeContext::scroll_to_rect`).
+/// A widget without children has nothing to arrange. It can still ask for a part
+/// of its content to be shown (see `ArrangeContext::scroll_to_rect`).
 ///
 /// `Widget::as_widget_with_layout` of the widget
 /// must return the widget. `#[derive(Widget)]` does it if the struct has
@@ -304,7 +297,7 @@ pub(crate) type HeightHintFn<'a> =
 /// See `WidgetWithLayout::arrange`.
 ///
 /// Only the children that take part in the layout are available: hidden widgets
-/// and nested windows don't. A widget that has content of its own has no children here.
+/// and nested windows don't.
 #[derive(derive_more::Debug)]
 pub struct ArrangeContext<'a> {
     system: &'a mut System,

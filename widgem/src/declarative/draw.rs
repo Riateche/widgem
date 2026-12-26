@@ -5,6 +5,7 @@
 use {
     crate::{
         declarative::{
+            layout::container::content_rect,
             style::{
                 WidgetStyle,
                 computed::Border,
@@ -27,8 +28,9 @@ mod tests;
 /// Widget extension trait of a widget that draws content of its own
 /// (e.g. `Text` and `Image`).
 ///
-/// The background and the border of a widget that can contain other widgets
-/// are drawn by the system: such a widget doesn't need this trait.
+/// The background and the border of every widget are drawn by the system:
+/// a widget doesn't need this trait for them. The content is drawn inside the paddings
+/// and the border (see `DrawContext::content_rect`).
 ///
 /// `Widget::as_widget_with_draw` of the widget must return the widget.
 /// `#[derive(Widget)]` does it if the struct has
@@ -90,6 +92,13 @@ impl<'a> DrawContext<'a> {
     /// Size of the widget calculated by the layout.
     pub fn size(&self) -> Size {
         self.size
+    }
+
+    /// The area of the widget inside its paddings and its border, in the coordinates
+    /// of the widget: where the widget draws its content. The paddings are the ones
+    /// that are used when there is enough space.
+    pub fn content_rect(&self) -> Rect {
+        content_rect(self.style.common(), self.size)
     }
 
     /// Tells the input method where to show its window: next to `area`,

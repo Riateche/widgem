@@ -456,9 +456,13 @@ impl Text {
     ///
     /// Returns `false` if the press does nothing: it's on the text
     /// that an input method is composing.
+    ///
+    /// `origin` is the position of the text in the widget: the top left corner
+    /// of the area inside its paddings and its border.
     fn press_at_pointer(
         &mut self,
         input: &MouseInputEvent,
+        origin: Point,
         system: &mut System,
     ) -> anyhow::Result<bool> {
         let editor = self
@@ -472,8 +476,8 @@ impl Text {
         // Measuring the text leaves its lines laid out for another width
         // until the text is shaped again.
         shape(editor, system.font_system_mut());
-        let x = input.pos().x().to_i32();
-        let y = input.pos().y().to_i32();
+        let x = (input.pos().x() - origin.x()).to_i32();
+        let y = (input.pos().y() - origin.y()).to_i32();
         let Some(hit) = editor.with_buffer(|buffer| buffer.hit(x as f32, y as f32)) else {
             return Ok(false);
         };
@@ -1051,10 +1055,11 @@ impl WidgetWithMouseEvents for Text {
             return Ok(false);
         }
         let input = event.data().clone();
+        let origin = content_origin(&event);
         let system = event.system();
         match (input.button(), input.state()) {
             (MouseButton::Left, ElementState::Pressed) => {
-                if self.press_at_pointer(&input, system)? {
+                if self.press_at_pointer(&input, origin, system)? {
                     self.is_selecting_with_mouse = true;
                 }
                 self.publish_selection(system);
@@ -1064,7 +1069,9 @@ impl WidgetWithMouseEvents for Text {
                 self.publish_selection(system);
             }
             (MouseButton::Middle, ElementState::Pressed) => {
-                if system.supports_primary_selection() && self.press_at_pointer(&input, system)? {
+                if system.supports_primary_selection()
+                    && self.press_at_pointer(&input, origin, system)?
+                {
                     self.paste_primary_selection(system);
                 }
             }
@@ -1092,7 +1099,9 @@ impl WidgetWithMouseEvents for Text {
             .as_mut()
             .map(Locked::get_mut)
             .context("Text is not added to a tree")?;
+        let origin = content_origin(&event);
         let pos = event.data().pos();
+        let pos = Point::new(pos.x() - origin.x(), pos.y() - origin.y());
         let font_system = event.system().font_system_mut();
         // The text is measured again after each event.
         shape(editor, font_system);
@@ -1360,14 +1369,23 @@ impl WidgetWithAccessibility for Text {
             node.add_action(accesskit::Action::SetTextSelection);
         }
         let mut nodes = AccessibilityNodes::new(node);
-        let size = event.data().size;
+        // The text is inside the paddings and the border of the widget.
+        let whole = Rect::from_pos_size(Point::default(), event.data().size);
+        let content = event
+            .geometry()
+            .map_or(whole, |geometry| geometry.content_rect());
+        let size = content.size();
         let font_system = event.system().font_system_mut();
         if font_system.db().is_empty() || size.x() <= 0.ppx() || size.y() <= 0.ppx() {
             return Ok(Some(nodes));
         }
         shape_for_size(editor, font_system, size);
         let width = size.x().to_i32() as f32;
-        let runs = editor.with_buffer(|buffer| accessibility::text_runs(buffer, width));
+        let origin = (
+            content.left().to_i32() as f32,
+            content.top().to_i32() as f32,
+        );
+        let runs = editor.with_buffer(|buffer| accessibility::text_runs(buffer, width, origin));
         if *self.editable.get() {
             let cursor = editor.cursor();
             let anchor = match editor.selection() {
@@ -1446,7 +1464,8 @@ impl WidgetWithAccessibility for Text {
                 // The positions refer to the text runs as they were reported.
                 shape(editor, system.font_system_mut());
                 let width = editor.with_buffer(|buffer| buffer.size().0.unwrap_or(0.0));
-                let runs = editor.with_buffer(|buffer| accessibility::text_runs(buffer, width));
+                let runs = editor
+                    .with_buffer(|buffer| accessibility::text_runs(buffer, width, (0.0, 0.0)));
                 let anchor = accessibility::cursor_at(&runs, data.anchor);
                 let focus = accessibility::cursor_at(&runs, data.focus);
                 let (Some(anchor), Some(focus)) = (anchor, focus) else {
@@ -1468,6 +1487,15 @@ impl WidgetWithAccessibility for Text {
         self.restart_blink(system);
         Ok(())
     }
+}
+
+/// Returns the position of the text in its widget: the top left corner of the area
+/// inside the paddings and the border of the widget that receives the event.
+fn content_origin<E>(event: &Event<'_, E>) -> Point {
+    let geometry = event.geometry();
+    geometry.map_or(Point::default(), |geometry| {
+        geometry.content_rect().top_left()
+    })
 }
 
 impl WidgetWithSizeHint for Text {
@@ -1505,7 +1533,9 @@ impl WidgetWithLayout for Text {
         let Some(editor) = &self.editor else {
             return Ok(());
         };
-        let size = ctx.size();
+        // The text is inside the paddings and the border of the widget.
+        let content = ctx.content_rect();
+        let size = content.size();
         if size.x() <= 0.ppx() || size.y() <= 0.ppx() {
             return Ok(());
         }
@@ -1522,8 +1552,8 @@ impl WidgetWithLayout for Text {
         };
         let line_height = editor.with_buffer(|buffer| buffer.metrics().line_height);
         let rect = Rect::from_xywh(
-            x.ppx(),
-            y.ppx(),
+            content.left() + x.ppx(),
+            content.top() + y.ppx(),
             CURSOR_WIDTH.ppx(),
             (line_height.ceil() as i32).ppx(),
         );
@@ -1554,7 +1584,9 @@ impl WidgetWithDraw for Text {
         let mut editor = editor.lock();
         let editor = &mut *editor;
         let mut image = self.image.lock();
-        let size = ctx.size();
+        // The text is inside the paddings and the border of the widget.
+        let content = ctx.content_rect();
+        let size = content.size();
         if size.x() <= 0.ppx() || size.y() <= 0.ppx() {
             return Ok(());
         }
@@ -1602,7 +1634,7 @@ impl WidgetWithDraw for Text {
         }
         if let Some(image) = &*image {
             ctx.painter().draw_pixmap(
-                Point::default(),
+                content.top_left(),
                 image.pixmap.as_ref(),
                 Transform::default(),
             );
@@ -1612,7 +1644,10 @@ impl WidgetWithDraw for Text {
                 // The area is below the line of the cursor: on Windows, the window
                 // of the input method covers the specified area.
                 let line_height = editor.with_buffer(|buffer| buffer.metrics().line_height);
-                let top_left = Point::new(x.ppx(), (y + line_height.ceil() as i32).ppx());
+                let top_left = Point::new(
+                    content.left() + x.ppx(),
+                    content.top() + (y + line_height.ceil() as i32).ppx(),
+                );
                 ctx.set_ime_cursor_area(Rect::from_pos_size(top_left, size));
             }
         }

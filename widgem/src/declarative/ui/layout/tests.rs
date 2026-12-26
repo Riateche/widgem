@@ -1034,7 +1034,8 @@ fn text_change_with_the_same_size_stops_at_the_text() {
     let (hints, layouts) = logs(&mut app);
     set_content(&mut app, content("World"));
     assert_eq!(hint_paths(&app, &hints), [".0.t"]);
-    assert_eq!(layout_paths(&app, &layouts), [""; 0]);
+    // The text is told about its size again, nothing else is arranged.
+    assert_eq!(layout_paths(&app, &layouts), [".0.t"]);
     assert_eq!(app.ui().layout_dump(), dump);
 }
 
@@ -1055,7 +1056,7 @@ fn text_change_with_another_size_updates_only_its_ancestors() {
     let (hint_log, layouts) = logs(&mut app);
     set_content(&mut app, content("Hello world hello world"));
     assert_eq!(hint_paths(&app, &hint_log), [".0", ".0.x", ".0.x.t"]);
-    assert_eq!(layout_paths(&app, &layouts), [".0", ".0.x"]);
+    assert_eq!(layout_paths(&app, &layouts), [".0", ".0.x", ".0.x.t"]);
     assert!(hints(&mut app, ".0", None).preferred.x() > old_width);
     assert_same_as_full_layout(&mut app, "");
 }
@@ -1073,7 +1074,7 @@ fn font_size_change_updates_text() {
     let (hint_log, layouts) = logs(&mut app);
     add_css(&mut app, "Window { font-size: 20px }");
     assert_eq!(hint_paths(&app, &hint_log), ["root", ".t"]);
-    assert_eq!(layout_paths(&app, &layouts), ["root"]);
+    assert_eq!(layout_paths(&app, &layouts), ["root", ".t"]);
     assert_eq!(hints(&mut app, ".t", None).preferred.y(), 24.ppx());
     assert_same_as_full_layout(&mut app, "");
 }
@@ -1281,7 +1282,8 @@ fn access_to_widget_updates_its_hints() {
     app.ui_mut().widget_mut(t).unwrap();
     app.update_layout();
     assert_eq!(hint_paths(&app, &hint_log), [".t"]);
-    assert_eq!(layouts.take(), []);
+    // The text reacts to its size being chosen (see `WidgetWithLayout`).
+    assert_eq!(layouts.take(), [t]);
 }
 
 #[test]
@@ -2179,10 +2181,6 @@ impl WidgetWithSizeHint for Frame {
                 preferred: Size::new(zero, grid.preferred.y() + extra),
             }
         })
-    }
-
-    fn is_container(&self) -> bool {
-        true
     }
 }
 

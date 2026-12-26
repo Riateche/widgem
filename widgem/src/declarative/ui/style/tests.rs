@@ -117,8 +117,8 @@ fn item_style<'a>(app: &'a App, at: &str) -> &'a ItemStyle {
     app.ui().item_style(id(app, at)).unwrap()
 }
 
-fn container_style<'a>(app: &'a App, at: &str) -> &'a ContainerStyle {
-    app.ui().container_style(id(app, at)).unwrap()
+fn common_style<'a>(app: &'a App, at: &str) -> &'a CommonStyle {
+    app.ui().common_style(id(app, at)).unwrap()
 }
 
 fn text_style<'a>(app: &'a App, at: &str) -> &'a TextStyle {
@@ -169,8 +169,8 @@ fn app_calculates_styles_of_all_widgets() {
     for path in &paths {
         assert_eq!(item_style(&app, path), &ItemStyle::default(), "{path}");
     }
-    assert_eq!(container_style(&app, WINDOW).background, None);
-    assert_eq!(container_style(&app, FORM_LAYOUT).padding.left, 0.ppx());
+    assert_eq!(common_style(&app, WINDOW).background, None);
+    assert_eq!(common_style(&app, FORM_LAYOUT).padding.left, 0.ppx());
     assert_eq!(text_style(&app, STATUS).selection_color, None);
 }
 
@@ -198,7 +198,7 @@ fn style_is_not_available_before_calculation() {
             format!("style of widget {id} is not calculated yet")
         );
         assert_eq!(
-            tree.container_style(id).unwrap_err().to_string(),
+            tree.common_style(id).unwrap_err().to_string(),
             format!("style of widget {id} is not calculated yet")
         );
     }
@@ -207,7 +207,7 @@ fn style_is_not_available_before_calculation() {
     assert!(tree.inherited_style(root).is_ok());
     assert!(tree.style::<TextStyle>(text).is_ok());
     assert!(tree.item_style(text).is_ok());
-    assert!(tree.container_style(root).is_ok());
+    assert!(tree.common_style(root).is_ok());
 }
 
 #[test]
@@ -223,10 +223,6 @@ fn typed_style_errors() {
     assert_eq!(
         tree.style::<ImageStyle>(text).unwrap_err().to_string(),
         format!("style of widget {text} is not widgem::declarative::style::computed::ImageStyle")
-    );
-    assert_eq!(
-        tree.container_style(text).unwrap_err().to_string(),
-        format!("widget {text} cannot contain other widgets")
     );
     assert_eq!(
         tree.style_at::<TextStyle>(&path(".0.none"))
@@ -273,19 +269,12 @@ fn widgets_have_styles_according_to_their_roles() {
         assert_eq!(width(&app, at), Some(5), "{at}");
     }
 
-    // Widgets that don't have content of their own are containers.
-    for at in ["root", ".0", ".0.window", ".0.group", ".0.button"] {
+    // Every widget is a box with a background, a border and paddings,
+    // whether or not it has content of its own.
+    for at in items {
         assert_eq!(
-            container_style(&app, at).background,
+            common_style(&app, at).background,
             Some(Background::Color(red())),
-            "{at}"
-        );
-    }
-    for at in [".0.image", ".0.text", ".0.group.c", ".0.button.text"] {
-        let id = id(&app, at);
-        assert_eq!(
-            tree.container_style(id).unwrap_err().to_string(),
-            format!("widget {id} cannot contain other widgets"),
             "{at}"
         );
     }
@@ -347,7 +336,7 @@ fn selectors_see_all_widgets() {
         MyForm > Text { height: 6px }",
     );
     assert_eq!(
-        container_style(&app, WINDOW).background,
+        common_style(&app, WINDOW).background,
         Some(Background::Color(red()))
     );
     // `MyForm` is between the window and the layout.
@@ -411,7 +400,7 @@ fn classes_are_used_in_selectors() {
 }
 
 #[test]
-fn class_of_container() {
+fn common_class() {
     let content = layout(vec![
         ("a", Button::new("a").with_class("primary").arc()),
         ("b", Button::new("b").arc()),
@@ -501,7 +490,7 @@ fn inline_style_wins_over_stylesheet() {
     );
     assert_eq!(width(&app, ".0.a"), Some(1));
     assert_eq!(width(&app, ".0.b"), Some(7));
-    let style = container_style(&app, ".0");
+    let style = common_style(&app, ".0");
     assert_eq!(style.padding.top, 2.ppx());
     assert_eq!(style.padding.left, 3.ppx());
     assert_eq!(style.gap.row, 4.ppx());
@@ -557,7 +546,7 @@ fn em_uses_inherited_font_size() {
         "Window { font-size: 10px } \
         Button { padding: 2em }",
     );
-    assert_eq!(container_style(&app, SUBMIT).padding.top, 20.ppx());
+    assert_eq!(common_style(&app, SUBMIT).padding.top, 20.ppx());
 }
 
 #[test]
@@ -597,12 +586,12 @@ fn active_button() {
         Button:active { color: #00ff00; background: #ff0000 }",
     );
     assert_eq!(width(&app, SUBMIT_TEXT), Some(1));
-    assert_eq!(container_style(&app, SUBMIT).background, None);
+    assert_eq!(common_style(&app, SUBMIT).background, None);
 
     space_key(&mut app, SUBMIT, ElementState::Pressed);
     assert_eq!(width(&app, SUBMIT_TEXT), Some(2));
     assert_eq!(
-        container_style(&app, SUBMIT).background,
+        common_style(&app, SUBMIT).background,
         Some(Background::Color(red()))
     );
     assert_eq!(color(&app, SUBMIT_TEXT), green());
@@ -612,7 +601,7 @@ fn active_button() {
 
     space_key(&mut app, SUBMIT, ElementState::Released);
     assert_eq!(width(&app, SUBMIT_TEXT), Some(1));
-    assert_eq!(container_style(&app, SUBMIT).background, None);
+    assert_eq!(common_style(&app, SUBMIT).background, None);
     assert_eq!(color(&app, SUBMIT_TEXT), Color::BLACK);
 }
 
@@ -891,7 +880,7 @@ fn set_properties_are_applied() {
     .with_font_size(10.lpx());
     let app = app(content, "");
 
-    let style = container_style(&app, ".0");
+    let style = common_style(&app, ".0");
     assert_eq!(style.padding.top, 2.ppx());
     assert_eq!(style.padding.left, 20.ppx());
     assert_eq!(style.border.width, 1.ppx());
@@ -931,7 +920,7 @@ fn set_properties_win_over_stylesheet_and_lose_to_inline_style() {
         "Block { padding: 8px; gap: 4px } \
          Text { width: 9px; height: 7px !important; display: none }",
     );
-    let style = container_style(&app, ".0");
+    let style = common_style(&app, ".0");
     assert_eq!(style.padding.top, 5.ppx());
     assert_eq!(style.padding.right, 6.ppx());
     assert_eq!(style.padding.bottom, 2.ppx());
@@ -977,7 +966,7 @@ fn set_property_change_restyles_one_widget() {
     let log = log_styles(app.ui_mut());
     set_content(&mut app, content(2));
     assert_eq!(restyled(&app, &log), [".0"]);
-    assert_eq!(container_style(&app, ".0").padding.top, 2.ppx());
+    assert_eq!(common_style(&app, ".0").padding.top, 2.ppx());
 
     set_content(&mut app, content(2));
     assert_eq!(restyled(&app, &log), NO_PATHS);
@@ -1241,7 +1230,7 @@ fn inline_style_change_restyles_one_widget() {
     let log = log_styles(app.ui_mut());
     set_content(&mut app, content("padding: 2px"));
     assert_eq!(restyled(&app, &log), [".0"]);
-    assert_eq!(container_style(&app, ".0").padding.top, 2.ppx());
+    assert_eq!(common_style(&app, ".0").padding.top, 2.ppx());
 
     set_content(&mut app, content("padding: 2px"));
     assert_eq!(restyled(&app, &log), NO_PATHS);
@@ -1368,19 +1357,19 @@ fn new_variables_apply_to_inline_style() {
 fn equal_styles_keep_their_allocations() {
     let mut app = app(nested("x"), ".x { color: #ff0000; padding: 1px }");
     let inherited_before = Arc::clone(inherited(&app, ".0"));
-    let container_before: *const ContainerStyle = container_style(&app, ".0");
+    let common_before: *const CommonStyle = common_style(&app, ".0");
     let item_before: *const ItemStyle = item_style(&app, ".0");
 
     // Everything is calculated again, with the same results.
     add_css(&mut app, "Image { width: 1px }");
     assert!(Arc::ptr_eq(&inherited_before, inherited(&app, ".0")));
     assert!(Arc::ptr_eq(&inherited_before, inherited(&app, ".0.b.c")));
-    assert!(ptr::eq(container_before, container_style(&app, ".0")));
+    assert!(ptr::eq(common_before, common_style(&app, ".0")));
     assert!(ptr::eq(item_before, item_style(&app, ".0")));
 
     add_css(&mut app, ".x { padding: 2px }");
     assert!(Arc::ptr_eq(&inherited_before, inherited(&app, ".0")));
-    assert_eq!(container_style(&app, ".0").padding.top, 2.ppx());
+    assert_eq!(common_style(&app, ".0").padding.top, 2.ppx());
     // The style that is still the same is kept.
     assert!(ptr::eq(item_before, item_style(&app, ".0")));
 }
@@ -1599,9 +1588,9 @@ fn widgets_with_different_types_do_not_share_styles() {
     let tree = app.ui();
     assert!(tree.style_at::<TextStyle>(&path(".0.a")).is_ok());
     assert!(tree.style_at::<ImageStyle>(&path(".0.b")).is_ok());
-    assert!(tree.container_style(id(&app, ".0.c")).is_ok());
-    assert!(tree.container_style(id(&app, ".0.a")).is_err());
-    assert!(tree.container_style(id(&app, ".0.b")).is_err());
+    for at in [".0.a", ".0.b", ".0.c"] {
+        assert!(tree.common_style(id(&app, at)).is_ok(), "{at}");
+    }
     for at in [".0.a", ".0.b", ".0.c"] {
         assert_eq!(width(&app, at), Some(1), "{at}");
     }

@@ -61,11 +61,8 @@ impl GeometrySource for LayoutGeometry<'_> {
 
     fn content_rect(&self, id: WidgetId) -> Option<Rect> {
         let size = self.size(id)?;
-        Some(match self.styles.container(id) {
-            Ok(container) => content_rect(container, size),
-            // The widget cannot contain other widgets.
-            Err(_) => Rect::from_pos_size(Point::default(), size),
-        })
+        let common = self.styles.common(id).ok()?;
+        Some(content_rect(common, size))
     }
 }
 

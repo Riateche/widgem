@@ -41,7 +41,7 @@ struct Pending {
 ///
 /// The whole pixmap is filled first: with the background of the window
 /// if it's a color, over white. Then each widget draws its background
-/// and its border (if it can contain other widgets) and its own content
+/// and its border and its own content
 /// (see `WidgetWithDraw`), and the widgets it builds are drawn over it
 /// in the order of their keys. Everything that a widget draws is cut off
 /// by the boundary of its parent, and so by the boundaries of all its ancestors.
@@ -68,7 +68,7 @@ pub(super) fn draw_window(
         bail!("widget {window} is not a Window");
     }
     let background = styles
-        .container(window)
+        .common(window)
         .ok()
         .and_then(|container| container.background.clone());
     pixmap.fill(WINDOW_BASE_COLOR);
@@ -132,15 +132,15 @@ pub(super) fn draw_window(
         };
 
         let mut painter = Painter::new(pixmap, origin, own_mask.as_deref());
-        if let Ok(container) = styles.container(pending.id) {
+        if let Ok(common) = styles.common(pending.id) {
             let background = if pending.id == window && is_background_drawn {
                 None
             } else {
-                container.background.as_ref()
+                common.background.as_ref()
             };
             painter.fill_and_stroke_rounded_rect(
                 Rect::from_pos_size(Point::default(), geometry.size),
-                &container.border,
+                &common.border,
                 background,
             );
         }

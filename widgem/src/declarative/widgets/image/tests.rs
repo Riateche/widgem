@@ -12,7 +12,7 @@ use {
             tree::WidgetId,
             widgets::{Text, Window},
         },
-        types::PhysicalPixels,
+        types::{PhysicalPixels, Point},
     },
     std::sync::Arc,
     tracing_test::traced_test,
@@ -314,6 +314,31 @@ fn count_pixels(app: &mut App) -> (usize, usize, usize) {
         count((0, 0, 255)),
         count((255, 255, 255)),
     )
+}
+
+#[test]
+fn padding_and_border_are_around_image() {
+    let mut source = tiny_skia::Pixmap::new(2, 2).unwrap();
+    source.fill(tiny_skia::Color::from_rgba8(255, 0, 0, 255));
+    let css = "Image { padding: 3px 5px; border: 1px solid #0000ff }";
+    let mut app = styled_app(Image::new(source.into()), css);
+    assert_eq!(size(&app), (14, 10));
+    let mut pixmap = tiny_skia::Pixmap::new(20, 20).unwrap();
+    let root = app.ui().root();
+    app.draw_window(root, &mut pixmap).unwrap();
+    let color = |x, y| {
+        let color = pixmap.pixel(x, y).unwrap();
+        (color.red(), color.green(), color.blue())
+    };
+    let (red, blue) = ((255, 0, 0), (0, 0, 255));
+    assert_eq!(color(7, 0), blue);
+    assert_eq!(color(7, 9), blue);
+    for (x, y) in [(6, 4), (7, 4), (6, 5), (7, 5)] {
+        assert_eq!(color(x, y), red, "{x},{y}");
+    }
+    for (x, y) in [(5, 4), (8, 4), (6, 3), (6, 6)] {
+        assert_ne!(color(x, y), red, "{x},{y}");
+    }
 }
 
 #[test]

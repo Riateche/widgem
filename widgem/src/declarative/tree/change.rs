@@ -18,9 +18,6 @@ pub enum Change {
         /// The window that contains the widget (see `Node::window`).
         /// It's the widget itself if the widget is a `Window`.
         window: Option<WidgetId>,
-        /// Whether the widget can contain other widgets: it doesn't have content
-        /// of its own (see `WidgetWithSizeHint`).
-        is_container: bool,
         /// Whether the widget calculates its size hints (see `WidgetWithSizeHint`).
         has_size_hint_extension: bool,
         /// Whether the widget takes part in arranging the widgets it contains

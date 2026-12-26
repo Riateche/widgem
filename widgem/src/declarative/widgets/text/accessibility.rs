@@ -34,11 +34,12 @@ pub(super) fn run_key(index: usize) -> NodeKey {
 /// Returns the text runs of the lines of the buffer that are laid out and shown,
 /// from top to bottom. The buffer must be shaped for its current size.
 ///
-/// `width` is the width of the area that the text is displayed in.
+/// `width` is the width of the area that the text is displayed in, and `origin`
+/// is the position of its top left corner in the widget.
 ///
 /// The value of a run that ends its line, unless it's the last line of the text,
 /// ends with a line break, which is one more character of the run.
-pub(super) fn text_runs(buffer: &Buffer, width: f32) -> Vec<TextRun> {
+pub(super) fn text_runs(buffer: &Buffer, width: f32, origin: (f32, f32)) -> Vec<TextRun> {
     let mut runs: Vec<TextRun> = Vec::new();
     let mut previous_text = "";
     for layout_run in buffer.layout_runs() {
@@ -144,10 +145,10 @@ pub(super) fn text_runs(buffer: &Buffer, width: f32) -> Vec<TextRun> {
         node.set_character_widths(character_widths);
         node.set_word_starts(word_starts);
         node.set_bounds(accesskit::Rect {
-            x0: 0.0,
-            y0: f64::from(layout_run.line_top),
-            x1: f64::from(width),
-            y1: f64::from(layout_run.line_top + layout_run.line_height),
+            x0: f64::from(origin.0),
+            y0: f64::from(origin.1 + layout_run.line_top),
+            x1: f64::from(origin.0 + width),
+            y1: f64::from(origin.1 + layout_run.line_top + layout_run.line_height),
         });
         runs.push(TextRun {
             line: layout_run.line_i,

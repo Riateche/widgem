@@ -469,8 +469,7 @@ pub trait WidgetWithItemStyle: WidgetWithStyle + Sized {
 /// See `WidgetWithStyle` for the priority of the values set by these methods.
 ///
 /// The trait has no required methods: it uses the state required for `WidgetWithStyle`.
-/// It should only be implemented for a widget that can contain other widgets
-/// (see `ContainerStyle`).
+/// Every widget has a background and a border (see `ContainerStyle`).
 pub trait WidgetWithBackground: WidgetWithStyle + Sized {
     /// Sets the background (`background`): a color or a `Background`.
     fn with_background(mut self, background: impl Into<Background>) -> Self {
@@ -487,7 +486,7 @@ pub trait WidgetWithBackground: WidgetWithStyle + Sized {
 /// See `WidgetWithStyle` for the priority of the values set by these methods.
 ///
 /// The trait has no required methods: it uses the state required for `WidgetWithStyle`.
-/// It should only be implemented for a widget that can contain other widgets.
+/// The gaps and the placement only matter for a widget that contains other widgets.
 pub trait WidgetWithLayoutStyle: WidgetWithStyle + Sized {
     /// Sets the space between the border and the content on all sides (`padding`).
     /// The value is a length in logical pixels (`10.lpx()`), a length relative

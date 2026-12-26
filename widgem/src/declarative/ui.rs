@@ -7,7 +7,7 @@ use {
             event::{Event, EventContext, EventQueueSender, QueuedCall, ReceiverFn},
             input::{FocusReason, InputMethodEvent, KeyboardInput},
             key::{Key, KeyPath},
-            style::{ComputedStyle, ContainerStyle, InheritedStyle, ItemStyle},
+            style::{CommonStyle, ComputedStyle, InheritedStyle, ItemStyle},
             system::{ScrollRequest, System},
             tree::{Change, LifecycleAction, Tree, WidgetId},
             ui::{
@@ -141,7 +141,8 @@ impl Ui {
     }
 
     /// Sets a function that is called with the id of a widget each time
-    /// the widget arranges the widgets it contains. It replaces the previous one.
+    /// the content of the widget is arranged: the widgets it contains, if there are any.
+    /// It replaces the previous one.
     /// Intended for tests and debugging.
     pub fn on_layout(&mut self, hook: impl FnMut(WidgetId) + Send + 'static) {
         self.layout.on_layout(hook);
@@ -337,11 +338,10 @@ impl Ui {
 
     /// Returns the style of the widget as a container of other widgets.
     ///
-    /// Returns an error if the style of the widget has not been calculated yet
-    /// or if the widget cannot contain other widgets.
-    pub fn container_style(&self, id: WidgetId) -> anyhow::Result<&ContainerStyle> {
+    /// Returns an error if the style of the widget has not been calculated yet.
+    pub fn common_style(&self, id: WidgetId) -> anyhow::Result<&CommonStyle> {
         self.tree.node(id)?;
-        self.styles.container(id)
+        self.styles.common(id)
     }
 
     /// Returns the style of the widget that is specific to its type,
@@ -489,7 +489,7 @@ impl Ui {
     ///
     /// The whole pixmap is filled first: with the background of the window
     /// if it's a color, over white. Then each widget draws its background
-    /// and its border (if it can contain other widgets) and its own content
+    /// and its border and its own content
     /// (see `WidgetWithDraw`), and the widgets it builds are drawn over it
     /// in the order of their keys. Everything that a widget draws is cut off
     /// by the boundary of its parent, and so by the boundaries of all its ancestors.

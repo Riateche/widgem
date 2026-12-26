@@ -811,7 +811,7 @@ fn consumed_move_is_not_propagated_and_parent_is_not_entered() {
 fn hover_pseudoclass_changes_style() {
     let mut fixture = Fixture::new(Scene::default());
     let c = fixture.id(".0.c");
-    let padding = |fixture: &Fixture| fixture.app.ui().container_style(c).unwrap().padding.top;
+    let padding = |fixture: &Fixture| fixture.app.ui().common_style(c).unwrap().padding.top;
     assert_eq!(padding(&fixture), 0.ppx());
     fixture.move_to(10, 60);
     assert_eq!(padding(&fixture), 3.ppx());
