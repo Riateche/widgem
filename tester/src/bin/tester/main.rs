@@ -6,8 +6,12 @@ use {
     crate::{data::Config, logic::TesterLogic, ui::TesterUi},
     anyhow::{Context, bail, ensure},
     clap::Parser,
-    std::{path::PathBuf, process::Command},
+    std::{
+        path::PathBuf,
+        process::{self, Command},
+    },
     tracing_subscriber::{EnvFilter, filter::LevelFilter},
+    widgem::declarative::app::App,
 };
 
 #[derive(Parser)]
@@ -47,8 +51,6 @@ pub fn main() -> anyhow::Result<()> {
         tests_dir: args.path,
         run_script: args.run_script,
     })?;
-    widgem::run(move |w| {
-        w.set_main_content(TesterUi::init(reviewer))?;
-        Ok(())
-    })
+    let status = App::run(TesterUi::new(reviewer))?;
+    process::exit(status);
 }

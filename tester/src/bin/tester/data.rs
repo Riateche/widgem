@@ -13,17 +13,19 @@ use {
     widgem_tester::{QueryAllResponse, SingleSnapshotFile, discover_snapshots, test_snapshots_dir},
 };
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Position {
     pub test: String,
     pub snapshot: Option<u32>,
 }
 
+#[derive(Clone)]
 pub struct FileInfo {
     info: SingleSnapshotFile,
     pixmap: Option<Pixmap>,
 }
 
+#[derive(Clone)]
 pub struct Snapshot {
     confirmed: Option<FileInfo>,
     unconfirmed: Option<FileInfo>,
@@ -85,17 +87,20 @@ impl Snapshot {
     }
 }
 
+#[derive(Clone)]
 pub struct Test {
     name: String,
     index: usize,
     snapshots: BTreeMap<u32, Snapshot>,
 }
 
+#[derive(Clone)]
 pub struct Config {
     pub tests_dir: PathBuf,
     pub run_script: Option<PathBuf>,
 }
 
+#[derive(Clone)]
 pub struct Tests {
     config: Config,
     snapshots_dir: PathBuf,

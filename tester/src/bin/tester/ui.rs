@@ -1,6 +1,7 @@
 use {
     crate::logic::{Mode, TesterLogic},
     anyhow::Context as _,
+    derive_more::Debug,
     itertools::Itertools,
     std::{
         collections::VecDeque,
@@ -13,24 +14,52 @@ use {
     strum::IntoEnumIterator,
     tracing::{info, warn},
     widgem::{
-        Callback, Widget, WidgetBaseOf, WidgetExt, WidgetId, WidgetInitializer,
-        event::Event,
-        impl_widget_base,
-        layout::Layout,
-        system::OrWarn,
-        types::Point,
-        widget_initializer,
-        widgets::{Button, Column, Image, Label, Row, ScrollArea, Window},
+        Pixmap,
+        declarative::{
+            build_context::BuildContext,
+            build_output::BuildOutput,
+            event::{Event, EventEmitter, Handler},
+            input::{MouseLeaveEvent, MouseMoveEvent, WidgetWithMouseEvents},
+            property::Property,
+            style::{
+                WidgetWithItemStyle, WidgetWithLayoutStyle, WidgetWithStyle, values::SizePolicy,
+            },
+            widget::{Build, Widget, WidgetArc, WidgetCommon},
+            widgets::{Block, Button, Image, Label, ScrollArea, Window},
+        },
+        types::LpxSuffix,
     },
 };
 
+/// Maximum number of lines of the test output that are displayed.
+const MAX_TEST_OUTPUT_LINES: usize = 20;
+/// Interval between checks of the state of the running test process.
+const TEST_POLL_INTERVAL: Duration = Duration::from_millis(100);
+/// Preferred height of the area that shows the snapshot, in logical pixels.
+const SNAPSHOT_AREA_HEIGHT: i32 = 300;
+/// Preferred height of the area that shows the test output, in logical pixels.
+const TEST_OUTPUT_AREA_HEIGHT: i32 = 150;
+
+/// The root widget: a window for running tests and reviewing their snapshots.
+#[derive(Debug, Clone, Widget)]
+#[skip(new)]
 pub struct TesterUi {
-    base: WidgetBaseOf<Self>,
+    #[debug(skip)]
     tester_logic: TesterLogic,
+    /// The image of the current snapshot in the current mode.
+    /// It's updated by `update_pixmap` after each change of `tester_logic`.
+    pixmap: Option<Pixmap>,
     coords: String,
     image_scale: f32,
-    run_test_process: Option<Arc<Mutex<Child>>>,
+    /// The test process started by the "Run test" or "Run all tests" button.
+    /// The handle is shared with the threads that read its output and monitor completion.
+    #[debug(skip)]
+    running_test: Option<Arc<Mutex<Child>>>,
     test_output: VecDeque<String>,
+    /// Whether the user has closed the window.
+    closed: bool,
+    #[debug(skip)]
+    common: WidgetCommon,
 }
 
 // TODO: translate
@@ -44,58 +73,141 @@ fn mode_ui_name(mode: Mode) -> &'static str {
 }
 
 impl TesterUi {
-    fn new(base: WidgetBaseOf<Self>, tester_logic: TesterLogic) -> Self {
-        TesterUi {
-            base,
+    pub fn new(tester_logic: TesterLogic) -> Self {
+        let mut this = TesterUi {
             tester_logic,
+            pixmap: None,
             coords: String::new(),
             image_scale: 1.0,
-            run_test_process: None,
-            test_output: Default::default(),
+            running_test: None,
+            test_output: VecDeque::new(),
+            closed: false,
+            common: WidgetCommon::default(),
+        };
+        this.update_pixmap();
+        this
+    }
+
+    /// Loads the image of the current snapshot. Must be called after each change
+    /// of `tester_logic`.
+    fn update_pixmap(&mut self) {
+        self.pixmap = match self.tester_logic.pixmap() {
+            Ok(pixmap) => pixmap,
+            Err(error) => {
+                warn!(?error, "failed to load snapshot");
+                None
+            }
+        };
+    }
+
+    /// Returns a handler that changes the state of the tester with `action`.
+    fn logic_action(
+        action: impl Fn(&mut TesterLogic) + Send + Sync + 'static,
+    ) -> impl Handler<Self, ()> {
+        move |this: &mut Self, _event: Event<'_, ()>| {
+            action(&mut this.tester_logic);
+            this.update_pixmap();
+            Ok(())
         }
     }
 
-    pub fn init(tester_logic: TesterLogic) -> impl WidgetInitializer<Output = Self> {
-        widget_initializer::from_new_and_set(Self::new, Self::set_tester_logic, tester_logic)
-    }
-
-    pub fn set_tester_logic(&mut self, reviewer: TesterLogic) -> &mut Self {
-        self.tester_logic = reviewer;
-        self.base.update();
-        self
-    }
-
-    fn set_mode(&mut self, mode: Mode) -> anyhow::Result<()> {
-        self.tester_logic.set_mode(mode);
-        self.base.update();
+    fn close_requested(&mut self, _event: Event<'_, ()>) -> anyhow::Result<()> {
+        self.closed = true;
         Ok(())
     }
 
-    fn image_mouse_move(
-        &mut self,
-        (image_id, pos_in_widget): (WidgetId<Image>, Option<Point>),
-    ) -> anyhow::Result<()> {
-        let Some(pos_in_widget) = pos_in_widget else {
-            self.coords.clear();
-            self.base.update();
+    fn refresh_triggered(&mut self, _event: Event<'_, ()>) -> anyhow::Result<()> {
+        let result = self.tester_logic.refresh();
+        self.update_pixmap();
+        result
+    }
+
+    fn approve_triggered(&mut self, _event: Event<'_, ()>) -> anyhow::Result<()> {
+        let result = self.tester_logic.approve();
+        self.update_pixmap();
+        result
+    }
+
+    fn run_test_subject_triggered(&mut self, _event: Event<'_, ()>) -> anyhow::Result<()> {
+        self.tester_logic.run_test_subject()
+    }
+
+    fn stop_triggered(&mut self, _event: Event<'_, ()>) -> anyhow::Result<()> {
+        let Some(running_test) = &self.running_test else {
             return Ok(());
         };
-        let pos_in_content = self
-            .base
-            .find_child_mut(image_id)?
-            .map_widget_pos_to_content_pos(pos_in_widget);
-        self.coords = format!(
-            "X: {}; Y: {}",
-            pos_in_content.x().to_i32(),
-            pos_in_content.y().to_i32()
-        );
-        self.base.update();
+        match running_test.lock().unwrap().kill() {
+            Ok(()) => info!("child kill succeeded"),
+            Err(err) => warn!(?err, "child kill failed"),
+        }
         Ok(())
     }
 
-    fn test_finished(&mut self) -> anyhow::Result<()> {
-        self.run_test_process = None;
-        self.tester_logic.refresh()?;
+    fn pointer_moved(&mut self, event: Event<'_, Option<(i32, i32)>>) -> anyhow::Result<()> {
+        self.coords = match event.data() {
+            Some((x, y)) => format!("X: {x}; Y: {y}"),
+            None => String::new(),
+        };
+        Ok(())
+    }
+
+    fn push_test_output(&mut self, line: String) {
+        self.test_output.push_back(line);
+        while self.test_output.len() > MAX_TEST_OUTPUT_LINES {
+            self.test_output.pop_front();
+        }
+    }
+
+    fn test_output_received(&mut self, event: Event<'_, String>) -> anyhow::Result<()> {
+        self.push_test_output(event.into_data());
+        Ok(())
+    }
+
+    fn run_test(&mut self, all: bool, mut event: Event<'_, ()>) -> anyhow::Result<()> {
+        if self.running_test.is_some() {
+            return Ok(());
+        }
+        self.test_output.clear();
+        let mut child = self.tester_logic.run_test(all)?;
+        self.push_test_output(format!("test started (pid: {:?})", child.id()));
+        let output = EventEmitter::new().with_handler(event.system(), Self::test_output_received);
+        let finished = EventEmitter::new().with_handler(event.system(), Self::test_finished);
+        let stdout = child.stdout.take().context("missing stdout")?;
+        let stdout_output = output.clone();
+        thread::spawn(move || forward_output(stdout, stdout_output));
+        let stderr = child.stderr.take().context("missing stderr")?;
+        let stderr_output = output.clone();
+        thread::spawn(move || forward_output(stderr, stderr_output));
+
+        let child = Arc::new(Mutex::new(child));
+        self.running_test = Some(Arc::clone(&child));
+        thread::spawn(move || {
+            let message = loop {
+                match child.lock().unwrap().try_wait() {
+                    Ok(Some(status)) => {
+                        break format!(
+                            "process finished with status {}",
+                            if let Some(code) = status.code() {
+                                code.to_string()
+                            } else {
+                                format!("{:?}", status)
+                            }
+                        );
+                    }
+                    Ok(None) => {}
+                    Err(err) => break format!("error while checking process status: {:?}", err),
+                }
+                sleep(TEST_POLL_INTERVAL);
+            };
+            output.emit(message);
+            finished.emit(());
+        });
+        Ok(())
+    }
+
+    fn test_finished(&mut self, _event: Event<'_, ()>) -> anyhow::Result<()> {
+        self.running_test = None;
+        let result = self.tester_logic.refresh();
         println!("test finished");
         let ok = self.tester_logic.go_to_first_unconfirmed_snapshot_in_test();
         if !ok && self.tester_logic.tests().has_unconfirmed_snapshots() {
@@ -107,409 +219,336 @@ impl TesterUi {
         {
             self.tester_logic.set_mode(Mode::New);
         }
-        self.base.update();
-        Ok(())
-    }
-
-    fn push_test_output(&mut self, line: String) -> anyhow::Result<()> {
-        self.test_output.push_back(line);
-        while self.test_output.len() > 20 {
-            self.test_output.pop_front();
-        }
-        self.base.update();
-        Ok(())
-    }
-
-    fn run_test(&mut self, all: bool) -> anyhow::Result<()> {
-        self.test_output.clear();
-        let mut child = self.tester_logic.run_test(all)?;
-        self.push_test_output(format!("test started (pid: {:?})", child.id()))?;
-        let push_test_output = self.callback(Self::push_test_output);
-        let stdout = child.stdout.take().context("missing stdout")?;
-        let push_test_output2 = push_test_output.clone();
-        thread::spawn(move || forward_output(stdout, push_test_output2));
-        let stderr = child.stderr.take().context("missing stderr")?;
-        let push_test_output2 = push_test_output.clone();
-        thread::spawn(move || forward_output(stderr, push_test_output2));
-
-        let child = Arc::new(Mutex::new(child));
-        let child2 = Arc::clone(&child);
-        self.run_test_process = Some(child);
-        self.base.update();
-        let test_finished = self.callback(|w, _e: ()| w.test_finished());
-        thread::spawn(move || {
-            loop {
-                match child2.lock().unwrap().try_wait() {
-                    Ok(Some(status)) => {
-                        push_test_output.invoke(format!(
-                            "process finished with status {}",
-                            if let Some(code) = status.code() {
-                                code.to_string()
-                            } else {
-                                format!("{:?}", status)
-                            }
-                        ));
-                        test_finished.invoke(());
-                        return;
-                    }
-                    Ok(None) => {}
-                    Err(err) => {
-                        push_test_output
-                            .invoke(format!("error while checking process status: {:?}", err));
-                        test_finished.invoke(());
-                        return;
-                    }
-                }
-                sleep(Duration::from_millis(100));
-            }
-        });
-        Ok(())
+        self.update_pixmap();
+        result
     }
 }
 
-impl Widget for TesterUi {
-    impl_widget_base!();
+/// Creates a block that arranges `widgets` in a single row, in this order.
+fn row(widgets: impl IntoIterator<Item = WidgetArc>) -> anyhow::Result<Block> {
+    let mut block = Block::horizontal();
+    for (index, widget) in widgets.into_iter().enumerate() {
+        block = block.with_child(index, widget)?;
+    }
+    Ok(block)
+}
 
-    fn handle_declare_children_request(&mut self) -> anyhow::Result<()> {
-        let callbacks = self.base.callback_creator();
+impl Build for TesterUi {
+    fn build(&self, ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
+        let mut output = BuildOutput::new();
+        if self.closed {
+            return Ok(output);
+        }
+        let logic = &self.tester_logic;
+        let has_test_case = logic.current_test_case_name().is_some();
+        let is_test_running = self.running_test.is_some();
+        // Content of the first and the second column of the window.
+        let label = |text: &str, row| {
+            Label::new(text)
+                .with_grid_column(1)
+                .with_grid_row(row)
+                .arc()
+        };
+        let value = |text: String, row| {
+            Label::new(text)
+                .with_grid_column(2)
+                .with_grid_row(row)
+                .arc()
+        };
+        let buttons = |buttons: Vec<WidgetArc>, row_index| {
+            anyhow::Ok(
+                row(buttons)?
+                    .with_grid_column(2)
+                    .with_grid_row(row_index)
+                    .arc(),
+            )
+        };
 
-        let mut window_items = self
-            .base
-            .set_child(0, Window::init("widgem snapshot review".into()))?
-            .set_layout(Layout::ExplicitGrid)
-            .contents_mut();
+        // Children of the window in the order of the keyboard focus.
+        let mut items = Vec::new();
         let mut current_row = 1;
-        window_items
-            .set_next_item(Label::init("Test:".into()))?
-            .set_grid_cell(1, current_row);
-        let test_case_name = self
-            .tester_logic
+
+        let test_case_name = logic
             .current_test_case_name()
             .and_then(|name| {
                 Some(format!(
                     "({}/{}) {:?}",
-                    self.tester_logic.current_test_case_index()? + 1,
-                    self.tester_logic.tests().num_tests(),
+                    logic.current_test_case_index()? + 1,
+                    logic.tests().num_tests(),
                     name
                 ))
             })
             .unwrap_or_else(|| "none".into());
-        window_items
-            .set_next_item(Label::init(test_case_name))?
-            .set_grid_cell(2, current_row);
+        items.push(label("Test:", current_row));
+        items.push(value(test_case_name, current_row));
         current_row += 1;
 
-        let mut row_items = window_items
-            .set_next_item(Row::init())?
-            .set_grid_cell(2, current_row)
-            .set_padding_enabled(false)
-            .contents_mut();
+        let test_buttons = vec![
+            Button::new("First test")
+                .with_enabled(logic.tests().num_tests() > 0)
+                .on_triggered(ctx, Self::logic_action(TesterLogic::go_to_first_test_case))
+                .arc(),
+            Button::new("Previous test")
+                .with_enabled(logic.has_previous_test_case())
+                .on_triggered(
+                    ctx,
+                    Self::logic_action(TesterLogic::go_to_previous_test_case),
+                )
+                .arc(),
+            Button::new("Next test")
+                .with_enabled(logic.has_next_test_case())
+                .on_triggered(ctx, Self::logic_action(TesterLogic::go_to_next_test_case))
+                .arc(),
+            Button::new("Last test")
+                .with_enabled(logic.tests().num_tests() > 0)
+                .on_triggered(ctx, Self::logic_action(TesterLogic::go_to_last_test_case))
+                .arc(),
+            Button::new("Refresh list")
+                .on_triggered(ctx, Self::refresh_triggered)
+                .arc(),
+        ];
+        items.push(buttons(test_buttons, current_row)?);
         current_row += 1;
 
-        row_items
-            .set_next_item(Button::init("First test".into()))?
-            .set_enabled(self.tester_logic.tests().num_tests() > 0)
-            .on_triggered(callbacks.create(move |w, _e| {
-                w.tester_logic.go_to_first_test_case();
-                w.base.update();
-                Ok(())
-            }));
-
-        row_items
-            .set_next_item(Button::init("Previous test".into()))?
-            .set_enabled(self.tester_logic.has_previous_test_case())
-            .on_triggered(callbacks.create(move |w, _e| {
-                w.tester_logic.go_to_previous_test_case();
-                w.base.update();
-                Ok(())
-            }));
-        row_items
-            .set_next_item(Button::init("Next test".into()))?
-            .set_enabled(self.tester_logic.has_next_test_case())
-            .on_triggered(callbacks.create(move |w, _e| {
-                w.tester_logic.go_to_next_test_case();
-                w.base.update();
-                Ok(())
-            }));
-        row_items
-            .set_next_item(Button::init("Last test".into()))?
-            .set_enabled(self.tester_logic.tests().num_tests() > 0)
-            .on_triggered(callbacks.create(move |w, _e| {
-                w.tester_logic.go_to_last_test_case();
-                w.base.update();
-                Ok(())
-            }));
-
-        row_items
-            .set_next_item(Button::init("Refresh list".into()))?
-            .on_triggered(callbacks.create(move |w, _e| {
-                w.tester_logic.refresh()?;
-                w.base.update();
-                Ok(())
-            }));
-
-        let mut row_items = window_items
-            .set_next_item(Row::init())?
-            .set_grid_cell(2, current_row)
-            .set_padding_enabled(false)
-            .contents_mut();
+        let run_buttons = vec![
+            Button::new("Run test subject")
+                .with_enabled(has_test_case)
+                .on_triggered(ctx, Self::run_test_subject_triggered)
+                .arc(),
+            Button::new("Run test")
+                .with_enabled(has_test_case && !is_test_running)
+                .on_triggered(ctx, |this: &mut Self, event: Event<'_, ()>| {
+                    this.run_test(false, event)
+                })
+                .arc(),
+            Button::new("Run all tests")
+                .with_enabled(!is_test_running)
+                .on_triggered(ctx, |this: &mut Self, event: Event<'_, ()>| {
+                    this.run_test(true, event)
+                })
+                .arc(),
+            Button::new("Stop")
+                .with_enabled(is_test_running)
+                .on_triggered(ctx, Self::stop_triggered)
+                .arc(),
+        ];
+        items.push(buttons(run_buttons, current_row)?);
         current_row += 1;
 
-        row_items
-            .set_next_item(Button::init("Run test subject".into()))?
-            .set_enabled(self.tester_logic.current_test_case_name().is_some())
-            .on_triggered(callbacks.create(move |w, _e| w.tester_logic.run_test_subject()));
-
-        row_items
-            .set_next_item(Button::init("Run test".into()))?
-            .set_enabled(
-                self.tester_logic.current_test_case_name().is_some()
-                    && self.run_test_process.is_none(),
-            )
-            .on_triggered(callbacks.create(move |this, _e| this.run_test(false)));
-
-        row_items
-            .set_next_item(Button::init("Run all tests".into()))?
-            .set_enabled(self.run_test_process.is_none())
-            .on_triggered(callbacks.create(move |this, _e| this.run_test(true)));
-
-        row_items
-            .set_next_item(Button::init("Stop".into()))?
-            .set_enabled(self.run_test_process.is_some())
-            .on_triggered(callbacks.create(move |this, _e| {
-                let Some(child) = &this.run_test_process else {
-                    return Ok(());
-                };
-                match child.lock().unwrap().kill() {
-                    Ok(()) => info!("child kill succeeded"),
-                    Err(err) => warn!(?err, "child kill failed"),
-                }
-                Ok(())
-            }));
-
-        window_items
-            .set_next_item(Label::init("Snapshot:".into()))?
-            .set_grid_cell(1, current_row);
-
-        let snapshot_name = match self.tester_logic.mode() {
-            Mode::New | Mode::DiffWithConfirmed | Mode::DiffWithPreviousConfirmed => self
-                .tester_logic
-                .unconfirmed_description()
-                .map(|s| s.to_owned()),
-            Mode::Confirmed => self
-                .tester_logic
-                .confirmed_description()
-                .map(|s| s.to_owned()),
+        let snapshot_name = match logic.mode() {
+            Mode::New | Mode::DiffWithConfirmed | Mode::DiffWithPreviousConfirmed => {
+                logic.unconfirmed_description()
+            }
+            Mode::Confirmed => logic.confirmed_description(),
         }
         .and_then(|description| {
-            let index = self.tester_logic.current_snapshot_index()?;
+            let index = logic.current_snapshot_index()?;
             Some(format!(
                 "({}/{}) {:?}",
                 index,
-                self.tester_logic.num_current_snapshots(),
+                logic.num_current_snapshots(),
                 description
             ))
         })
         .unwrap_or_else(|| "none".into());
-        window_items
-            .set_next_item(Label::init(snapshot_name))?
-            .set_grid_cell(2, current_row);
+        items.push(label("Snapshot:", current_row));
+        items.push(value(snapshot_name, current_row));
         current_row += 1;
 
-        let mut row_items = window_items
-            .set_next_item(Row::init())?
-            .set_grid_cell(2, current_row)
-            .set_padding_enabled(false)
-            .contents_mut();
+        let snapshot_buttons = vec![
+            Button::new("Previous snapshot")
+                .with_enabled(logic.has_previous_snapshot())
+                .on_triggered(
+                    ctx,
+                    Self::logic_action(TesterLogic::go_to_previous_snapshot),
+                )
+                .arc(),
+            Button::new("Next snapshot")
+                .with_enabled(logic.has_next_snapshot())
+                .on_triggered(ctx, Self::logic_action(TesterLogic::go_to_next_snapshot))
+                .arc(),
+        ];
+        items.push(buttons(snapshot_buttons, current_row)?);
         current_row += 1;
-
-        row_items
-            .set_next_item(Button::init("Previous snapshot".into()))?
-            .set_enabled(self.tester_logic.has_previous_snapshot())
-            .on_triggered(callbacks.create(move |w, _e| {
-                w.tester_logic.go_to_previous_snapshot();
-                w.base.update();
-                Ok(())
-            }));
-        row_items
-            .set_next_item(Button::init("Next snapshot".into()))?
-            .set_enabled(self.tester_logic.has_next_snapshot())
-            .on_triggered(callbacks.create(move |w, _e| {
-                w.tester_logic.go_to_next_snapshot();
-                w.base.update();
-                Ok(())
-            }));
-
-        window_items
-            .set_next_item(Label::init("Display mode:".into()))?
-            .set_grid_cell(1, current_row);
 
         // TODO: radio buttons
-        let mut modes_row_items = window_items
-            .set_next_item(Row::init())?
-            .set_grid_cell(2, current_row)
-            .set_padding_enabled(false)
-            .contents_mut();
+        let mode_buttons = Mode::iter()
+            .map(|mode| {
+                let star = if logic.mode() == mode { "* " } else { "" };
+                Button::new(format!("{}{}", star, mode_ui_name(mode)))
+                    .with_enabled(logic.is_mode_allowed(mode))
+                    .on_triggered(ctx, Self::logic_action(move |logic| logic.set_mode(mode)))
+                    .arc()
+            })
+            .collect();
+        items.push(label("Display mode:", current_row));
+        items.push(buttons(mode_buttons, current_row)?);
         current_row += 1;
 
-        for mode in Mode::iter() {
-            // TODO: radio buttons
-            let star = if self.tester_logic.mode() == mode {
-                "* "
-            } else {
-                ""
-            };
-            modes_row_items
-                .set_next_item(Button::init(format!("{}{}", star, mode_ui_name(mode))))?
-                .set_enabled(self.tester_logic.is_mode_allowed(mode))
-                .on_triggered(callbacks.create(move |w, _e| w.set_mode(mode)));
-        }
-
-        let pixmap = self.tester_logic.pixmap().or_warn().flatten();
-
-        window_items
-            .set_next_item(Label::init("Snapshot size:".into()))?
-            .set_grid_cell(1, current_row);
-        window_items
-            .set_next_item(Label::init({
-                if let Some(pixmap) = &pixmap {
-                    format!(
-                        "{} x {}",
-                        pixmap.size_x().to_i32(),
-                        pixmap.size_y().to_i32(),
-                    )
-                } else {
-                    "".into()
-                }
-            }))?
-            .set_grid_cell(2, current_row);
-        current_row += 1;
-
-        window_items
-            .set_next_item(Label::init("Zoom:".into()))?
-            .set_grid_cell(1, current_row);
-
-        let mut row_items = window_items
-            .set_next_item(Row::init())?
-            .set_grid_cell(2, current_row)
-            .set_padding_enabled(false)
-            .contents_mut();
-        current_row += 1;
-
-        for scale in [1., 2., 4., 8.] {
-            let star = if self.image_scale == scale { "* " } else { "" };
-            row_items
-                .set_next_item(Button::init(format!("{}{}%", star, scale * 100.)))?
-                .on_triggered(callbacks.create(move |w, _e| {
-                    w.image_scale = scale;
-                    w.base.update();
-                    Ok(())
-                }));
-        }
-
-        row_items.set_next_item(Label::init(self.coords.clone()))?;
-
-        window_items
-            .set_next_item(Label::init("Actions:".into()))?
-            .set_grid_cell(1, current_row);
-
-        let mut approve_and_skip_items = window_items
-            .set_next_item(Row::init())?
-            .set_grid_cell(2, current_row)
-            .set_padding_enabled(false)
-            .contents_mut();
-        current_row += 1;
-
-        approve_and_skip_items
-            .set_next_item(Button::init("Approve".into()))?
-            .set_enabled(self.tester_logic.has_unconfirmed())
-            .on_triggered(callbacks.create(move |w, _e| {
-                w.tester_logic.approve()?;
-                w.base_mut().update();
-                Ok(())
-            }));
-        approve_and_skip_items
-            .set_next_item(Button::init("Skip snapshot".into()))?
-            .set_enabled(
-                self.tester_logic.has_unconfirmed()
-                    && self.tester_logic.has_next_unconfirmed_snapshot(),
+        let snapshot_size = if let Some(pixmap) = &self.pixmap {
+            format!(
+                "{} x {}",
+                pixmap.size_x().to_i32(),
+                pixmap.size_y().to_i32(),
             )
-            .on_triggered(callbacks.create(move |w, _e| {
-                w.tester_logic.go_to_next_unconfirmed_snapshot();
-                w.base.update();
-                Ok(())
-            }));
-        #[allow(clippy::collapsible_if)]
-        approve_and_skip_items
-            .set_next_item(Button::init("Skip test".into()))?
-            .set_enabled(
-                self.tester_logic.has_unconfirmed()
-                    && self
-                        .tester_logic
-                        .has_next_unconfirmed_snapshot_in_next_tests(),
-            )
-            .on_triggered(callbacks.create(move |w, _e| {
-                w.tester_logic
-                    .go_to_next_unconfirmed_snapshot_in_next_tests();
-                w.base.update();
-                Ok(())
-            }));
-        let image = window_items
-            .set_next_item(ScrollArea::init())?
-            .set_grid_cell(2, current_row)
-            .set_content(Column::init())?
-            .set_style("Column { background: #55c080; padding: 2px; }")
-            .base_mut()
-            .set_child(0, Image::init(pixmap))?
-            .set_scale(Some(self.image_scale));
+        } else {
+            String::new()
+        };
+        items.push(label("Snapshot size:", current_row));
+        items.push(value(snapshot_size, current_row));
         current_row += 1;
 
-        let image_mouse_move = callbacks.create(Self::image_mouse_move);
-        let image_id = image.id();
-        image
-            .base_mut()
-            // TODO: special event filter object like `Callback`
-            .install_event_filter(callbacks.id().raw(), move |event| {
-                match event {
-                    Event::MouseMove(event) => {
-                        image_mouse_move.invoke((image_id, Some(event.pos())));
-                    }
-                    Event::MouseLeave(_) => {
-                        image_mouse_move.invoke((image_id, None));
-                    }
-                    _ => (),
-                }
-                Ok(false)
-            });
-
-        let unconfirmed_count = self.tester_logic.tests().unconfirmed_snapshot_count();
-        window_items
-            .set_next_item(Label::init(if unconfirmed_count > 0 {
-                format!("Unconfirmed snapshots remaining: {}", unconfirmed_count)
-            } else {
-                "No unconfirmed snapshots.".into()
-            }))?
-            .set_grid_cell(2, current_row);
+        let mut zoom_buttons = [1., 2., 4., 8.]
+            .into_iter()
+            .map(|scale| {
+                let star = if self.image_scale == scale { "* " } else { "" };
+                Button::new(format!("{}{}%", star, scale * 100.))
+                    .on_triggered(ctx, move |this: &mut Self, _event: Event<'_, ()>| {
+                        this.image_scale = scale;
+                        Ok(())
+                    })
+                    .arc()
+            })
+            .collect_vec();
+        zoom_buttons.push(Label::new(&self.coords).arc());
+        items.push(label("Zoom:", current_row));
+        items.push(buttons(zoom_buttons, current_row)?);
         current_row += 1;
 
-        window_items
-            .set_next_item(Label::init("Test output:".into()))?
-            .set_grid_cell(1, current_row);
+        let action_buttons = vec![
+            Button::new("Approve")
+                .with_enabled(logic.has_unconfirmed())
+                .on_triggered(ctx, Self::approve_triggered)
+                .arc(),
+            Button::new("Skip snapshot")
+                .with_enabled(logic.has_unconfirmed() && logic.has_next_unconfirmed_snapshot())
+                .on_triggered(
+                    ctx,
+                    Self::logic_action(|logic| {
+                        logic.go_to_next_unconfirmed_snapshot();
+                    }),
+                )
+                .arc(),
+            Button::new("Skip test")
+                .with_enabled(
+                    logic.has_unconfirmed() && logic.has_next_unconfirmed_snapshot_in_next_tests(),
+                )
+                .on_triggered(
+                    ctx,
+                    Self::logic_action(|logic| {
+                        logic.go_to_next_unconfirmed_snapshot_in_next_tests();
+                    }),
+                )
+                .arc(),
+        ];
+        items.push(label("Actions:", current_row));
+        items.push(buttons(action_buttons, current_row)?);
+        current_row += 1;
 
-        window_items
-            .set_next_item(ScrollArea::init())?
-            .set_grid_cell(2, current_row)
-            .set_content(Label::init(self.test_output.iter().join("\n")))?;
+        let snapshot_view = SnapshotView::new(self.pixmap.clone(), self.image_scale)
+            .on_pointer_moved(ctx, Self::pointer_moved);
+        let snapshot_area = ScrollArea::new(
+            Block::new()
+                .with_style("background: #55c080; padding: 2px")
+                .with_child(0, snapshot_view.arc())?
+                .arc(),
+        )
+        .with_height(SNAPSHOT_AREA_HEIGHT.lpx())
+        .with_size_policy_x(SizePolicy::Expanding)
+        .with_size_policy_y(SizePolicy::Expanding)
+        .with_grid_column(2)
+        .with_grid_row(current_row);
+        items.push(snapshot_area.arc());
+        current_row += 1;
 
+        let unconfirmed_count = logic.tests().unconfirmed_snapshot_count();
+        let unconfirmed_text = if unconfirmed_count > 0 {
+            format!("Unconfirmed snapshots remaining: {}", unconfirmed_count)
+        } else {
+            "No unconfirmed snapshots.".into()
+        };
+        items.push(value(unconfirmed_text, current_row));
+        current_row += 1;
+
+        let test_output = ScrollArea::new(Label::new(self.test_output.iter().join("\n")).arc())
+            .with_height(TEST_OUTPUT_AREA_HEIGHT.lpx())
+            .with_size_policy_x(SizePolicy::Expanding)
+            .with_size_policy_y(SizePolicy::Expanding)
+            .with_grid_column(2)
+            .with_grid_row(current_row);
+        items.push(label("Test output:", current_row));
+        items.push(test_output.arc());
+
+        let mut window = Window::new("widgem snapshot review")
+            .with_default_padding()
+            .on_close_requested(ctx, Self::close_requested);
+        for (index, item) in items.into_iter().enumerate() {
+            window = window.with_child(index, item)?;
+        }
+        output = output.with_child("window", window.arc())?;
+        Ok(output)
+    }
+}
+
+/// Displays a snapshot with a zoom and reports the pixel of the snapshot
+/// that the mouse pointer is over.
+#[derive(Debug, Clone, Widget)]
+struct SnapshotView {
+    #[property(required)]
+    pixmap: Property<Option<Pixmap>>,
+    /// Number of logical pixels that a pixel of the snapshot takes.
+    #[property(required)]
+    zoom: Property<f32>,
+    /// Emitted with the position of the mouse pointer in the snapshot, in pixels
+    /// of the snapshot, when it moves over the snapshot, and with `None` when it leaves it.
+    #[debug(skip)]
+    pointer_moved: EventEmitter<Option<(i32, i32)>>,
+    #[debug(skip)]
+    common: WidgetCommon,
+}
+
+impl SnapshotView {
+    fn image_mouse_move(&mut self, event: Event<'_, MouseMoveEvent>) -> anyhow::Result<()> {
+        // The zoom is applied to the image, so it's not included in the style of this widget.
+        let Some(style) = event.style() else {
+            return Ok(());
+        };
+        let scale = style.inherited().total_scale() * self.zoom();
+        let pos = event.data().pos();
+        self.pointer_moved.emit(Some((
+            pos.x().div_f32_round(scale).to_i32(),
+            pos.y().div_f32_round(scale).to_i32(),
+        )));
+        Ok(())
+    }
+
+    fn image_mouse_leave(&mut self, _event: Event<'_, MouseLeaveEvent>) -> anyhow::Result<()> {
+        self.pointer_moved.emit(None);
         Ok(())
     }
 }
 
-fn forward_output(output: impl Read, callback: Callback<String>) {
+impl Build for SnapshotView {
+    fn build(&self, ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
+        let image = match self.pixmap() {
+            Some(pixmap) => Image::new(pixmap.clone()),
+            None => Image::from_style(),
+        };
+        Ok(image
+            .with_zoom(self.zoom())
+            .after_mouse_move(ctx, Self::image_mouse_move)
+            .after_mouse_leave(ctx, Self::image_mouse_leave)
+            .arc()
+            .into())
+    }
+}
+
+/// Emits `emitter` with each line of `output` until the output is closed.
+fn forward_output(output: impl Read, emitter: EventEmitter<String>) {
     let reader = BufReader::new(output);
     for line in reader.lines() {
         match line {
-            Ok(line) => callback.invoke(line),
+            Ok(line) => emitter.emit(line),
             Err(err) => {
                 warn!(?err, "error while reading child output");
             }

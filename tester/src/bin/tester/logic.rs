@@ -15,6 +15,7 @@ pub enum Mode {
     DiffWithPreviousConfirmed,
 }
 
+#[derive(Clone)]
 pub struct TesterLogic {
     tests: Tests,
     mode: Mode,

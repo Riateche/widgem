@@ -546,11 +546,59 @@ impl<E> EventEmitter<E> {
     where
         E: 'static,
     {
-        let id = ctx.target();
+        self.add_receiver(ctx.target(), ctx.queue(), handler);
+    }
+
+    /// Registers `handler` for this event on the widget that handles the current event
+    /// (the one that `system` was taken from, see `Event::system`).
+    /// The handler is normally a method of that widget (`Self::handler`,
+    /// taking `Event<'_, E>` and returning `anyhow::Result<()>`).
+    ///
+    /// This is how a widget receives events from another thread: it creates an emitter
+    /// in an event handler and moves it to the thread. The emitter can be used
+    /// from any thread, and emitting wakes up the event loop of the application.
+    ///
+    /// ```ignore
+    /// fn start(&mut self, mut event: Event<'_, ()>) -> anyhow::Result<()> {
+    ///     let loaded = EventEmitter::new().with_handler(event.system(), Self::loaded);
+    ///     thread::spawn(move || loaded.emit(load()));
+    ///     Ok(())
+    /// }
+    /// ```
+    ///
+    /// Unlike the handlers registered in `Build::build`, the handler is not replaced
+    /// when the widget is built again: it is called for as long as the emitter
+    /// and the widget exist. The events emitted after the widget is removed are discarded.
+    pub fn with_handler<W: Widget>(
+        mut self,
+        system: &SystemContext<'_>,
+        handler: impl Handler<W, E>,
+    ) -> Self
+    where
+        E: 'static,
+    {
+        let target = system.widget_id();
+        // If `system` is not used with a tree (which only happens in tests),
+        // a warning is logged and nothing is registered.
+        match system.event_sender() {
+            Some(queue) => self.add_receiver(target, queue, handler),
+            None => warn!(id = %target, "no event queue, event handler is not registered"),
+        }
+        self
+    }
+
+    fn add_receiver<W: Widget>(
+        &mut self,
+        target: WidgetId,
+        queue: &EventQueueSender,
+        handler: impl Handler<W, E>,
+    ) where
+        E: 'static,
+    {
         self.receivers.push(Receiver {
-            target: id,
-            queue: ctx.queue().clone(),
-            call: erase_handler(id, handler),
+            target,
+            queue: queue.clone(),
+            call: erase_handler(target, handler),
         });
     }
 

@@ -1308,3 +1308,59 @@ fn window_size_hints_follow_content() {
     ui.clear(system);
     assert_eq!(app.window_size_hints(window), None);
 }
+
+/// Builds a `Clicker` and a text that shows `loaded`. A click starts a thread
+/// that reports a value to the widget.
+#[derive(Debug, Clone, Default, Widget)]
+struct Loader {
+    loaded: Option<u32>,
+    thread: Arc<Mutex<Option<thread::JoinHandle<()>>>>,
+    #[debug(skip)]
+    common: WidgetCommon,
+}
+
+impl Loader {
+    fn start(&mut self, mut event: Event<'_, u32>) -> anyhow::Result<()> {
+        let clicks = *event.data();
+        let loaded = EventEmitter::new().with_handler(event.system(), Self::loaded);
+        let thread = thread::spawn(move || loaded.emit(clicks * 10));
+        *self.thread.lock().unwrap() = Some(thread);
+        Ok(())
+    }
+
+    fn loaded(&mut self, event: Event<'_, u32>) -> anyhow::Result<()> {
+        self.loaded = Some(event.into_data());
+        Ok(())
+    }
+}
+
+impl Build for Loader {
+    fn build(&self, ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
+        BuildOutput::new()
+            .with_child(
+                "clicker",
+                Clicker::new(10).on_clicked(ctx, Self::start).arc(),
+            )?
+            .with_child(
+                "text",
+                Text::new()
+                    .with_text(format!("loaded={:?}", self.loaded))
+                    .arc(),
+            )
+    }
+}
+
+#[test]
+fn handler_registered_in_handler_receives_event_from_another_thread() {
+    let mut app = test_app(Loader::new()).unwrap();
+    assert_eq!(text(&app, ".text"), "loaded=None");
+    click(&mut app, ".clicker.0");
+
+    let loader = app.ui().widget_at::<Loader>(&KeyPath::root()).unwrap();
+    let thread = loader.thread.lock().unwrap().take().unwrap();
+    thread.join().unwrap();
+    // The event is handled when the click is processed, if the thread is fast enough,
+    // or it is still in the queue of the application.
+    app.process_events().unwrap();
+    assert_eq!(text(&app, ".text"), "loaded=Some(10)");
+}

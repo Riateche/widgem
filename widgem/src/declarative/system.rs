@@ -3,7 +3,7 @@
 use {
     crate::{
         declarative::{
-            event::{Handler, erase_handler},
+            event::{EventQueueSender, Handler, erase_handler},
             event_loop::with_active_event_loop,
             style::{
                 StyleUrl,
@@ -63,6 +63,8 @@ pub struct System {
     clock: Clock,
     timers: Timers,
     style_images: StyleImages,
+    /// See `set_event_sender`.
+    event_sender: Option<EventQueueSender>,
 }
 
 /// An image referenced from a stylesheet or an inline style that has been loaded.
@@ -191,6 +193,7 @@ impl Default for System {
             clock: Clock::default(),
             timers: Timers::new(),
             style_images: StyleImages::default(),
+            event_sender: None,
         }
     }
 }
@@ -513,6 +516,15 @@ impl System {
         self.timers.next_deadline()
     }
 
+    /// Sets the event queue of the tree that this state is used with: the queue
+    /// that receives the calls of the handlers registered through `SystemContext`
+    /// (see `EventEmitter::with_handler`).
+    ///
+    /// `Tree::new` does it, so the state should only be used with one tree.
+    pub(crate) fn set_event_sender(&mut self, sender: EventQueueSender) {
+        self.event_sender = Some(sender);
+    }
+
     pub(crate) fn set_fixed_scale(&mut self, scale: Option<f32>) {
         self.fixed_scale = scale;
     }
@@ -640,6 +652,12 @@ impl<'a> SystemContext<'a> {
     /// The widget that handles the event.
     pub fn widget_id(&self) -> WidgetId {
         self.widget_id
+    }
+
+    /// The event queue of the tree that the widget is in.
+    /// `None` if the state is not used with a tree (see `System::set_event_sender`).
+    pub(crate) fn event_sender(&self) -> Option<&EventQueueSender> {
+        self.system.event_sender.as_ref()
     }
 
     /// Asks the widgets that contain the widget that handles the event to show

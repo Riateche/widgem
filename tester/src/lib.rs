@@ -320,7 +320,7 @@ pub struct QueryAllResponse {
     pub test_cases: Vec<String>,
 }
 
-#[derive(Debug, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct SingleSnapshotFile {
     pub full_name: String,
     pub description: String,

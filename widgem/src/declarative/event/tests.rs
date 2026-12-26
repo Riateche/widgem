@@ -873,3 +873,55 @@ fn event_without_view_has_no_style_and_geometry() {
     assert!(event.style().is_none());
     assert!(event.geometry().is_none());
 }
+
+#[test]
+fn with_handler_registers_handler_on_handling_widget() {
+    let (sender, queue) = new_queue();
+    let mut system = System::new();
+    system.set_event_sender(sender);
+    let context = SystemContext::new(&mut system, id(7));
+    let emitter = EventEmitter::new().with_handler(&context, Counter::add);
+    assert_eq!(emitter.receiver_count(), 1);
+    assert!(queue.is_empty());
+
+    emitter.emit(5);
+    emitter.clone().emit(10);
+    let mut counter = Counter::new(0);
+    assert_eq!(run(&queue, &mut counter), [id(7), id(7)]);
+    assert_eq!(counter.total, 15);
+}
+
+#[test]
+fn emitter_with_handler_can_be_used_from_another_thread() {
+    let (wake_sender, wake_receiver) = mpsc::channel();
+    let (sender, queue) = event_queue_with_waker(DEFAULT_EVENT_QUEUE_CAPACITY, move || {
+        wake_sender.send(()).unwrap()
+    });
+    let mut system = System::new();
+    system.set_event_sender(sender);
+    let context = SystemContext::new(&mut system, id(7));
+    let emitter = EventEmitter::new().with_handler(&context, Counter::add);
+
+    let thread = thread::spawn(move || emitter.emit(5));
+    // The owner of the queue is woken up when the event is emitted.
+    wake_receiver.recv().unwrap();
+    thread.join().unwrap();
+    let mut counter = Counter::new(0);
+    run_one(&queue, id(7), &mut counter);
+    assert_eq!(counter.total, 5);
+    assert!(queue.is_empty());
+}
+
+#[traced_test]
+#[test]
+fn with_handler_without_queue_registers_nothing() {
+    let mut system = System::new();
+    let context = SystemContext::new(&mut system, id(7));
+    let emitter = EventEmitter::new().with_handler(&context, Counter::add);
+    assert_eq!(emitter.receiver_count(), 0);
+    assert!(logs_contain(
+        "no event queue, event handler is not registered"
+    ));
+    // Nothing happens.
+    emitter.emit(5);
+}

@@ -195,6 +195,8 @@ impl Tree {
     /// Creates a tree containing only the root widget.
     pub fn new(system: &mut System, root: WidgetBox, event_sender: EventQueueSender) -> Self {
         let root_id = WidgetId(0);
+        // The root can already use the queue when it's added.
+        system.set_event_sender(event_sender.clone());
         let mut tree = Self {
             nodes: HashMap::new(),
             root: root_id,
