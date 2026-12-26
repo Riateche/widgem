@@ -25,6 +25,9 @@ use {
 #[cfg(test)]
 mod tests;
 
+/// The class added by `WidgetWithLayoutStyle::with_default_padding`.
+pub const DEFAULT_PADDING_CLASS: &str = "default_padding";
+
 /// CSS classes, individually set properties and inline style of a widget:
 /// the state required for the `WidgetWithStyle` extension trait.
 ///
@@ -497,6 +500,15 @@ pub trait WidgetWithLayoutStyle: WidgetWithStyle + Sized {
         style.set_property(Property::PaddingBottom, value.clone());
         style.set_property(Property::PaddingLeft, value);
         self
+    }
+
+    /// Gives the widget the padding that the theme chooses for the content
+    /// of a window: adds the `default_padding` class. Containers have no padding
+    /// by default.
+    ///
+    /// The paddings set with `with_padding` and similar methods take priority over it.
+    fn with_default_padding(self) -> Self {
+        self.with_class(DEFAULT_PADDING_CLASS)
     }
 
     /// Sets the space between the border and the content on the top side

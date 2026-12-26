@@ -23,7 +23,6 @@ use {
     },
     anyhow::bail,
     derive_more::Debug,
-    std::time::Duration,
     winit::{
         event::{ElementState, MouseButton},
         keyboard::{Key, NamedKey},
@@ -60,8 +59,9 @@ pub struct Button {
     /// It takes priority over this property.
     icon: Property<Option<Pixmap>>,
     /// Whether `triggered` is emitted repeatedly while the button is held down
-    /// with the mouse: for the first time after `AUTO_REPEAT_DELAY`,
-    /// then every `AUTO_REPEAT_INTERVAL`. Default is `false`.
+    /// with the mouse: for the first time after the auto-repeat delay
+    /// of the application, then every auto-repeat interval
+    /// (see `AppBuilder::with_auto_repeat_delay`). Default is `false`.
     ///
     /// This is in addition to the events emitted when the button is pressed or released.
     /// The repeating stops while the button is not pressed because the pointer has left it
@@ -104,14 +104,6 @@ pub struct Button {
     common: WidgetCommon,
 }
 
-/// How long a `Button` with `auto_repeat` has to be held down
-/// before it starts emitting `triggered` repeatedly.
-pub const AUTO_REPEAT_DELAY: Duration = Duration::from_millis(500);
-
-/// Time between the `triggered` events that a `Button` with `auto_repeat`
-/// emits while it's held down.
-pub const AUTO_REPEAT_INTERVAL: Duration = Duration::from_millis(50);
-
 impl Button {
     /// Changes whether the button is pressed with the mouse.
     /// Emits `triggered` according to `trigger_on_press`, unless `suppress_trigger` is set.
@@ -126,15 +118,13 @@ impl Button {
             self.triggered.emit(());
         }
         if value && self.auto_repeat() {
-            let first_tick = system.now() + AUTO_REPEAT_DELAY;
+            let first_tick = system.now() + system.auto_repeat_delay();
+            let interval = system.auto_repeat_interval();
             match &self.repeat_timer {
                 Some(timer) => system.reset_timer_to(timer, first_tick),
                 None => {
-                    let timer = system.add_interval_at(
-                        first_tick,
-                        AUTO_REPEAT_INTERVAL,
-                        Self::auto_repeat_tick,
-                    );
+                    let timer =
+                        system.add_interval_at(first_tick, interval, Self::auto_repeat_tick);
                     self.repeat_timer = Some(timer);
                 }
             }

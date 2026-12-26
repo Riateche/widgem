@@ -586,3 +586,12 @@ fn invalid_grid_range_is_rejected_by_methods() {
     );
     assert!(Text::new().with_text("a").with_grid_columns(3..1).is_err());
 }
+
+#[test]
+fn default_padding_is_a_class() {
+    let layout = Block::new().with_default_padding();
+    assert!(AsRef::<Style>::as_ref(&layout).has_class(DEFAULT_PADDING_CLASS));
+    assert_eq!(declarations(&layout), []);
+    let window = Window::new("title").with_default_padding();
+    assert!(AsRef::<Style>::as_ref(&window).has_class("default_padding"));
+}

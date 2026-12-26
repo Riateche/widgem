@@ -7,16 +7,19 @@ use {
             event::{Event, event_queue},
             input::{FocusReason, MouseInputEvent},
             key::KeyPath,
+            style::computed::Padding,
             test_widgets::{
-                Proxy, UpdateForTests, accessibility_changes, accessibility_tree, built_children,
-                log_builds, test_app_with_font,
+                KeyCode, Proxy, UpdateForTests, accessibility_changes, accessibility_tree,
+                built_children, key_input, log_builds, test_app_with_font,
             },
             tree::WidgetId,
             widgets::{Block, Text, TextArea, TextInput},
         },
         types::PpxSuffix,
     },
+    derive_more::Debug,
     tracing_test::traced_test,
+    winit::{event::ElementState, keyboard::ModifiersState},
 };
 
 fn keys(children: &Children) -> Vec<String> {
@@ -573,4 +576,208 @@ fn update_keeps_position_of_os_window() {
     assert_eq!(window.inner_position(), Some(point(5, 6)));
     window.set_inner_position(None);
     assert_eq!(window.inner_position(), None);
+}
+
+// Shortcuts.
+
+/// Path of the text input built by `ShortcutHost`.
+const SHORTCUT_INPUT: &str = ".0.input";
+
+/// Builds a window with the shortcuts "A" and "B or 1" and counts how many times
+/// each of them was triggered. The window has a text input, unless `empty` is set.
+/// The first shortcut is not registered once the second one has been triggered
+/// an odd number of times.
+#[derive(Debug, Clone, Default, Widget)]
+struct ShortcutHost {
+    empty: Property<bool>,
+    a_count: usize,
+    b_count: usize,
+    #[debug(skip)]
+    common: WidgetCommon,
+}
+
+impl Build for ShortcutHost {
+    fn build(&self, ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
+        let combinations = |text| KeyCombinations::from_str_portable(text).unwrap();
+        let mut window =
+            Window::new("test").on_shortcut(ctx, combinations("B; 1"), |this: &mut Self, _| {
+                this.b_count += 1;
+                Ok(())
+            });
+        if self.b_count.is_multiple_of(2) {
+            window = window.on_shortcut(ctx, combinations("A"), |this: &mut Self, _| {
+                this.a_count += 1;
+                Ok(())
+            });
+        }
+        if !self.empty() {
+            window = window.with_child("input", TextInput::new().arc())?;
+        }
+        Ok(window.arc().into())
+    }
+}
+
+/// Sends a key event of the key that produces `char` to the window of `ShortcutHost`.
+fn send_key(app: &mut App, char: char, state: ElementState) {
+    let window = id(app, ".0");
+    app.window_keyboard_input(window, key_input(KeyCode::Char(char), state))
+        .unwrap();
+}
+
+fn press_key(app: &mut App, char: char) {
+    send_key(app, char, ElementState::Pressed);
+}
+
+/// How many times each shortcut of `ShortcutHost` was triggered.
+fn shortcut_counts(app: &App) -> (usize, usize) {
+    let host = app.ui().widget_at::<ShortcutHost>(&KeyPath::root());
+    let host = host.unwrap();
+    (host.a_count, host.b_count)
+}
+
+fn input_value(app: &App) -> String {
+    let input = app
+        .ui()
+        .widget_at::<TextInput>(&SHORTCUT_INPUT.parse().unwrap());
+    input.unwrap().value().to_owned()
+}
+
+#[test]
+fn shortcut_is_triggered_by_press_of_any_of_its_combinations() {
+    let mut app = test_app_with_font(ShortcutHost::new().with_empty(true));
+    assert_eq!(shortcut_counts(&app), (0, 0));
+
+    press_key(&mut app, 'a');
+    assert_eq!(shortcut_counts(&app), (1, 0));
+    // A release is not a press.
+    send_key(&mut app, 'a', ElementState::Released);
+    assert_eq!(shortcut_counts(&app), (1, 0));
+    // Not a shortcut.
+    press_key(&mut app, 'x');
+    assert_eq!(shortcut_counts(&app), (1, 0));
+
+    press_key(&mut app, '1');
+    assert_eq!(shortcut_counts(&app), (1, 1));
+    press_key(&mut app, 'b');
+    assert_eq!(shortcut_counts(&app), (1, 2));
+}
+
+#[test]
+fn shortcut_is_triggered_on_each_repeat_of_press() {
+    let mut app = test_app_with_font(ShortcutHost::new().with_empty(true));
+    let window = id(&app, ".0");
+    let repeat = key_input(KeyCode::Char('a'), ElementState::Pressed).with_repeat(true);
+    app.window_keyboard_input(window, repeat.clone()).unwrap();
+    app.window_keyboard_input(window, repeat).unwrap();
+    assert_eq!(shortcut_counts(&app), (2, 0));
+}
+
+#[test]
+fn shortcut_with_modifiers_requires_them() {
+    let mut app = test_app_with_font(ShortcutHost::new().with_empty(true));
+    let window = id(&app, ".0");
+    let input =
+        key_input(KeyCode::Char('a'), ElementState::Pressed).with_modifiers(ModifiersState::SHIFT);
+    app.window_keyboard_input(window, input).unwrap();
+    assert_eq!(shortcut_counts(&app), (0, 0));
+}
+
+#[test]
+fn shortcut_is_triggered_when_focused_widget_consumes_key() {
+    let mut app = test_app_with_font(ShortcutHost::new());
+    let (window, input) = (id(&app, ".0"), id(&app, SHORTCUT_INPUT));
+    assert_eq!(app.ui().focused_widget(window), Some(input));
+
+    press_key(&mut app, 'a');
+    // The text input has handled the key.
+    assert_eq!(input_value(&app), "a");
+    assert_eq!(shortcut_counts(&app), (1, 0));
+
+    press_key(&mut app, 'x');
+    assert_eq!(input_value(&app), "ax");
+    assert_eq!(shortcut_counts(&app), (1, 0));
+}
+
+#[test]
+fn shortcuts_are_replaced_when_window_is_built_again() {
+    let mut app = test_app_with_font(ShortcutHost::new().with_empty(true));
+    press_key(&mut app, 'b');
+    assert_eq!(shortcut_counts(&app), (0, 1));
+    // The shortcut is no longer registered.
+    press_key(&mut app, 'a');
+    assert_eq!(shortcut_counts(&app), (0, 1));
+
+    press_key(&mut app, 'b');
+    press_key(&mut app, 'a');
+    assert_eq!(shortcut_counts(&app), (1, 2));
+}
+
+#[test]
+fn shortcuts_of_another_window_are_not_triggered() {
+    let windows = Block::new()
+        .with_child("host", ShortcutHost::new().with_empty(true).arc())
+        .unwrap()
+        .with_child("other", Window::new("other").arc())
+        .unwrap();
+    let mut app = test_app_with_font(Proxy::new(windows.arc()));
+    let host = || {
+        app.ui()
+            .widget_at::<ShortcutHost>(&".0.host".parse().unwrap())
+    };
+    assert_eq!(host().unwrap().a_count, 0);
+
+    let other = id(&app, ".0.other");
+    let press = key_input(KeyCode::Char('a'), ElementState::Pressed);
+    app.window_keyboard_input(other, press.clone()).unwrap();
+    let host = || {
+        app.ui()
+            .widget_at::<ShortcutHost>(&".0.host".parse().unwrap())
+    };
+    assert_eq!(host().unwrap().a_count, 0);
+
+    let window = id(&app, ".0.host.0");
+    app.window_keyboard_input(window, press).unwrap();
+    let host = app
+        .ui()
+        .widget_at::<ShortcutHost>(&".0.host".parse().unwrap());
+    assert_eq!(host.unwrap().a_count, 1);
+}
+
+#[test]
+fn update_does_not_report_change_of_shortcuts() {
+    // It differs from the built window only in the shortcuts.
+    let mut window = Window::new("test");
+    assert_eq!(window.shortcuts.len(), 0);
+    let app = test_app_with_font(ShortcutHost::new().with_empty(true));
+    let built = app.ui().widget_at::<Window>(&".0".parse().unwrap());
+    let built = built.unwrap().clone();
+    assert_eq!(built.shortcuts.len(), 2);
+    assert_eq!(
+        window.update_for_tests(&built).unwrap(),
+        UpdateFlags::empty()
+    );
+    assert_eq!(window.shortcuts.len(), 2);
+}
+
+// Default padding.
+
+#[test]
+fn theme_gives_padding_only_to_window_with_default_padding() {
+    let windows = Block::new()
+        .with_child("plain", Window::new("plain").arc())
+        .unwrap()
+        .with_child("padded", Window::new("padded").with_default_padding().arc())
+        .unwrap();
+    let app = test_app_with_font(Proxy::new(windows.arc()));
+    let style = |at| app.ui().container_style(id(&app, at)).unwrap();
+    let padding = |size: i32| Padding {
+        top: size.ppx(),
+        right: size.ppx(),
+        bottom: size.ppx(),
+        left: size.ppx(),
+    };
+    assert_eq!(style(".0.plain").padding, padding(0));
+    assert_eq!(style(".0.plain").min_padding, padding(0));
+    assert_eq!(style(".0.padded").padding, padding(11));
+    assert_eq!(style(".0.padded").min_padding, padding(1));
 }

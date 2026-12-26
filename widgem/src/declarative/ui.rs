@@ -991,7 +991,9 @@ impl Ui {
     /// Handles a key press or release in a `Window`.
     ///
     /// The event is dispatched to the focused widget of the window (see
-    /// `keyboard_input`). If nobody consumes it and it's a press of the Tab key,
+    /// `keyboard_input`). Then the shortcuts of the window that the event matches
+    /// are triggered (see `Window::on_shortcut`), whether the event was consumed or not.
+    /// If nobody has consumed it and it's a press of the Tab key,
     /// the focus moves to the next focusable widget of the window, or to the previous one
     /// if Shift is held down. The first widget follows the last one.
     ///

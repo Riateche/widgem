@@ -581,10 +581,18 @@ impl Focus {
         input: KeyboardInput,
     ) -> anyhow::Result<()> {
         let state = self.state_mut(cx.tree, window)?;
-        if let Some(focused) = state.focused {
-            if keyboard_input(cx, focused, input.clone())? {
-                return Ok(());
-            }
+        let is_consumed = match state.focused {
+            Some(focused) => keyboard_input(cx, focused, input.clone())?,
+            None => false,
+        };
+        let window_widget = cx.tree.get(window).map(|node| node.widget());
+        if let Some(window_widget) =
+            window_widget.and_then(|widget| widget.downcast_ref::<Window>())
+        {
+            window_widget.trigger_shortcuts(&input);
+        }
+        if is_consumed {
+            return Ok(());
         }
         let Some(next) = next_focus_target(state, cx.tree, &input) else {
             return Ok(());

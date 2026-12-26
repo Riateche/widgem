@@ -27,7 +27,7 @@ use {
         time::{Duration, Instant},
     },
     tracing::{debug, warn},
-    winit::window::WindowAttributes,
+    winit::{monitor::MonitorHandle, window::WindowAttributes},
 };
 
 #[cfg(test)]
@@ -48,6 +48,10 @@ pub struct System {
     exit_status: Option<i32>,
     /// Scale of all windows, if it's set with `AppBuilder::with_scale`.
     fixed_scale: Option<f32>,
+    /// See `auto_repeat_delay`.
+    auto_repeat_delay: Duration,
+    /// See `auto_repeat_interval`.
+    auto_repeat_interval: Duration,
     clipboard: Clipboard,
     /// Whether `cancel_ime_preedit` has been called and the tree has not handled it yet.
     ime_preedit_cancelled: bool,
@@ -177,6 +181,8 @@ impl Default for System {
             swash_cache: SwashCache::new(),
             exit_status: None,
             fixed_scale: None,
+            auto_repeat_delay: DEFAULT_AUTO_REPEAT_DELAY,
+            auto_repeat_interval: DEFAULT_AUTO_REPEAT_INTERVAL,
             clipboard: Clipboard::default(),
             ime_preedit_cancelled: false,
             scroll_requests: Vec::new(),
@@ -187,6 +193,16 @@ impl Default for System {
         }
     }
 }
+
+/// How long a `Button` with `auto_repeat` has to be held down
+/// before it starts emitting `triggered` repeatedly, unless it's changed
+/// with `AppBuilder::with_auto_repeat_delay`.
+pub const DEFAULT_AUTO_REPEAT_DELAY: Duration = Duration::from_millis(500);
+
+/// Time between the `triggered` events that a `Button` with `auto_repeat`
+/// emits while it's held down, unless it's changed
+/// with `AppBuilder::with_auto_repeat_interval`.
+pub const DEFAULT_AUTO_REPEAT_INTERVAL: Duration = Duration::from_millis(50);
 
 /// Locale of the font system that is used when the locale of the OS is not known.
 pub(crate) const DEFAULT_LOCALE: &str = "en-US";
@@ -503,6 +519,36 @@ impl System {
     /// Scale of all windows, if it's set with `AppBuilder::with_scale`.
     pub(crate) fn fixed_scale(&self) -> Option<f32> {
         self.fixed_scale
+    }
+
+    /// How long a widget that repeats its action while it's held down
+    /// (e.g. a `Button` with `auto_repeat`) has to be held down before it starts repeating.
+    /// See `AppBuilder::with_auto_repeat_delay`.
+    pub fn auto_repeat_delay(&self) -> Duration {
+        self.auto_repeat_delay
+    }
+
+    pub(crate) fn set_auto_repeat_delay(&mut self, delay: Duration) {
+        self.auto_repeat_delay = delay;
+    }
+
+    /// Time between the repetitions of the action of a widget that repeats it
+    /// while it's held down. See `AppBuilder::with_auto_repeat_interval`.
+    pub fn auto_repeat_interval(&self) -> Duration {
+        self.auto_repeat_interval
+    }
+
+    pub(crate) fn set_auto_repeat_interval(&mut self, interval: Duration) {
+        self.auto_repeat_interval = interval;
+    }
+
+    /// Returns the monitors that are connected to the system.
+    /// Use `MonitorExt` to get the area of a monitor on the desktop.
+    ///
+    /// It's empty if the application is not running in an event loop (e.g. in tests).
+    pub fn available_monitors(&self) -> Vec<MonitorHandle> {
+        with_active_event_loop(|event_loop| event_loop.available_monitors().collect())
+            .unwrap_or_default()
     }
 
     /// Returns `true` if the application is running in an event loop,

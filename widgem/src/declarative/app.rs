@@ -11,7 +11,9 @@ use {
             input::{FocusReason, InputMethodEvent, KeyboardInput},
             key::KeyPath,
             style::{StyleSheet, Theme},
-            system::{DEFAULT_LOCALE, System},
+            system::{
+                DEFAULT_AUTO_REPEAT_DELAY, DEFAULT_AUTO_REPEAT_INTERVAL, DEFAULT_LOCALE, System,
+            },
             tree::WidgetId,
             ui::Ui,
             widget::{Widget, WidgetBox},
@@ -22,7 +24,12 @@ use {
     },
     anyhow::{Context, bail},
     cosmic_text::{FontSystem, fontdb},
-    std::{mem, path::PathBuf, sync::Arc, time::Instant},
+    std::{
+        mem,
+        path::PathBuf,
+        sync::Arc,
+        time::{Duration, Instant},
+    },
     tracing::warn,
     winit::{
         event::{DeviceId, ElementState, MouseButton, MouseScrollDelta, TouchPhase},
@@ -63,6 +70,8 @@ pub struct AppBuilder {
     system_fonts: bool,
     custom_font_paths: Vec<PathBuf>,
     fixed_scale: Option<f32>,
+    auto_repeat_delay: Duration,
+    auto_repeat_interval: Duration,
     exit_after_last_window_closes: bool,
 }
 
@@ -133,6 +142,21 @@ impl AppBuilder {
         self
     }
 
+    /// Sets how long a `Button` with `auto_repeat` (e.g. an arrow of a `ScrollBar`)
+    /// has to be held down before it starts emitting `triggered` repeatedly.
+    /// Default is `DEFAULT_AUTO_REPEAT_DELAY`.
+    pub fn with_auto_repeat_delay(mut self, delay: Duration) -> Self {
+        self.auto_repeat_delay = delay;
+        self
+    }
+
+    /// Sets the time between the `triggered` events that a `Button` with `auto_repeat`
+    /// emits while it's held down. Default is `DEFAULT_AUTO_REPEAT_INTERVAL`.
+    pub fn with_auto_repeat_interval(mut self, interval: Duration) -> Self {
+        self.auto_repeat_interval = interval;
+        self
+    }
+
     /// Sets whether the application quits when it no longer has any `Window` widgets,
     /// after having had at least one (see `run`). Default is `true`.
     pub fn with_exit_after_last_window_closes(mut self, enable: bool) -> Self {
@@ -172,6 +196,8 @@ impl AppBuilder {
     ) -> anyhow::Result<App> {
         let mut system = System::new_with_font_system(self.create_font_system());
         system.set_fixed_scale(self.fixed_scale);
+        system.set_auto_repeat_delay(self.auto_repeat_delay);
+        system.set_auto_repeat_interval(self.auto_repeat_interval);
         for sheet in self.theme.style_sheets() {
             system.add_style_sheet(Arc::clone(sheet));
         }
@@ -219,6 +245,8 @@ impl App {
             system_fonts: true,
             custom_font_paths: Vec::new(),
             fixed_scale: None,
+            auto_repeat_delay: DEFAULT_AUTO_REPEAT_DELAY,
+            auto_repeat_interval: DEFAULT_AUTO_REPEAT_INTERVAL,
             exit_after_last_window_closes: true,
         }
     }
@@ -494,7 +522,7 @@ impl App {
 
     /// Handles a key press or release in a `Window` (see `Ui::window_keyboard_input`)
     /// and processes all events: the focused widget of the window receives the input,
-    /// and an unconsumed Tab moves the focus.
+    /// the shortcuts of the window are triggered, and an unconsumed Tab moves the focus.
     pub fn window_keyboard_input(
         &mut self,
         window: WidgetId,

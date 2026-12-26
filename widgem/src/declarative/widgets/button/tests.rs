@@ -6,6 +6,7 @@ use {
             event::event_queue,
             key::{Key, KeyPath},
             style::{PseudoClasses, ResourceOrigin, StyleSheet, Theme, WidgetWithStyle},
+            system::{DEFAULT_AUTO_REPEAT_DELAY, DEFAULT_AUTO_REPEAT_INTERVAL},
             test_widgets::{
                 KeyCode, UpdateForTests, accessibility_changes, accessibility_tree, advance_time,
                 built_children, click_at, key_input, log_builds, log_events, mouse_button,
@@ -687,12 +688,18 @@ fn auto_repeat_app(host: Host) -> App {
 fn auto_repeat_triggers_repeatedly_while_held() {
     let mut app = auto_repeat_app(Host::default());
     press(&mut app);
-    advance_time(&mut app, AUTO_REPEAT_DELAY - Duration::from_millis(1));
+    advance_time(
+        &mut app,
+        DEFAULT_AUTO_REPEAT_DELAY - Duration::from_millis(1),
+    );
     assert_eq!(triggered_count(&app), 0);
     advance_time(&mut app, Duration::from_millis(1));
     assert_eq!(triggered_count(&app), 1);
     for expected in 2..=6 {
-        advance_time(&mut app, AUTO_REPEAT_INTERVAL - Duration::from_millis(1));
+        advance_time(
+            &mut app,
+            DEFAULT_AUTO_REPEAT_INTERVAL - Duration::from_millis(1),
+        );
         assert_eq!(triggered_count(&app), expected - 1);
         advance_time(&mut app, Duration::from_millis(1));
         assert_eq!(triggered_count(&app), expected);
@@ -702,7 +709,7 @@ fn auto_repeat_triggers_repeatedly_while_held() {
     // The release triggers as usual and stops the repeating.
     release(&mut app);
     assert_eq!(triggered_count(&app), 7);
-    advance_time(&mut app, AUTO_REPEAT_DELAY * 4);
+    advance_time(&mut app, DEFAULT_AUTO_REPEAT_DELAY * 4);
     assert_eq!(triggered_count(&app), 7);
     assert_eq!(app.next_timer_deadline(), None);
 }
@@ -718,14 +725,17 @@ fn auto_repeat_starts_with_delay_on_each_press() {
         let count = presses * 3;
         press(&mut app);
         assert_eq!(triggered_count(&app), count + 1);
-        advance_time(&mut app, AUTO_REPEAT_DELAY - Duration::from_millis(1));
+        advance_time(
+            &mut app,
+            DEFAULT_AUTO_REPEAT_DELAY - Duration::from_millis(1),
+        );
         assert_eq!(triggered_count(&app), count + 1);
         advance_time(&mut app, Duration::from_millis(1));
         assert_eq!(triggered_count(&app), count + 2);
-        advance_time(&mut app, AUTO_REPEAT_INTERVAL);
+        advance_time(&mut app, DEFAULT_AUTO_REPEAT_INTERVAL);
         assert_eq!(triggered_count(&app), count + 3);
         release(&mut app);
-        advance_time(&mut app, AUTO_REPEAT_DELAY);
+        advance_time(&mut app, DEFAULT_AUTO_REPEAT_DELAY);
         assert_eq!(triggered_count(&app), count + 3);
     }
 }
@@ -734,24 +744,27 @@ fn auto_repeat_starts_with_delay_on_each_press() {
 fn auto_repeat_stops_while_pointer_is_outside() {
     let mut app = auto_repeat_app(Host::default());
     press(&mut app);
-    advance_time(&mut app, AUTO_REPEAT_DELAY);
-    advance_time(&mut app, AUTO_REPEAT_INTERVAL);
+    advance_time(&mut app, DEFAULT_AUTO_REPEAT_DELAY);
+    advance_time(&mut app, DEFAULT_AUTO_REPEAT_INTERVAL);
     assert_eq!(triggered_count(&app), 2);
 
     move_out(&mut app);
-    advance_time(&mut app, AUTO_REPEAT_DELAY * 4);
+    advance_time(&mut app, DEFAULT_AUTO_REPEAT_DELAY * 4);
     assert_eq!(triggered_count(&app), 2);
 
     // The button is pressed again when the pointer returns, and the delay starts anew.
     move_to_button(&mut app);
-    advance_time(&mut app, AUTO_REPEAT_DELAY - Duration::from_millis(1));
+    advance_time(
+        &mut app,
+        DEFAULT_AUTO_REPEAT_DELAY - Duration::from_millis(1),
+    );
     assert_eq!(triggered_count(&app), 2);
     advance_time(&mut app, Duration::from_millis(1));
     assert_eq!(triggered_count(&app), 3);
 
     move_out(&mut app);
     release(&mut app);
-    advance_time(&mut app, AUTO_REPEAT_DELAY * 4);
+    advance_time(&mut app, DEFAULT_AUTO_REPEAT_DELAY * 4);
     assert_eq!(triggered_count(&app), 3);
 }
 
@@ -764,8 +777,8 @@ fn auto_repeat_continues_outside_of_mouse_leave_insensitive_button() {
     let mut app = auto_repeat_app(host);
     press(&mut app);
     move_out(&mut app);
-    advance_time(&mut app, AUTO_REPEAT_DELAY);
-    advance_time(&mut app, AUTO_REPEAT_INTERVAL);
+    advance_time(&mut app, DEFAULT_AUTO_REPEAT_DELAY);
+    advance_time(&mut app, DEFAULT_AUTO_REPEAT_INTERVAL);
     assert_eq!(triggered_count(&app), 2);
 }
 
@@ -775,7 +788,7 @@ fn button_does_not_repeat_without_auto_repeat() {
     move_to_button(&mut app);
     press(&mut app);
     assert_eq!(app.next_timer_deadline(), None);
-    advance_time(&mut app, AUTO_REPEAT_DELAY * 4);
+    advance_time(&mut app, DEFAULT_AUTO_REPEAT_DELAY * 4);
     assert_eq!(triggered_count(&app), 0);
     release(&mut app);
     assert_eq!(triggered_count(&app), 1);
@@ -785,7 +798,7 @@ fn button_does_not_repeat_without_auto_repeat() {
 fn auto_repeat_stops_when_it_is_turned_off() {
     let mut app = auto_repeat_app(Host::default());
     press(&mut app);
-    advance_time(&mut app, AUTO_REPEAT_DELAY);
+    advance_time(&mut app, DEFAULT_AUTO_REPEAT_DELAY);
     assert_eq!(triggered_count(&app), 1);
 
     let root = app.ui().root();
@@ -793,7 +806,7 @@ fn auto_repeat_stops_when_it_is_turned_off() {
     let host = tree.widget_mut(root).unwrap();
     host.downcast_mut::<Host>().unwrap().auto_repeat = false;
     tree.expand_many(system, vec![root]).unwrap();
-    advance_time(&mut app, AUTO_REPEAT_INTERVAL);
+    advance_time(&mut app, DEFAULT_AUTO_REPEAT_INTERVAL);
     assert_eq!(triggered_count(&app), 1);
     assert_eq!(app.next_timer_deadline(), None);
     assert!(is_button_active(&app));
@@ -813,14 +826,14 @@ fn set_disabled(app: &mut App, disabled: bool) {
 fn auto_repeat_stops_when_button_is_disabled() {
     let mut app = auto_repeat_app(Host::default());
     press(&mut app);
-    advance_time(&mut app, AUTO_REPEAT_DELAY);
+    advance_time(&mut app, DEFAULT_AUTO_REPEAT_DELAY);
     assert_eq!(triggered_count(&app), 1);
 
     set_disabled(&mut app, true);
     assert!(!is_button_active(&app));
     assert_eq!(grabber(&app), None);
     assert_eq!(app.next_timer_deadline(), None);
-    advance_time(&mut app, AUTO_REPEAT_DELAY * 4);
+    advance_time(&mut app, DEFAULT_AUTO_REPEAT_DELAY * 4);
     assert_eq!(triggered_count(&app), 1);
 
     // The button isn't pressed when it's enabled again.
@@ -867,7 +880,7 @@ fn auto_repeat_stops_when_button_is_removed() {
     host.downcast_mut::<Host>().unwrap().wrapped = true;
     tree.expand_many(system, vec![root]).unwrap();
     assert_eq!(app.next_timer_deadline(), None);
-    advance_time(&mut app, AUTO_REPEAT_DELAY);
+    advance_time(&mut app, DEFAULT_AUTO_REPEAT_DELAY);
     assert_eq!(triggered_count(&app), 0);
 }
 
@@ -1059,4 +1072,27 @@ fn accessibility_click_does_not_trigger_disabled_button() {
     accessibility_tree(&mut app, &path(".0"));
     accessibility_action(&mut app, accesskit::Action::Click, None);
     assert_eq!(triggered_count(&app), 0);
+}
+
+#[test]
+fn auto_repeat_uses_timing_of_application() {
+    let host = Host {
+        auto_repeat: true,
+        ..Host::default()
+    };
+    let mut app = test_app_builder(host)
+        .with_auto_repeat_delay(Duration::from_secs(2))
+        .with_auto_repeat_interval(Duration::from_secs(1))
+        .build()
+        .unwrap();
+    move_to_button(&mut app);
+    press(&mut app);
+    advance_time(&mut app, Duration::from_millis(1999));
+    assert_eq!(triggered_count(&app), 0);
+    advance_time(&mut app, Duration::from_millis(1));
+    assert_eq!(triggered_count(&app), 1);
+    advance_time(&mut app, Duration::from_millis(999));
+    assert_eq!(triggered_count(&app), 1);
+    advance_time(&mut app, Duration::from_millis(1));
+    assert_eq!(triggered_count(&app), 2);
 }

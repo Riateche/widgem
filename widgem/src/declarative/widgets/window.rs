@@ -9,7 +9,7 @@ use {
             build_output::BuildOutput,
             children::Children,
             event::{Event, EventEmitter, Handler},
-            input::{MouseEvents, WidgetWithMouseEvents},
+            input::{KeyboardInput, MouseEvents, WidgetWithMouseEvents},
             key::Key,
             property::Property,
             style::{
@@ -20,6 +20,7 @@ use {
                 Build, TypeMismatch, UpdateFlags, Widget, WidgetArc, WidgetBox, WidgetCommon,
             },
         },
+        shortcut::KeyCombinations,
         types::{Point, Size},
     },
     anyhow::bail,
@@ -105,6 +106,15 @@ impl From<X11WindowType> for winit::platform::x11::WindowType {
     }
 }
 
+/// A shortcut of a `Window` (see `Window::on_shortcut`).
+#[derive(Debug, Clone)]
+struct Shortcut {
+    combinations: KeyCombinations,
+    /// Emitted when one of the key combinations is pressed.
+    #[debug(skip)]
+    triggered: EventEmitter<()>,
+}
+
 /// A widget that displays an OS window.
 ///
 /// The children are arranged like the children of a `Block`.
@@ -122,6 +132,9 @@ impl From<X11WindowType> for winit::platform::x11::WindowType {
 /// The widget has the `:active` pseudo-class while its OS window is the active window
 /// of the OS: the one that receives the keyboard input.
 ///
+/// A window can have shortcuts: key combinations that work while the window
+/// is active, whichever of its widgets has the focus (see `on_shortcut`).
+///
 /// A popup (e.g. a menu) is a window without decorations that is placed
 /// at a position on the desktop and stays above other windows
 /// (see `with_position`, `with_decorations`, `with_always_on_top`).
@@ -136,6 +149,7 @@ pub struct Window {
     skip_taskbar: Property<bool>,
     shadow: Property<bool>,
     children: Children,
+    shortcuts: Vec<Shortcut>,
     #[debug(skip)]
     close_requested: EventEmitter<()>,
     #[debug(skip)]
@@ -168,6 +182,7 @@ impl Window {
             skip_taskbar: Property::unspecified(false),
             shadow: Property::unspecified(true),
             children: Children::new(),
+            shortcuts: Vec::new(),
             close_requested: EventEmitter::default(),
             mouse_events: MouseEvents::default(),
             style: Style::default(),
@@ -290,6 +305,41 @@ impl Window {
 
     pub(crate) fn close_requested(&self) -> &EventEmitter<()> {
         &self.close_requested
+    }
+
+    /// Registers a shortcut of the window: `handler` is called when one of
+    /// the key combinations is pressed while the window is active.
+    ///
+    /// The shortcut works whichever widget of the window has the focus, even if
+    /// that widget consumes the key press itself, and when no widget has the focus.
+    /// It's also triggered each time the key press is repeated because the keys
+    /// are held down. A nested `Window` (e.g. a menu) has its own shortcuts.
+    pub fn on_shortcut<W: Widget>(
+        mut self,
+        ctx: &BuildContext<'_>,
+        combinations: KeyCombinations,
+        handler: impl Handler<W, ()>,
+    ) -> Self {
+        let mut triggered = EventEmitter::default();
+        triggered.add_handler(ctx, handler);
+        self.shortcuts.push(Shortcut {
+            combinations,
+            triggered,
+        });
+        self
+    }
+
+    /// Calls the handlers of the shortcuts that the key event matches.
+    /// Returns whether there is such a shortcut.
+    pub(crate) fn trigger_shortcuts(&self, input: &KeyboardInput) -> bool {
+        let mut is_triggered = false;
+        for shortcut in &self.shortcuts {
+            if input.matches(&shortcut.combinations) {
+                shortcut.triggered.emit(());
+                is_triggered = true;
+            }
+        }
+        is_triggered
     }
 
     /// Number of physical pixels in a logical pixel in this window. The sizes
@@ -455,6 +505,7 @@ impl Widget for Window {
             skip_taskbar,
             shadow,
             children,
+            shortcuts,
             close_requested,
             mouse_events,
             style,
@@ -488,6 +539,8 @@ impl Widget for Window {
         flags |= self.skip_taskbar.update(skip_taskbar);
         flags |= self.shadow.update(shadow);
         flags |= self.children.update(children);
+        // Like the receivers of an event, they don't affect the widget.
+        self.shortcuts.clone_from(shortcuts);
         flags |= self.close_requested.update(close_requested);
         flags |= self.mouse_events.update(mouse_events);
         flags |= self.style.update(style);

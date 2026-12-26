@@ -6,15 +6,13 @@ use {
             bind::bind,
             key::KeyPath,
             style::Theme,
+            system::{DEFAULT_AUTO_REPEAT_DELAY, DEFAULT_AUTO_REPEAT_INTERVAL},
             test_widgets::{
                 UpdateForTests, accessibility_tree, advance_time, built_children, log_layouts,
                 mouse_button, test_app, test_app_builder, window_of,
             },
             tree::WidgetId,
-            widgets::{
-                Block, Window,
-                button::{AUTO_REPEAT_DELAY, AUTO_REPEAT_INTERVAL},
-            },
+            widgets::{Block, Window},
         },
         types::PpxSuffix,
     },
@@ -758,12 +756,12 @@ fn arrow_repeats_while_held() {
 
     press(&mut app);
     assert_eq!(value(&app), 10);
-    advance_time(&mut app, AUTO_REPEAT_DELAY);
+    advance_time(&mut app, DEFAULT_AUTO_REPEAT_DELAY);
     assert_eq!(value(&app), 15);
-    advance_time(&mut app, AUTO_REPEAT_INTERVAL);
+    advance_time(&mut app, DEFAULT_AUTO_REPEAT_INTERVAL);
     assert_eq!(value(&app), 20);
     release(&mut app);
-    advance_time(&mut app, AUTO_REPEAT_DELAY * 2);
+    advance_time(&mut app, DEFAULT_AUTO_REPEAT_DELAY * 2);
     assert_eq!(value(&app), 20);
 
     move_to(&mut app, 5, 5);
@@ -780,13 +778,13 @@ fn arrow_stops_repeating_at_the_end_of_the_range() {
     });
     move_to(&mut app, 95, 5);
     press(&mut app);
-    advance_time(&mut app, AUTO_REPEAT_DELAY);
+    advance_time(&mut app, DEFAULT_AUTO_REPEAT_DELAY);
     assert_eq!(value(&app), 10);
     assert_eq!(app.next_timer_deadline(), None);
 
     // The mouse button is still held down.
     press_key(&mut app, NamedKey::Home);
-    advance_time(&mut app, AUTO_REPEAT_DELAY * 2);
+    advance_time(&mut app, DEFAULT_AUTO_REPEAT_DELAY * 2);
     assert_eq!(value(&app), 0);
 }
 
@@ -819,21 +817,21 @@ fn pager_stops_when_grip_reaches_pointer() {
     });
     move_to(&mut app, 40, 5);
     press(&mut app);
-    advance_time(&mut app, AUTO_REPEAT_DELAY);
+    advance_time(&mut app, DEFAULT_AUTO_REPEAT_DELAY);
     assert_eq!(value(&app), 200);
     assert_eq!(extent(&app, GRIP), (25, 38));
-    advance_time(&mut app, AUTO_REPEAT_INTERVAL);
+    advance_time(&mut app, DEFAULT_AUTO_REPEAT_INTERVAL);
     assert_eq!(value(&app), 300);
     assert_eq!(extent(&app, GRIP), (31, 44));
-    advance_time(&mut app, AUTO_REPEAT_INTERVAL);
+    advance_time(&mut app, DEFAULT_AUTO_REPEAT_INTERVAL);
     assert_eq!(value(&app), 300);
 
     // The movement goes on if the pointer moves on, but only in the same direction.
     move_to(&mut app, 46, 5);
-    advance_time(&mut app, AUTO_REPEAT_INTERVAL);
+    advance_time(&mut app, DEFAULT_AUTO_REPEAT_INTERVAL);
     assert_eq!(value(&app), 400);
     move_to(&mut app, 14, 5);
-    advance_time(&mut app, AUTO_REPEAT_INTERVAL);
+    advance_time(&mut app, DEFAULT_AUTO_REPEAT_INTERVAL);
     assert_eq!(value(&app), 400);
     release(&mut app);
 }

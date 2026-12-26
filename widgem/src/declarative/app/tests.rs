@@ -1254,3 +1254,21 @@ fn widget_whose_geometry_never_settles_is_not_built_forever() {
     assert_eq!(seen[..3], ["none", "10x10", "20x10"]);
     assert!(logs_contain("read a different geometry in `build`"));
 }
+
+#[test]
+fn builder_sets_auto_repeat_timing() {
+    let app = test_app(Closable::new(false, None)).unwrap();
+    assert_eq!(app.system().auto_repeat_delay(), DEFAULT_AUTO_REPEAT_DELAY);
+    assert_eq!(
+        app.system().auto_repeat_interval(),
+        DEFAULT_AUTO_REPEAT_INTERVAL
+    );
+
+    let app = test_app_builder(Closable::new(false, None))
+        .with_auto_repeat_delay(Duration::from_secs(2))
+        .with_auto_repeat_interval(Duration::from_secs(1))
+        .build()
+        .unwrap();
+    assert_eq!(app.system().auto_repeat_delay(), Duration::from_secs(2));
+    assert_eq!(app.system().auto_repeat_interval(), Duration::from_secs(1));
+}

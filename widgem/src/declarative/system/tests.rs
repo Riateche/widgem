@@ -197,3 +197,21 @@ fn scroll_requests_are_taken_in_order() {
     );
     assert!(!system.has_scroll_requests());
 }
+
+#[test]
+fn auto_repeat_timing_has_defaults() {
+    let mut system = System::new();
+    assert_eq!(system.auto_repeat_delay(), DEFAULT_AUTO_REPEAT_DELAY);
+    assert_eq!(system.auto_repeat_interval(), DEFAULT_AUTO_REPEAT_INTERVAL);
+
+    system.set_auto_repeat_delay(Duration::from_secs(2));
+    system.set_auto_repeat_interval(Duration::from_secs(1));
+    assert_eq!(system.auto_repeat_delay(), Duration::from_secs(2));
+    assert_eq!(system.auto_repeat_interval(), Duration::from_secs(1));
+}
+
+#[test]
+fn no_monitors_without_event_loop() {
+    let system = System::new();
+    assert!(system.available_monitors().is_empty());
+}

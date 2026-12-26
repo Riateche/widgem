@@ -18,6 +18,14 @@
 Window {
     background: var(--background);
 }
+/* Containers have no padding unless they ask for the default one
+   (see `WidgetWithLayoutStyle::with_default_padding`). */
+.default_padding {
+    padding: 11px;
+}
+.default_padding:min {
+    padding: 1px;
+}
 Block {
     gap: 7px;
 }
