@@ -357,7 +357,8 @@ impl App {
     }
 
     /// Dispatches a movement of the mouse pointer to `pos` in a `Window`
-    /// (see `Ui::cursor_moved`) and processes all events.
+    /// (see `Ui::cursor_moved`) and processes all events. The position of the pointer
+    /// on the desktop is remembered (see `System::cursor_pos_on_desktop`).
     ///
     /// Like the other functions that dispatch mouse events, returns an error
     /// if there is no such widget or if it's not a `Window`.
@@ -367,10 +368,32 @@ impl App {
         device_id: DeviceId,
         pos: Point,
     ) -> anyhow::Result<()> {
+        let inner_position = self.window(window)?.inner_position();
+        self.system
+            .set_cursor_pos_on_desktop(inner_position.map(|inner_position| inner_position + pos));
         let touched = self
             .ui
             .cursor_moved(&mut self.system, window, device_id, pos)?;
         self.expand_and_process_events(touched)
+    }
+
+    /// Remembers where the content area of the OS window of a `Window` is on the desktop
+    /// (see `Window::inner_position`). To be called when the OS window is moved.
+    /// `inner_position` is `None` if the OS doesn't tell where the window is.
+    ///
+    /// Returns an error if there is no such widget or if it's not a `Window`.
+    pub fn window_moved(
+        &mut self,
+        window: WidgetId,
+        inner_position: Option<Point>,
+    ) -> anyhow::Result<()> {
+        let widget = self
+            .ui
+            .widget_mut(window)?
+            .downcast_mut::<Window>()
+            .with_context(|| format!("widget {window} is not a Window"))?;
+        widget.set_inner_position(inner_position);
+        Ok(())
     }
 
     /// Dispatches the mouse pointer leaving a `Window` (see `Ui::cursor_left`)

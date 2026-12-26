@@ -43,6 +43,9 @@ pub(super) struct Focus {
     /// The widgets that are in the lists of focusable widgets of their windows
     /// (see `FocusState::focusable`). Their keys in the lists are their paths.
     registered: HashSet<WidgetId>,
+    /// The widgets that were current (see `Widget::with_current`) when they were
+    /// checked last (see `Focus::refresh_current`).
+    current: HashSet<WidgetId>,
 }
 
 /// What the OS window of a `Window` was told about the input method last.
@@ -109,6 +112,13 @@ struct FocusState {
     /// (see `Focus::refresh_focusable`): it's never rebuilt from the tree.
     focusable: BTreeMap<KeyPath, WidgetId>,
     focused: Option<WidgetId>,
+    /// The widget that has become current (see `Widget::with_current`) since
+    /// the focus was brought up to date last: it receives the focus if it can.
+    became_current: Option<WidgetId>,
+    /// The widget that has stopped being current since the focus was brought
+    /// up to date last. If it has the focus and no other widget receives it,
+    /// the focus goes to the closest widget above it that can receive it.
+    stopped_being_current: Option<WidgetId>,
     /// The focused widget followed by its key event delegate, the delegate
     /// of the delegate, and so on: the widgets that have the `:focus` pseudo-class
     /// and have received `FocusEvent::In`.
@@ -126,8 +136,9 @@ impl FocusState {
     /// Makes the widgets that have the focus (see `focused_delegates`) match
     /// `focused`: the widgets that are no longer among them are notified first,
     /// then the new ones are, with `reason`. If another widget has become focused
-    /// because of the Tab key or an assistive technology, the widgets that contain it
-    /// are asked to show it (see `System::request_scroll`).
+    /// because of the Tab key or an assistive technology, or because it has become
+    /// current, the widgets that contain it are asked to show it
+    /// (see `System::request_scroll`).
     fn apply_focus(&mut self, cx: &mut InputContext<'_>, reason: FocusReason) {
         let mut chain = Vec::new();
         let mut next = self.focused;
@@ -152,7 +163,7 @@ impl FocusState {
         // A widget that has received the focus from the keyboard should be shown.
         // A mouse user scrolls with the mouse.
         let is_shown_on_focus = match reason {
-            FocusReason::Tab | FocusReason::Accessibility => true,
+            FocusReason::Tab | FocusReason::Accessibility | FocusReason::Current => true,
             FocusReason::Mouse | FocusReason::Auto => false,
         };
         if let Some(focused) = self.focused {
@@ -185,6 +196,24 @@ fn can_receive_focus(tree: &Tree, styles: &Styles, id: WidgetId) -> bool {
     let is_enabled = styles.is_enabled(id).unwrap_or(false);
     let is_shown = styles.inherited(id).is_ok_and(|style| !style.is_hidden);
     is_enabled && is_shown
+}
+
+/// Returns the closest widget above `id` in the window that can receive the focus
+/// (one of `registered`).
+fn focusable_ancestor(
+    tree: &Tree,
+    registered: &HashSet<WidgetId>,
+    window: WidgetId,
+    id: WidgetId,
+) -> Option<WidgetId> {
+    let mut node = tree.get(id)?;
+    while node.id() != window {
+        node = tree.get(node.parent()?)?;
+        if registered.contains(&node.id()) {
+            return Some(node.id());
+        }
+    }
+    None
 }
 
 /// Sets whether the widget has the `:focus` pseudo-class and notifies it.
@@ -225,12 +254,14 @@ impl Focus {
                     // The widget cannot receive the focus until its style is calculated.
                 }
                 Change::Modified { id, .. } => {
-                    // The widget could have become focusable or not focusable.
+                    // The widget could have become focusable or not focusable,
+                    // and its parent could have made it current.
                     self.refresh_focusable(tree, styles, *id);
                 }
                 Change::Removed {
                     id, window, path, ..
                 } => {
+                    self.current.remove(id);
                     if self.registered.remove(id) {
                         let state = window.and_then(|window| self.windows.get_mut(&window));
                         if let (Some(state), Some(path)) = (state, path) {
@@ -250,7 +281,11 @@ impl Focus {
     ///
     /// It must be called whenever that could have changed: when the widget is modified
     /// and when its style is calculated.
+    ///
+    /// It also notices that the widget has become current or has stopped being current
+    /// (see `refresh_current`).
     pub(super) fn refresh_focusable(&mut self, tree: &Tree, styles: &Styles, id: WidgetId) {
+        self.refresh_current(tree, id);
         let Some(node) = tree.get(id) else {
             return;
         };
@@ -272,6 +307,37 @@ impl Focus {
         } else {
             state.focusable.remove(path);
             self.registered.remove(&id);
+        }
+    }
+
+    /// Notices that the parent of the widget has made it current or not current
+    /// (see `Widget::with_current`) since the widget was checked last. The focus
+    /// follows the current widget: it's moved when the focus is brought up to date
+    /// (see `update`).
+    fn refresh_current(&mut self, tree: &Tree, id: WidgetId) {
+        let Some(node) = tree.get(id) else {
+            return;
+        };
+        let is_current = node.widget().common().is_current();
+        if is_current == self.current.contains(&id) {
+            return;
+        }
+        if is_current {
+            self.current.insert(id);
+        } else {
+            self.current.remove(&id);
+        }
+        let Some(window) = node.window() else {
+            return;
+        };
+        let state = self.windows.entry(window).or_default();
+        if is_current {
+            state.became_current = Some(id);
+        } else {
+            if state.became_current == Some(id) {
+                state.became_current = None;
+            }
+            state.stopped_being_current = Some(id);
         }
     }
 
@@ -320,15 +386,37 @@ impl Focus {
 
     /// See `Ui::update_focus`.
     pub(super) fn update(&mut self, cx: &mut InputContext<'_>) {
-        for state in self.windows.values_mut() {
-            let is_focused_valid = state.focused.is_some_and(|focused| {
-                cx.tree.contains(focused) && self.registered.contains(&focused)
-            });
+        for (window, state) in &mut self.windows {
+            let can_receive_focus =
+                |id: WidgetId| cx.tree.contains(id) && self.registered.contains(&id);
+            let mut reason = FocusReason::Auto;
+            // The focus follows the current widget.
+            let became_current = state.became_current.take();
+            let stopped_being_current = state.stopped_being_current.take();
+            let target = match became_current {
+                Some(target) if can_receive_focus(target) => Some(target),
+                Some(_) | None => {
+                    // The focused widget is not current anymore, and the focus
+                    // has not been given to another widget.
+                    let abandoned = stopped_being_current
+                        .filter(|id| state.focused == Some(*id) && !self.current.contains(id));
+                    abandoned
+                        .and_then(|id| focusable_ancestor(cx.tree, &self.registered, *window, id))
+                }
+            };
+            if let Some(target) = target {
+                if state.focused != Some(target) {
+                    state.focused = Some(target);
+                    reason = FocusReason::Current;
+                }
+            }
+            let is_focused_valid = state.focused.is_some_and(can_receive_focus);
             if !is_focused_valid {
                 state.focused = state.focusable.values().next().copied();
+                reason = FocusReason::Auto;
             }
             // The delegates could have changed even if the focused widget is the same.
-            state.apply_focus(cx, FocusReason::Auto);
+            state.apply_focus(cx, reason);
         }
     }
 

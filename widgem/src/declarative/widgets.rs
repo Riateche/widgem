@@ -4,6 +4,8 @@ mod button;
 mod image;
 mod label;
 mod layout;
+mod menu;
+mod menu_action;
 mod scroll_area;
 mod scroll_bar;
 mod text;
@@ -16,10 +18,12 @@ pub use self::{
     image::Image,
     label::{Label, LabelSlot},
     layout::Block,
+    menu::Menu,
+    menu_action::MenuAction,
     scroll_area::{ScrollArea, ScrollBarPolicy},
     scroll_bar::ScrollBar,
     text::Text,
     text_area::TextArea,
     text_input::TextInput,
-    window::Window,
+    window::{Window, X11WindowType},
 };

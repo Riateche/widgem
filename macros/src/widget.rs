@@ -103,6 +103,22 @@ const EXTENSION_TRAITS: &[ExtensionTrait] = &[
         is_derivable: false,
     },
     ExtensionTrait {
+        trait_name: "MenuItem",
+        module: "menu",
+        state_type: Some("MenuItemEvents"),
+        cast_methods: &[
+            CastMethod {
+                name: "as_menu_item",
+                is_mut: false,
+            },
+            CastMethod {
+                name: "as_menu_item_mut",
+                is_mut: true,
+            },
+        ],
+        is_derivable: true,
+    },
+    ExtensionTrait {
         trait_name: "WidgetWithSizeHint",
         module: "layout",
         state_type: None,

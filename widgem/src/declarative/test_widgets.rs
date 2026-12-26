@@ -9,7 +9,7 @@ use {
             children::Children,
             event::{Event, EventEmitter, EventQueueSender, QueuedCall, event_queue},
             input::{
-                Action, KeyCode, KeyEvents, KeyboardInput, MouseInputEvent, WidgetWithKeyEvents,
+                KeyEvents, KeyboardInput, MouseInputEvent, WidgetWithKeyEvents,
                 WidgetWithMouseEvents,
             },
             key::{Key, KeyPath},
@@ -39,7 +39,7 @@ use {
     },
     winit::{
         event::{DeviceId, ElementState, MouseButton},
-        keyboard::ModifiersState,
+        keyboard::{self, ModifiersState, NamedKey, NativeKeyCode, PhysicalKey, SmolStr},
     },
 };
 
@@ -101,13 +101,95 @@ pub fn mouse_button(app: &mut App, path: &KeyPath, state: ElementState, button: 
         .unwrap();
 }
 
+/// A simple description of a key, sufficient for the keys that type text.
+///
+/// `key_input` creates a key event from it, and `key_code` returns it
+/// for the events that can be described this way.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KeyCode {
+    /// A key that produces a character.
+    Char(char),
+    Space,
+    Backspace,
+    Enter,
+}
+
+/// Creates an event of a key that types text, without modifiers.
+///
+/// The key of `KeyCode::Char` is the key that produces this character. If it's an ASCII
+/// letter or digit, the physical key is the key of the US layout with that character,
+/// otherwise the physical key is unknown.
+pub fn key_input(key: KeyCode, state: ElementState) -> KeyboardInput {
+    match key {
+        KeyCode::Char(char) => {
+            let text = SmolStr::new(char.encode_utf8(&mut [0; 4]));
+            KeyboardInput {
+                logical_key: keyboard::Key::Character(text.clone()),
+                physical_key: physical_key_of_char(char),
+                text: Some(text),
+                state,
+                is_repeat: false,
+                modifiers: ModifiersState::empty(),
+            }
+        }
+        KeyCode::Space => {
+            KeyboardInput::named(NamedKey::Space, state).with_physical_key(keyboard::KeyCode::Space)
+        }
+        KeyCode::Backspace => KeyboardInput::named(NamedKey::Backspace, state)
+            .with_physical_key(keyboard::KeyCode::Backspace),
+        KeyCode::Enter => {
+            KeyboardInput::named(NamedKey::Enter, state).with_physical_key(keyboard::KeyCode::Enter)
+        }
+    }
+}
+
+/// The key of the event as a `KeyCode`, or `None` if it's not one of the keys
+/// that `KeyCode` describes. Modifiers are not taken into account.
+pub fn key_code(input: &KeyboardInput) -> Option<KeyCode> {
+    match &input.logical_key {
+        keyboard::Key::Named(NamedKey::Space) => Some(KeyCode::Space),
+        keyboard::Key::Named(NamedKey::Backspace) => Some(KeyCode::Backspace),
+        keyboard::Key::Named(NamedKey::Enter) => Some(KeyCode::Enter),
+        keyboard::Key::Character(text) => {
+            let mut chars = text.chars();
+            let char = chars.next()?;
+            if chars.next().is_some() {
+                return None;
+            }
+            Some(KeyCode::Char(char))
+        }
+        _ => None,
+    }
+}
+
+fn physical_key_of_char(char: char) -> PhysicalKey {
+    use keyboard::KeyCode::*;
+
+    const LETTERS: [keyboard::KeyCode; 26] = [
+        KeyA, KeyB, KeyC, KeyD, KeyE, KeyF, KeyG, KeyH, KeyI, KeyJ, KeyK, KeyL, KeyM, KeyN, KeyO,
+        KeyP, KeyQ, KeyR, KeyS, KeyT, KeyU, KeyV, KeyW, KeyX, KeyY, KeyZ,
+    ];
+    const DIGITS: [keyboard::KeyCode; 10] = [
+        Digit0, Digit1, Digit2, Digit3, Digit4, Digit5, Digit6, Digit7, Digit8, Digit9,
+    ];
+
+    if char.is_ascii_alphabetic() {
+        let index = char.to_ascii_lowercase() as usize - 'a' as usize;
+        PhysicalKey::Code(LETTERS[index])
+    } else if char.is_ascii_digit() {
+        PhysicalKey::Code(DIGITS[char as usize - '0' as usize])
+    } else {
+        PhysicalKey::Unidentified(NativeKeyCode::Unidentified)
+    }
+}
+
 /// Returns a press of the first key combination of a shortcut on this platform.
 pub fn shortcut_press(shortcut: &KeyCombinations) -> KeyboardInput {
     let combination = &shortcut.0[0];
     let input = match &combination.key {
         ShortcutKey::Logical(key) => KeyboardInput::named(*key, ElementState::Pressed),
         ShortcutKey::Physical(key) => {
-            KeyboardInput::new(KeyCode::Char('?'), Action::Down).with_physical_key(*key)
+            key_input(KeyCode::Char('?'), ElementState::Pressed).with_physical_key(*key)
         }
     };
     let (ctrl_or_mac_cmd, meta_or_mac_ctrl) = if cfg!(target_os = "macos") {
@@ -333,7 +415,9 @@ pub fn accessibility_changes(app: &mut App, path: &KeyPath) -> String {
 /// Contains one line for each node of the update: its name, its role,
 /// and the properties it has, in this order: the label, the nodes that label it,
 /// the value, the bounds
-/// (the position and the size), whether it's disabled, the actions (only `Focus`,
+/// (the position and the size), whether it's disabled, whether it's selected
+/// (`selected`) or can be selected (`selectable`),
+/// the actions (only `Focus`,
 /// `Click`, `SetValue` and `SetTextSelection` are shown), the text selection
 /// (the anchor and the focus) and the children. The name of the primary node
 /// of a widget is the path of the widget. The name of an additional node
@@ -384,6 +468,15 @@ pub fn accessibility_dump(ui: &Ui, update: &accesskit::TreeUpdate) -> String {
         }
         if node.is_disabled() {
             let _ = write!(output, " disabled");
+        }
+        match node.is_selected() {
+            Some(true) => {
+                let _ = write!(output, " selected");
+            }
+            Some(false) => {
+                let _ = write!(output, " selectable");
+            }
+            None => {}
         }
         let actions = [
             accesskit::Action::Focus,
@@ -847,10 +940,10 @@ impl Clicker {
 impl WidgetWithKeyEvents for Clicker {
     fn keyboard_input(&mut self, event: Event<'_, KeyboardInput>) -> anyhow::Result<bool> {
         let input = event.data();
-        if input.action() != Action::Down {
+        if !input.is_pressed() {
             return Ok(false);
         }
-        match input.key() {
+        match key_code(input) {
             Some(KeyCode::Char(char)) => self.typed.push(char),
             Some(KeyCode::Space) => self.typed.push(' '),
             Some(KeyCode::Backspace) => {
@@ -900,7 +993,7 @@ impl Panel {
 
 impl WidgetWithKeyEvents for Panel {
     fn keyboard_input(&mut self, event: Event<'_, KeyboardInput>) -> anyhow::Result<bool> {
-        if event.data().action() != Action::Down {
+        if !event.data().is_pressed() {
             return Ok(false);
         }
         self.clicker_hidden = !self.clicker_hidden;

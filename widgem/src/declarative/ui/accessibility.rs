@@ -14,8 +14,13 @@ use {
             system::System,
             tree::{Change, Tree, WidgetId},
             ui::{
-                dispatch::UiView, focus::Focus, keyboard::key_event_delegate, labels::Labels,
-                layout::Layout, style::StyleUpdate, style::Styles,
+                dispatch::{UiView, ViewPosition},
+                focus::Focus,
+                keyboard::key_event_delegate,
+                labels::Labels,
+                layout::Layout,
+                style::StyleUpdate,
+                style::Styles,
             },
             widget::UpdateFlags,
         },
@@ -365,6 +370,7 @@ fn refresh_entry(
         children: node.children(),
         styles: cx.styles,
         layout: cx.layout,
+        position: ViewPosition::new(cx.tree, cx.layout, id),
     };
     let context = EventContext {
         system: cx.system,

@@ -464,6 +464,59 @@ fn persistent_widget_is_created_from_built_one() {
 }
 
 #[test]
+fn box_converts_into_arc() {
+    let built = Text::new().with_text("a").arc();
+    let mut copy = built.clone_box();
+    copy.common_mut().set_current(true);
+    let changed = copy.into_arc();
+    assert!(changed.is::<Text>());
+    assert_eq!(text_of(&*changed), "a");
+    assert!(changed.common().is_current());
+    // The original is not affected.
+    assert!(!built.common().is_current());
+    assert!(!changed.ptr_eq(&built));
+}
+
+#[test]
+fn common_is_enabled_and_not_current_by_default() {
+    let common = WidgetCommon::default();
+    assert!(common.is_enabled());
+    assert!(!common.is_current());
+    assert!(!Text::new().common().is_current());
+    assert!(Text::new().with_current(true).common().is_current());
+    assert!(
+        !Text::new()
+            .with_current(true)
+            .with_current(false)
+            .common()
+            .is_current()
+    );
+}
+
+#[test]
+fn common_update_reports_style_modification() {
+    let mut common = WidgetCommon::default();
+    assert_eq!(
+        common.update(&WidgetCommon::default()),
+        UpdateFlags::empty()
+    );
+
+    let mut current = WidgetCommon::default();
+    current.set_current(true);
+    assert_eq!(common.update(&current), UpdateFlags::style_modified);
+    assert!(common.is_current());
+    assert!(common.is_enabled());
+    assert_eq!(common.update(&current), UpdateFlags::empty());
+
+    let mut disabled = WidgetCommon::default();
+    disabled.set_enabled(false);
+    assert_eq!(common.update(&disabled), UpdateFlags::style_modified);
+    assert!(!common.is_current());
+    assert!(!common.is_enabled());
+    assert_eq!(common.update(&disabled), UpdateFlags::empty());
+}
+
+#[test]
 fn update_field_reports_modification() {
     let mut value = String::from("a");
     assert_eq!(

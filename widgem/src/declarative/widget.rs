@@ -9,6 +9,7 @@ use {
         event::Event,
         input::{WidgetWithKeyEvents, WidgetWithMouseEvents},
         layout::{WidgetWithLayout, WidgetWithScrollRequests, WidgetWithSizeHint},
+        menu::MenuItem,
         style::{PseudoClasses, StyleComputer, WidgetWithStyle},
     },
     bitflags::bitflags,
@@ -33,12 +34,14 @@ pub use widgem_macros::Widget;
 /// A widget stores it in a field and returns it from `Widget::common`
 /// and `Widget::common_mut`. `#[derive(Widget)]` does the latter for a field of this type.
 ///
-/// The content can be set but cannot be read by the widget. A change of the content
+/// The content is set by the parent of the widget. A change of the content
 /// doesn't cause the widget to be built again, so the output of `build`
-/// must not depend on it.
+/// must not depend on it. The widget can only read whether it's current
+/// (see `is_current`), to use it in its event handlers.
 #[derive(Clone)]
 pub struct WidgetCommon {
     is_enabled: bool,
+    is_current: bool,
 }
 
 impl WidgetCommon {
@@ -47,15 +50,34 @@ impl WidgetCommon {
         self.is_enabled = enabled;
     }
 
+    /// Sets whether the widget is current. See `Widget::with_current`.
+    pub fn set_current(&mut self, current: bool) {
+        self.is_current = current;
+    }
+
+    /// Whether the parent of the widget has marked it as current
+    /// (see `Widget::with_current`).
+    ///
+    /// The output of `build` must not depend on it: the widget is not built again
+    /// when it changes.
+    pub fn is_current(&self) -> bool {
+        self.is_current
+    }
+
     /// Replaces the content with the content of `new`.
     /// Returns `UpdateFlags::style_modified` if the content was modified.
     ///
     /// To be called from `Widget::update`, which must include the result in its own result.
     pub fn update(&mut self, new: &Self) -> UpdateFlags {
-        if self.is_enabled == new.is_enabled {
+        let Self {
+            is_enabled,
+            is_current,
+        } = new;
+        if self.is_enabled == *is_enabled && self.is_current == *is_current {
             return UpdateFlags::empty();
         }
-        self.is_enabled = new.is_enabled;
+        self.is_enabled = *is_enabled;
+        self.is_current = *is_current;
         UpdateFlags::style_modified
     }
 
@@ -69,8 +91,12 @@ impl WidgetCommon {
 }
 
 impl Default for WidgetCommon {
+    /// The widget is enabled and not current.
     fn default() -> Self {
-        Self { is_enabled: true }
+        Self {
+            is_enabled: true,
+            is_current: false,
+        }
     }
 }
 
@@ -136,7 +162,7 @@ pub trait Build {
 /// Every widget has a field of type `WidgetCommon`: the state required for this trait.
 /// *Widget extension traits* (`WidgetWithStyle`, `WidgetWithMouseEvents`,
 /// `WidgetWithKeyEvents`, `WidgetWithSizeHint`, `WidgetWithLayout`,
-/// `WidgetWithScrollRequests`, `WidgetWithDraw`, `WidgetWithAccessibility`)
+/// `WidgetWithScrollRequests`, `WidgetWithDraw`, `WidgetWithAccessibility`, `MenuItem`)
 /// add optional functionality to a widget.
 /// Each of them has a method of `Widget` (`as_widget_with_style` etc.) that gives
 /// the system access to the implementation. Most of them have their own required state
@@ -251,7 +277,7 @@ pub trait Widget: Build + Any + Debug + Send + Sync {
     /// e.g. `:active` for a button that is held down.
     ///
     /// Pseudo-classes that are determined by the system (`:hover`, `:focus`, `:disabled`)
-    /// must not be returned.
+    /// or assigned by the parent of the widget (`:current`) must not be returned.
     fn pseudoclasses(&self) -> PseudoClasses {
         PseudoClasses::empty()
     }
@@ -333,6 +359,21 @@ pub trait Widget: Build + Any + Debug + Send + Sync {
         None
     }
 
+    /// Returns this widget as an implementation of the `MenuItem` extension trait.
+    ///
+    /// Must return `Some(self)` if the widget implements the trait and `None` otherwise.
+    /// Only widgets that work as items of a menu implement it.
+    fn as_menu_item(&self) -> Option<&dyn MenuItem> {
+        None
+    }
+
+    /// Returns this widget as an implementation of the `MenuItem` extension trait.
+    ///
+    /// Must return `Some(self)` if the widget implements the trait and `None` otherwise.
+    fn as_menu_item_mut(&mut self) -> Option<&mut dyn MenuItem> {
+        None
+    }
+
     /// Returns the state required for this trait.
     fn common(&self) -> &WidgetCommon;
 
@@ -350,6 +391,26 @@ pub trait Widget: Build + Any + Debug + Send + Sync {
         Self: Sized,
     {
         self.common_mut().set_enabled(enabled);
+        self
+    }
+
+    /// Sets whether the widget is current: the one that its parent has chosen
+    /// among its children, e.g. the highlighted item of a menu. No widget is current
+    /// by default.
+    ///
+    /// A current widget is displayed with the `:current` pseudo-class. When a widget
+    /// becomes current, it receives the keyboard focus if it can receive it
+    /// (see `FocusReason::Current`).
+    ///
+    /// A parent that only has a built widget of an unknown type (a `WidgetArc`)
+    /// makes a copy of it with `Widget::clone_box`, changes the copy with
+    /// `WidgetCommon::set_current` and returns it from `build`
+    /// (see `WidgetBox::into_arc`).
+    fn with_current(mut self, current: bool) -> Self
+    where
+        Self: Sized,
+    {
+        self.common_mut().set_current(current);
         self
     }
 
@@ -427,6 +488,16 @@ impl Error for TypeMismatch {}
 /// This is how widgets are stored in the persistent tree.
 /// Cloning creates an independent copy of the widget.
 pub struct WidgetBox(Box<dyn Widget>);
+
+impl WidgetBox {
+    /// Converts the widget into a built, immutable widget.
+    ///
+    /// Together with `Widget::clone_box`, this allows `build` to return a changed copy
+    /// of a built widget of an unknown type.
+    pub fn into_arc(self) -> WidgetArc {
+        WidgetArc(Arc::from(self.0))
+    }
+}
 
 impl Deref for WidgetBox {
     type Target = dyn Widget;

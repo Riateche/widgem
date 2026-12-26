@@ -7,14 +7,14 @@ use {
             build_context::BuildContext,
             draw::Painter,
             event::{Event, event_queue},
-            input::{self, KeyCode, MouseInputEvent, WidgetWithMouseEvents},
+            input::{MouseInputEvent, WidgetWithMouseEvents},
             key::KeyPath,
             style::{Theme, WidgetStyle},
             system::System,
             test_widgets::{
-                Proxy, UpdateForTests, advance_time, built_children, measure_text,
-                mouse_input_event, new_tree, shortcut_press, test_app_builder, test_app_with_font,
-                test_font_path, test_pixmap,
+                KeyCode, Proxy, UpdateForTests, advance_time, built_children, key_input,
+                measure_text, mouse_input_event, new_tree, shortcut_press, test_app_builder,
+                test_app_with_font, test_font_path, test_pixmap,
             },
             tree::WidgetId,
             widget::{TypeMismatch, UpdateFlags},
@@ -730,7 +730,7 @@ fn key_path(path: &str) -> KeyPath {
 }
 
 fn char_key(char: char) -> KeyboardInput {
-    KeyboardInput::new(KeyCode::Char(char), input::Action::Down)
+    key_input(KeyCode::Char(char), ElementState::Pressed)
 }
 
 fn ime(ime: Ime) -> InputMethodEvent {
@@ -946,7 +946,7 @@ fn text_that_is_not_editable_ignores_input() {
     assert!(!editing.press(char_key('x')));
     assert!(!editing.press(shortcut_press(&shortcuts().backspace)));
     assert!(!editing.press(shortcut_press(&shortcuts().select_all)));
-    let release = KeyboardInput::new(KeyCode::Char('x'), input::Action::Up);
+    let release = key_input(KeyCode::Char('x'), ElementState::Released);
     assert!(!editing.press(release));
     editing.ime(Ime::Commit("x".into()));
     assert_eq!(editing.text(), "abc");
@@ -966,11 +966,11 @@ fn typed_text_is_inserted_at_end_and_reported() {
     assert_eq!(editing.specified_text(), "abcd");
     assert_eq!(editing.edits(), ["abc", "abcd"]);
     assert_eq!(editing.cursor(), (0, 4));
-    assert!(editing.press(KeyboardInput::new(KeyCode::Space, input::Action::Down)));
+    assert!(editing.press(key_input(KeyCode::Space, ElementState::Pressed)));
     assert_eq!(editing.text(), "abcd ");
 
     // Releases are consumed and change nothing.
-    let release = KeyboardInput::new(KeyCode::Char('x'), input::Action::Up);
+    let release = key_input(KeyCode::Char('x'), ElementState::Released);
     assert!(editing.press(release));
     assert_eq!(editing.text(), "abcd ");
     assert_eq!(editing.edits(), ["abcd "]);
@@ -992,7 +992,7 @@ fn text_cannot_be_edited_without_fonts() {
     assert_eq!(editing.text(), "ab");
     assert_eq!(editing.edits(), [""; 0]);
     // A release is consumed as usual.
-    let release = KeyboardInput::new(KeyCode::Char('x'), input::Action::Up);
+    let release = key_input(KeyCode::Char('x'), ElementState::Released);
     assert!(editing.press(release));
 }
 
@@ -1160,7 +1160,7 @@ fn single_line_text_does_not_handle_keys_of_lines() {
     ] {
         assert!(!editing.press(shortcut_press(keys)), "{keys:?}");
     }
-    let enter = KeyboardInput::new(KeyCode::Enter, input::Action::Down);
+    let enter = key_input(KeyCode::Enter, ElementState::Pressed);
     assert!(!editing.press(enter));
     assert_eq!(editing.text(), "ab");
     assert_eq!(editing.cursor(), (0, 2));
@@ -1490,7 +1490,7 @@ fn input_shows_cursor_and_restarts_blinking() {
 fn key_release_does_not_restart_blinking() {
     let (mut editing, _, _) = blinking_text();
     editing.advance(CURSOR_BLINK_INTERVAL);
-    let release = KeyboardInput::new(KeyCode::Char('a'), input::Action::Up);
+    let release = key_input(KeyCode::Char('a'), ElementState::Released);
     assert!(editing.press(release));
     assert!(editing.widget().is_cursor_blinked_out);
 }

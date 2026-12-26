@@ -3,12 +3,12 @@ use {
     crate::{
         declarative::{
             app::App,
-            input::{Action, KeyCode, KeyboardInput},
+            input::KeyboardInput,
             key::{Key, KeyPath},
             style::Theme,
             test_widgets::{
-                UpdateForTests, accessibility_tree, built_children, shortcut_press,
-                test_app_builder, test_app_with_font, test_font_path,
+                KeyCode, UpdateForTests, accessibility_tree, built_children, key_input,
+                shortcut_press, test_app_builder, test_app_with_font, test_font_path,
             },
             widget::{TypeMismatch, UpdateFlags},
             widgets::Window,
@@ -73,7 +73,7 @@ fn press(app: &mut App, at: &str, input: KeyboardInput) -> bool {
 
 fn type_text(app: &mut App, at: &str, text: &str) {
     for char in text.chars() {
-        let key = KeyboardInput::new(KeyCode::Char(char), Action::Down);
+        let key = key_input(KeyCode::Char(char), ElementState::Pressed);
         assert!(press(app, at, key));
     }
 }

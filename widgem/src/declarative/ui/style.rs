@@ -204,10 +204,13 @@ fn effective_pseudoclasses(own: PseudoClasses, is_enabled: bool) -> PseudoClasse
 
 /// Returns the pseudo-classes that the widget has regardless of its ancestors:
 /// the ones that the widget is allowed to report (the ones that are not determined
-/// by the system), `:hover` and `:focus`.
+/// by the system or assigned by its parent), `:current`, `:hover` and `:focus`.
 fn own_pseudoclasses(node: &Node, entry: &StyleEntry) -> PseudoClasses {
-    let reported = node.widget().pseudoclasses() & PseudoClasses::ACTIVE;
-    reported | entry.system_pseudoclasses
+    let mut pseudoclasses = node.widget().pseudoclasses() & PseudoClasses::ACTIVE;
+    if node.widget().common().is_current() {
+        pseudoclasses |= PseudoClasses::CURRENT;
+    }
+    pseudoclasses | entry.system_pseudoclasses
 }
 
 /// Returns the classes, the individually set properties and the inline style

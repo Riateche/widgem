@@ -14,7 +14,7 @@ use {
             widget::Widget,
         },
         pixmap::Pixmap,
-        types::Rect,
+        types::{Point, Rect},
     },
     anyhow::{Context, bail},
     cosmic_text::{FontSystem, SwashCache, fontdb},
@@ -53,6 +53,8 @@ pub struct System {
     ime_preedit_cancelled: bool,
     /// See `request_scroll`.
     scroll_requests: Vec<ScrollRequest>,
+    /// See `cursor_pos_on_desktop`.
+    cursor_pos_on_desktop: Option<Point>,
     clock: Clock,
     timers: Timers,
     style_images: StyleImages,
@@ -178,6 +180,7 @@ impl Default for System {
             clipboard: Clipboard::default(),
             ime_preedit_cancelled: false,
             scroll_requests: Vec::new(),
+            cursor_pos_on_desktop: None,
             clock: Clock::default(),
             timers: Timers::new(),
             style_images: StyleImages::default(),
@@ -295,6 +298,20 @@ impl System {
         } else {
             self.exit_status = Some(status);
         }
+    }
+
+    /// Position of the mouse pointer on the desktop, in physical pixels, as of its
+    /// last movement in a window of the application.
+    ///
+    /// Returns `None` if the pointer has not moved in a window yet or if the position
+    /// of that window on the desktop is not known (see `Window::inner_position`).
+    pub fn cursor_pos_on_desktop(&self) -> Option<Point> {
+        self.cursor_pos_on_desktop
+    }
+
+    /// See `App::cursor_moved`.
+    pub(crate) fn set_cursor_pos_on_desktop(&mut self, pos: Option<Point>) {
+        self.cursor_pos_on_desktop = pos;
     }
 
     /// Returns the status passed to `exit`, or `None` if it has not been called.

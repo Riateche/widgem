@@ -4,6 +4,7 @@ use {
         declarative::{
             build_context::BuildContext,
             event::{Event, event_queue},
+            test_widgets::{KeyCode, key_code, key_input},
             tree::WidgetId,
             widget::{UpdateFlags, Widget},
             widgets::{Block, Button},
@@ -60,10 +61,10 @@ fn constructors() {
     assert_eq!(MouseLeaveEvent::new(), MouseLeaveEvent::default());
     assert_eq!(MouseGrabLostEvent::new(), MouseGrabLostEvent::default());
 
-    let keyboard = KeyboardInput::new(KeyCode::Char('a'), Action::Up);
-    assert_eq!(keyboard.key(), Some(KeyCode::Char('a')));
-    assert_eq!(keyboard.action(), Action::Up);
-    assert_ne!(keyboard, KeyboardInput::new(KeyCode::Space, Action::Up));
+    let keyboard = key_input(KeyCode::Char('a'), ElementState::Released);
+    assert_eq!(key_code(&keyboard), Some(KeyCode::Char('a')));
+    assert_eq!(keyboard.state, ElementState::Released);
+    assert_ne!(keyboard, key_input(KeyCode::Space, ElementState::Released));
 }
 
 fn unidentified() -> PhysicalKey {
@@ -72,7 +73,7 @@ fn unidentified() -> PhysicalKey {
 
 #[test]
 fn keyboard_input_of_character_key() {
-    let input = KeyboardInput::new(KeyCode::Char('a'), Action::Down);
+    let input = key_input(KeyCode::Char('a'), ElementState::Pressed);
     assert_eq!(input.logical_key, Key::Character("a".into()));
     assert_eq!(
         input.physical_key,
@@ -83,10 +84,10 @@ fn keyboard_input_of_character_key() {
     assert!(!input.is_repeat);
     assert_eq!(input.modifiers, ModifiersState::empty());
     assert!(input.is_pressed());
-    assert_eq!(input.action(), Action::Down);
+    assert_eq!(input.state, ElementState::Pressed);
 
     // The physical key of an ASCII letter or digit is its key in the US layout.
-    let physical_key = |char| KeyboardInput::new(KeyCode::Char(char), Action::Down).physical_key;
+    let physical_key = |char| key_input(KeyCode::Char(char), ElementState::Pressed).physical_key;
     assert_eq!(
         physical_key('Z'),
         PhysicalKey::Code(keyboard::KeyCode::KeyZ)
@@ -102,12 +103,12 @@ fn keyboard_input_of_character_key() {
     assert_eq!(physical_key('é'), unidentified());
     assert_eq!(physical_key('-'), unidentified());
 
-    let input = KeyboardInput::new(KeyCode::Char('é'), Action::Up);
+    let input = key_input(KeyCode::Char('é'), ElementState::Released);
     assert_eq!(input.logical_key, Key::Character("é".into()));
     assert_eq!(input.text.as_deref(), Some("é"));
     assert_eq!(input.state, ElementState::Released);
     assert!(!input.is_pressed());
-    assert_eq!(input.key(), Some(KeyCode::Char('é')));
+    assert_eq!(key_code(&input), Some(KeyCode::Char('é')));
 }
 
 #[test]
@@ -122,18 +123,18 @@ fn keyboard_input_of_named_key_code() {
         (KeyCode::Enter, NamedKey::Enter, keyboard::KeyCode::Enter),
     ];
     for (code, named, physical) in cases {
-        let input = KeyboardInput::new(code, Action::Down);
+        let input = key_input(code, ElementState::Pressed);
         assert_eq!(input.logical_key, Key::Named(named));
         assert_eq!(input.physical_key, PhysicalKey::Code(physical));
         assert_eq!(input.text.as_deref(), named.to_text());
-        assert_eq!(input.key(), Some(code));
+        assert_eq!(key_code(&input), Some(code));
         assert_eq!(
             input,
             KeyboardInput::named(named, ElementState::Pressed).with_physical_key(physical)
         );
     }
     assert_eq!(
-        KeyboardInput::new(KeyCode::Space, Action::Down)
+        key_input(KeyCode::Space, ElementState::Pressed)
             .text
             .as_deref(),
         Some(" ")
@@ -146,9 +147,9 @@ fn keyboard_input_named_and_builders() {
     assert_eq!(input.logical_key, Key::Named(NamedKey::ArrowLeft));
     assert_eq!(input.physical_key, unidentified());
     assert_eq!(input.text, None);
-    assert_eq!(input.action(), Action::Up);
+    assert_eq!(input.state, ElementState::Released);
     // It's not a key that `KeyCode` describes.
-    assert_eq!(input.key(), None);
+    assert_eq!(key_code(&input), None);
     assert_eq!(
         KeyboardInput::named(NamedKey::Tab, ElementState::Pressed)
             .text
@@ -170,11 +171,11 @@ fn keyboard_input_named_and_builders() {
     assert!(input.is_repeat);
 
     // A key that produces several characters is not a `KeyCode` either.
-    let mut input = KeyboardInput::new(KeyCode::Char('a'), Action::Down);
+    let mut input = key_input(KeyCode::Char('a'), ElementState::Pressed);
     input.logical_key = Key::Character("ab".into());
-    assert_eq!(input.key(), None);
+    assert_eq!(key_code(&input), None);
     input.logical_key = Key::Character("".into());
-    assert_eq!(input.key(), None);
+    assert_eq!(key_code(&input), None);
 }
 
 #[test]
@@ -199,10 +200,10 @@ fn keyboard_input_matches_key_combinations() {
     } else {
         ModifiersState::CONTROL
     };
-    let copy = KeyboardInput::new(KeyCode::Char('c'), Action::Down).with_modifiers(modifiers);
+    let copy = key_input(KeyCode::Char('c'), ElementState::Pressed).with_modifiers(modifiers);
     assert!(copy.matches(&shortcuts.copy));
     assert!(!copy.matches(&shortcuts.paste));
-    assert!(!KeyboardInput::new(KeyCode::Char('c'), Action::Down).matches(&shortcuts.copy));
+    assert!(!key_input(KeyCode::Char('c'), ElementState::Pressed).matches(&shortcuts.copy));
 }
 
 #[test]

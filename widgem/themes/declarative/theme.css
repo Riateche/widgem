@@ -175,3 +175,25 @@ Window:active TextInput:focus,
 Window:active TextArea:focus {
     border-color: #6464ff;
 }
+
+Window.menu {
+    padding: 0;
+    border: 1px solid #959595;
+}
+MenuContent {
+    grid-auto-flow: row;
+    gap: 0;
+}
+MenuAction {
+    padding: 4px 7px;
+    border: 1px solid transparent;
+    size-policy-x: expanding;
+}
+MenuAction:current {
+    border-color: var(--focus-border);
+    background: var(--selection-background);
+    color: var(--selection-foreground);
+}
+MenuAction:disabled {
+    color: var(--disabled-foreground);
+}

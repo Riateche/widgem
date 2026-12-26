@@ -6,12 +6,12 @@ use {
         children::Children,
         event::Event,
         input::{
-            Action, FocusEvent, FocusReason, InputMethodEvent, KeyCode, KeyEvents, KeyboardInput,
+            FocusEvent, FocusReason, InputMethodEvent, KeyEvents, KeyboardInput,
             WidgetWithKeyEvents,
         },
         key::{Key, KeyPath},
         style::{Style, Theme, WidgetWithStyle},
-        test_widgets::test_app_builder,
+        test_widgets::{KeyCode, key_input, test_app_builder},
         tree::WidgetId,
         widget::{Build, TypeMismatch, UpdateFlags, Widget, WidgetArc, WidgetBox, WidgetCommon},
         widgets::{Block, Text, Window},
@@ -74,7 +74,8 @@ impl Probe {
             common: WidgetCommon::default(),
         }
         .with_class(name)
-        .with_enabled(!scene.disabled.contains(&name));
+        .with_enabled(!scene.disabled.contains(&name))
+        .with_current(scene.current.contains(&name));
         if scene.hidden.contains(&name) {
             probe = probe.with_class("hidden");
         }
@@ -186,7 +187,7 @@ impl AsMut<KeyEvents> for Probe {
 
 impl WidgetWithKeyEvents for Probe {
     fn keyboard_input(&mut self, event: Event<'_, KeyboardInput>) -> anyhow::Result<bool> {
-        self.report(format!("key {:?}", event.data().action()));
+        self.report(format!("key {:?}", event.data().state));
         Ok(self.consume)
     }
 
@@ -241,6 +242,8 @@ struct Scene {
     unfocusable: Vec<&'static str>,
     /// Widgets that are not built.
     removed: Vec<&'static str>,
+    /// Probes that are current (see `Widget::with_current`).
+    current: Vec<&'static str>,
     /// Path of the delegate of `b`, relative to it.
     b_delegate: Option<&'static str>,
     /// Whether before and after handlers are registered for the focus events of `a`
@@ -260,6 +263,7 @@ impl Default for Scene {
             hidden: Vec::new(),
             unfocusable: vec!["inner"],
             removed: Vec::new(),
+            current: Vec::new(),
             b_delegate: Some(".inner"),
             watching_a: None,
             common: WidgetCommon::default(),
@@ -388,7 +392,7 @@ fn shift_tab() -> KeyboardInput {
 }
 
 fn letter() -> KeyboardInput {
-    KeyboardInput::new(KeyCode::Char('x'), Action::Down)
+    key_input(KeyCode::Char('x'), ElementState::Pressed)
 }
 
 /// An application of a `Scene` and what is used to send keyboard events to it.
@@ -693,18 +697,21 @@ fn changed_delegate_is_notified() {
 #[test]
 fn keyboard_input_goes_to_focused_widget_and_its_delegates() {
     let mut fixture = Fixture::started(Scene::default());
-    assert_eq!(fixture.send(letter()), ["a key Down"]);
-    let release = KeyboardInput::new(KeyCode::Char('x'), Action::Up);
-    assert_eq!(fixture.send(release), ["a key Up"]);
+    assert_eq!(fixture.send(letter()), ["a key Pressed"]);
+    let release = key_input(KeyCode::Char('x'), ElementState::Released);
+    assert_eq!(fixture.send(release), ["a key Released"]);
 
     let b = fixture.id(B);
     fixture.app.set_focus(b, FocusReason::Mouse).unwrap();
     fixture.log.take();
-    assert_eq!(fixture.send(letter()), ["b key Down", "inner key Down"]);
+    assert_eq!(
+        fixture.send(letter()),
+        ["b key Pressed", "inner key Pressed"]
+    );
 
     // The delegate doesn't get what the focused widget consumes.
     fixture.change(|scene| scene.consuming.push("b"));
-    assert_eq!(fixture.send(letter()), ["b key Down"]);
+    assert_eq!(fixture.send(letter()), ["b key Pressed"]);
 }
 
 #[test]
@@ -734,11 +741,11 @@ fn each_window_has_its_own_focus() {
     let mut fixture = Fixture::started(Scene::default());
     let popup = fixture.id(POPUP);
     fixture.app.window_keyboard_input(popup, letter()).unwrap();
-    assert_eq!(fixture.log.take(), ["p key Down"]);
+    assert_eq!(fixture.log.take(), ["p key Pressed"]);
     fixture.app.window_keyboard_input(popup, tab()).unwrap();
     assert_eq!(
         fixture.log.take(),
-        ["p key Down", "p focus Out", "q focus In(Tab)"]
+        ["p key Pressed", "p focus Out", "q focus In(Tab)"]
     );
     assert_eq!(fixture.focused_in(POPUP).as_deref(), Some(Q));
     assert_eq!(fixture.focused().as_deref(), Some(A));
@@ -754,7 +761,7 @@ fn tab_moves_focus_to_next_widget_and_wraps() {
         fixture.send(tab()),
         [
             // The focused widget gets the key first.
-            "a key Down",
+            "a key Pressed",
             "a focus Out",
             "b focus In(Tab)",
             "inner focus In(Tab)",
@@ -764,8 +771,8 @@ fn tab_moves_focus_to_next_widget_and_wraps() {
     assert_eq!(
         fixture.send(tab()),
         [
-            "b key Down",
-            "inner key Down",
+            "b key Pressed",
+            "inner key Pressed",
             "b focus Out",
             "inner focus Out",
             "c focus In(Tab)",
@@ -773,12 +780,12 @@ fn tab_moves_focus_to_next_widget_and_wraps() {
     );
     assert_eq!(
         fixture.send(tab()),
-        ["c key Down", "c focus Out", "z focus In(Tab)"]
+        ["c key Pressed", "c focus Out", "z focus In(Tab)"]
     );
     // The first widget follows the last one.
     assert_eq!(
         fixture.send(tab()),
-        ["z key Down", "z focus Out", "a focus In(Tab)"]
+        ["z key Pressed", "z focus Out", "a focus In(Tab)"]
     );
     assert_eq!(fixture.focused().as_deref(), Some(A));
     assert_eq!(fixture.with_focus_pseudoclass(), [A, P]);
@@ -790,11 +797,11 @@ fn shift_tab_moves_focus_to_previous_widget_and_wraps() {
     // The last widget precedes the first one.
     assert_eq!(
         fixture.send(shift_tab()),
-        ["a key Down", "a focus Out", "z focus In(Tab)"]
+        ["a key Pressed", "a focus Out", "z focus In(Tab)"]
     );
     assert_eq!(
         fixture.send(shift_tab()),
-        ["z key Down", "z focus Out", "c focus In(Tab)"]
+        ["z key Pressed", "z focus Out", "c focus In(Tab)"]
     );
     fixture.send(shift_tab());
     assert_eq!(fixture.focused().as_deref(), Some(B));
@@ -805,13 +812,13 @@ fn shift_tab_moves_focus_to_previous_widget_and_wraps() {
 #[test]
 fn consumed_tab_does_not_move_focus() {
     let mut fixture = Fixture::started(Scene::default().consuming("a"));
-    assert_eq!(fixture.send(tab()), ["a key Down"]);
-    assert_eq!(fixture.send(shift_tab()), ["a key Down"]);
+    assert_eq!(fixture.send(tab()), ["a key Pressed"]);
+    assert_eq!(fixture.send(shift_tab()), ["a key Pressed"]);
     assert_eq!(fixture.focused().as_deref(), Some(A));
 
     // The same if a delegate consumes it.
     let mut fixture = Fixture::started(Scene::default().without(&["a"]).consuming("inner"));
-    assert_eq!(fixture.send(tab()), ["b key Down", "inner key Down"]);
+    assert_eq!(fixture.send(tab()), ["b key Pressed", "inner key Pressed"]);
     assert_eq!(fixture.focused().as_deref(), Some(B));
 }
 
@@ -819,7 +826,7 @@ fn consumed_tab_does_not_move_focus() {
 fn only_press_of_plain_tab_or_shift_tab_moves_focus() {
     let mut fixture = Fixture::started(Scene::default());
     let release = KeyboardInput::named(NamedKey::Tab, ElementState::Released);
-    assert_eq!(fixture.send(release), ["a key Up"]);
+    assert_eq!(fixture.send(release), ["a key Released"]);
     for modifiers in [
         ModifiersState::CONTROL,
         ModifiersState::ALT,
@@ -828,21 +835,21 @@ fn only_press_of_plain_tab_or_shift_tab_moves_focus() {
     ] {
         assert_eq!(
             fixture.send(tab().with_modifiers(modifiers)),
-            ["a key Down"],
+            ["a key Pressed"],
             "{modifiers:?}"
         );
     }
-    assert_eq!(fixture.send(letter()), ["a key Down"]);
-    let enter = KeyboardInput::new(KeyCode::Enter, Action::Down);
-    assert_eq!(fixture.send(enter), ["a key Down"]);
+    assert_eq!(fixture.send(letter()), ["a key Pressed"]);
+    let enter = key_input(KeyCode::Enter, ElementState::Pressed);
+    assert_eq!(fixture.send(enter), ["a key Pressed"]);
     assert_eq!(fixture.focused().as_deref(), Some(A));
 }
 
 #[test]
 fn tab_with_single_focusable_widget_keeps_focus() {
     let mut fixture = Fixture::started(Scene::default().without(&["box", "z"]));
-    assert_eq!(fixture.send(tab()), ["a key Down"]);
-    assert_eq!(fixture.send(shift_tab()), ["a key Down"]);
+    assert_eq!(fixture.send(tab()), ["a key Pressed"]);
+    assert_eq!(fixture.send(shift_tab()), ["a key Pressed"]);
     assert_eq!(fixture.focused().as_deref(), Some(A));
 }
 
@@ -1043,4 +1050,157 @@ fn focus_event_consumed_by_before_handler_is_not_delivered_to_the_widget() {
         ["before a focus Out", "z focus In(Mouse)"]
     );
     assert_eq!(fixture.focused().as_deref(), Some(".0.z"));
+}
+
+// Current widget.
+
+/// A scene where `inner` can receive the focus itself instead of being the delegate of `b`.
+fn scene_with_focusable_inner() -> Scene {
+    Scene {
+        unfocusable: Vec::new(),
+        b_delegate: None,
+        ..Scene::default()
+    }
+}
+
+#[test]
+fn widget_that_becomes_current_receives_focus() {
+    let mut fixture = Fixture::started(Scene::default());
+    assert_eq!(fixture.focused().as_deref(), Some(A));
+
+    let reports = fixture.change(|scene| scene.current = vec!["c"]);
+    assert_eq!(
+        reports,
+        ["a focus Out", "c focus In(Current)"],
+        "{reports:?}"
+    );
+    assert_eq!(fixture.focused().as_deref(), Some(C));
+    // The other window has its own focus.
+    assert_eq!(fixture.with_focus_pseudoclass(), [C, P]);
+
+    // The focus follows the current widget.
+    let reports = fixture.change(|scene| scene.current = vec!["z"]);
+    assert_eq!(reports, ["c focus Out", "z focus In(Current)"]);
+    assert_eq!(fixture.focused().as_deref(), Some(Z));
+
+    // Nothing happens while the same widget is current.
+    assert!(
+        fixture
+            .change(|scene| scene.consuming = vec!["a"])
+            .is_empty()
+    );
+    assert_eq!(fixture.focused().as_deref(), Some(Z));
+}
+
+#[test]
+fn widget_that_is_current_at_start_is_focused() {
+    let fixture = Fixture::new(Scene {
+        current: vec!["c"],
+        ..Scene::default()
+    });
+    let mut reports = fixture.log.take();
+    reports.sort();
+    assert_eq!(reports, ["c focus In(Current)", "p focus In(Auto)"]);
+    assert_eq!(fixture.focused().as_deref(), Some(C));
+}
+
+#[test]
+fn each_window_follows_its_own_current_widget() {
+    let mut fixture = Fixture::started(Scene::default());
+    let reports = fixture.change(|scene| scene.current = vec!["q"]);
+    assert_eq!(reports, ["p focus Out", "q focus In(Current)"]);
+    assert_eq!(fixture.focused().as_deref(), Some(A));
+    assert_eq!(fixture.focused_in(POPUP).as_deref(), Some(Q));
+}
+
+#[test]
+fn current_widget_that_cannot_receive_focus_is_ignored() {
+    let mut fixture = Fixture::started(Scene::default());
+    // `inner` is not focusable.
+    assert!(
+        fixture
+            .change(|scene| scene.current = vec!["inner"])
+            .is_empty()
+    );
+    assert_eq!(fixture.focused().as_deref(), Some(A));
+
+    let reports = fixture.change(|scene| {
+        scene.disabled = vec!["c"];
+        scene.current = vec!["c"];
+    });
+    assert!(reports.is_empty(), "{reports:?}");
+    assert_eq!(fixture.focused().as_deref(), Some(A));
+
+    // It doesn't receive the focus later, when it can.
+    assert!(fixture.change(|scene| scene.disabled.clear()).is_empty());
+    assert_eq!(fixture.focused().as_deref(), Some(A));
+}
+
+#[test]
+fn focus_goes_to_closest_focusable_widget_above_one_that_is_not_current_anymore() {
+    let mut fixture = Fixture::started(scene_with_focusable_inner());
+    let reports = fixture.change(|scene| scene.current = vec!["inner"]);
+    assert_eq!(reports, ["a focus Out", "inner focus In(Current)"]);
+    assert_eq!(fixture.focused().as_deref(), Some(INNER));
+
+    let reports = fixture.change(|scene| scene.current.clear());
+    assert_eq!(reports, ["inner focus Out", "b focus In(Current)"]);
+    assert_eq!(fixture.focused().as_deref(), Some(B));
+
+    // `b` was not current, so nothing follows.
+    assert!(fixture.change(|scene| scene.current.clear()).is_empty());
+    assert_eq!(fixture.focused().as_deref(), Some(B));
+}
+
+#[test]
+fn focus_goes_above_when_new_current_widget_cannot_receive_it() {
+    let mut fixture = Fixture::started(scene_with_focusable_inner());
+    fixture.change(|scene| scene.current = vec!["inner"]);
+    assert_eq!(fixture.focused().as_deref(), Some(INNER));
+
+    let reports = fixture.change(|scene| {
+        scene.unfocusable = vec!["c"];
+        scene.current = vec!["c"];
+    });
+    assert_eq!(reports, ["inner focus Out", "b focus In(Current)"]);
+    assert_eq!(fixture.focused().as_deref(), Some(B));
+}
+
+#[test]
+fn focus_stays_when_no_widget_above_can_receive_it() {
+    let mut fixture = Fixture::started(Scene::default());
+    fixture.change(|scene| scene.current = vec!["c"]);
+    assert_eq!(fixture.focused().as_deref(), Some(C));
+
+    assert!(fixture.change(|scene| scene.current.clear()).is_empty());
+    assert_eq!(fixture.focused().as_deref(), Some(C));
+}
+
+#[test]
+fn focus_stays_when_widget_that_is_not_current_anymore_does_not_have_it() {
+    let mut fixture = Fixture::started(scene_with_focusable_inner());
+    fixture.change(|scene| scene.current = vec!["inner"]);
+    assert_eq!(fixture.focused().as_deref(), Some(INNER));
+    fixture.send(tab());
+    assert_eq!(fixture.focused().as_deref(), Some(C));
+
+    assert!(fixture.change(|scene| scene.current.clear()).is_empty());
+    assert_eq!(fixture.focused().as_deref(), Some(C));
+}
+
+#[test]
+fn removed_current_widget_is_forgotten() {
+    let mut fixture = Fixture::started(Scene::default());
+    fixture.change(|scene| scene.current = vec!["c"]);
+    assert_eq!(fixture.focused().as_deref(), Some(C));
+
+    // The focus goes to the first widget, as for any removed widget.
+    let reports = fixture.change(|scene| scene.removed = vec!["c"]);
+    assert_eq!(reports, ["a focus In(Auto)"]);
+    assert_eq!(fixture.focused().as_deref(), Some(A));
+
+    // A new widget that is current receives the focus.
+    let reports = fixture.change(|scene| scene.removed.clear());
+    assert_eq!(reports, ["a focus Out", "c focus In(Current)"]);
+    assert_eq!(fixture.focused().as_deref(), Some(C));
 }

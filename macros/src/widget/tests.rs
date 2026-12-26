@@ -663,6 +663,73 @@ fn unsupported_items() {
 }
 
 #[test]
+fn menu_item_extension() {
+    let cast_methods = "fn as_menu_item ( & self ) -> :: core :: option :: Option < & dyn \
+         :: widgem :: declarative :: menu :: MenuItem > \
+         { :: core :: option :: Option :: Some ( self ) } \
+         fn as_menu_item_mut ( & mut self ) -> :: core :: option :: Option < & mut dyn \
+         :: widgem :: declarative :: menu :: MenuItem > \
+         { :: core :: option :: Option :: Some ( self ) }";
+    let state_access = "impl :: core :: convert :: AsRef \
+         < :: widgem :: declarative :: menu :: MenuItemEvents > for Sample { \
+         fn as_ref ( & self ) -> & :: widgem :: declarative :: menu :: MenuItemEvents { \
+         & self . item } }";
+    let trait_impl = "impl :: widgem :: declarative :: menu :: MenuItem for Sample { }";
+
+    let derived = text(
+        expand(quote! {
+            struct Sample {
+                #[derive_extension]
+                item: MenuItemEvents,
+                common: WidgetCommon,
+            }
+        })
+        .unwrap(),
+    );
+    assert!(derived.contains(cast_methods), "{derived}");
+    assert!(derived.contains(state_access), "{derived}");
+    assert!(derived.contains(trait_impl), "{derived}");
+    assert!(
+        derived.contains("flags |= self . item . update ( __new_item ) ;"),
+        "{derived}"
+    );
+    assert!(
+        derived.contains("item : :: core :: default :: Default :: default ( )"),
+        "{derived}"
+    );
+
+    // The trait is implemented by hand.
+    let provided = text(
+        expand(quote! {
+            struct Sample {
+                #[provide_extension]
+                item: MenuItemEvents,
+                common: WidgetCommon,
+            }
+        })
+        .unwrap(),
+    );
+    assert!(provided.contains(cast_methods), "{provided}");
+    assert!(provided.contains(state_access), "{provided}");
+    assert!(!provided.contains("MenuItem for"), "{provided}");
+
+    // The state is accessed by hand as well.
+    let listed = text(
+        expand(quote! {
+            #[derive_extensions(MenuItem)]
+            struct Sample {
+                item: MenuItemEvents,
+                common: WidgetCommon,
+            }
+        })
+        .unwrap(),
+    );
+    assert!(listed.contains(cast_methods), "{listed}");
+    assert!(listed.contains(trait_impl), "{listed}");
+    assert!(!listed.contains("AsRef"), "{listed}");
+}
+
+#[test]
 fn extension_trait_fields() {
     let output = expand(quote! {
         struct Sample {
@@ -1188,7 +1255,7 @@ fn derive_and_provide_field_attribute_errors() {
         assert_eq!(
             error(input),
             "`#[derive_extension]` and `#[provide_extension]` can only be used on a field of type `MouseEvents`, \
-             `KeyEvents`, `Style`, `Accessibility`"
+             `KeyEvents`, `Style`, `Accessibility`, `MenuItemEvents`"
         );
     }
     for attrs in [
@@ -1396,7 +1463,7 @@ fn extensions_attribute_errors() {
             }
         }),
         "unknown extension `WidgetWithFocus` (supported: `WidgetWithMouseEvents`, \
-         `WidgetWithKeyEvents`, `WidgetWithStyle`, `WidgetWithAccessibility`, \
+         `WidgetWithKeyEvents`, `WidgetWithStyle`, `WidgetWithAccessibility`, `MenuItem`, \
          `WidgetWithSizeHint`, `WidgetWithLayout`, `WidgetWithScrollRequests`, \
          `WidgetWithDraw`, `WidgetWithItemStyle`, `WidgetWithBackground`, \
          `WidgetWithLayoutStyle`)"

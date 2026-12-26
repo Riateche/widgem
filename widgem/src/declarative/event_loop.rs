@@ -17,7 +17,7 @@ use {
         collections::{HashMap, hash_map},
         panic::{AssertUnwindSafe, catch_unwind},
     },
-    tracing::warn,
+    tracing::{trace, warn},
     winit::{
         application::ApplicationHandler,
         event::{ElementState, WindowEvent},
@@ -143,6 +143,7 @@ impl Handler {
                 app.set_accessibility_active(window, true)
             }
             accesskit_winit::WindowEvent::ActionRequested(request) => {
+                trace!(%window, ?request, "accessibility action");
                 app.accessibility_action(window, request)
             }
             accesskit_winit::WindowEvent::AccessibilityDeactivated => {
@@ -243,6 +244,13 @@ impl ApplicationHandler<UserEvent> for Handler {
                     );
                     app.cursor_moved(window, device_id, pos)
                 }
+                // The event has the position of the window with its decorations.
+                WindowEvent::Moved(_) => {
+                    let native_window = app.native_window(window);
+                    let inner_position =
+                        native_window.and_then(|native_window| native_window.inner_position().ok());
+                    app.window_moved(window, inner_position.map(Point::from))
+                }
                 WindowEvent::CursorLeft { .. } => app.cursor_left(window),
                 WindowEvent::MouseInput {
                     device_id,
@@ -272,6 +280,7 @@ impl ApplicationHandler<UserEvent> for Handler {
                     }
                     let modifiers = app.ui().modifiers(window);
                     let input = KeyboardInput::from_winit(&event, modifiers);
+                    trace!(%window, ?input, "keyboard input");
                     app.window_keyboard_input(window, input)
                 }
                 WindowEvent::Ime(ime) => {

@@ -13,7 +13,8 @@ use {
             ui::{
                 accessibility::{AccessibilityTrees, ResolvedAction, UpdateContext},
                 dispatch::{
-                    ImeResets, InputContext, LayoutGeometry, UiView, call_input_handler, deliver,
+                    ImeResets, InputContext, LayoutGeometry, UiView, ViewPosition,
+                    call_input_handler, deliver,
                 },
                 focus::Focus,
                 labels::Labels,
@@ -152,12 +153,14 @@ impl Ui {
         self.apply_changes(system);
         let id = call.target();
         let (styles, layout) = (&self.styles, &self.layout);
+        let position = ViewPosition::new(&self.tree, layout, id);
         let result = self.tree.call_event_handler(id, |widget, children| {
             let view = UiView {
                 id,
                 children,
                 styles,
                 layout,
+                position,
             };
             let context = EventContext {
                 system,
@@ -184,12 +187,14 @@ impl Ui {
     ) -> Option<WidgetId> {
         self.apply_changes(system);
         let (styles, layout) = (&self.styles, &self.layout);
+        let position = ViewPosition::new(&self.tree, layout, id);
         let result = self.tree.call_event_handler(id, |widget, children| {
             let view = UiView {
                 id,
                 children,
                 styles,
                 layout,
+                position,
             };
             let context = EventContext {
                 system,

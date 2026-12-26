@@ -7,9 +7,9 @@ use {
             key::{Key, KeyPath},
             style::{PseudoClasses, ResourceOrigin, StyleSheet, Theme, WidgetWithStyle},
             test_widgets::{
-                UpdateForTests, accessibility_changes, accessibility_tree, advance_time,
-                built_children, click_at, log_builds, log_events, mouse_button, move_mouse_to,
-                test_app, test_app_builder, test_pixmap, window_of,
+                KeyCode, UpdateForTests, accessibility_changes, accessibility_tree, advance_time,
+                built_children, click_at, key_input, log_builds, log_events, mouse_button,
+                move_mouse_to, test_app, test_app_builder, test_pixmap, window_of,
             },
             tree::WidgetId,
             widget::{TypeMismatch, UpdateFlags, WidgetBox, WidgetCommon, update_field},
@@ -192,8 +192,8 @@ fn grabber(app: &App) -> Option<WidgetId> {
     app.ui().mouse_grabber(window_of(app, &path(BUTTON)))
 }
 
-fn key(key: KeyCode, action: Action) -> KeyboardInput {
-    KeyboardInput::new(key, action)
+fn key(key: KeyCode, action: ElementState) -> KeyboardInput {
+    key_input(key, action)
 }
 
 // Properties.
@@ -549,7 +549,7 @@ fn mouse_leave_insensitive_button_stays_pressed_outside() {
 #[test]
 fn space_key_press_triggers() {
     let mut app = test_app(Host::default()).unwrap();
-    app.keyboard_input(&path(BUTTON), key(KeyCode::Space, Action::Down))
+    app.keyboard_input(&path(BUTTON), key(KeyCode::Space, ElementState::Pressed))
         .unwrap();
     assert_eq!(triggered_count(&app), 1);
 }
@@ -576,11 +576,11 @@ fn other_mouse_buttons_do_not_trigger() {
 fn other_keyboard_input_does_not_trigger() {
     let mut app = test_app(Host::default()).unwrap();
     for input in [
-        key(KeyCode::Space, Action::Up),
-        key(KeyCode::Enter, Action::Down),
-        key(KeyCode::Char(' '), Action::Down),
-        key(KeyCode::Char('a'), Action::Down),
-        key(KeyCode::Backspace, Action::Down),
+        key(KeyCode::Space, ElementState::Released),
+        key(KeyCode::Enter, ElementState::Pressed),
+        key(KeyCode::Char(' '), ElementState::Pressed),
+        key(KeyCode::Char('a'), ElementState::Pressed),
+        key(KeyCode::Backspace, ElementState::Pressed),
     ] {
         app.keyboard_input(&path(BUTTON), input).unwrap();
     }
@@ -662,8 +662,11 @@ fn wrapper_forwards_triggered() {
     assert_eq!(events.take(), [wrapper, host]);
     assert_eq!(triggered_count(&app), 1);
 
-    app.keyboard_input(&path(".0.button.0"), key(KeyCode::Space, Action::Down))
-        .unwrap();
+    app.keyboard_input(
+        &path(".0.button.0"),
+        key(KeyCode::Space, ElementState::Pressed),
+    )
+    .unwrap();
     assert_eq!(events.take(), [wrapper, host]);
     assert_eq!(triggered_count(&app), 2);
 }
@@ -929,10 +932,10 @@ fn is_active_while_left_mouse_button_is_held() {
 #[test]
 fn is_active_while_space_key_is_held() {
     let mut app = test_app(Host::default()).unwrap();
-    app.keyboard_input(&path(BUTTON), key(KeyCode::Space, Action::Down))
+    app.keyboard_input(&path(BUTTON), key(KeyCode::Space, ElementState::Pressed))
         .unwrap();
     assert!(is_button_active(&app));
-    app.keyboard_input(&path(BUTTON), key(KeyCode::Space, Action::Up))
+    app.keyboard_input(&path(BUTTON), key(KeyCode::Space, ElementState::Released))
         .unwrap();
     assert!(!is_button_active(&app));
     assert_eq!(triggered_count(&app), 1);
@@ -943,13 +946,13 @@ fn other_input_does_not_change_active_state() {
     let mut app = test_app(Host::default()).unwrap();
     move_to_button(&mut app);
     mouse(&mut app, ElementState::Pressed, MouseButton::Right);
-    app.keyboard_input(&path(BUTTON), key(KeyCode::Enter, Action::Down))
+    app.keyboard_input(&path(BUTTON), key(KeyCode::Enter, ElementState::Pressed))
         .unwrap();
     assert!(!is_button_active(&app));
 
     press(&mut app);
     mouse(&mut app, ElementState::Released, MouseButton::Right);
-    app.keyboard_input(&path(BUTTON), key(KeyCode::Enter, Action::Up))
+    app.keyboard_input(&path(BUTTON), key(KeyCode::Enter, ElementState::Released))
         .unwrap();
     assert!(is_button_active(&app));
 }

@@ -10,6 +10,7 @@ mod event_loop;
 pub mod input;
 pub mod key;
 pub mod layout;
+pub mod menu;
 pub mod property;
 pub mod style;
 mod surface;

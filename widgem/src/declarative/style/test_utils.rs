@@ -56,6 +56,7 @@ pub fn items(description: &str) -> Vec<Item> {
                     "focus" => PseudoClasses::FOCUS,
                     "active" => PseudoClasses::ACTIVE,
                     "disabled" => PseudoClasses::DISABLED,
+                    "current" => PseudoClasses::CURRENT,
                     _ => panic!("unknown pseudo-class: {name}"),
                 };
             }

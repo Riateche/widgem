@@ -1,6 +1,6 @@
 //! Shows a window using the declarative widgets: a text, an image, a text input
-//! and a text area with their labels, a button, and a scroll bar with its value
-//! in a window with a background and a border. A click on a label gives the focus
+//! and a text area with their labels, a button, a button that opens a menu below itself,
+//! and a scroll bar with its value in a window with a background and a border. A click on a label gives the focus
 //! to its field. The content is in a scroll area, so it can be scrolled
 //! when the window is smaller than the content.
 //! The application quits when the window is closed.
@@ -17,14 +17,15 @@ use {
             build_context::BuildContext,
             build_output::BuildOutput,
             event::Event,
+            menu::MenuItem,
             style::WidgetWithStyle,
             widget::{Build, Widget, WidgetCommon},
             widgets::{
-                Block, Button, Image, LabelSlot, ScrollArea, ScrollBar, Text, TextArea, TextInput,
-                Window,
+                Block, Button, Image, LabelSlot, Menu, MenuAction, ScrollArea, ScrollBar, Text,
+                TextArea, TextInput, Window,
             },
         },
-        types::Axis,
+        types::{Axis, Point, PpxSuffix},
     },
 };
 
@@ -33,7 +34,8 @@ const CSS: &str = "
     ScrollArea { size-policy-x: expanding; size-policy-y: expanding }
     .content { gap: 8px }
     .frame { background: #ffffff; border: 2px solid #4060a0; border-radius: 6px; padding: 8px }
-    Text { color: #203050 }
+    .content > Text, .frame > Text { color: #203050 }
+    Window.menu { background: #ffffff }
 ";
 
 /// A checkered image.
@@ -60,6 +62,62 @@ static IMAGE: LazyLock<Pixmap> = LazyLock::new(|| {
     }
     pixmap.into()
 });
+
+/// A button that shows a menu below itself and remembers the item that was chosen.
+#[derive(Debug, Clone, Default, Widget)]
+struct MenuButton {
+    /// Where the menu is on the desktop while it's shown.
+    menu_position: Option<Point>,
+    choice: Option<&'static str>,
+    common: WidgetCommon,
+}
+
+impl MenuButton {
+    /// Shows the menu below this widget.
+    fn open(&mut self, mut event: Event<'_, ()>) -> anyhow::Result<()> {
+        let height = event.geometry().map(|geometry| geometry.size().y());
+        let below = match (event.pos_on_desktop(), height) {
+            (Some(pos), Some(height)) => Some(pos + Point::new(0.ppx(), height)),
+            _ => None,
+        };
+        // The OS may not tell where the window is.
+        let position = below.or_else(|| event.system().cursor_pos_on_desktop());
+        self.menu_position = Some(position.unwrap_or_default());
+        Ok(())
+    }
+
+    fn close(&mut self, _event: Event<'_, ()>) -> anyhow::Result<()> {
+        self.menu_position = None;
+        Ok(())
+    }
+}
+
+impl Build for MenuButton {
+    fn build(&self, ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
+        let text = match self.choice {
+            Some(choice) => format!("Menu (chosen: {choice})"),
+            None => "Menu".into(),
+        };
+        let button = Button::new(text).on_triggered(ctx, Self::open);
+        let mut output = BuildOutput::new().with_child("button", button.arc())?;
+        if let Some(position) = self.menu_position {
+            let action = |text: &'static str| {
+                MenuAction::new(text).on_triggered(ctx, move |this: &mut Self, _| {
+                    this.choice = Some(text);
+                    Ok(())
+                })
+            };
+            let menu = Menu::new(position)
+                .with_item(1, action("Open").arc())?
+                .with_item(2, action("Save").arc())?
+                .with_item(3, action("Export").with_enabled(false).arc())?
+                .with_item(4, action("Print").arc())?
+                .on_close_requested(ctx, Self::close);
+            output = output.with_child("menu", menu.arc())?;
+        }
+        Ok(output)
+    }
+}
 
 /// Renders a window until the user requests to close it.
 #[derive(Debug, Clone, Default, Widget)]
@@ -138,6 +196,7 @@ impl Build for Root {
                     })
                     .arc(),
                 )?
+                .with_child("7b menu", MenuButton::new().arc())?
                 .with_child(
                     "8 scroll bar",
                     ScrollBar::new(Axis::X, 0..=1000)?

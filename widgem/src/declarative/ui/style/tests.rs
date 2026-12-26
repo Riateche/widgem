@@ -6,7 +6,7 @@ use {
             build_context::BuildContext,
             build_output::BuildOutput,
             event::Event,
-            input::{Action, KeyCode, KeyboardInput, MouseInputEvent, WidgetWithMouseEvents},
+            input::{MouseInputEvent, WidgetWithMouseEvents},
             key::KeyPath,
             my_app::MyApp,
             property::Property,
@@ -17,8 +17,9 @@ use {
                 values::{Background, BorderStyle, EmSuffix},
             },
             test_widgets::{
-                Group, IdLog, Proxy, deliver_mouse_input, log_styles, mouse_input_event, new_tree,
-                test_app, test_app_builder, test_font_path, test_pixmap,
+                Group, IdLog, KeyCode, Proxy, deliver_mouse_input, key_input, log_styles,
+                mouse_input_event, new_tree, test_app, test_app_builder, test_font_path,
+                test_pixmap,
             },
             widget::{
                 Build, TypeMismatch, UpdateFlags, Widget, WidgetArc, WidgetBox, WidgetCommon,
@@ -136,8 +137,8 @@ fn is_enabled(app: &App, at: &str) -> bool {
 /// Presses or releases the Space key in the widget at the path. A button is `:active`
 /// while the key is held down. The mouse is not used for this: the styles are tested
 /// without the layout.
-fn space_key(app: &mut App, at: &str, action: Action) {
-    app.keyboard_input(&path(at), KeyboardInput::new(KeyCode::Space, action))
+fn space_key(app: &mut App, at: &str, action: ElementState) {
+    app.keyboard_input(&path(at), key_input(KeyCode::Space, action))
         .unwrap();
 }
 
@@ -598,7 +599,7 @@ fn active_button() {
     assert_eq!(width(&app, SUBMIT_TEXT), Some(1));
     assert_eq!(container_style(&app, SUBMIT).background, None);
 
-    space_key(&mut app, SUBMIT, Action::Down);
+    space_key(&mut app, SUBMIT, ElementState::Pressed);
     assert_eq!(width(&app, SUBMIT_TEXT), Some(2));
     assert_eq!(
         container_style(&app, SUBMIT).background,
@@ -609,7 +610,7 @@ fn active_button() {
     assert_eq!(color(&app, STATUS), Color::BLACK);
     assert_eq!(width(&app, NAME_INPUT), None);
 
-    space_key(&mut app, SUBMIT, Action::Up);
+    space_key(&mut app, SUBMIT, ElementState::Released);
     assert_eq!(width(&app, SUBMIT_TEXT), Some(1));
     assert_eq!(container_style(&app, SUBMIT).background, None);
     assert_eq!(color(&app, SUBMIT_TEXT), Color::BLACK);
@@ -678,6 +679,64 @@ fn enabled_state_follows_the_built_widget() {
     assert!(is_enabled(&app, ".0"));
     assert!(is_enabled(&app, ".0.a"));
     assert_eq!(width(&app, ".0.a"), None);
+}
+
+#[test]
+fn current_widget_has_current_pseudoclass() {
+    const CSS: &str = "
+        Text:current { width: 2px }
+        Block:current > Text { width: 3px }
+        Text { width: 1px }
+    ";
+    let texts = |current: &str| {
+        let text = |name: &str| {
+            let text = Text::new().with_text(name).with_current(name == current);
+            (name.to_owned(), text.arc())
+        };
+        let group = Block::new()
+            .with_child("c", Text::new().with_text("c").arc())
+            .unwrap()
+            .with_current(current == "group");
+        let mut layout = Block::new().with_child("group", group.arc()).unwrap();
+        for (key, child) in [text("a"), text("b")] {
+            layout = layout.with_child(key, child).unwrap();
+        }
+        layout
+    };
+    let mut app = app(texts("a"), CSS);
+    let ids = [id(&app, ".0.a"), id(&app, ".0.b")];
+    assert_eq!(width(&app, ".0.a"), Some(2));
+    assert_eq!(width(&app, ".0.b"), Some(1));
+    assert_eq!(width(&app, ".0.group.c"), Some(1));
+
+    // The style follows the built widget, and the widgets are the same.
+    set_content(&mut app, texts("b"));
+    assert_eq!([id(&app, ".0.a"), id(&app, ".0.b")], ids);
+    assert_eq!(width(&app, ".0.a"), Some(1));
+    assert_eq!(width(&app, ".0.b"), Some(2));
+
+    // Selectors can use the state of an ancestor.
+    set_content(&mut app, texts("group"));
+    assert_eq!(width(&app, ".0.b"), Some(1));
+    assert_eq!(width(&app, ".0.group.c"), Some(3));
+
+    set_content(&mut app, texts(""));
+    for at in [".0.a", ".0.b", ".0.group.c"] {
+        assert_eq!(width(&app, at), Some(1), "{at}");
+    }
+}
+
+#[test]
+fn copy_of_built_widget_can_be_made_current() {
+    let built = Text::new().with_text("a").arc();
+    let mut copy = built.clone_box();
+    copy.common_mut().set_current(true);
+    let app = app(
+        layout(vec![("a", built), ("b", copy.into_arc())]),
+        "Text:current { width: 2px }",
+    );
+    assert_eq!(width(&app, ".0.a"), None);
+    assert_eq!(width(&app, ".0.b"), Some(2));
 }
 
 /// A widget that reports pseudo-classes it is not allowed to report.
@@ -936,7 +995,7 @@ fn new_widgets_are_styled_after_events() {
     assert!(app.ui().find(&path(GREETING)).is_none());
     app.keyboard_input(
         &path(NAME),
-        KeyboardInput::new(KeyCode::Char('a'), Action::Down),
+        key_input(KeyCode::Char('a'), ElementState::Pressed),
     )
     .unwrap();
     assert_eq!(width(&app, GREETING), Some(3));
@@ -1070,7 +1129,7 @@ fn unrelated_event_restyles_nothing() {
     let log = log_styles(app.ui_mut());
     app.keyboard_input(
         &path(COMMENT),
-        KeyboardInput::new(KeyCode::Char('a'), Action::Down),
+        key_input(KeyCode::Char('a'), ElementState::Pressed),
     )
     .unwrap();
     assert_eq!(restyled(&app, &log), NO_PATHS);
@@ -1084,7 +1143,7 @@ fn only_new_widgets_are_styled() {
     let log = log_styles(app.ui_mut());
     app.keyboard_input(
         &path(NAME),
-        KeyboardInput::new(KeyCode::Char('a'), Action::Down),
+        key_input(KeyCode::Char('a'), ElementState::Pressed),
     )
     .unwrap();
     assert_eq!(restyled(&app, &log), [GREETING]);
@@ -1197,19 +1256,19 @@ fn pseudoclass_change_without_dependent_rules_restyles_one_widget() {
         "Button { width: 1px } \
         Text:active { width: 2px }",
     );
-    space_key(&mut app, SUBMIT, Action::Down);
+    space_key(&mut app, SUBMIT, ElementState::Pressed);
     let log = log_styles(app.ui_mut());
-    space_key(&mut app, SUBMIT, Action::Up);
+    space_key(&mut app, SUBMIT, ElementState::Released);
     assert_eq!(restyled(&app, &log), [SUBMIT]);
 }
 
 #[test]
 fn pseudoclass_used_for_ancestors_restyles_descendants() {
     let mut app = my_app("Button:active > Text { width: 2px }");
-    space_key(&mut app, SUBMIT, Action::Down);
+    space_key(&mut app, SUBMIT, ElementState::Pressed);
     assert_eq!(width(&app, SUBMIT_TEXT), Some(2));
     let log = log_styles(app.ui_mut());
-    space_key(&mut app, SUBMIT, Action::Up);
+    space_key(&mut app, SUBMIT, ElementState::Released);
     assert_eq!(restyled(&app, &log), [SUBMIT, SUBMIT_ICON, SUBMIT_TEXT]);
     assert_eq!(width(&app, SUBMIT_TEXT), None);
 }
@@ -1217,10 +1276,10 @@ fn pseudoclass_used_for_ancestors_restyles_descendants() {
 #[test]
 fn pseudoclass_changing_inherited_style_restyles_descendants() {
     let mut app = my_app("Button:active { color: #ff0000 }");
-    space_key(&mut app, SUBMIT, Action::Down);
+    space_key(&mut app, SUBMIT, ElementState::Pressed);
     assert_eq!(color(&app, SUBMIT_TEXT), red());
     let log = log_styles(app.ui_mut());
-    space_key(&mut app, SUBMIT, Action::Up);
+    space_key(&mut app, SUBMIT, ElementState::Released);
     assert_eq!(restyled(&app, &log), [SUBMIT, SUBMIT_ICON, SUBMIT_TEXT]);
     assert_eq!(color(&app, SUBMIT_TEXT), Color::BLACK);
 }

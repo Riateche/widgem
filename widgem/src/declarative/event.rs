@@ -56,6 +56,19 @@ pub(crate) trait WidgetView {
     fn child_size(&self, key: &Key) -> Option<Size> {
         Some(self.child_rect(key)?.size())
     }
+
+    /// Position of the top left corner of the widget in the coordinates of its window.
+    /// `None` if the widget is not in the layout or if it's not available.
+    fn pos_in_window(&self) -> Option<Point> {
+        None
+    }
+
+    /// Position and size of the content area of the window of the widget on the desktop
+    /// (see `Window::inner_position`). `None` if the position of the window
+    /// is not known, the window is not in the layout, or it's not available.
+    fn window_rect_on_desktop(&self) -> Option<Rect> {
+        None
+    }
 }
 
 /// Where the layout has put the widgets of a tree.
@@ -219,6 +232,36 @@ impl<'a, E> Event<'a, E> {
     /// in `Widget::update`, `Widget::added` and `Widget::removed`.
     pub fn geometry(&self) -> Option<WidgetGeometry<'a>> {
         WidgetGeometry::new(self.view?)
+    }
+
+    /// Position of the top left corner of the widget that handles the event
+    /// in the coordinates of its window, in physical pixels, as of the last
+    /// calculation of the layout.
+    ///
+    /// Returns `None` when `geometry` does.
+    pub fn pos_in_window(&self) -> Option<Point> {
+        self.view?.pos_in_window()
+    }
+
+    /// Position of the top left corner of the widget that handles the event
+    /// on the desktop, in physical pixels.
+    ///
+    /// Returns `None` when `pos_in_window` or `window_rect_on_desktop` does.
+    pub fn pos_on_desktop(&self) -> Option<Point> {
+        Some(self.window_rect_on_desktop()?.top_left() + self.pos_in_window()?)
+    }
+
+    /// Position and size of the content area of the window of the widget
+    /// that handles the event (the area that the widgets are in) on the desktop,
+    /// in physical pixels.
+    ///
+    /// Returns `None` if the position of the window is not known:
+    /// there is no OS window (e.g. in tests) or the OS doesn't tell where it is
+    /// (e.g. Wayland; see `Window::inner_position`). Also returns `None` if the window
+    /// is not in the layout, and always in `Widget::update`, `Widget::added`
+    /// and `Widget::removed`.
+    pub fn window_rect_on_desktop(&self) -> Option<Rect> {
+        self.view?.window_rect_on_desktop()
     }
 
     /// Data sent by the emitter of the event.

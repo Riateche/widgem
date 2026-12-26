@@ -6,12 +6,12 @@ use {
             build_context::BuildContext,
             build_output::BuildOutput,
             event::Event,
-            input::{Action, KeyCode, KeyboardInput, WidgetWithKeyEvents},
+            input::WidgetWithKeyEvents,
             key::KeyPath,
             style::Theme,
             test_widgets::{
-                accessibility_changes, accessibility_tree, shortcut_press, test_app_builder,
-                test_font_path,
+                KeyCode, accessibility_changes, accessibility_tree, key_input, shortcut_press,
+                test_app_builder, test_font_path,
             },
             tree::WidgetId,
             widget::{Build, TypeMismatch, UpdateFlags, Widget, WidgetBox, WidgetCommon},
@@ -23,6 +23,7 @@ use {
     derive_more::Debug,
     std::sync::{Arc, Mutex},
     tracing_test::traced_test,
+    winit::event::ElementState,
 };
 
 // Positions in text runs.
@@ -250,7 +251,7 @@ fn request(app: &mut App, action: accesskit::Action, data: accesskit::ActionData
 }
 
 fn press(app: &mut App, key: KeyCode) {
-    let input = KeyboardInput::new(key, Action::Down);
+    let input = key_input(key, ElementState::Pressed);
     app.window_keyboard_input(id(app, WINDOW), input).unwrap();
 }
 

@@ -6,11 +6,12 @@ use {
         build_context::BuildContext,
         build_output::BuildOutput,
         event::{Event, EventEmitter},
-        input::{KeyCode, KeyboardInput, WidgetWithKeyEvents},
+        input::{KeyboardInput, WidgetWithKeyEvents},
         widget::{Build, Widget, WidgetCommon},
         widgets::{Block, Button, Text, TextInput, Window},
     },
     derive_more::Debug,
+    winit::keyboard::Key,
 };
 
 #[cfg(test)]
@@ -111,7 +112,7 @@ impl MyForm {
     /// Called before the Submit button handles a key. Consumes the D key.
     fn submit_keyboard_input(&mut self, event: Event<'_, KeyboardInput>) -> anyhow::Result<bool> {
         let input = event.data();
-        if input.key() != Some(KeyCode::Char('d')) {
+        if input.logical_key != Key::Character("d".into()) {
             return Ok(false);
         }
         if input.is_pressed() {

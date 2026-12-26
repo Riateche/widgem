@@ -4,13 +4,13 @@ use {
         bind::bind,
         build_context::BuildContext,
         build_output::BuildOutput,
-        input::{Action, KeyCode, KeyboardInput},
         key::KeyPath,
-        test_widgets::test_app_with_font,
+        test_widgets::{KeyCode, key_input, test_app_with_font},
         widget::{Build, Widget, WidgetCommon},
         widgets::{Block, TextInput},
     },
     derive_more::Debug,
+    winit::event::ElementState,
 };
 
 #[derive(Debug, Clone, Default)]
@@ -63,7 +63,7 @@ fn value<'a>(app: &'a App, input: &str) -> &'a str {
 }
 
 fn press(app: &mut App, input: &str, char: char) {
-    let key = KeyboardInput::new(KeyCode::Char(char), Action::Down);
+    let key = key_input(KeyCode::Char(char), ElementState::Pressed);
     app.keyboard_input(&path(input), key).unwrap();
 }
 

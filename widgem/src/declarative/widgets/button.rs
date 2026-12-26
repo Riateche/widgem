@@ -9,8 +9,8 @@ use {
             build_output::BuildOutput,
             event::{Event, EventEmitter},
             input::{
-                Action, KeyCode, KeyEvents, KeyboardInput, MouseEvents, MouseGrabLostEvent,
-                MouseInputEvent, MouseMoveEvent, WidgetWithKeyEvents, WidgetWithMouseEvents,
+                KeyEvents, KeyboardInput, MouseEvents, MouseGrabLostEvent, MouseInputEvent,
+                MouseMoveEvent, WidgetWithKeyEvents, WidgetWithMouseEvents,
             },
             property::Property,
             style::Style,
@@ -24,7 +24,10 @@ use {
     anyhow::bail,
     derive_more::Debug,
     std::time::Duration,
-    winit::event::{ElementState, MouseButton},
+    winit::{
+        event::{ElementState, MouseButton},
+        keyboard::{Key, NamedKey},
+    },
 };
 
 #[cfg(test)]
@@ -175,15 +178,15 @@ impl Build for Button {
 impl WidgetWithKeyEvents for Button {
     fn keyboard_input(&mut self, event: Event<'_, KeyboardInput>) -> anyhow::Result<bool> {
         let input = event.data();
-        if input.key() != Some(KeyCode::Space) {
+        if input.logical_key != Key::Named(NamedKey::Space) {
             return Ok(false);
         }
-        match input.action() {
-            Action::Down => {
+        match input.state {
+            ElementState::Pressed => {
                 self.is_active = true;
                 self.triggered.emit(());
             }
-            Action::Up => self.is_active = false,
+            ElementState::Released => self.is_active = false,
         }
         Ok(true)
     }

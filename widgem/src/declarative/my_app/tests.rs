@@ -3,12 +3,12 @@ use {
     crate::{
         declarative::{
             app::App,
-            input::{Action, KeyCode, KeyboardInput},
+            input::KeyboardInput,
             key::KeyPath,
             style::{ContainerStyle, InheritedStyle, TextStyle, values::Background},
             test_widgets::{
-                click_at, log_builds, log_events, mouse_button, move_mouse_to, test_app_builder,
-                test_app_with_font,
+                KeyCode, click_at, key_input, log_builds, log_events, mouse_button, move_mouse_to,
+                test_app_builder, test_app_with_font,
             },
             tree::WidgetId,
         },
@@ -77,13 +77,13 @@ fn input_text<'a>(app: &'a App, input: &str) -> &'a str {
 
 /// Presses a key in the text input at the path.
 fn press(app: &mut App, input: &str, key: KeyCode) {
-    app.keyboard_input(&path(input), KeyboardInput::new(key, Action::Down))
+    app.keyboard_input(&path(input), key_input(key, ElementState::Pressed))
         .unwrap();
 }
 
 /// Presses a key in the button at the path.
 fn press_in_button(app: &mut App, button: &str, key: KeyCode) {
-    app.keyboard_input(&path(button), KeyboardInput::new(key, Action::Down))
+    app.keyboard_input(&path(button), key_input(key, ElementState::Pressed))
         .unwrap();
 }
 
@@ -304,7 +304,7 @@ fn name_can_be_typed_again_after_reset() {
 fn input_sent_to_other_widgets_is_rejected_or_ignored() {
     let mut app = new_app();
     let events = log_events(app.ui_mut());
-    let key = KeyboardInput::new(KeyCode::Char('a'), Action::Down);
+    let key = key_input(KeyCode::Char('a'), ElementState::Pressed);
     // Composite widgets and containers do not take keyboard input.
     for at in ["root", ".0", FORM, ".0.form.0"] {
         assert!(app.keyboard_input(&path(at), key.clone()).is_err(), "{at}");
@@ -399,7 +399,7 @@ fn styles_come_from_theme_added_css_and_handlers() {
 
     // A handler adds a stylesheet that redefines variables of the theme.
     let sheets_before = app.system().style_sheets().rules().len();
-    let key = KeyboardInput::new(KeyCode::Char('d'), Action::Down);
+    let key = key_input(KeyCode::Char('d'), ElementState::Pressed);
     app.keyboard_input(&path(SUBMIT), key.clone()).unwrap();
     assert_eq!(
         window_background(&app),
@@ -437,7 +437,7 @@ fn tab() -> KeyboardInput {
 #[test]
 fn form_can_be_used_with_keyboard_only() {
     let mut app = new_app();
-    let key = |key| KeyboardInput::new(key, Action::Down);
+    let key = |key| key_input(key, ElementState::Pressed);
     // The first input is focused at start: the children of the form are ordered by key.
     assert_eq!(focused(&app).as_deref(), Some(COMMENT));
     press_in_window(&mut app, key(KeyCode::Char('h')));

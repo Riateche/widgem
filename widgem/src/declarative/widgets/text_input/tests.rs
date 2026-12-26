@@ -4,14 +4,14 @@ use {
         declarative::{
             app::App,
             event::event_queue,
-            input::{Action, KeyCode, KeyboardInput},
+            input::KeyboardInput,
             key::{Key, KeyPath},
             property::Property,
             style::Theme,
             test_widgets::{
-                UpdateForTests, accessibility_tree, built_children, click_at, deliver_mouse_input,
-                log_builds, log_events, mouse_input_event, shortcut_press, test_app_builder,
-                test_app_with_font, test_font_path,
+                KeyCode, UpdateForTests, accessibility_tree, built_children, click_at,
+                deliver_mouse_input, key_input, log_builds, log_events, mouse_input_event,
+                shortcut_press, test_app_builder, test_app_with_font, test_font_path,
             },
             tree::WidgetId,
             widget::{TypeMismatch, UpdateFlags, WidgetBox, WidgetCommon, update_field},
@@ -139,7 +139,7 @@ fn displayed(app: &App) -> &str {
 }
 
 fn press(app: &mut App, key: KeyCode) {
-    app.keyboard_input(&path(".0"), KeyboardInput::new(key, Action::Down))
+    app.keyboard_input(&path(".0"), key_input(key, ElementState::Pressed))
         .unwrap();
 }
 
@@ -309,7 +309,7 @@ fn input_that_does_not_change_value_emits_nothing() {
     let events = log_events(app.ui_mut());
     press(&mut app, KeyCode::Backspace);
     press(&mut app, KeyCode::Enter);
-    let release = KeyboardInput::new(KeyCode::Char('a'), Action::Up);
+    let release = key_input(KeyCode::Char('a'), ElementState::Released);
     app.keyboard_input(&path(".0"), release).unwrap();
     // No handler is called.
     assert_eq!(events.take(), []);
@@ -340,7 +340,7 @@ fn unspecified_value_survives_build_of_parent() {
 #[test]
 fn typing_without_handler_updates_unspecified_value() {
     let mut app = test_app_with_font(TextInput::new());
-    let key = KeyboardInput::new(KeyCode::Char('a'), Action::Down);
+    let key = key_input(KeyCode::Char('a'), ElementState::Pressed);
     app.keyboard_input(&path("root"), key).unwrap();
     let input = app.ui().widget_at::<TextInput>(&path("root")).unwrap();
     assert_eq!(input.value(), "a");
@@ -425,7 +425,7 @@ fn cursor_stays_in_place_when_host_accepts_edit() {
 fn enter_and_tab_are_not_consumed() {
     let mut app = test_app_with_font(Host::default());
     type_text(&mut app, "a");
-    let enter = KeyboardInput::new(KeyCode::Enter, Action::Down);
+    let enter = key_input(KeyCode::Enter, ElementState::Pressed);
     assert!(!app.keyboard_input(&path(".0"), enter).unwrap());
     let tab = KeyboardInput::named(NamedKey::Tab, ElementState::Pressed);
     assert!(!app.keyboard_input(&path(".0"), tab).unwrap());
@@ -475,7 +475,7 @@ fn input_is_focused_with_its_text_by_click_and_tab() {
     // A click on the text of an input focuses the input.
     click_at(&mut app, &path(".0.b.text"));
     assert_eq!(with_focus(&app), [".0.b", ".0.b.text"]);
-    let key = KeyboardInput::new(KeyCode::Char('x'), Action::Down);
+    let key = key_input(KeyCode::Char('x'), ElementState::Pressed);
     app.window_keyboard_input(window, key).unwrap();
     assert_eq!(input_value(&app, ".0.b"), "x");
     assert_eq!(input_value(&app, ".0.a"), "");
@@ -496,7 +496,7 @@ fn disabled_input_cannot_be_focused_or_edited_by_window_input() {
     let mut app = test_app_with_font(window);
     let root = app.ui().root();
     assert_eq!(app.ui().focused_widget(root), None);
-    let key = KeyboardInput::new(KeyCode::Char('x'), Action::Down);
+    let key = key_input(KeyCode::Char('x'), ElementState::Pressed);
     app.window_keyboard_input(root, key).unwrap();
     assert_eq!(input_value(&app, ".a"), "");
     assert!(!app.ui().is_ime_allowed(root));
@@ -512,7 +512,7 @@ fn press_on_text_puts_cursor_at_pointer_and_pointer_enters_input() {
     let input_id = app.ui().find(&input).unwrap();
     assert_eq!(app.ui().focused_widget(app.ui().root()), Some(input_id));
     for char in "abc".chars() {
-        let key = KeyboardInput::new(KeyCode::Char(char), Action::Down);
+        let key = key_input(KeyCode::Char(char), ElementState::Pressed);
         assert!(app.keyboard_input(&input, key).unwrap());
     }
 
@@ -529,7 +529,7 @@ fn press_on_text_puts_cursor_at_pointer_and_pointer_enters_input() {
             .unwrap();
     }
     assert_eq!(app.ui().focused_widget(window), Some(input_id));
-    let key = KeyboardInput::new(KeyCode::Char('x'), Action::Down);
+    let key = key_input(KeyCode::Char('x'), ElementState::Pressed);
     assert!(app.keyboard_input(&input, key).unwrap());
     let input_widget = app.ui().widget(input_id).unwrap();
     assert_eq!(
@@ -650,7 +650,7 @@ fn observer_only_receives_values_accepted_by_owner() {
     ] {
         app.keyboard_input(
             &path(".0.0"),
-            KeyboardInput::new(KeyCode::Char(char), Action::Down),
+            key_input(KeyCode::Char(char), ElementState::Pressed),
         )
         .unwrap();
         let input = app.ui().widget_at::<TextInput>(&path(".0.0")).unwrap();

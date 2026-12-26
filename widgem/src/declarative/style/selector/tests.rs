@@ -159,6 +159,24 @@ fn states() {
 }
 
 #[test]
+fn current() {
+    let current = with_states("MenuAction", PseudoClasses::CURRENT);
+    let hovered = with_states("MenuAction", PseudoClasses::HOVER);
+    assert!(matches("MenuAction:current", &[current]));
+    assert!(matches(":current", &[current]));
+    assert!(!matches("MenuAction:current", &[hovered]));
+    assert!(!matches("MenuAction:current", &[tag("MenuAction")]));
+    assert!(matches(
+        "MenuAction:current > Text",
+        &[current, tag("Text")]
+    ));
+    assert!(!matches(
+        "MenuAction:current > Text",
+        &[hovered, tag("Text")]
+    ));
+}
+
+#[test]
 fn enabled_is_the_opposite_of_disabled() {
     let disabled = with_states("Button", PseudoClasses::DISABLED | PseudoClasses::HOVER);
     let hovered = with_states("Button", PseudoClasses::HOVER);

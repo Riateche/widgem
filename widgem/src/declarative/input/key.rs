@@ -5,7 +5,6 @@ use {
         declarative::{
             build_context::BuildContext,
             event::{DeliveredEvent, Event, Handler},
-            input::Action,
             key::KeyPath,
             widget::{UpdateFlags, Widget},
         },
@@ -17,19 +16,6 @@ use {
         keyboard::{self, ModifiersState, NamedKey, NativeKeyCode, PhysicalKey, SmolStr},
     },
 };
-
-/// A simple description of a key, sufficient for the keys that type text.
-///
-/// `KeyboardInput::new` creates a key event from it, and `KeyboardInput::key` returns it
-/// for the events that can be described this way.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum KeyCode {
-    /// A key that produces a character.
-    Char(char),
-    Space,
-    Backspace,
-    Enter,
-}
 
 /// Data of the `keyboard_input` event: a key was pressed or released.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -49,39 +35,6 @@ pub struct KeyboardInput {
 }
 
 impl KeyboardInput {
-    /// Creates an event of a key that types text, without modifiers.
-    ///
-    /// The key of `KeyCode::Char` is the key that produces this character. If it's an ASCII
-    /// letter or digit, the physical key is the key of the US layout with that character,
-    /// otherwise the physical key is unknown.
-    pub fn new(key: KeyCode, action: Action) -> Self {
-        let state = match action {
-            Action::Down => ElementState::Pressed,
-            Action::Up => ElementState::Released,
-        };
-        match key {
-            KeyCode::Char(char) => {
-                let text = SmolStr::new(char.encode_utf8(&mut [0; 4]));
-                Self {
-                    logical_key: keyboard::Key::Character(text.clone()),
-                    physical_key: physical_key_of_char(char),
-                    text: Some(text),
-                    state,
-                    is_repeat: false,
-                    modifiers: ModifiersState::empty(),
-                }
-            }
-            KeyCode::Space => {
-                Self::named(NamedKey::Space, state).with_physical_key(keyboard::KeyCode::Space)
-            }
-            KeyCode::Backspace => Self::named(NamedKey::Backspace, state)
-                .with_physical_key(keyboard::KeyCode::Backspace),
-            KeyCode::Enter => {
-                Self::named(NamedKey::Enter, state).with_physical_key(keyboard::KeyCode::Enter)
-            }
-        }
-    }
-
     /// Creates an event from a key event of an OS window. `modifiers` are
     /// the modifier keys that are held down in that window.
     pub(crate) fn from_winit(event: &KeyEvent, modifiers: ModifiersState) -> Self {
@@ -131,32 +84,6 @@ impl KeyboardInput {
         self
     }
 
-    /// The key as a `KeyCode`, or `None` if it's not one of the keys
-    /// that `KeyCode` describes. Modifiers are not taken into account.
-    pub fn key(&self) -> Option<KeyCode> {
-        match &self.logical_key {
-            keyboard::Key::Named(NamedKey::Space) => Some(KeyCode::Space),
-            keyboard::Key::Named(NamedKey::Backspace) => Some(KeyCode::Backspace),
-            keyboard::Key::Named(NamedKey::Enter) => Some(KeyCode::Enter),
-            keyboard::Key::Character(text) => {
-                let mut chars = text.chars();
-                let char = chars.next()?;
-                if chars.next().is_some() {
-                    return None;
-                }
-                Some(KeyCode::Char(char))
-            }
-            _ => None,
-        }
-    }
-
-    pub fn action(&self) -> Action {
-        match self.state {
-            ElementState::Pressed => Action::Down,
-            ElementState::Released => Action::Up,
-        }
-    }
-
     pub fn is_pressed(&self) -> bool {
         self.state.is_pressed()
     }
@@ -170,27 +97,6 @@ impl KeyboardInput {
             &self.logical_key,
             &self.physical_key,
         )
-    }
-}
-
-fn physical_key_of_char(char: char) -> PhysicalKey {
-    use keyboard::KeyCode::*;
-
-    const LETTERS: [keyboard::KeyCode; 26] = [
-        KeyA, KeyB, KeyC, KeyD, KeyE, KeyF, KeyG, KeyH, KeyI, KeyJ, KeyK, KeyL, KeyM, KeyN, KeyO,
-        KeyP, KeyQ, KeyR, KeyS, KeyT, KeyU, KeyV, KeyW, KeyX, KeyY, KeyZ,
-    ];
-    const DIGITS: [keyboard::KeyCode; 10] = [
-        Digit0, Digit1, Digit2, Digit3, Digit4, Digit5, Digit6, Digit7, Digit8, Digit9,
-    ];
-
-    if char.is_ascii_alphabetic() {
-        let index = char.to_ascii_lowercase() as usize - 'a' as usize;
-        PhysicalKey::Code(LETTERS[index])
-    } else if char.is_ascii_digit() {
-        PhysicalKey::Code(DIGITS[char as usize - '0' as usize])
-    } else {
-        PhysicalKey::Unidentified(NativeKeyCode::Unidentified)
     }
 }
 
@@ -223,6 +129,10 @@ pub enum FocusReason {
     /// An assistive technology has requested the focus for the widget
     /// (see `WidgetWithAccessibility`).
     Accessibility,
+    /// The parent of the widget has made it current (see `Widget::with_current`),
+    /// or the widget is the closest one that can receive the focus above
+    /// the focused widget that has stopped being current.
+    Current,
 }
 
 /// A change of the keyboard focus that affects a widget.

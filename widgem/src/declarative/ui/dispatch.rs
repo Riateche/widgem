@@ -13,6 +13,7 @@ use {
             tree::{Change, Node, Tree, WidgetId},
             ui::{layout::Layout, style::Styles},
             widget::Widget,
+            widgets::Window,
         },
         types::{Point, Rect, Size},
     },
@@ -68,6 +69,33 @@ impl GeometrySource for LayoutGeometry<'_> {
     }
 }
 
+/// Where a widget is in its window and where the window is on the desktop
+/// (see `Event::pos_in_window` and `Event::window_rect_on_desktop`).
+///
+/// It's found before the widget is called, because the tree is not available
+/// to the view during the call.
+#[derive(Debug, Clone, Copy, Default)]
+pub(super) struct ViewPosition {
+    pos_in_window: Option<Point>,
+    window_rect_on_desktop: Option<Rect>,
+}
+
+impl ViewPosition {
+    pub fn new(tree: &Tree, layout: &Layout, id: WidgetId) -> Self {
+        let pos_in_window = layout.rect_in_window(tree, id).map(|rect| rect.top_left());
+        let window = tree.get(id).and_then(|node| tree.get(node.window()?));
+        let window_rect_on_desktop = window.and_then(|node| {
+            let position = node.widget().downcast_ref::<Window>()?.inner_position()?;
+            let size = layout.geometry(node.id())?.size;
+            Some(Rect::from_pos_size(position, size))
+        });
+        Self {
+            pos_in_window,
+            window_rect_on_desktop,
+        }
+    }
+}
+
 /// What the styles and the layout know about a widget that handles an event
 /// (see `Event::style` and `Event::geometry`).
 pub(super) struct UiView<'a> {
@@ -76,6 +104,7 @@ pub(super) struct UiView<'a> {
     pub children: &'a BTreeMap<Key, WidgetId>,
     pub styles: &'a Styles,
     pub layout: &'a Layout,
+    pub position: ViewPosition,
 }
 
 impl WidgetView for UiView<'_> {
@@ -98,6 +127,14 @@ impl WidgetView for UiView<'_> {
     fn child_rect(&self, key: &Key) -> Option<Rect> {
         let child = self.children.get(key)?;
         Some(self.layout.geometry(*child)?.rect())
+    }
+
+    fn pos_in_window(&self) -> Option<Point> {
+        self.position.pos_in_window
+    }
+
+    fn window_rect_on_desktop(&self) -> Option<Rect> {
+        self.position.window_rect_on_desktop
     }
 }
 
@@ -126,12 +163,14 @@ pub(super) fn call_input_handler<R: Default>(
     name: &str,
     handler: impl FnOnce(&mut dyn Widget, EventContext<'_>) -> Option<anyhow::Result<R>>,
 ) -> R {
+    let position = ViewPosition::new(cx.tree, cx.layout, id);
     let result = cx.tree.call_handler(id, |widget, children| {
         let view = UiView {
             id,
             children,
             styles: cx.styles,
             layout: cx.layout,
+            position,
         };
         let context = EventContext {
             system: cx.system,

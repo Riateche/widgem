@@ -20,17 +20,24 @@ use {
                 Build, TypeMismatch, UpdateFlags, Widget, WidgetArc, WidgetBox, WidgetCommon,
             },
         },
-        types::Size,
+        types::{Point, Size},
     },
     anyhow::bail,
     derive_more::Debug,
     std::sync::Arc,
     tracing::info,
     winit::{
-        dpi::PhysicalSize,
-        window::{WindowAttributes, WindowId},
+        dpi::{PhysicalPosition, PhysicalSize},
+        window::{WindowAttributes, WindowId, WindowLevel},
     },
 };
+
+#[cfg(target_os = "macos")]
+use winit::platform::macos::WindowAttributesExtMacOS;
+#[cfg(windows)]
+use winit::platform::windows::WindowAttributesExtWindows;
+#[cfg(all(unix, not(target_vendor = "apple")))]
+use winit::platform::x11::WindowAttributesExtX11;
 
 #[cfg(test)]
 mod tests;
@@ -54,6 +61,50 @@ impl Clone for NativeWindow {
     }
 }
 
+/// What a window is for, as the X11 window manager is told
+/// (see `Window::with_x11_window_type`). It affects how the window manager
+/// decorates and places the window.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum X11WindowType {
+    Desktop,
+    Dock,
+    Toolbar,
+    Menu,
+    Utility,
+    Splash,
+    Dialog,
+    DropdownMenu,
+    PopupMenu,
+    Tooltip,
+    Notification,
+    Combo,
+    Dnd,
+    Normal,
+}
+
+#[cfg(all(unix, not(target_vendor = "apple")))]
+impl From<X11WindowType> for winit::platform::x11::WindowType {
+    fn from(value: X11WindowType) -> Self {
+        use winit::platform::x11::WindowType;
+        match value {
+            X11WindowType::Desktop => WindowType::Desktop,
+            X11WindowType::Dock => WindowType::Dock,
+            X11WindowType::Toolbar => WindowType::Toolbar,
+            X11WindowType::Menu => WindowType::Menu,
+            X11WindowType::Utility => WindowType::Utility,
+            X11WindowType::Splash => WindowType::Splash,
+            X11WindowType::Dialog => WindowType::Dialog,
+            X11WindowType::DropdownMenu => WindowType::DropdownMenu,
+            X11WindowType::PopupMenu => WindowType::PopupMenu,
+            X11WindowType::Tooltip => WindowType::Tooltip,
+            X11WindowType::Notification => WindowType::Notification,
+            X11WindowType::Combo => WindowType::Combo,
+            X11WindowType::Dnd => WindowType::Dnd,
+            X11WindowType::Normal => WindowType::Normal,
+        }
+    }
+}
+
 /// A widget that displays an OS window.
 ///
 /// The children are arranged like the children of a `Block`.
@@ -70,9 +121,20 @@ impl Clone for NativeWindow {
 ///
 /// The widget has the `:active` pseudo-class while its OS window is the active window
 /// of the OS: the one that receives the keyboard input.
+///
+/// A popup (e.g. a menu) is a window without decorations that is placed
+/// at a position on the desktop and stays above other windows
+/// (see `with_position`, `with_decorations`, `with_always_on_top`).
 #[derive(Debug, Clone)]
 pub struct Window {
     title: Property<String>,
+    position: Property<Option<Point>>,
+    decorations: Property<bool>,
+    resizable: Property<bool>,
+    always_on_top: Property<bool>,
+    x11_window_type: Property<Option<X11WindowType>>,
+    skip_taskbar: Property<bool>,
+    shadow: Property<bool>,
     children: Children,
     #[debug(skip)]
     close_requested: EventEmitter<()>,
@@ -89,6 +151,8 @@ pub struct Window {
     scale: f32,
     /// Whether the OS window is the active window of the OS.
     is_active: bool,
+    /// See `inner_position`.
+    inner_position: Option<Point>,
     native: NativeWindow,
 }
 
@@ -96,6 +160,13 @@ impl Window {
     pub fn new(title: impl Into<String>) -> Self {
         Self {
             title: Property::specified(title.into()),
+            position: Property::unspecified(None),
+            decorations: Property::unspecified(true),
+            resizable: Property::unspecified(true),
+            always_on_top: Property::unspecified(false),
+            x11_window_type: Property::unspecified(None),
+            skip_taskbar: Property::unspecified(false),
+            shadow: Property::unspecified(true),
             children: Children::new(),
             close_requested: EventEmitter::default(),
             mouse_events: MouseEvents::default(),
@@ -104,8 +175,104 @@ impl Window {
             common: WidgetCommon::default(),
             scale: 1.0,
             is_active: false,
+            inner_position: None,
             native: NativeWindow::default(),
         }
+    }
+
+    /// Sets the position of the top left corner of the OS window, including
+    /// its decorations, on the desktop, in physical pixels.
+    ///
+    /// The window is created at this position and moved when the position changes.
+    /// By default the OS chooses the position. Some systems (e.g. Wayland)
+    /// don't allow to position a window.
+    pub fn with_position(mut self, position: Point) -> Self {
+        self.position.specify(Some(position));
+        self
+    }
+
+    /// Position of the OS window on the desktop set with `with_position`.
+    /// It's not the current position of the window (see `inner_position`).
+    pub fn position(&self) -> Option<Point> {
+        *self.position.get()
+    }
+
+    /// Sets whether the OS window has decorations: a title bar and borders.
+    /// It has them by default.
+    pub fn with_decorations(mut self, decorations: bool) -> Self {
+        self.decorations.specify(decorations);
+        self
+    }
+
+    pub fn decorations(&self) -> bool {
+        *self.decorations.get()
+    }
+
+    /// Sets whether the user can resize the OS window. They can by default.
+    pub fn with_resizable(mut self, resizable: bool) -> Self {
+        self.resizable.specify(resizable);
+        self
+    }
+
+    pub fn resizable(&self) -> bool {
+        *self.resizable.get()
+    }
+
+    /// Sets whether the OS window stays above the other windows. It doesn't by default.
+    pub fn with_always_on_top(mut self, always_on_top: bool) -> Self {
+        self.always_on_top.specify(always_on_top);
+        self
+    }
+
+    pub fn always_on_top(&self) -> bool {
+        *self.always_on_top.get()
+    }
+
+    /// Tells the X11 window manager what the window is for. It only has an effect
+    /// on X11 and only when the OS window is created.
+    pub fn with_x11_window_type(mut self, window_type: X11WindowType) -> Self {
+        self.x11_window_type.specify(Some(window_type));
+        self
+    }
+
+    pub fn x11_window_type(&self) -> Option<X11WindowType> {
+        *self.x11_window_type.get()
+    }
+
+    /// Sets whether the window is left out of the taskbar. It's shown there by default.
+    /// It only has an effect on Windows and only when the OS window is created.
+    pub fn with_skip_taskbar(mut self, skip_taskbar: bool) -> Self {
+        self.skip_taskbar.specify(skip_taskbar);
+        self
+    }
+
+    pub fn skip_taskbar(&self) -> bool {
+        *self.skip_taskbar.get()
+    }
+
+    /// Sets whether the OS draws a shadow around the window. It does by default.
+    /// It only has an effect on macOS and only when the OS window is created.
+    pub fn with_shadow(mut self, shadow: bool) -> Self {
+        self.shadow.specify(shadow);
+        self
+    }
+
+    pub fn shadow(&self) -> bool {
+        *self.shadow.get()
+    }
+
+    /// Position of the top left corner of the content area of the OS window
+    /// (the area that the widgets are in) on the desktop, in physical pixels.
+    ///
+    /// It's `None` if there is no OS window or if the OS doesn't tell
+    /// where the window is (e.g. Wayland).
+    pub fn inner_position(&self) -> Option<Point> {
+        self.inner_position
+    }
+
+    /// See `App::window_moved`.
+    pub(crate) fn set_inner_position(&mut self, inner_position: Option<Point>) {
+        self.inner_position = inner_position;
     }
 
     /// Registers a handler of the `close_requested` event: the user has asked
@@ -173,12 +340,50 @@ impl Window {
         self.native.window.is_none() && !self.native.creation_failed
     }
 
-    /// Creates the OS window with the inner size `size`, if it doesn't exist.
-    /// Nothing is created if the application is not running in an event loop.
+    /// Returns the attributes that the OS window is created with:
+    /// the properties of the widget and the inner size `size`.
     ///
     /// The window is created hidden: the accessibility adapter of a window
     /// must be created before the window is shown for the first time. The event loop
     /// shows the window after that.
+    pub(crate) fn native_attributes(&self, size: Size) -> WindowAttributes {
+        let level = if self.always_on_top() {
+            WindowLevel::AlwaysOnTop
+        } else {
+            WindowLevel::Normal
+        };
+        let mut attributes = WindowAttributes::default()
+            .with_title(self.title())
+            .with_inner_size(PhysicalSize::<u32>::from(size))
+            .with_decorations(self.decorations())
+            .with_resizable(self.resizable())
+            .with_window_level(level)
+            .with_visible(false);
+        if let Some(position) = self.position() {
+            attributes = attributes.with_position(PhysicalPosition::<i32>::from(position));
+        }
+        #[cfg(target_os = "macos")]
+        {
+            attributes = attributes.with_has_shadow(self.shadow());
+        }
+        #[cfg(all(unix, not(target_vendor = "apple")))]
+        {
+            if let Some(window_type) = self.x11_window_type() {
+                attributes = attributes.with_x11_window_type(vec![window_type.into()]);
+            }
+        }
+        #[cfg(windows)]
+        {
+            attributes = attributes.with_skip_taskbar(self.skip_taskbar());
+        }
+        attributes
+    }
+
+    /// Creates the OS window with the inner size `size`, if it doesn't exist.
+    /// Nothing is created if the application is not running in an event loop.
+    ///
+    /// The window is created with `native_attributes`. Its position on the desktop
+    /// is remembered (see `inner_position`).
     ///
     /// Returns `true` if the scale of the widget has been replaced by the scale
     /// factor of the new window: it was not what `added` had expected.
@@ -186,11 +391,7 @@ impl Window {
         if !self.needs_native() {
             return Ok(false);
         }
-        let attributes = WindowAttributes::default()
-            .with_title(self.title())
-            .with_inner_size(PhysicalSize::<u32>::from(size))
-            .with_visible(false);
-        let window = match system.create_window(attributes) {
+        let window = match system.create_window(self.native_attributes(size)) {
             Ok(Some(window)) => window,
             Ok(None) => return Ok(false),
             Err(error) => {
@@ -199,6 +400,7 @@ impl Window {
             }
         };
         let real_scale = window.scale_factor() as f32;
+        self.inner_position = window.inner_position().ok().map(Point::from);
         self.native.window = Some(Arc::new(window));
         if system.fixed_scale().is_none() && (self.scale - real_scale).abs() >= SCALE_TOLERANCE {
             info!(
@@ -245,6 +447,13 @@ impl Widget for Window {
     ) -> Result<UpdateFlags, TypeMismatch> {
         let Self {
             title,
+            position,
+            decorations,
+            resizable,
+            always_on_top,
+            x11_window_type,
+            skip_taskbar,
+            shadow,
             children,
             close_requested,
             mouse_events,
@@ -253,6 +462,7 @@ impl Widget for Window {
             common,
             scale: _,
             is_active: _,
+            inner_position: _,
             native: _,
         } = new.downcast_ref::<Self>().ok_or(TypeMismatch)?;
         let mut flags = UpdateFlags::default();
@@ -263,6 +473,20 @@ impl Widget for Window {
             }
         }
         flags |= title_flags;
+        let position_flags = self.position.update(position);
+        if position_flags.contains(UpdateFlags::data_modified) {
+            if let (Some(window), Some(position)) = (&self.native.window, self.position()) {
+                window.set_outer_position(PhysicalPosition::<i32>::from(position));
+            }
+        }
+        flags |= position_flags;
+        // These are only used when the OS window is created.
+        flags |= self.decorations.update(decorations);
+        flags |= self.resizable.update(resizable);
+        flags |= self.always_on_top.update(always_on_top);
+        flags |= self.x11_window_type.update(x11_window_type);
+        flags |= self.skip_taskbar.update(skip_taskbar);
+        flags |= self.shadow.update(shadow);
         flags |= self.children.update(children);
         flags |= self.close_requested.update(close_requested);
         flags |= self.mouse_events.update(mouse_events);
@@ -283,6 +507,7 @@ impl Widget for Window {
     /// which the event loop does after the pending events are handled.
     fn removed(&mut self, _event: Event<'_, ()>) -> anyhow::Result<()> {
         self.native = NativeWindow::default();
+        self.inner_position = None;
         Ok(())
     }
 

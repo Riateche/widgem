@@ -5,20 +5,20 @@ use {
             build_context::BuildContext,
             build_output::BuildOutput,
             event::{Event, EventEmitter, EventQueueSender, event_queue_with_waker},
-            input::{Action, KeyCode, MouseEvents, MouseInputEvent, WidgetWithMouseEvents},
+            input::{MouseEvents, MouseInputEvent, WidgetWithMouseEvents},
             key::Key,
             property::Property,
             style::{ImageStyle, InheritedStyle, ResourceOrigin, WidgetWithStyle},
             test_widgets::{
-                Broken, Caption, Clicker, IdLog, LifecycleLog, Panel, Proxy, Tracked, advance_time,
-                click_at, deliver_mouse_input, log_builds, log_events, mouse_input_event, test_app,
-                test_app_builder, test_font_path, test_pixmap,
+                Broken, Caption, Clicker, IdLog, KeyCode, LifecycleLog, Panel, Proxy, Tracked,
+                advance_time, click_at, deliver_mouse_input, key_input, log_builds, log_events,
+                mouse_input_event, test_app, test_app_builder, test_font_path, test_pixmap,
             },
             tree::WidgetId,
             widget::{Build, TypeMismatch, UpdateFlags, WidgetCommon},
             widgets::{Block, Button, Image, Text, Window},
         },
-        types::{PpxSuffix, Rect},
+        types::{Point, PpxSuffix, Rect},
     },
     derive_more::Debug,
     std::{
@@ -94,7 +94,7 @@ fn click(app: &mut App, at: &str) {
 }
 
 fn press(app: &mut App, at: &str, key: KeyCode) {
-    let input = KeyboardInput::new(key, Action::Down);
+    let input = key_input(key, ElementState::Pressed);
     app.keyboard_input(&path(at), input).unwrap();
 }
 
@@ -329,7 +329,7 @@ fn input_at_unknown_path_is_an_error() {
     let mut app = test_app(Clicker::new(10)).unwrap();
     let error = deliver_mouse_input(&mut app, &path(".0.missing"), mouse_down()).unwrap_err();
     assert_eq!(error.to_string(), "no widget at .0.missing");
-    let input = KeyboardInput::new(KeyCode::Space, Action::Down);
+    let input = key_input(KeyCode::Space, ElementState::Pressed);
     let error = app.keyboard_input(&path(".0.0"), input).unwrap_err();
     assert_eq!(error.to_string(), "no widget at .0.0");
 }
@@ -340,7 +340,7 @@ fn input_on_widget_without_events_is_an_error() {
         .with_child("a", Text::new().with_text("a").arc())
         .unwrap();
     let mut app = test_app(Proxy::new(layout.arc())).unwrap();
-    let key = KeyboardInput::new(KeyCode::Space, Action::Down);
+    let key = key_input(KeyCode::Space, ElementState::Pressed);
 
     // Root widget has no events.
     let error = deliver_mouse_input(&mut app, &path("root"), mouse_down()).unwrap_err();
@@ -767,6 +767,9 @@ struct Seen {
     size: Option<Size>,
     /// Position and size of the child `a`.
     a: Option<Rect>,
+    pos_in_window: Option<Point>,
+    pos_on_desktop: Option<Point>,
+    window_rect_on_desktop: Option<Rect>,
 }
 
 /// Records what its events tell about its style and its geometry: a press
@@ -792,6 +795,9 @@ impl Observer {
                 .map(|style| style.inherited().font_size.to_f32()),
             size: geometry.map(|geometry| geometry.size()),
             a: geometry.and_then(|geometry| geometry.child_rect(&Key::from("a"))),
+            pos_in_window: event.pos_in_window(),
+            pos_on_desktop: event.pos_on_desktop(),
+            window_rect_on_desktop: event.window_rect_on_desktop(),
         });
     }
 
@@ -851,15 +857,20 @@ fn take_seen(app: &mut App, at: &str) -> Vec<Seen> {
     mem::take(&mut widget.downcast_mut::<Observer>().unwrap().seen)
 }
 
-/// What an event of the `Observer` at `.0.o` is expected to tell.
+/// What an event of the `Observer` at `.0.o` is expected to tell
+/// while the position of its window on the desktop is not known.
 fn expected_seen(app: &App, event: &'static str, font_size: f32) -> Seen {
     let [observer, a] = ids(app, [".0.o", ".0.o.a"]);
     let geometry = |id| *app.ui().geometry(id).unwrap().unwrap();
+    let rect_in_window = app.ui().rect_in_window(observer).unwrap().unwrap();
     Seen {
         event,
         font_size: Some(font_size),
         size: Some(geometry(observer).size),
         a: Some(geometry(a).rect()),
+        pos_in_window: Some(rect_in_window.top_left()),
+        pos_on_desktop: None,
+        window_rect_on_desktop: None,
     }
 }
 
@@ -919,8 +930,109 @@ fn widget_outside_window_has_style_but_no_geometry() {
         font_size: Some(20.0),
         size: None,
         a: None,
+        pos_in_window: None,
+        pos_on_desktop: None,
+        window_rect_on_desktop: None,
     };
     assert_eq!(take_seen(&mut app, ".0"), [seen]);
+}
+
+fn point(x: i32, y: i32) -> Point {
+    Point::new(x.ppx(), y.ppx())
+}
+
+#[test]
+fn events_give_positions_in_window_and_on_desktop() {
+    let mut app = observer_app();
+    app.system_mut()
+        .add_css("Window { padding: 3px 7px }")
+        .unwrap();
+    app.process_events().unwrap();
+    let [window] = ids(&app, [".0"]);
+    let window_size = app.ui().geometry(window).unwrap().unwrap().size;
+
+    // The position of the window is not known.
+    let unplaced = expected_seen(&app, "mouse_input", 20.0);
+    assert_eq!(unplaced.pos_in_window, Some(point(7, 3)));
+    click(&mut app, ".0.o");
+    assert_eq!(take_seen(&mut app, ".0.o"), std::slice::from_ref(&unplaced));
+
+    app.window_moved(window, Some(point(100, 200))).unwrap();
+    let placed = |event| Seen {
+        event,
+        pos_on_desktop: Some(point(107, 203)),
+        window_rect_on_desktop: Some(Rect::from_pos_size(point(100, 200), window_size)),
+        ..unplaced.clone()
+    };
+    // An input event.
+    click(&mut app, ".0.o");
+    assert_eq!(take_seen(&mut app, ".0.o"), [placed("mouse_input")]);
+    // An emitted event.
+    click_at(&mut app, &path(".0.o.b"));
+    assert_eq!(take_seen(&mut app, ".0.o"), [placed("triggered")]);
+    // Timers: one for each press.
+    advance_time(&mut app, Duration::from_secs(2));
+    assert_eq!(
+        take_seen(&mut app, ".0.o"),
+        [placed("tick"), placed("tick")]
+    );
+
+    // The window is where the OS has put it last.
+    app.window_moved(window, Some(point(-10, 20))).unwrap();
+    click(&mut app, ".0.o");
+    let seen = take_seen(&mut app, ".0.o");
+    assert_eq!(seen[0].pos_on_desktop, Some(point(-3, 23)));
+
+    app.window_moved(window, None).unwrap();
+    click(&mut app, ".0.o");
+    assert_eq!(take_seen(&mut app, ".0.o"), [unplaced]);
+}
+
+#[test]
+fn window_moved_sets_position_of_window() {
+    let mut app = observer_app();
+    let [window, observer] = ids(&app, [".0", ".0.o"]);
+    let inner_position = |app: &App| {
+        app.ui()
+            .widget_at::<Window>(&path(".0"))
+            .unwrap()
+            .inner_position()
+    };
+    assert_eq!(inner_position(&app), None);
+
+    app.window_moved(window, Some(point(100, 200))).unwrap();
+    assert_eq!(inner_position(&app), Some(point(100, 200)));
+    app.window_moved(window, None).unwrap();
+    assert_eq!(inner_position(&app), None);
+
+    assert!(app.window_moved(observer, None).is_err());
+    assert!(
+        app.window_moved(WidgetId::from_u64(u64::MAX), None)
+            .is_err()
+    );
+}
+
+#[test]
+fn cursor_position_on_desktop_follows_pointer() {
+    let mut app = observer_app();
+    let [window] = ids(&app, [".0"]);
+    let device = DeviceId::dummy();
+    assert_eq!(app.system().cursor_pos_on_desktop(), None);
+
+    // The position of the window is not known.
+    app.cursor_moved(window, device, point(4, 5)).unwrap();
+    assert_eq!(app.system().cursor_pos_on_desktop(), None);
+
+    app.window_moved(window, Some(point(100, 200))).unwrap();
+    app.cursor_moved(window, device, point(4, 5)).unwrap();
+    assert_eq!(app.system().cursor_pos_on_desktop(), Some(point(104, 205)));
+    app.cursor_moved(window, device, point(1, 0)).unwrap();
+    assert_eq!(app.system().cursor_pos_on_desktop(), Some(point(101, 200)));
+
+    // It's as of the last movement.
+    app.cursor_left(window).unwrap();
+    app.window_moved(window, Some(point(0, 0))).unwrap();
+    assert_eq!(app.system().cursor_pos_on_desktop(), Some(point(101, 200)));
 }
 
 // Geometry in `build`.

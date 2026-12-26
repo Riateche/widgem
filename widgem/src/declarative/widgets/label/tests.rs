@@ -2,19 +2,19 @@ use {
     super::*,
     crate::declarative::{
         app::App,
-        input::{Action, KeyCode, KeyboardInput},
         key::{Key, KeyPath},
         style::Theme,
         test_widgets::{
-            UpdateForTests, accessibility_changes, accessibility_tree, built_children, click_at,
-            log_builds, log_events, log_layouts, log_lifecycle, log_size_hints, log_styles,
-            test_app_builder, test_app_with_font, test_font_path,
+            KeyCode, UpdateForTests, accessibility_changes, accessibility_tree, built_children,
+            click_at, key_input, log_builds, log_events, log_layouts, log_lifecycle,
+            log_size_hints, log_styles, test_app_builder, test_app_with_font, test_font_path,
         },
         tree::WidgetId,
         widget::{TypeMismatch, UpdateFlags},
         widgets::{Block, TextInput, Window},
     },
     derive_more::Debug,
+    winit::event::ElementState,
 };
 
 fn path(path: &str) -> KeyPath {
@@ -239,7 +239,7 @@ fn click_on_label_focuses_input() {
 
     click_at(&mut app, &path(".0.form.label"));
     assert_eq!(with_focus(&app), [".0.form.b", ".0.form.b.text"]);
-    let key = KeyboardInput::new(KeyCode::Char('x'), Action::Down);
+    let key = key_input(KeyCode::Char('x'), ElementState::Pressed);
     app.window_keyboard_input(window, key).unwrap();
     assert_eq!(input_value(&app, ".0.form.b"), "x");
     assert_eq!(input_value(&app, ".0.form.a"), "");

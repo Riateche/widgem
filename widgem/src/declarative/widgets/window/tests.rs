@@ -462,3 +462,115 @@ fn accessibility_action_is_rejected() {
     app.accessibility_action(root, request).unwrap();
     assert!(logs_contain("unsupported action of a window: Click"));
 }
+
+// Settings of the OS window.
+
+fn point(x: i32, y: i32) -> Point {
+    Point::new(x.ppx(), y.ppx())
+}
+
+fn popup() -> Window {
+    Window::new("popup")
+        .with_position(point(30, -40))
+        .with_decorations(false)
+        .with_resizable(false)
+        .with_always_on_top(true)
+        .with_x11_window_type(X11WindowType::PopupMenu)
+        .with_skip_taskbar(true)
+        .with_shadow(false)
+}
+
+#[test]
+fn new_window_is_ordinary_window() {
+    let window = Window::new("title");
+    assert_eq!(window.position(), None);
+    assert!(window.decorations());
+    assert!(window.resizable());
+    assert!(!window.always_on_top());
+    assert_eq!(window.x11_window_type(), None);
+    assert!(!window.skip_taskbar());
+    assert!(window.shadow());
+    assert_eq!(window.inner_position(), None);
+}
+
+#[test]
+fn builders_set_settings_of_os_window() {
+    let window = popup();
+    assert_eq!(window.position(), Some(point(30, -40)));
+    assert!(!window.decorations());
+    assert!(!window.resizable());
+    assert!(window.always_on_top());
+    assert_eq!(window.x11_window_type(), Some(X11WindowType::PopupMenu));
+    assert!(window.skip_taskbar());
+    assert!(!window.shadow());
+}
+
+#[test]
+fn native_attributes_of_ordinary_window() {
+    let size = Size::new(300.ppx(), 200.ppx());
+    let attributes = Window::new("title").native_attributes(size);
+    assert_eq!(attributes.title, "title");
+    assert_eq!(
+        attributes.inner_size,
+        Some(PhysicalSize::new(300u32, 200u32).into())
+    );
+    assert_eq!(attributes.position, None);
+    assert!(attributes.decorations);
+    assert!(attributes.resizable);
+    assert_eq!(attributes.window_level, WindowLevel::Normal);
+    // The event loop shows the window.
+    assert!(!attributes.visible);
+}
+
+#[test]
+fn native_attributes_of_popup() {
+    let attributes = popup().native_attributes(Size::new(50.ppx(), 60.ppx()));
+    assert_eq!(attributes.title, "popup");
+    assert_eq!(
+        attributes.inner_size,
+        Some(PhysicalSize::new(50u32, 60u32).into())
+    );
+    assert_eq!(
+        attributes.position,
+        Some(PhysicalPosition::new(30i32, -40i32).into())
+    );
+    assert!(!attributes.decorations);
+    assert!(!attributes.resizable);
+    assert_eq!(attributes.window_level, WindowLevel::AlwaysOnTop);
+    assert!(!attributes.visible);
+}
+
+#[test]
+fn update_overwrites_settings_of_os_window() {
+    let mut window = Window::new("title");
+    window.update_for_tests(&popup()).unwrap();
+    assert_eq!(window.position(), Some(point(30, -40)));
+    assert!(!window.decorations());
+    assert!(!window.resizable());
+    assert!(window.always_on_top());
+    assert_eq!(window.x11_window_type(), Some(X11WindowType::PopupMenu));
+    assert!(window.skip_taskbar());
+    assert!(!window.shadow());
+
+    // Settings that are no longer specified are reset.
+    window.update_for_tests(&Window::new("title")).unwrap();
+    assert_eq!(window.position(), None);
+    assert!(window.decorations());
+    assert!(window.resizable());
+    assert!(!window.always_on_top());
+    assert_eq!(window.x11_window_type(), None);
+    assert!(!window.skip_taskbar());
+    assert!(window.shadow());
+}
+
+#[test]
+fn update_keeps_position_of_os_window() {
+    let mut window = Window::new("title");
+    window.set_inner_position(Some(point(5, 6)));
+    assert_eq!(window.inner_position(), Some(point(5, 6)));
+
+    window.update_for_tests(&popup()).unwrap();
+    assert_eq!(window.inner_position(), Some(point(5, 6)));
+    window.set_inner_position(None);
+    assert_eq!(window.inner_position(), None);
+}
