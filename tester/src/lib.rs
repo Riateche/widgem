@@ -26,7 +26,10 @@ use {
     },
     tracing::warn,
     tracing_subscriber::{EnvFilter, filter::LevelFilter},
-    widgem::{App, AppBuilder},
+    widgem::declarative::{
+        app::{App, AppBuilder},
+        widget::Widget,
+    },
 };
 
 static REGISTRY: OnceLock<Mutex<Registry>> = OnceLock::new();
@@ -95,15 +98,14 @@ fn assets_dir() -> PathBuf {
     }
 }
 
-fn test_app_builder(default_scale: bool) -> AppBuilder {
+/// Starts creating a test subject app with the specified root widget.
+pub(crate) fn test_app_builder(root: impl Widget, default_scale: bool) -> AppBuilder {
     let fonts_path = assets_dir().join("fonts");
-    let mut app = App::builder()
+    let mut app = App::builder(root)
         .with_system_fonts(false)
         .with_font(fonts_path.join("NotoSans-Regular.ttf"))
         .with_font(fonts_path.join("NotoColorEmoji.ttf"))
-        .with_font(fonts_path.join("NotoSansHebrew-VariableFont_wdth,wght.ttf"))
-        .with_auto_repeat_delay(Duration::from_secs(2))
-        .with_auto_repeat_interval(Duration::from_secs(1));
+        .with_font(fonts_path.join("NotoSansHebrew-VariableFont_wdth,wght.ttf"));
 
     if !default_scale {
         app = app.with_scale(1.0);
@@ -287,8 +289,7 @@ pub fn run(snapshots_dir: impl AsRef<Path>) -> anyhow::Result<()> {
                 }
                 process::exit(1);
             }
-            let app = test_app_builder(default_scale);
-            let mut ctx = Context::new_run(app);
+            let mut ctx = Context::new_run(default_scale);
             registry.run_test(&test_case, &mut ctx)?;
         }
         Args::Query { query } => {

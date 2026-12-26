@@ -1,5 +1,5 @@
 use {
-    crate::{SingleSnapshotFiles, Window, discover_snapshots},
+    crate::{SingleSnapshotFiles, Window, discover_snapshots, test_app_builder},
     anyhow::{Context as _, bail},
     chrono::Utc,
     fs_err::create_dir_all,
@@ -17,7 +17,7 @@ use {
         time::{Duration, Instant},
     },
     uitest::{Button, IGNORED_PIXEL, Key},
-    widgem::{AppBuilder, widgets::RootWidget},
+    widgem::declarative::widget::Widget,
 };
 
 /// Interval between capture attempts for a changed or blinking snapshot.
@@ -348,9 +348,15 @@ fn load_image(path: &Path) -> anyhow::Result<RgbaImage> {
     Ok(image.into_rgba8())
 }
 
+/// Options of the test subject app. The app is created by [Context::run].
+pub(crate) struct RunContext {
+    default_scale: bool,
+}
+
 enum ContextInner {
     Check(CheckContext),
-    Run(Option<AppBuilder>),
+    /// `None` after the app has been run.
+    Run(Option<RunContext>),
 }
 
 #[derive(Clone)]
@@ -368,8 +374,10 @@ impl Context {
         )))))
     }
 
-    pub(crate) fn new_run(app: AppBuilder) -> Self {
-        Context(Arc::new(Mutex::new(ContextInner::Run(Some(app)))))
+    pub(crate) fn new_run(default_scale: bool) -> Self {
+        Context(Arc::new(Mutex::new(ContextInner::Run(Some(RunContext {
+            default_scale,
+        })))))
     }
 
     pub(crate) fn check<F, R>(&self, f: F) -> R
@@ -384,15 +392,14 @@ impl Context {
 
     /// Runs a test subject program in a new process.
     ///
-    /// The `init` function will be called to initialize the app.
+    /// The `root` function will be called in the new process to create
+    /// the root widget of the app. The process exits when the app quits:
+    /// by default, when its last window is closed.
     ///
     /// This function can only be called once per test.
     ///
     /// The PID of the spawned process will be available via [Context::test_subject_pid].
-    pub fn run(
-        &self,
-        init: impl FnOnce(&mut RootWidget) -> anyhow::Result<()> + 'static,
-    ) -> anyhow::Result<()> {
+    pub fn run<W: Widget>(&self, root: impl FnOnce() -> W + 'static) -> anyhow::Result<()> {
         match &mut *self.0.lock().unwrap() {
             ContextInner::Check(ctx) => {
                 if ctx.pid.is_some() {
@@ -405,10 +412,10 @@ impl Context {
                 ctx.child = Some(child);
                 Ok(())
             }
-            ContextInner::Run(app) => {
-                let app = app.take().context("cannot run multiple apps in one test")?;
-                app.run(init)?;
-                process::exit(0);
+            ContextInner::Run(run) => {
+                let run = run.take().context("cannot run multiple apps in one test")?;
+                let status = test_app_builder(root(), run.default_scale).run()?;
+                process::exit(status);
             }
         }
     }
