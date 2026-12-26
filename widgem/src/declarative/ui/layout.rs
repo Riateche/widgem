@@ -14,18 +14,22 @@
 //!   at its `left` and `top` with its preferred size.
 //! - A widget can change how the widgets it contains are arranged and cut off
 //!   parts of them (see `WidgetWithLayout`).
+//! - A widget that contains other widgets can replace its size hints
+//!   (see `WidgetWithSizeHint::is_container`).
 //! - A widget can ask for a part of it to be shown when its size is chosen
 //!   (see `ArrangeContext::scroll_to_rect`).
 
 use {
     crate::{
         declarative::{
-            key::KeyPath,
+            key::{Key, KeyPath},
             layout::{
-                ArrangeContext, ArrangedChild, ArrangedRect, SizeHintRequest, WidgetWithLayout,
+                ArrangeContext, ArrangedChild, ArrangedRect, SizeHint, SizeHintRequest,
+                WidgetWithLayout,
                 align::{absolute_rect, clip_rect, rects},
                 container::{Grid, axis_options, content_rect, item_hint},
                 grid::{Placement, place_items},
+                solve::axis_totals,
                 track::AxisHint,
             },
             style::{
@@ -152,6 +156,8 @@ struct LayoutEntry {
     /// Whether the widget can contain other widgets: it doesn't have content of its own
     /// (see `WidgetWithSizeHint`).
     is_container: bool,
+    /// Whether the widget calculates its size hints (see `WidgetWithSizeHint`).
+    has_size_hint_extension: bool,
     /// Whether the widget takes part in arranging the widgets it contains
     /// or reacts to its size being chosen (see `WidgetWithLayout`).
     has_layout_extension: bool,
@@ -221,9 +227,9 @@ impl LayoutQueue {
 #[derive(Debug, Clone, Copy)]
 struct WidthHint {
     hint: AxisHint,
-    /// Size of the content of the widget when nothing restricts it.
+    /// Sizes of the content of the widget when nothing restricts it.
     /// Zero for a widget that can contain other widgets.
-    content: Size,
+    content: SizeHint,
 }
 
 /// Widgets that a widget contains, in the order of the layout.
@@ -280,21 +286,25 @@ fn layout_styles(styles: &Styles, id: WidgetId) -> Option<LayoutStyles<'_>> {
 }
 
 /// Returns the size of the content of a widget that cannot contain other widgets.
-fn content_size(cx: &mut LayoutContext<'_>, id: WidgetId, width: Option<PhysicalPixels>) -> Size {
+fn content_size(
+    cx: &mut LayoutContext<'_>,
+    id: WidgetId,
+    width: Option<PhysicalPixels>,
+) -> SizeHint {
     let Some(style) = cx.styles.widget_style(id) else {
-        return Size::default();
+        return SizeHint::default();
     };
     let Some(node) = cx.tree.get(id) else {
-        return Size::default();
+        return SizeHint::default();
     };
     let Some(widget) = node.widget().as_widget_with_size_hint() else {
-        return Size::default();
+        return SizeHint::default();
     };
     match widget.size_hint(&mut SizeHintRequest::new(cx.system, style, width)) {
-        Ok(size) => size,
+        Ok(hint) => hint,
         Err(error) => {
             warn!(%id, "failed to calculate size hint: {error:#}");
-            Size::default()
+            SizeHint::default()
         }
     }
 }
@@ -430,16 +440,90 @@ impl Layout {
         widget.is_some_and(|widget| widget.width_depends_on_height())
     }
 
-    /// Returns the widgets that the minimal size of the widget `id` is made of,
-    /// or `None` if it's the minimal size of its grid
-    /// (see `WidgetWithLayout::min_size_children`).
-    fn min_size_children(&self, tree: &Tree, id: WidgetId) -> Option<Vec<WidgetId>> {
-        if !self.entries.get(&id)?.has_layout_extension {
-            return None;
+    /// Returns the size hint of the container `id` along one axis: `default`, which
+    /// follows from its grid, or what the widget replaces it with
+    /// (see `WidgetWithSizeHint::is_container`). The axis is horizontal if `width`
+    /// is `None`. Otherwise, it's the vertical one for this width of the widget.
+    ///
+    /// If the widget asks for hints of its children that have to be calculated first,
+    /// the requests for them are returned, and the widget is asked again later.
+    fn replaced_hint(
+        &self,
+        cx: &mut LayoutContext<'_>,
+        id: WidgetId,
+        container: &ContainerStyle,
+        width: Option<PhysicalPixels>,
+        default: AxisHint,
+    ) -> Result<AxisHint, Vec<Request>> {
+        let has_extension = self
+            .entries
+            .get(&id)
+            .is_some_and(|entry| entry.has_size_hint_extension);
+        if !has_extension {
+            return Ok(default);
         }
-        let node = tree.get(id)?;
-        let keys = node.widget().as_widget_with_layout()?.min_size_children()?;
-        Some(keys.iter().filter_map(|key| node.child(key)).collect())
+        let styles = cx.styles;
+        let (Some(node), Some(style)) = (cx.tree.get(id), styles.widget_style(id)) else {
+            return Ok(default);
+        };
+        let Some(widget) = node.widget().as_widget_with_size_hint() else {
+            return Ok(default);
+        };
+        let zero = PhysicalPixels::ZERO;
+        let axis = if width.is_some() { Axis::Y } else { Axis::X };
+        let along_axis = |size: PhysicalPixels| match axis {
+            Axis::X => Size::new(size, zero),
+            Axis::Y => Size::new(zero, size),
+        };
+        // The widget deals with the sizes of what is inside its paddings and its border.
+        let options = axis_options(container, axis, zero);
+        let (min_padding, padding) = axis_totals(&[], &options);
+        let grid = SizeHint {
+            min: along_axis(default.min - min_padding),
+            preferred: along_axis(default.preferred - padding),
+        };
+        let content_width =
+            width.map(|width| content_rect(container, Size::new(width, zero)).size_x());
+        let mut missing = Vec::new();
+        let child_hint = |key: &Key, width: Option<PhysicalPixels>| {
+            let child = node.child(key)?;
+            let (hint, request) = match width {
+                None => (self.stored_width_hint(styles, child), Request::Width(child)),
+                Some(width) => (
+                    self.stored_height_hint(styles, child, width),
+                    Request::Height(child, width),
+                ),
+            };
+            if hint.is_none() {
+                // The result of the widget is not used.
+                missing.push(request);
+            }
+            Some(hint.unwrap_or_default())
+        };
+        let mut request = SizeHintRequest::new(cx.system, style, content_width)
+            .with_children(grid, Box::new(child_hint));
+        let result = widget.size_hint(&mut request);
+        drop(request);
+        if !missing.is_empty() {
+            return Err(missing);
+        }
+        match result {
+            Ok(hint) => {
+                let (min, preferred) = match axis {
+                    Axis::X => (hint.min.x(), hint.preferred.x()),
+                    Axis::Y => (hint.min.y(), hint.preferred.y()),
+                };
+                Ok(AxisHint {
+                    min: min + min_padding,
+                    preferred: preferred + padding,
+                    expanding: default.expanding,
+                })
+            }
+            Err(error) => {
+                warn!(%id, "failed to calculate size hint: {error:#}");
+                Ok(default)
+            }
+        }
     }
 
     /// Returns the width that the widget `id` needs in addition to its preferred width
@@ -480,6 +564,7 @@ impl Layout {
                 Change::Added {
                     id,
                     is_container,
+                    has_size_hint_extension: has_size_hint,
                     has_layout_extension: has_layout,
                     ..
                 } => {
@@ -487,6 +572,7 @@ impl Layout {
                     // (see `styles_updated`).
                     let entry = LayoutEntry {
                         is_container: *is_container,
+                        has_size_hint_extension: *has_size_hint,
                         has_layout_extension: *has_layout,
                         ..LayoutEntry::default()
                     };
@@ -495,7 +581,7 @@ impl Layout {
                 Change::Modified { id, flags } => {
                     if let Some(entry) = self.entries.get_mut(id) {
                         if flags.contains(UpdateFlags::data_modified) {
-                            if !entry.is_container {
+                            if entry.has_size_hint_extension {
                                 // The size of the content could have changed.
                                 self.queue.add_hints(*id, entry);
                             }
@@ -696,23 +782,17 @@ impl Layout {
                 placement: &grid.placement,
                 max_item_border: grid.max_item_border,
             };
-            let mut hint = grid.hint(Axis::X, &widths);
-            if let Some(children) = self.min_size_children(cx.tree, id) {
-                let widths = match self.stored_width_hints(cx.styles, &children) {
-                    Ok(widths) => widths,
-                    Err(missing) => return missing,
-                };
-                let options = axis_options(container, Axis::X, PhysicalPixels::ZERO);
-                hint.min = options.min_padding_start
-                    + options.min_padding_end
-                    + widths.iter().map(|hint| hint.min).sum::<PhysicalPixels>();
-            }
-            (hint, Size::default())
+            let hint = grid.hint(Axis::X, &widths);
+            let hint = match self.replaced_hint(cx, id, container, None, hint) {
+                Ok(hint) => hint,
+                Err(missing) => return missing,
+            };
+            (hint, SizeHint::default())
         } else {
             let content = content_size(cx, id, None);
             let hint = AxisHint {
-                min: content.x(),
-                preferred: content.x(),
+                min: content.min.x(),
+                preferred: content.preferred.x(),
                 expanding: false,
             };
             (hint, content)
@@ -775,38 +855,21 @@ impl Layout {
             if !missing.is_empty() {
                 return missing;
             }
-            let mut hint = grid.hint(Axis::Y, &heights);
-            if let Some(children) = self.min_size_children(cx.tree, id) {
-                let widths = match self.stored_width_hints(cx.styles, &children) {
-                    Ok(widths) => widths,
-                    Err(missing) => return missing,
-                };
-                let options = axis_options(container, Axis::Y, PhysicalPixels::ZERO);
-                let mut min = options.min_padding_start + options.min_padding_end;
-                let mut missing = Vec::new();
-                for (child, width) in children.iter().zip(widths) {
-                    match self.stored_height_hint(cx.styles, *child, width.min) {
-                        Some(hint) => min += hint.min,
-                        None => missing.push(Request::Height(*child, width.min)),
-                    }
-                }
-                if !missing.is_empty() {
-                    return missing;
-                }
-                hint.min = min;
+            let hint = grid.hint(Axis::Y, &heights);
+            match self.replaced_hint(cx, id, container, Some(width), hint) {
+                Ok(hint) => hint,
+                Err(missing) => return missing,
             }
-            hint
         } else {
-            let content = width_hint.content;
-            let height = if width >= content.x() {
-                content.y()
+            let content = if width >= width_hint.content.preferred.x() {
+                width_hint.content
             } else {
                 // The content has to adapt to the width.
-                content_size(cx, id, Some(width)).y()
+                content_size(cx, id, Some(width))
             };
             AxisHint {
-                min: height,
-                preferred: height,
+                min: content.min.y(),
+                preferred: content.preferred.y(),
                 expanding: false,
             }
         };
@@ -1173,6 +1236,7 @@ impl Layout {
         for entry in self.entries.values_mut() {
             *entry = LayoutEntry {
                 is_container: entry.is_container,
+                has_size_hint_extension: entry.has_size_hint_extension,
                 has_layout_extension: entry.has_layout_extension,
                 requested_size: entry.requested_size,
                 ..LayoutEntry::default()

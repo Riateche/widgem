@@ -301,9 +301,10 @@ pub trait Widget: Build + Any + Debug + Send + Sync {
     /// Returns this widget as an implementation of the `WidgetWithSizeHint` extension trait.
     ///
     /// Must return `Some(self)` if the widget implements the trait and `None` otherwise.
-    /// Only widgets that have content of their own implement it (e.g. `Text`).
+    /// Widgets that have content of their own implement it (e.g. `Text`).
     /// Such a widget cannot contain other widgets: the widgets it builds
-    /// are not arranged.
+    /// are not arranged. A widget that contains other widgets can implement it
+    /// to replace its size hints (see `WidgetWithSizeHint::is_container`).
     /// `#[derive(Widget)]` returns the widget if the struct has
     /// the `#[provide_extensions(WidgetWithSizeHint)]` attribute.
     fn as_widget_with_size_hint(&self) -> Option<&dyn WidgetWithSizeHint> {

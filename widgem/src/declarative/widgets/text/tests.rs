@@ -391,6 +391,8 @@ fn size_hint(app: &mut App, width: Option<i32>) -> (i32, i32) {
             width.map(|width| width.ppx()),
         ))
         .unwrap();
+    assert_eq!(size.min, size.preferred);
+    let size = size.preferred;
     (size.x().to_i32(), size.y().to_i32())
 }
 

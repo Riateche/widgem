@@ -6,7 +6,7 @@ use {
             draw::{DrawContext, WidgetWithDraw},
             event::Event,
             input::{MouseEvents, WidgetWithMouseEvents},
-            layout::{SizeHintRequest, WidgetWithSizeHint},
+            layout::{SizeHint, SizeHintRequest, WidgetWithSizeHint},
             property::Property,
             style::{
                 ImageStyle, Style, StyleComputer, WidgetStyle, WidgetWithItemStyle, WidgetWithStyle,
@@ -185,15 +185,16 @@ impl Build for Image {
 impl WidgetWithSizeHint for Image {
     /// Returns the size of the image scaled by the zoom and the window scale of `style`,
     /// rounded up. The image is not scaled to fit into the requested width.
-    fn size_hint(&self, request: &mut SizeHintRequest<'_>) -> anyhow::Result<Size> {
+    fn size_hint(&self, request: &mut SizeHintRequest<'_>) -> anyhow::Result<SizeHint> {
         let style = request.style();
         let Some((pixmap, scale)) = self.displayed(request.system(), style) else {
-            return Ok(Size::default());
+            return Ok(SizeHint::default());
         };
-        Ok(Size::new(
+        let size = Size::new(
             pixmap.size_x().mul_f32_ceil(scale),
             pixmap.size_y().mul_f32_ceil(scale),
-        ))
+        );
+        Ok(size.into())
     }
 }
 

@@ -6,13 +6,16 @@ use {
             event::{Event, WidgetGeometry},
             input::{MouseEvents, MouseScrollEvent, WidgetWithKeyEvents, WidgetWithMouseEvents},
             key::Key,
-            layout::{ArrangeContext, WidgetWithLayout, WidgetWithScrollRequests},
+            layout::{
+                ArrangeContext, SizeHint, SizeHintRequest, WidgetWithLayout,
+                WidgetWithScrollRequests, WidgetWithSizeHint,
+            },
             property::{ObservableProperty, Property},
             style::{Style, WidgetWithItemStyle, values::Position},
             widget::{Build, TypeMismatch, UpdateFlags, Widget, WidgetArc, WidgetCommon},
             widgets::ScrollBar,
         },
-        types::{Axis, PhysicalPixels, Rect},
+        types::{Axis, PhysicalPixels, Rect, Size},
     },
     derive_more::Debug,
     std::{
@@ -71,7 +74,7 @@ pub enum ScrollBarPolicy {
 /// The scroll bars cannot receive the keyboard focus.
 #[derive(Debug, Clone, Widget)]
 #[derive_extensions(WidgetWithItemStyle, WidgetWithBackground)]
-#[provide_extensions(WidgetWithLayout, WidgetWithScrollRequests)]
+#[provide_extensions(WidgetWithLayout, WidgetWithScrollRequests, WidgetWithSizeHint)]
 #[custom_update(Self::update_fields)]
 #[skip(new)]
 pub struct ScrollArea {
@@ -463,6 +466,42 @@ impl WidgetWithScrollRequests for ScrollArea {
     }
 }
 
+impl WidgetWithSizeHint for ScrollArea {
+    /// The preferred size is the one of the grid: the content and the scroll bars
+    /// that are always shown. The area can be smaller than its content, but not smaller
+    /// than its scroll bars, so the minimal size is the sum of their minimal sizes.
+    /// A scroll bar that is never shown is not built.
+    fn size_hint(&self, request: &mut SizeHintRequest<'_>) -> anyhow::Result<SizeHint> {
+        let zero = PhysicalPixels::ZERO;
+        let is_horizontal = request.width().is_none();
+        let mut min = zero;
+        for key in [&*BAR_X, &*BAR_Y] {
+            let Some(width) = request.child_width_hint(key) else {
+                continue;
+            };
+            min += if is_horizontal {
+                width.min
+            } else {
+                let height = request.child_height_hint(key, width.min);
+                height.map_or(zero, |height| height.min)
+            };
+        }
+        let min = if is_horizontal {
+            Size::new(min, zero)
+        } else {
+            Size::new(zero, min)
+        };
+        Ok(SizeHint {
+            min,
+            preferred: request.default_hint().preferred,
+        })
+    }
+
+    fn is_container(&self) -> bool {
+        true
+    }
+}
+
 impl WidgetWithLayout for ScrollArea {
     /// Chooses which scroll bars are shown, gives the rest of the area to the content
     /// and moves the content according to `scroll_x` and `scroll_y`.
@@ -512,12 +551,6 @@ impl WidgetWithLayout for ScrollArea {
 
     fn width_depends_on_height(&self) -> bool {
         true
-    }
-
-    /// The area can be smaller than its content, but not smaller than its scroll bars.
-    /// A scroll bar that is never shown is not built.
-    fn min_size_children(&self) -> Option<Vec<Key>> {
-        Some(vec![BAR_X.clone(), BAR_Y.clone()])
     }
 
     /// Asks for the width of the vertical scroll bar if the bar is shown as needed

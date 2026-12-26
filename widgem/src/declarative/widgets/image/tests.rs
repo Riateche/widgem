@@ -172,6 +172,8 @@ fn size_hint(pixmap_size: (u32, u32), zoom: f32, width: Option<i32>) -> (i32, i3
             width.map(PhysicalPixels::from_i32),
         ))
         .unwrap();
+    assert_eq!(size.min, size.preferred);
+    let size = size.preferred;
     (size.x().to_i32(), size.y().to_i32())
 }
 

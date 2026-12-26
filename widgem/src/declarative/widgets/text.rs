@@ -14,7 +14,9 @@ use {
                 FocusEvent, FocusReason, InputMethodEvent, KeyEvents, KeyboardInput, MouseEvents,
                 MouseInputEvent, MouseMoveEvent, WidgetWithKeyEvents, WidgetWithMouseEvents,
             },
-            layout::{ArrangeContext, SizeHintRequest, WidgetWithLayout, WidgetWithSizeHint},
+            layout::{
+                ArrangeContext, SizeHint, SizeHintRequest, WidgetWithLayout, WidgetWithSizeHint,
+            },
             property::{ObservableProperty, Property},
             style::{
                 InheritedStyle, Style, StyleComputer, TextStyle, WidgetWithItemStyle,
@@ -1469,7 +1471,7 @@ impl WidgetWithAccessibility for Text {
 }
 
 impl WidgetWithSizeHint for Text {
-    fn size_hint(&self, request: &mut SizeHintRequest<'_>) -> anyhow::Result<Size> {
+    fn size_hint(&self, request: &mut SizeHintRequest<'_>) -> anyhow::Result<SizeHint> {
         let cursor_width = if *self.editable.get() {
             CURSOR_WIDTH.ppx()
         } else {
@@ -1481,7 +1483,7 @@ impl WidgetWithSizeHint for Text {
         let font_system = request.system().font_system_mut();
         let size = self.unrestricted_text_size(font_system, style.inherited(), width)?;
         // The cursor at the end of the longest line needs a place too.
-        Ok(Size::new(size.x() + cursor_width, size.y()))
+        Ok(Size::new(size.x() + cursor_width, size.y()).into())
     }
 }
 

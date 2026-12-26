@@ -6,7 +6,7 @@ use {
             build_context::BuildContext,
             build_output::BuildOutput,
             key::Key,
-            layout::{WidgetWithLayout, WidgetWithSizeHint},
+            layout::{SizeHint, WidgetWithLayout, WidgetWithSizeHint},
             property::Property,
             style::{Style, Theme, WidgetWithStyle},
             test_widgets::{
@@ -1805,9 +1805,9 @@ impl Build for Leaf {
 }
 
 impl WidgetWithSizeHint for Leaf {
-    fn size_hint(&self, _request: &mut SizeHintRequest<'_>) -> anyhow::Result<Size> {
+    fn size_hint(&self, _request: &mut SizeHintRequest<'_>) -> anyhow::Result<SizeHint> {
         let (width, height) = self.size();
-        Ok(size(width, height))
+        Ok(size(width, height).into())
     }
 }
 
@@ -2119,4 +2119,200 @@ fn widget_knows_its_area_inside_padding_and_border() {
     assert_eq!(geometry(&app, ".p.0").size, size(76, 48));
     assert_eq!(probed(&app).content_rect, rect(8, 4, 60, 40));
     assert_eq!(geometry(&app, ".p.0.c").rect(), rect(8, 4, 60, 40));
+}
+
+// Widgets that contain other widgets and replace their size hints.
+
+/// What a `Frame` has been asked for: the width of the request and the hint of the grid.
+type FrameRequest = (Option<i32>, SizeHint);
+
+/// Contains `a` and `b` (see `SIZES`). Its preferred size is larger than the one
+/// of its grid by `extra`, and its minimal size is the minimal size of `b`.
+#[derive(Debug, Clone, Widget)]
+#[provide_extensions(WidgetWithSizeHint)]
+struct Frame {
+    #[property(required, copy)]
+    extra: Property<i32>,
+    /// Makes `size_hint` fail.
+    #[property(required, copy)]
+    fail: Property<bool>,
+    /// `size_hint` cannot change the widget, so what it learns is stored outside of it.
+    requests: Arc<Mutex<Vec<FrameRequest>>>,
+    #[debug(skip)]
+    common: WidgetCommon,
+}
+
+impl Build for Frame {
+    fn build(&self, _ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
+        BuildOutput::new()
+            .with_child("a", sized("a"))?
+            .with_child("b", sized("b"))
+    }
+}
+
+impl WidgetWithSizeHint for Frame {
+    fn size_hint(&self, request: &mut SizeHintRequest<'_>) -> anyhow::Result<SizeHint> {
+        let width = request.width();
+        let grid = request.default_hint();
+        let record = (width.map(|width| width.to_i32()), grid);
+        self.requests.lock().unwrap().push(record);
+        if self.fail() {
+            bail!("no size");
+        }
+        let missing = Key::from("missing");
+        assert_eq!(request.child_width_hint(&missing), None);
+        assert_eq!(request.child_height_hint(&missing, 10.ppx()), None);
+
+        let b = Key::from("b");
+        let b_width = request.child_width_hint(&b).unwrap();
+        let extra = self.extra().ppx();
+        let zero = 0.ppx();
+        Ok(if width.is_none() {
+            SizeHint {
+                min: Size::new(b_width.min, zero),
+                preferred: Size::new(grid.preferred.x() + extra, zero),
+            }
+        } else {
+            let b_height = request.child_height_hint(&b, b_width.min).unwrap();
+            SizeHint {
+                min: Size::new(zero, b_height.min),
+                preferred: Size::new(zero, grid.preferred.y() + extra),
+            }
+        })
+    }
+
+    fn is_container(&self) -> bool {
+        true
+    }
+}
+
+/// The minimal size of `b` of a `Frame`.
+const FRAME_CSS: &str = ".b:min { width: 20px; height: 8px }";
+
+/// Creates a window with a `Frame` (`.p.0`) in a `Proxy`.
+fn frame_app(frame: Frame, css: &str) -> App {
+    let proxy = Proxy::new(frame.arc()).arc();
+    app(window(vec![("p", proxy)]), &format!("{FRAME_CSS}\n{css}"))
+}
+
+/// What the `Frame` has been asked for since the previous call, without repetitions.
+fn take_frame_requests(app: &App) -> Vec<FrameRequest> {
+    let frame = app.ui().widget_at::<Frame>(&".p.0".parse().unwrap());
+    let mut requests = mem::take(&mut *frame.unwrap().requests.lock().unwrap());
+    requests.dedup();
+    requests
+}
+
+fn frame_hints(min: (i32, i32), preferred: (i32, i32)) -> SizeHints {
+    SizeHints {
+        min: size(min.0, min.1),
+        preferred: size(preferred.0, preferred.1),
+        expanding_x: false,
+        expanding_y: false,
+    }
+}
+
+#[test]
+fn container_replaces_its_size_hints() {
+    let mut app = frame_app(Frame::new(5, false), "");
+    // Without the widget, the hints would be 30x18 and 50x30.
+    assert_eq!(
+        hints(&mut app, ".p.0", None),
+        frame_hints((20, 8), (55, 35))
+    );
+    assert_eq!(hints(&mut app, "root", None).preferred, size(55, 35));
+    // The widgets are arranged in the grid as usual.
+    let dump = app.ui().layout_dump();
+    assert!(dump.contains(".p.0 0,0 55x35\n"), "{dump}");
+    assert!(dump.contains(".p.0.a 0,0 30x10\n"), "{dump}");
+    assert!(dump.contains(".p.0.b 0,10 50x20\n"), "{dump}");
+}
+
+#[test]
+fn container_is_given_hint_of_its_grid_along_requested_axis() {
+    let mut app = frame_app(Frame::new(5, false), "");
+    let horizontal = SizeHint {
+        min: size(30, 0),
+        preferred: size(50, 0),
+    };
+    let vertical = SizeHint {
+        min: size(0, 18),
+        preferred: size(0, 30),
+    };
+    assert_eq!(
+        take_frame_requests(&app),
+        [(None, horizontal), (Some(55), vertical)]
+    );
+    hints(&mut app, ".p.0", Some(70));
+    assert_eq!(take_frame_requests(&app), [(Some(70), vertical)]);
+}
+
+#[test]
+fn padding_and_border_of_container_are_added_to_its_size_hints() {
+    let css = "
+        Frame { padding: 3px 7px; border: 1px solid #000000 }
+        Frame:min { padding: 1px 2px }
+    ";
+    let mut app = frame_app(Frame::new(5, false), css);
+    assert_eq!(
+        hints(&mut app, ".p.0", None),
+        frame_hints((20 + 6, 8 + 4), (55 + 16, 35 + 8))
+    );
+    // The widget deals with what is inside its paddings and its border.
+    let horizontal = SizeHint {
+        min: size(30, 0),
+        preferred: size(50, 0),
+    };
+    let vertical = SizeHint {
+        min: size(0, 18),
+        preferred: size(0, 30),
+    };
+    assert_eq!(
+        take_frame_requests(&app),
+        [(None, horizontal), (Some(55), vertical)]
+    );
+}
+
+#[test]
+fn container_knows_hints_of_child_that_is_not_in_grid() {
+    let mut app = frame_app(Frame::new(5, false), ".b { position: absolute }");
+    assert_eq!(
+        hints(&mut app, ".p.0", None),
+        frame_hints((20, 8), (35, 15))
+    );
+}
+
+#[test]
+fn size_hints_of_container_follow_its_children() {
+    let mut app = frame_app(Frame::new(5, false), "");
+    add_css(&mut app, ".b:min { width: 25px; height: 9px }");
+    assert_eq!(
+        hints(&mut app, ".p.0", None),
+        frame_hints((25, 9), (55, 35))
+    );
+}
+
+#[test]
+fn size_hints_of_container_are_calculated_again_when_it_could_have_changed() {
+    let mut app = frame_app(Frame::new(5, false), "");
+    let frame = id(&app, ".p.0");
+    let widget = app.ui_mut().widget_mut(frame).unwrap();
+    widget.downcast_mut::<Frame>().unwrap().extra.specify(8);
+    app.update_layout();
+    assert_eq!(
+        hints(&mut app, ".p.0", None),
+        frame_hints((20, 8), (58, 38))
+    );
+    assert_eq!(hints(&mut app, "root", None).preferred, size(58, 38));
+}
+
+#[traced_test]
+#[test]
+fn container_that_fails_has_size_hints_of_its_grid() {
+    let mut app = frame_app(Frame::new(5, true), "");
+    assert_eq!(
+        hints(&mut app, ".p.0", None),
+        frame_hints((30, 18), (50, 30))
+    );
+    assert!(logs_contain("failed to calculate size hint: no size"));
 }

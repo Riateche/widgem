@@ -6,7 +6,9 @@
 
 use {
     crate::{
-        declarative::{event::Event, key::Key, style::WidgetStyle, system::System},
+        declarative::{
+            event::Event, key::Key, layout::track::AxisHint, style::WidgetStyle, system::System,
+        },
         types::{Axis, PhysicalPixels, Rect, Size},
     },
     anyhow::Context,
@@ -22,33 +24,86 @@ pub mod track;
 #[cfg(test)]
 mod tests;
 
-/// Widget extension trait of a widget that has content of its own
-/// and knows the size of it (e.g. `Text` and `Image`).
+/// Widget extension trait of a widget that calculates its size hints.
 ///
-/// A widget that implements this trait cannot contain other widgets: the widgets
-/// it builds are not arranged. The size of any other widget is determined
-/// by the widgets it contains.
+/// There are two kinds of such widgets:
+///
+/// - A widget that has content of its own and knows the size of it (e.g. `Text`
+///   and `Image`). It cannot contain other widgets: the widgets it builds
+///   are not arranged. This is the default.
+/// - A widget that contains other widgets (`is_container` returns `true`) and replaces
+///   the size hints that follow from arranging them in a grid (e.g. `ScrollArea`,
+///   which can be smaller than its content). The widgets are still arranged as usual.
+///
+/// The size of any other widget is determined by the widgets it contains.
 ///
 /// `Widget::as_widget_with_size_hint` of the widget must return the widget.
 /// `#[derive(Widget)]` does it if the struct has
 /// the `#[provide_extensions(WidgetWithSizeHint)]` attribute.
 pub trait WidgetWithSizeHint {
-    /// Returns the size that the content of the widget takes, in physical pixels.
+    /// Returns the sizes of the content of the widget, in physical pixels:
+    /// the size that it prefers and the smallest size that it can have.
+    /// A `Size` can be converted to the result if they are the same.
     ///
-    /// If the width of the request is `None`, it is the size of the content when nothing
-    /// restricts it. Otherwise, it is the size of the content when it has to fit into
-    /// this width: content that can adapt to the width (e.g. a text that can be wrapped)
-    /// usually becomes higher. The returned width can be larger than the requested one
-    /// if the content cannot be made that narrow.
+    /// If the width of the request is `None`, they are the sizes of the content when
+    /// nothing restricts it. Otherwise, they are the sizes of the content when it has
+    /// to fit into this width: content that can adapt to the width (e.g. a text that can
+    /// be wrapped) usually becomes higher. The returned widths can be larger than
+    /// the requested one if the content cannot be made that narrow.
+    ///
+    /// For a widget that contains other widgets, the content is what is inside
+    /// its paddings and its border, which are added to the result. Only the widths
+    /// of the result are used if the width of the request is `None`, and only
+    /// the heights are used otherwise. The size hints of the children
+    /// and the result of the usual calculation are available from the request.
     ///
     /// The result may only depend on the data of the widget and on the request:
-    /// its style, its width, and the fonts and the images of its system.
-    /// The layout stores the result and requests it again only when one of them changes.
+    /// its style, its width, the fonts and the images of its system, and what
+    /// the request tells about the children. The layout stores the result and requests
+    /// it again only when one of them changes. The method can be called more than once
+    /// for the same request.
     ///
     /// The widget cannot be changed by this. If something has to be kept between calls
     /// (e.g. a shaped text), the widget stores it in a field with interior mutability.
-    fn size_hint(&self, request: &mut SizeHintRequest<'_>) -> anyhow::Result<Size>;
+    ///
+    /// If an error is returned, it is logged as a warning. The content has no size then,
+    /// and a widget that contains other widgets has the size hints
+    /// of the usual calculation.
+    fn size_hint(&self, request: &mut SizeHintRequest<'_>) -> anyhow::Result<SizeHint>;
+
+    /// Whether the widget contains other widgets: the widgets it builds are arranged,
+    /// and `size_hint` replaces the size hints that follow from them.
+    /// The result must always be the same for a widget.
+    fn is_container(&self) -> bool {
+        false
+    }
 }
+
+/// Sizes of the content of a widget, in physical pixels.
+/// See `WidgetWithSizeHint::size_hint`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct SizeHint {
+    /// The smallest size that the content can have.
+    pub min: Size,
+    /// The size that the content prefers.
+    pub preferred: Size,
+}
+
+impl From<Size> for SizeHint {
+    /// The content prefers this size and cannot be smaller.
+    fn from(size: Size) -> Self {
+        Self {
+            min: size,
+            preferred: size,
+        }
+    }
+}
+
+/// Returns the stored size hint of a child along one axis: the horizontal one
+/// if the width is `None`, the vertical one for this width otherwise.
+/// Returns `None` if there is no child with this key.
+pub(crate) type ChildHint<'a> =
+    Box<dyn FnMut(&Key, Option<PhysicalPixels>) -> Option<AxisHint> + 'a>;
 
 /// What a widget needs to calculate the size of its content.
 /// See `WidgetWithSizeHint::size_hint`.
@@ -56,6 +111,9 @@ pub struct SizeHintRequest<'a> {
     system: &'a mut System,
     style: WidgetStyle<'a>,
     width: Option<PhysicalPixels>,
+    // Hint calculated from the hints of the widget's children.
+    default_hint: SizeHint,
+    child_hint: Option<ChildHint<'a>>,
 }
 
 impl<'a> SizeHintRequest<'a> {
@@ -68,7 +126,47 @@ impl<'a> SizeHintRequest<'a> {
             system,
             style,
             width,
+            default_hint: SizeHint::default(),
+            child_hint: None,
         }
+    }
+
+    /// Makes it a request to a widget that contains other widgets.
+    /// See `grid_hint`, `child_width_hint` and `child_height_hint`.
+    pub(crate) fn with_children(
+        mut self,
+        default_hint: SizeHint,
+        child_hint: ChildHint<'a>,
+    ) -> Self {
+        self.default_hint = default_hint;
+        self.child_hint = Some(child_hint);
+        self
+    }
+
+    /// The sizes of the content that follow from arranging the children in a grid,
+    /// as it's done for a widget without this extension. The gaps are included,
+    /// the paddings and the border are not.
+    ///
+    /// Only the sizes along the requested axis are available: the widths if `width`
+    /// is `None`, and the heights for this width otherwise. The rest is zero,
+    /// and everything is zero for a widget that doesn't contain other widgets.
+    pub fn default_hint(&self) -> SizeHint {
+        self.default_hint
+    }
+
+    /// Returns the horizontal size hint of the child with this key, with its paddings
+    /// and its border. It's available whether or not the child is in the grid.
+    ///
+    /// Returns `None` if there is no such child and for a widget that doesn't contain
+    /// other widgets. The hint of a hidden child is empty.
+    pub fn child_width_hint(&mut self, key: &Key) -> Option<AxisHint> {
+        self.child_hint.as_mut()?(key, None)
+    }
+
+    /// Returns the vertical size hint that the child with this key has when its width
+    /// is `width`. See `child_width_hint`.
+    pub fn child_height_hint(&mut self, key: &Key, width: PhysicalPixels) -> Option<AxisHint> {
+        self.child_hint.as_mut()?(key, Some(width))
     }
 
     /// Global state of the application.
@@ -92,8 +190,8 @@ impl<'a> SizeHintRequest<'a> {
 ///
 /// The widgets are arranged in a grid, as usual, and the widget can change the resulting
 /// positions and sizes and cut off parts of the widgets (see `arrange`).
-/// It doesn't affect the size hints. It can ask for more width when its height
-/// is restricted (see `extra_width`).
+/// It doesn't affect the size hints (see `WidgetWithSizeHint` for that).
+/// It can ask for more width when its height is restricted (see `extra_width`).
 ///
 /// A widget that has content of its own (see `WidgetWithSizeHint`) doesn't contain
 /// other widgets, so it has nothing to arrange. It can still ask for a part of its content
@@ -148,23 +246,6 @@ pub trait WidgetWithLayout {
     /// The result may only depend on the data of the widget and on `ctx`.
     fn extra_width(&self, _ctx: &mut ArrangeContext<'_>) -> PhysicalPixels {
         PhysicalPixels::ZERO
-    }
-
-    /// Returns the keys of the children that the minimal size of the widget is made of,
-    /// or `None` if the minimal size is the one of the grid, as usual.
-    ///
-    /// The minimal width of the widget is then the sum of the minimal widths of these
-    /// children, and its minimal height is the sum of the minimal heights that they have
-    /// with their minimal widths. The minimal paddings and the border of the widget
-    /// are added. The other children don't affect it, and these children are counted
-    /// even if they are not in the grid (`position: absolute`). A key without a child
-    /// and a hidden child are skipped. The stylesheet can still replace the result.
-    ///
-    /// This is for a widget that can be smaller than its content, but not smaller than
-    /// its controls (e.g. the scroll bars of a `ScrollArea`).
-    /// The result may only depend on the data of the widget.
-    fn min_size_children(&self) -> Option<Vec<Key>> {
-        None
     }
 }
 

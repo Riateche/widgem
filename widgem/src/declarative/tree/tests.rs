@@ -894,6 +894,7 @@ fn changes_are_recorded_for_added_modified_and_removed_widgets() {
                 parent: None,
                 window: None,
                 is_container: true,
+                has_size_hint_extension: false,
                 has_layout_extension: false,
             },
             Change::Added {
@@ -901,6 +902,7 @@ fn changes_are_recorded_for_added_modified_and_removed_widgets() {
                 parent: Some(root),
                 window: Some(window),
                 is_container: true,
+                has_size_hint_extension: false,
                 has_layout_extension: false,
             },
             Change::Added {
@@ -908,6 +910,7 @@ fn changes_are_recorded_for_added_modified_and_removed_widgets() {
                 parent: Some(window),
                 window: Some(window),
                 is_container: false,
+                has_size_hint_extension: true,
                 // An editable text asks to show its cursor.
                 has_layout_extension: true,
             },
@@ -1032,6 +1035,7 @@ fn changes_are_recorded_for_reconciled_widgets() {
                 parent: Some(root),
                 window: None,
                 is_container: true,
+                has_size_hint_extension: false,
                 has_layout_extension: false,
             },
         ]

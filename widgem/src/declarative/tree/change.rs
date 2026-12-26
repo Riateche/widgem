@@ -21,6 +21,8 @@ pub enum Change {
         /// Whether the widget can contain other widgets: it doesn't have content
         /// of its own (see `WidgetWithSizeHint`).
         is_container: bool,
+        /// Whether the widget calculates its size hints (see `WidgetWithSizeHint`).
+        has_size_hint_extension: bool,
         /// Whether the widget takes part in arranging the widgets it contains
         /// or reacts to its size being chosen (see `WidgetWithLayout`).
         has_layout_extension: bool,
