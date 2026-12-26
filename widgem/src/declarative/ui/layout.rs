@@ -22,9 +22,9 @@ use {
         declarative::{
             key::KeyPath,
             layout::{
-                ArrangeContext, ArrangedChild, SizeHintRequest,
+                ArrangeContext, ArrangedChild, ArrangedRect, SizeHintRequest, WidgetWithLayout,
                 align::{absolute_rect, clip_rect, rects},
-                container::{Grid, content_rect, item_hint},
+                container::{Grid, axis_options, content_rect, item_hint},
                 grid::{Placement, place_items},
                 track::AxisHint,
             },
@@ -42,7 +42,7 @@ use {
     },
     anyhow::bail,
     std::{
-        cmp::Reverse,
+        cmp::{Reverse, max},
         collections::{BinaryHeap, HashMap},
         fmt::{self, Write},
         mem,
@@ -67,6 +67,10 @@ pub struct Geometry {
     /// (see `ArrangeContext::set_clip`). An empty rect at zero position
     /// if no part is shown.
     pub clip: Rect,
+    /// The part of the parent where the widget receives mouse events in addition
+    /// to `clip`, in the same coordinates, if the parent has chosen one
+    /// (see `ArrangeContext::set_mouse_area`).
+    pub mouse_area: Option<Rect>,
 }
 
 impl Geometry {
@@ -166,7 +170,19 @@ struct LayoutEntry {
     hints_queued: bool,
     /// Whether the widget is in `LayoutQueue::arrange`.
     arrange_queued: bool,
+    /// What the widget that contains this one has used when it has arranged its items.
+    /// Only for a widget whose width depends on its height
+    /// (see `WidgetWithLayout::width_depends_on_height`).
+    extra_width: Option<ExtraWidth>,
     geometry: Option<Geometry>,
+}
+
+/// A result of `WidgetWithLayout::extra_width`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct ExtraWidth {
+    /// The size of the widget that the extra width has been calculated for.
+    size: Size,
+    extra: PhysicalPixels,
 }
 
 /// Widgets whose layout may be out of date.
@@ -293,6 +309,8 @@ struct ArrangedItem {
     /// The part of the parent where the widget is shown, if the parent restricts it
     /// (see `ArrangeContext::set_clip`).
     clip: Option<Rect>,
+    /// See `ArrangeContext::set_mouse_area`.
+    mouse_area: Option<Rect>,
 }
 
 impl Layout {
@@ -309,17 +327,51 @@ impl Layout {
         size: Size,
         items: &mut [ArrangedItem],
     ) {
-        let (tree, styles) = (cx.tree, cx.styles);
-        let system = &mut *cx.system;
-        let Some(style) = styles.widget_style(id) else {
+        let result = self.with_arrange_context(cx, id, size, items, |widget, ctx| {
+            if let Err(error) = widget.arrange(ctx) {
+                warn!(%id, "failed to arrange the children of a widget: {error:#}");
+                return false;
+            }
+            true
+        });
+        let Some((true, rects, scroll_requests)) = result else {
             return;
         };
+        for (item, arranged) in items.iter_mut().zip(rects) {
+            item.rect = arranged.rect;
+            item.clip = arranged.clip;
+            item.mouse_area = arranged.mouse_area;
+        }
+        for rect in scroll_requests {
+            cx.system.request_scroll(ScrollRequest {
+                widget: id,
+                rect: Some(rect),
+            });
+        }
+    }
+
+    /// Calls `action` with the layout extension of the widget `id` and with the context
+    /// that describes the widget of the size `size` that contains `items`
+    /// (see `WidgetWithLayout`).
+    ///
+    /// Returns the result of `action`, what has been chosen for each of `items`
+    /// through the context, and the rects that the widget has asked to show.
+    /// Returns `None` if the widget has no layout extension or no style.
+    fn with_arrange_context<R>(
+        &mut self,
+        cx: &mut LayoutContext<'_>,
+        id: WidgetId,
+        size: Size,
+        items: &[ArrangedItem],
+        action: impl FnOnce(&dyn WidgetWithLayout, &mut ArrangeContext<'_>) -> R,
+    ) -> Option<(R, Vec<ArrangedRect>, Vec<Rect>)> {
+        let (tree, styles) = (cx.tree, cx.styles);
+        let system = &mut *cx.system;
+        let style = styles.widget_style(id)?;
         let mut children = Vec::with_capacity(items.len());
-        for item in &*items {
+        for item in items {
             // Every item is a child of the widget, so it has a key.
-            let Some(key) = tree.get(item.id).and_then(|node| node.key()) else {
-                return;
-            };
+            let key = tree.get(item.id).and_then(|node| node.key())?;
             children.push(ArrangedChild {
                 key: key.clone(),
                 rect: item.rect,
@@ -327,12 +379,10 @@ impl Layout {
                 expanding_x: item.expanding_x,
                 expanding_y: item.expanding_y,
                 clip: item.clip,
+                mouse_area: item.mouse_area,
             });
         }
-        let node = tree.get(id);
-        let Some(widget) = node.and_then(|node| node.widget().as_widget_with_layout()) else {
-            return;
-        };
+        let widget = tree.get(id)?.widget().as_widget_with_layout()?;
         let content_rect = match style.container() {
             Some(container) => content_rect(container, size),
             None => Rect::from_pos_size(Point::default(), size),
@@ -359,20 +409,54 @@ impl Layout {
             children,
             Box::new(height_hint),
         );
-        if let Err(error) = widget.arrange(&mut ctx) {
-            warn!(%id, "failed to arrange the children of a widget: {error:#}");
-            return;
-        }
+        let result = action(widget, &mut ctx);
         let (rects, scroll_requests) = ctx.into_parts();
-        for (item, arranged) in items.iter_mut().zip(rects) {
-            item.rect = arranged.rect;
-            item.clip = arranged.clip;
+        Some((result, rects.collect(), scroll_requests))
+    }
+
+    /// Returns whether the preferred width of a widget depends on its height
+    /// (see `WidgetWithLayout::width_depends_on_height`).
+    fn width_depends_on_height(&self, tree: &Tree, id: WidgetId) -> bool {
+        let has_extension = self
+            .entries
+            .get(&id)
+            .is_some_and(|entry| entry.has_layout_extension);
+        if !has_extension {
+            return false;
         }
-        for rect in scroll_requests {
-            cx.system.request_scroll(ScrollRequest {
-                widget: id,
-                rect: Some(rect),
-            });
+        let widget = tree
+            .get(id)
+            .and_then(|node| node.widget().as_widget_with_layout());
+        widget.is_some_and(|widget| widget.width_depends_on_height())
+    }
+
+    /// Returns the widgets that the minimal size of the widget `id` is made of,
+    /// or `None` if it's the minimal size of its grid
+    /// (see `WidgetWithLayout::min_size_children`).
+    fn min_size_children(&self, tree: &Tree, id: WidgetId) -> Option<Vec<WidgetId>> {
+        if !self.entries.get(&id)?.has_layout_extension {
+            return None;
+        }
+        let node = tree.get(id)?;
+        let keys = node.widget().as_widget_with_layout()?.min_size_children()?;
+        Some(keys.iter().filter_map(|key| node.child(key)).collect())
+    }
+
+    /// Returns the width that the widget `id` needs in addition to its preferred width
+    /// when it has the size `size` (see `WidgetWithLayout::extra_width`).
+    fn extra_width(
+        &mut self,
+        cx: &mut LayoutContext<'_>,
+        id: WidgetId,
+        size: Size,
+    ) -> PhysicalPixels {
+        let items = self.grid_arrangement(cx, id, size, false);
+        let items = items.unwrap_or_default();
+        let result =
+            self.with_arrange_context(cx, id, size, &items, |widget, ctx| widget.extra_width(ctx));
+        match result {
+            Some((extra, ..)) => max(extra, PhysicalPixels::ZERO),
+            None => PhysicalPixels::ZERO,
         }
     }
 
@@ -612,7 +696,18 @@ impl Layout {
                 placement: &grid.placement,
                 max_item_border: grid.max_item_border,
             };
-            (grid.hint(Axis::X, &widths), Size::default())
+            let mut hint = grid.hint(Axis::X, &widths);
+            if let Some(children) = self.min_size_children(cx.tree, id) {
+                let widths = match self.stored_width_hints(cx.styles, &children) {
+                    Ok(widths) => widths,
+                    Err(missing) => return missing,
+                };
+                let options = axis_options(container, Axis::X, PhysicalPixels::ZERO);
+                hint.min = options.min_padding_start
+                    + options.min_padding_end
+                    + widths.iter().map(|hint| hint.min).sum::<PhysicalPixels>();
+            }
+            (hint, Size::default())
         } else {
             let content = content_size(cx, id, None);
             let hint = AxisHint {
@@ -680,7 +775,27 @@ impl Layout {
             if !missing.is_empty() {
                 return missing;
             }
-            grid.hint(Axis::Y, &heights)
+            let mut hint = grid.hint(Axis::Y, &heights);
+            if let Some(children) = self.min_size_children(cx.tree, id) {
+                let widths = match self.stored_width_hints(cx.styles, &children) {
+                    Ok(widths) => widths,
+                    Err(missing) => return missing,
+                };
+                let options = axis_options(container, Axis::Y, PhysicalPixels::ZERO);
+                let mut min = options.min_padding_start + options.min_padding_end;
+                let mut missing = Vec::new();
+                for (child, width) in children.iter().zip(widths) {
+                    match self.stored_height_hint(cx.styles, *child, width.min) {
+                        Some(hint) => min += hint.min,
+                        None => missing.push(Request::Height(*child, width.min)),
+                    }
+                }
+                if !missing.is_empty() {
+                    return missing;
+                }
+                hint.min = min;
+            }
+            hint
         } else {
             let content = width_hint.content;
             let height = if width >= content.x() {
@@ -802,7 +917,13 @@ impl Layout {
 
     /// Sets the geometry of a widget. If the widget has to arrange the widgets
     /// it contains again, it is added to the queue.
-    fn set_geometry(&mut self, id: WidgetId, rect: Rect, visible_area: Rect) {
+    fn set_geometry(
+        &mut self,
+        id: WidgetId,
+        rect: Rect,
+        visible_area: Rect,
+        mouse_area: Option<Rect>,
+    ) {
         let Some(entry) = self.entries.get_mut(&id) else {
             return;
         };
@@ -810,6 +931,7 @@ impl Layout {
             size: rect.size(),
             origin: rect.top_left(),
             clip: clip_rect(rect, visible_area),
+            mouse_area,
         };
         let old_geometry = entry.geometry.replace(geometry);
         if old_geometry != Some(geometry) {
@@ -837,25 +959,79 @@ impl Layout {
         let Some(styles) = layout_styles(cx.styles, id) else {
             return;
         };
-        let Some(container) = styles.container else {
+        if styles.container.is_none() {
             let entry = self.entries.get(&id);
             if entry.is_some_and(|entry| entry.has_layout_extension) {
                 self.adjust_rects(cx, id, geometry.size, &mut []);
             }
             return;
-        };
+        }
         if let Some(hook) = &mut self.on_layout {
             hook(id);
         }
-        // The items are collected when the hint is calculated.
-        self.ensure_hint(cx, Request::Width(id));
-        let grid = self.entries.get(&id).and_then(|entry| entry.grid.as_ref());
-        let Some(grid) = grid.map(Arc::clone) else {
+        let Some(mut items) = self.grid_arrangement(cx, id, geometry.size, true) else {
             return;
         };
         let visible_area = geometry.visible_area();
+        if self
+            .entries
+            .get(&id)
+            .is_some_and(|entry| entry.has_layout_extension)
+        {
+            self.adjust_rects(cx, id, geometry.size, &mut items);
+        }
+        for item in items {
+            let mouse_area = item.mouse_area.map(|area| clip_rect(area, visible_area));
+            let visible_area = match item.clip {
+                Some(clip) => clip_rect(clip, visible_area),
+                None => visible_area,
+            };
+            self.set_geometry(item.id, item.rect, visible_area, mouse_area);
+        }
+    }
 
-        let widths: Vec<AxisHint> = grid
+    /// If the widget that contains the widget `id` has arranged its items using
+    /// the extra width of this widget (see `WidgetWithLayout::extra_width`),
+    /// and the extra width is different now, the containing widget is added to the queue.
+    fn check_extra_width(&mut self, cx: &mut LayoutContext<'_>, id: WidgetId) {
+        let Some(used) = self.entries.get(&id).and_then(|entry| entry.extra_width) else {
+            return;
+        };
+        if self.extra_width(cx, id, used.size) == used.extra {
+            return;
+        }
+        let Some(node) = cx.tree.get(id) else {
+            return;
+        };
+        if !node.is_window() {
+            if let Some(parent) = node.parent() {
+                self.mark_arrange_dirty(parent);
+            }
+        }
+    }
+
+    /// Places the widgets that the widget `id` contains in its grid, as if the widget
+    /// had the size `size`. The result doesn't include what the widget itself chooses
+    /// (see `WidgetWithLayout::arrange`).
+    ///
+    /// If `uses_extra_widths`, the items that ask for it get more width
+    /// (see `WidgetWithLayout::extra_width`).
+    ///
+    /// Returns `None` if the widget cannot contain other widgets.
+    fn grid_arrangement(
+        &mut self,
+        cx: &mut LayoutContext<'_>,
+        id: WidgetId,
+        size: Size,
+        uses_extra_widths: bool,
+    ) -> Option<Vec<ArrangedItem>> {
+        let container = layout_styles(cx.styles, id)?.container?;
+        // The items are collected when the hint is calculated.
+        self.ensure_hint(cx, Request::Width(id));
+        let grid = self.entries.get(&id).and_then(|entry| entry.grid.as_ref());
+        let grid = grid.map(Arc::clone)?;
+
+        let mut widths: Vec<AxisHint> = grid
             .items
             .iter()
             .map(|item| self.width_hint(cx, *item))
@@ -865,14 +1041,51 @@ impl Layout {
             placement: &grid.placement,
             max_item_border: grid.max_item_border,
         };
-        let horizontal = solver.extents(Axis::X, geometry.size.x(), &widths);
-        let heights: Vec<AxisHint> = grid
+        let mut horizontal = solver.extents(Axis::X, size.x(), &widths);
+        let mut heights: Vec<AxisHint> = grid
             .items
             .iter()
             .zip(&horizontal)
             .map(|(item, extent)| self.height_hint(cx, *item, extent.size))
             .collect();
-        let vertical = solver.extents(Axis::Y, geometry.size.y(), &heights);
+        let mut vertical = solver.extents(Axis::Y, size.y(), &heights);
+        if uses_extra_widths {
+            let mut is_adjusted = false;
+            for (index, item) in grid.items.iter().enumerate() {
+                if !self.width_depends_on_height(cx.tree, *item) {
+                    continue;
+                }
+                let has_fixed_width = match layout_styles(cx.styles, *item) {
+                    Some(styles) => styles.item.width.is_some(),
+                    None => true,
+                };
+                if has_fixed_width {
+                    continue;
+                }
+                let item_size = Size::new(horizontal[index].size, vertical[index].size);
+                let extra = self.extra_width(cx, *item, item_size);
+                if let Some(entry) = self.entries.get_mut(item) {
+                    entry.extra_width = Some(ExtraWidth {
+                        size: item_size,
+                        extra,
+                    });
+                }
+                if extra > PhysicalPixels::ZERO {
+                    widths[index].preferred += extra;
+                    is_adjusted = true;
+                }
+            }
+            if is_adjusted {
+                horizontal = solver.extents(Axis::X, size.x(), &widths);
+                heights = grid
+                    .items
+                    .iter()
+                    .zip(&horizontal)
+                    .map(|(item, extent)| self.height_hint(cx, *item, extent.size))
+                    .collect();
+                vertical = solver.extents(Axis::Y, size.y(), &heights);
+            }
+        }
         let mut items: Vec<ArrangedItem> = grid
             .items
             .iter()
@@ -885,6 +1098,7 @@ impl Layout {
                 expanding_x: width.expanding,
                 expanding_y: height.expanding,
                 clip: None,
+                mouse_area: None,
             })
             .collect();
         items.extend(grid.empty.iter().map(|item| ArrangedItem {
@@ -894,6 +1108,7 @@ impl Layout {
             expanding_x: false,
             expanding_y: false,
             clip: None,
+            mouse_area: None,
         }));
         for item in &grid.absolute {
             let Some(styles) = layout_styles(cx.styles, *item) else {
@@ -909,22 +1124,10 @@ impl Layout {
                 expanding_x: width.expanding,
                 expanding_y: height.expanding,
                 clip: None,
+                mouse_area: None,
             });
         }
-        if self
-            .entries
-            .get(&id)
-            .is_some_and(|entry| entry.has_layout_extension)
-        {
-            self.adjust_rects(cx, id, geometry.size, &mut items);
-        }
-        for item in items {
-            let visible_area = match item.clip {
-                Some(clip) => clip_rect(clip, visible_area),
-                None => visible_area,
-            };
-            self.set_geometry(item.id, item.rect, visible_area);
-        }
+        Some(items)
     }
 
     /// Calculates the geometry of a window.
@@ -949,6 +1152,7 @@ impl Layout {
                 size,
                 origin: Point::default(),
                 clip: clip_rect(rect, rect),
+                mouse_area: None,
             };
             if entry.geometry.replace(geometry) != Some(geometry) {
                 self.geometry_changed = true;
@@ -1061,6 +1265,7 @@ impl Layout {
             if cx.tree.is_window(id) {
                 self.arrange_window(cx, id);
             }
+            self.check_extra_width(cx, id);
             self.arrange_items(cx, id);
         }
     }

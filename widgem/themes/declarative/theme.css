@@ -26,9 +26,11 @@ Window {
 .default_padding:min {
     padding: 1px;
 }
+Window,
 Block {
     gap: 7px;
 }
+Window:min,
 Block:min {
     gap: 1px;
 }
@@ -61,14 +63,11 @@ Button:hover {
 Button:active {
     background: #dbdbdb;
 }
-Button:focus {
+/* The keyboard focus is only shown in the window that the user works with. */
+Window:active Button:focus {
     border-color: var(--focus-border);
 }
 
-ScrollArea:min {
-    width: 0px;
-    height: 0px;
-}
 ScrollBar {
     border-collapse: collapse;
 }
@@ -121,8 +120,8 @@ Button.scroll_grip_x:active,
 Button.scroll_grip_y:active {
     background: #c8c8c8;
 }
-ScrollBar:focus Button.scroll_grip_x,
-ScrollBar:focus Button.scroll_grip_y {
+Window:active ScrollBar:focus Button.scroll_grip_x,
+Window:active ScrollBar:focus Button.scroll_grip_y {
     border-color: var(--focus-border);
 }
 Button.scroll_left Image {
@@ -179,8 +178,14 @@ TextArea:min {
     padding: 0px 1px;
     width: 2em;
 }
+TextInput,
 TextArea {
+    size-policy-x: expanding;
+}
+TextArea {
+    border-radius: 0;
     height: 6.2em;
+    size-policy-y: expanding;
 }
 TextArea:min {
     height: 1em;
@@ -201,9 +206,11 @@ Window:active TextArea:focus {
     border-color: #6464ff;
 }
 
+/* The border of the menu is drawn over the borders of the items. */
 Window.menu {
     padding: 0;
     border: 1px solid #959595;
+    layout-ignores-border: true;
 }
 MenuContent {
     grid-auto-flow: row;

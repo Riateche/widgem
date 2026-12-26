@@ -16,7 +16,7 @@ use {
             widget::{Build, Widget, WidgetCommon},
             widgets::{Text, scroll_area::scroll_delta},
         },
-        types::{PhysicalPixels, Rect},
+        types::{PhysicalPixels, Point, Rect},
     },
     derive_more::Debug,
     std::{cmp::max, sync::LazyLock},
@@ -113,6 +113,9 @@ impl WidgetWithLayout for TextInput {
             // The text is hidden by the stylesheet.
             return Ok(());
         };
+        // A press in the paddings works like a press on the closest part of the text.
+        let whole = Rect::from_pos_size(Point::default(), ctx.size());
+        ctx.set_mouse_area(&TEXT, Some(whole))?;
         let area = ctx.content_rect();
         // The text takes the whole area, so it gets the mouse events
         // that are next to a short text.

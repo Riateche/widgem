@@ -92,7 +92,8 @@ impl<'a> SizeHintRequest<'a> {
 ///
 /// The widgets are arranged in a grid, as usual, and the widget can change the resulting
 /// positions and sizes and cut off parts of the widgets (see `arrange`).
-/// It doesn't affect the size hints.
+/// It doesn't affect the size hints. It can ask for more width when its height
+/// is restricted (see `extra_width`).
 ///
 /// A widget that has content of its own (see `WidgetWithSizeHint`) doesn't contain
 /// other widgets, so it has nothing to arrange. It can still ask for a part of its content
@@ -119,6 +120,52 @@ pub trait WidgetWithLayout {
     /// made with `ArrangeContext::set_rect` and `ArrangeContext::set_clip`
     /// and the requests made with `ArrangeContext::scroll_to_rect` are discarded.
     fn arrange(&self, ctx: &mut ArrangeContext<'_>) -> anyhow::Result<()>;
+
+    /// Whether the widget prefers a different width depending on its height
+    /// (see `extra_width`). The result must always be the same for a widget.
+    fn width_depends_on_height(&self) -> bool {
+        false
+    }
+
+    /// Returns the width that the widget needs in addition to its preferred width
+    /// when it has the height that the widget that contains it is going to give it.
+    /// It's only called if `width_depends_on_height` returns `true`.
+    ///
+    /// The size hints of a widget don't depend on its height. This is for a widget
+    /// that needs more space when its height is restricted (e.g. a `ScrollArea`
+    /// needs space for the vertical scroll bar when its content doesn't fit). The widget
+    /// that contains this one arranges its items, asks each of them for the extra width
+    /// for the height that the item gets, and arranges the items again with the preferred
+    /// widths increased by the results. So the extra width is only available
+    /// if the containing widget has the space for it, and it doesn't affect the size hints
+    /// of the containing widget. The extra width is not asked for if the width
+    /// of the widget is set by the stylesheet.
+    ///
+    /// `ctx` describes the widget and its children as they are arranged when
+    /// the widget has the size that it gets without the extra width (`ArrangeContext::size`).
+    /// Changes made through `ctx` are discarded.
+    ///
+    /// The result may only depend on the data of the widget and on `ctx`.
+    fn extra_width(&self, _ctx: &mut ArrangeContext<'_>) -> PhysicalPixels {
+        PhysicalPixels::ZERO
+    }
+
+    /// Returns the keys of the children that the minimal size of the widget is made of,
+    /// or `None` if the minimal size is the one of the grid, as usual.
+    ///
+    /// The minimal width of the widget is then the sum of the minimal widths of these
+    /// children, and its minimal height is the sum of the minimal heights that they have
+    /// with their minimal widths. The minimal paddings and the border of the widget
+    /// are added. The other children don't affect it, and these children are counted
+    /// even if they are not in the grid (`position: absolute`). A key without a child
+    /// and a hidden child are skipped. The stylesheet can still replace the result.
+    ///
+    /// This is for a widget that can be smaller than its content, but not smaller than
+    /// its controls (e.g. the scroll bars of a `ScrollArea`).
+    /// The result may only depend on the data of the widget.
+    fn min_size_children(&self) -> Option<Vec<Key>> {
+        None
+    }
 }
 
 /// A child of a widget that is being arranged. See `ArrangeContext`.
@@ -131,6 +178,8 @@ pub(crate) struct ArrangedChild {
     pub expanding_y: bool,
     /// See `ArrangeContext::set_clip`.
     pub clip: Option<Rect>,
+    /// See `ArrangeContext::set_mouse_area`.
+    pub mouse_area: Option<Rect>,
 }
 
 /// A widget extension trait for widgets that show a part of their content
@@ -161,6 +210,8 @@ pub(crate) struct ArrangedRect {
     pub rect: Rect,
     /// See `ArrangeContext::set_clip`.
     pub clip: Option<Rect>,
+    /// See `ArrangeContext::set_mouse_area`.
+    pub mouse_area: Option<Rect>,
 }
 
 /// Returns the preferred height that the child with the specified index
@@ -305,12 +356,26 @@ impl<'a> ArrangeContext<'a> {
         Ok(())
     }
 
+    /// Makes the child receive the mouse events that happen in `area`, which is
+    /// in the coordinates of the widget, in addition to the part of the child
+    /// that is shown: e.g. in the paddings of the widget around the child.
+    /// The position of the pointer in such an event is outside of the child.
+    /// The part of `area` that is outside of the shown part of the widget
+    /// is ignored. `None` removes the additional area.
+    ///
+    /// Returns an error if there is no such child or it doesn't take part in the layout.
+    pub fn set_mouse_area(&mut self, key: &Key, area: Option<Rect>) -> anyhow::Result<()> {
+        self.child_mut(key)?.mouse_area = area;
+        Ok(())
+    }
+
     /// Returns what `WidgetWithLayout::arrange` has chosen for each child
     /// and the rects passed to `scroll_to_rect`.
     pub(crate) fn into_parts(self) -> (impl Iterator<Item = ArrangedRect>, Vec<Rect>) {
         let rects = self.children.into_iter().map(|child| ArrangedRect {
             rect: child.rect,
             clip: child.clip,
+            mouse_area: child.mouse_area,
         });
         (rects, self.scroll_requests)
     }

@@ -64,8 +64,9 @@ pub enum ScrollBarPolicy {
 /// and `ArrangeContext::scroll_to_rect`): the content is moved as little as it's needed.
 ///
 /// The preferred size of the scroll area is the preferred size of the content,
-/// together with the scroll bars that are always shown. The built-in theme
-/// makes its minimal size zero.
+/// together with the scroll bars that are always shown. Its minimal size is the sum
+/// of the minimal sizes of its scroll bars, except the ones that are never shown:
+/// it doesn't depend on the content.
 ///
 /// The scroll bars cannot receive the keyboard focus.
 #[derive(Debug, Clone, Widget)]
@@ -507,6 +508,42 @@ impl WidgetWithLayout for ScrollArea {
             ctx.set_rect(&BAR_Y, plan.bar_y)?;
         }
         Ok(())
+    }
+
+    fn width_depends_on_height(&self) -> bool {
+        true
+    }
+
+    /// The area can be smaller than its content, but not smaller than its scroll bars.
+    /// A scroll bar that is never shown is not built.
+    fn min_size_children(&self) -> Option<Vec<Key>> {
+        Some(vec![BAR_X.clone(), BAR_Y.clone()])
+    }
+
+    /// Asks for the width of the vertical scroll bar if the bar is shown as needed
+    /// and the content is taller than the area: the content doesn't have to be scrolled
+    /// horizontally because of the vertical scroll bar.
+    fn extra_width(&self, ctx: &mut ArrangeContext<'_>) -> PhysicalPixels {
+        let zero = PhysicalPixels::ZERO;
+        if self.y_policy() != ScrollBarPolicy::AsNeeded {
+            return zero;
+        }
+        // A scroll bar is not in the layout if it's hidden by the stylesheet.
+        let Some(bar_y_size) = ctx.preferred_size(&BAR_Y) else {
+            return zero;
+        };
+        let Some(content_size) = ctx.preferred_size(&CONTENT) else {
+            return zero;
+        };
+        let bar_x_height = match (self.effective_x_policy(), ctx.preferred_size(&BAR_X)) {
+            (ScrollBarPolicy::AlwaysOn, Some(size)) => size.y(),
+            _ => zero,
+        };
+        if content_size.y() + bar_x_height <= ctx.content_rect().size_y() {
+            zero
+        } else {
+            bar_y_size.x()
+        }
     }
 }
 

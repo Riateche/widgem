@@ -17,10 +17,10 @@ use {
             tree::WidgetId,
             ui::Ui,
             widget::{Widget, WidgetBox},
-            widgets::Window,
+            widgets::{Window, WindowSizeHints},
         },
         text::use_first_font_as_default_family,
-        types::{Point, Size},
+        types::{Point, Rect, Size},
     },
     anyhow::{Context, bail},
     cosmic_text::{FontSystem, fontdb},
@@ -659,13 +659,15 @@ impl App {
     }
 
     /// Calculates the styles, brings the mouse grab and the keyboard focus up to date,
-    /// calculates the layout, then creates the OS windows.
+    /// calculates the layout, then creates the OS windows and brings their sizes
+    /// up to date.
     ///
     /// The widgets that are notified of a change of the grab or the focus are built again, and the events
     /// they emit are handled, so this can return an error like `process_events`.
     fn update_all(&mut self) -> anyhow::Result<()> {
         let result = self.update_styles_and_layout();
         self.update_windows();
+        self.sync_native_sizes();
         self.sync_native_ime();
         if self.ui.windows().next().is_some() {
             self.had_windows = true;
@@ -784,10 +786,19 @@ impl App {
             .collect();
         for id in new_windows {
             // A hidden window is created when it's shown.
-            let Some(size) = self.window_size(id) else {
+            let Some(hints) = self.window_size_hints(id) else {
                 continue;
             };
-            let is_rescaled = match self.init_native_window(id, size) {
+            let position = self.window(id).ok().and_then(Window::position);
+            let work_area = self.system.work_area(position);
+            let size = hints.initial_size(work_area);
+            if size != hints.preferred {
+                // The layout gives the preferred size to a window whose size is not set.
+                if let Err(error) = self.resized(id, Some(size)) {
+                    warn!(%id, "failed to update a window after choosing its size: {error:#}");
+                }
+            }
+            let is_rescaled = match self.init_native_window(id, hints, work_area) {
                 Ok(is_rescaled) => is_rescaled,
                 Err(error) => {
                     warn!(%id, "failed to create a window: {error:#}");
@@ -812,13 +823,77 @@ impl App {
         Some(self.ui.geometry(id).ok()??.size)
     }
 
-    fn init_native_window(&mut self, id: WidgetId, size: Size) -> anyhow::Result<bool> {
+    /// Sizes of a window that follow from its content.
+    ///
+    /// Returns `None` if there is no such window or it doesn't take part
+    /// in the layout: it's hidden.
+    fn window_size_hints(&mut self, id: WidgetId) -> Option<WindowSizeHints> {
+        let hints = self.ui.size_hint(&mut self.system, id, None).ok()?;
+        let min_width = hints.min.x();
+        // The content is the tallest when it has the minimal width.
+        let narrow = self
+            .ui
+            .size_hint(&mut self.system, id, Some(min_width))
+            .ok()?;
+        Some(WindowSizeHints {
+            min: Size::new(min_width, narrow.min.y()),
+            preferred: hints.preferred,
+        })
+    }
+
+    fn init_native_window(
+        &mut self,
+        id: WidgetId,
+        hints: WindowSizeHints,
+        work_area: Option<Rect>,
+    ) -> anyhow::Result<bool> {
         let window = self
             .ui
             .widget_mut(id)?
             .downcast_mut::<Window>()
             .with_context(|| format!("widget {id} is not a Window"))?;
-        window.init_native(&mut self.system, size)
+        window.init_native(&mut self.system, hints, work_area)
+    }
+
+    /// Tells the OS windows about the sizes that follow from the content
+    /// of the `Window` widgets: the user cannot make a window smaller than
+    /// its minimal size, and a window grows when its content needs more space
+    /// (see `Window::sync_native_size`). Nothing is done if the application
+    /// is not running in an event loop.
+    fn sync_native_sizes(&mut self) {
+        if !self.system.has_event_loop() {
+            return;
+        }
+        let windows: Vec<WidgetId> = self
+            .ui
+            .windows()
+            .filter(|id| {
+                self.window(*id)
+                    .is_ok_and(|window| window.native_window().is_some())
+            })
+            .collect();
+        let mut is_resized = false;
+        for id in windows {
+            let Some(hints) = self.window_size_hints(id) else {
+                continue;
+            };
+            let window = self
+                .ui
+                .widget_mut(id)
+                .ok()
+                .and_then(|widget| widget.downcast_mut::<Window>());
+            let Some(size) = window.and_then(|window| window.sync_native_size(hints)) else {
+                continue;
+            };
+            if self.ui.set_window_size(id, Some(size)).is_ok() {
+                is_resized = true;
+            }
+        }
+        if is_resized {
+            if let Err(error) = self.update_layout_and_rebuild() {
+                warn!("failed to update the windows after resizing them: {error:#}");
+            }
+        }
     }
 
     fn find(&self, path: &KeyPath) -> anyhow::Result<WidgetId> {

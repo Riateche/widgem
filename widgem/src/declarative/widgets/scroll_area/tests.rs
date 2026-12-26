@@ -29,6 +29,9 @@ const AREA: &str = ".0.area";
 /// Width of a vertical scroll bar and height of a horizontal one in the built-in theme.
 const BAR: i32 = 14;
 
+/// The smallest length of a scroll bar in the built-in theme.
+const BAR_MIN_LENGTH: i32 = 52;
+
 /// Height of a line of text in the built-in theme: the distance of a line
 /// scrolled with the mouse wheel.
 const LINE: i32 = 18;
@@ -512,7 +515,8 @@ fn preferred_size_is_the_size_of_content() {
     let (ui, system) = app.ui_and_system_mut();
     let hints = ui.size_hint(system, area, None).unwrap();
     assert_eq!(hints.preferred, Size::new(300.ppx(), 400.ppx()));
-    assert_eq!(hints.min, Size::new(0.ppx(), 0.ppx()));
+    let min = (BAR + BAR_MIN_LENGTH).ppx();
+    assert_eq!(hints.min, Size::new(min, min));
     // The window has its preferred size.
     assert_eq!(rect(&app, &BAR_X), HIDDEN);
     assert_eq!(rect(&app, &BAR_Y), HIDDEN);
@@ -533,10 +537,91 @@ fn preferred_size_includes_scroll_bars_that_are_always_on() {
         hints.preferred,
         Size::new((300 + BAR).ppx(), (400 + BAR).ppx())
     );
-    assert_eq!(hints.min, Size::new(0.ppx(), 0.ppx()));
+    let min = (BAR + BAR_MIN_LENGTH).ppx();
+    assert_eq!(hints.min, Size::new(min, min));
     assert_eq!(rect(&app, &CONTENT), (0, 0, 300, 400));
     assert_eq!(bar(&app, &BAR_X), (0, 0));
     assert_eq!(bar(&app, &BAR_Y), (0, 0));
+}
+
+/// Returns the minimal size of the scroll area that `host` builds.
+fn min_size(host: Host) -> (i32, i32) {
+    let mut app = test_app(host).unwrap();
+    let area = id(&app, &path(AREA));
+    let (ui, system) = app.ui_and_system_mut();
+    let min = ui.size_hint(system, area, None).unwrap().min;
+    (min.x().to_i32(), min.y().to_i32())
+}
+
+#[test]
+fn min_size_is_made_of_scroll_bars_that_can_be_shown() {
+    use ScrollBarPolicy::{AlwaysOff, AlwaysOn, AsNeeded};
+    // It doesn't depend on the content, but it's not larger than the preferred size.
+    let both = (BAR_MIN_LENGTH + BAR, BAR + BAR_MIN_LENGTH);
+    assert_eq!(min_size(host()), both);
+    let large = Host {
+        content_size: Some((1000, 2000)),
+        ..host()
+    };
+    assert_eq!(min_size(large), both);
+    let small = Host {
+        content_size: Some((10, 20)),
+        ..host()
+    };
+    assert_eq!(min_size(small), (10, 20));
+
+    let policies = |x_policy, y_policy| Host {
+        x_policy,
+        y_policy,
+        ..host()
+    };
+    assert_eq!(min_size(policies(AlwaysOn, AlwaysOn)), both);
+    assert_eq!(
+        min_size(policies(AlwaysOff, AsNeeded)),
+        (BAR, BAR_MIN_LENGTH)
+    );
+    assert_eq!(
+        min_size(policies(AlwaysOn, AlwaysOff)),
+        (BAR_MIN_LENGTH, BAR)
+    );
+    assert_eq!(min_size(policies(AlwaysOff, AlwaysOff)), (0, 0));
+    // A horizontal scroll bar is not shown as needed if the content
+    // is not allowed to be wider than the area.
+    let narrow = Host {
+        forbids_expand_x: true,
+        ..host()
+    };
+    assert_eq!(min_size(narrow), (BAR, BAR_MIN_LENGTH));
+}
+
+#[test]
+fn min_size_includes_padding_and_border_and_can_be_replaced_by_stylesheet() {
+    let padded = Host {
+        area_css: "padding: 10px; border: 2px solid black",
+        ..host()
+    };
+    let bars = BAR_MIN_LENGTH + BAR;
+    assert_eq!(min_size(padded), (bars + 24, bars + 24));
+    let fixed = Host {
+        area_css: "width: 20px; height: 30px",
+        ..host()
+    };
+    assert_eq!(min_size(fixed), (20, 30));
+}
+
+#[test]
+fn scroll_area_is_not_smaller_than_its_min_size_in_window_of_min_size() {
+    let host = Host {
+        has_widget_below: true,
+        ..host()
+    };
+    // The widget below is 100 pixels high, and the smallest gap is 1 pixel.
+    let min = BAR + BAR_MIN_LENGTH;
+    let app = app(host, 200, min + 101);
+    assert_eq!(rect(&app, &CONTENT).1, 0);
+    let geometry = app.ui().geometry(id(&app, &path(AREA))).unwrap();
+    let area = geometry.unwrap().rect();
+    assert_eq!(area.size_y().to_i32(), min);
 }
 
 #[test]
@@ -1285,4 +1370,114 @@ fn content_stays_when_focus_does_not_move() {
     app.window_focus_changed(window, false).unwrap();
     app.window_focus_changed(window, true).unwrap();
     assert_eq!(scroll(&app), (0, 0));
+}
+
+// Width that depends on the height.
+
+/// Returns the size of the scroll area.
+fn area_size(app: &App) -> (i32, i32) {
+    let geometry = app.ui().geometry(id(app, &path(AREA))).unwrap().unwrap();
+    (geometry.size.x().to_i32(), geometry.size.y().to_i32())
+}
+
+#[test]
+fn area_gets_width_of_vertical_scroll_bar_when_its_height_is_restricted() {
+    // The scroll area doesn't take extra space.
+    let mut app = app(Host::default(), 500, 200);
+    assert_eq!(area_size(&app), (300 + BAR, 200));
+    assert_eq!(shown(&app, &CONTENT), (0, 0, 300, 200));
+    assert_eq!(rect(&app, &BAR_X), HIDDEN);
+    assert_eq!(rect(&app, &BAR_Y), (300, 0, BAR, 200));
+
+    // The content fits, so the scroll bar is not needed.
+    resize(&mut app, 500, 400);
+    assert_eq!(area_size(&app), (300, 400));
+    assert_eq!(rect(&app, &BAR_Y), HIDDEN);
+
+    // The window doesn't have the space for the scroll bar.
+    resize(&mut app, 310, 200);
+    assert_eq!(area_size(&app), (310, 200));
+    assert_eq!(rect(&app, &BAR_X), (0, 200 - BAR, 310 - BAR, BAR));
+    assert_eq!(rect(&app, &BAR_Y), (310 - BAR, 0, BAR, 200 - BAR));
+}
+
+#[test]
+fn preferred_size_does_not_include_extra_width() {
+    let mut app = app(Host::default(), 500, 200);
+    assert_eq!(area_size(&app), (300 + BAR, 200));
+    let (area, window) = (id(&app, &path(AREA)), window(&app));
+    let (ui, system) = app.ui_and_system_mut();
+    let hints = ui.size_hint(system, area, None).unwrap();
+    assert_eq!(hints.preferred, Size::new(300.ppx(), 400.ppx()));
+    let hints = ui.size_hint(system, window, None).unwrap();
+    assert_eq!(hints.preferred, Size::new(300.ppx(), 400.ppx()));
+}
+
+#[test]
+fn width_set_by_stylesheet_is_not_extended() {
+    let host = Host {
+        area_css: "width: 300px",
+        ..Host::default()
+    };
+    let app = app(host, 500, 200);
+    assert_eq!(area_size(&app), (300, 200));
+    assert_eq!(rect(&app, &BAR_X), (0, 200 - BAR, 300 - BAR, BAR));
+    assert_eq!(rect(&app, &BAR_Y), (300 - BAR, 0, BAR, 200 - BAR));
+}
+
+#[test]
+fn width_is_not_extended_without_vertical_scroll_bar_shown_as_needed() {
+    for y_policy in [ScrollBarPolicy::AlwaysOff, ScrollBarPolicy::AlwaysOn] {
+        let host = Host {
+            y_policy,
+            ..Host::default()
+        };
+        let app = app(host, 500, 200);
+        let bar = if y_policy == ScrollBarPolicy::AlwaysOn {
+            BAR
+        } else {
+            0
+        };
+        // The scroll bar that is always shown is a part of the preferred width.
+        assert_eq!(area_size(&app), (300 + bar, 200), "{y_policy:?}");
+        assert_eq!(rect(&app, &BAR_X), HIDDEN, "{y_policy:?}");
+    }
+}
+
+#[test]
+fn extra_width_counts_horizontal_scroll_bar_that_is_always_shown() {
+    let host = Host {
+        content_size: Some((300, 190)),
+        x_policy: ScrollBarPolicy::AlwaysOn,
+        // The horizontal scroll bar takes extra space.
+        area_css: "size-policy-x: fixed",
+        ..Host::default()
+    };
+    // The content fits in the window, but not above the horizontal scroll bar.
+    let app = app(host, 500, 200);
+    assert_eq!(area_size(&app), (300 + BAR, 200));
+    assert_eq!(rect(&app, &BAR_X), (0, 200 - BAR, 300, BAR));
+    assert_eq!(rect(&app, &BAR_Y), (300, 0, BAR, 200 - BAR));
+    assert_eq!(bar(&app, &BAR_X), (0, 0));
+}
+
+#[test]
+fn extra_width_follows_content_when_hints_of_area_stay() {
+    let host = Host {
+        content_size: Some((300, 100)),
+        area_css: "height: 200px",
+        ..Host::default()
+    };
+    let mut app = app(host, 500, 300);
+    assert_eq!(area_size(&app), (300, 200));
+    assert_eq!(rect(&app, &BAR_Y), HIDDEN);
+
+    change_host(&mut app, |host| host.content_size = Some((300, 400)));
+    assert_eq!(area_size(&app), (300 + BAR, 200));
+    assert_eq!(rect(&app, &BAR_X), HIDDEN);
+    assert_eq!(rect(&app, &BAR_Y), (300, 0, BAR, 200));
+
+    change_host(&mut app, |host| host.content_size = Some((300, 150)));
+    assert_eq!(area_size(&app), (300, 200));
+    assert_eq!(rect(&app, &BAR_Y), HIDDEN);
 }

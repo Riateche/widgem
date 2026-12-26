@@ -512,8 +512,10 @@ fn mouse_frame(
         let Some(geometry) = layout.geometry(*child) else {
             continue;
         };
-        // The part of a widget that is cut off doesn't receive events.
-        if geometry.clip.contains(pos) {
+        // The part of a widget that is cut off doesn't receive events. The parent
+        // can give the widget the events of another area.
+        let is_in_mouse_area = geometry.mouse_area.is_some_and(|area| area.contains(pos));
+        if geometry.clip.contains(pos) || is_in_mouse_area {
             children.push((*child, pos - geometry.origin));
         }
     }

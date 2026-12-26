@@ -1272,3 +1272,39 @@ fn builder_sets_auto_repeat_timing() {
     assert_eq!(app.system().auto_repeat_delay(), Duration::from_secs(2));
     assert_eq!(app.system().auto_repeat_interval(), Duration::from_secs(1));
 }
+
+#[test]
+fn window_size_hints_follow_content() {
+    let root = Proxy::new(
+        Window::new("window")
+            .with_child("content", Block::new().arc())
+            .unwrap()
+            .arc(),
+    );
+    let mut app = test_app_builder(root)
+        .with_theme(Theme::empty())
+        .with_css("Block { width: 60px; height: 20px }")
+        .unwrap()
+        .with_css("Block:min { width: 10px; height: 5px }")
+        .unwrap()
+        .build()
+        .unwrap();
+    let [window] = ids(&app, [".0"]);
+    assert_eq!(
+        app.window_size_hints(window),
+        Some(WindowSizeHints {
+            min: Size::new(10.ppx(), 5.ppx()),
+            preferred: Size::new(60.ppx(), 20.ppx()),
+        })
+    );
+    // There are no OS windows without an event loop, so nothing is done.
+    app.sync_native_sizes();
+    assert_eq!(
+        app.ui().geometry(window).unwrap().unwrap().size,
+        Size::new(60.ppx(), 20.ppx())
+    );
+    // A widget that doesn't exist has no hints.
+    let (ui, system) = app.ui_and_system_mut();
+    ui.clear(system);
+    assert_eq!(app.window_size_hints(window), None);
+}

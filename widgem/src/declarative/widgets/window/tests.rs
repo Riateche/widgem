@@ -13,7 +13,7 @@ use {
                 built_children, key_input, log_builds, test_app_with_font,
             },
             tree::WidgetId,
-            widgets::{Block, Text, TextArea, TextInput},
+            widgets::{Block, Button, Text, TextArea, TextInput},
         },
         types::PpxSuffix,
     },
@@ -400,12 +400,105 @@ fn native_window_is_not_created_without_event_loop() {
     let mut system = System::new();
     let mut window = Window::new("title");
     let size = Size::new(100.ppx(), 50.ppx());
-    assert!(!window.init_native(&mut system, size).unwrap());
+    let hints = WindowSizeHints {
+        min: Size::new(10.ppx(), 5.ppx()),
+        preferred: size,
+    };
+    assert_eq!(system.work_area(None), None);
+    assert!(!window.init_native(&mut system, hints, None).unwrap());
     assert_eq!(window.winit_id(), None);
     // It can be created later.
     assert!(window.needs_native());
     // Nothing happens.
     window.request_native_size(size);
+    assert_eq!(window.sync_native_size(hints), None);
+}
+
+fn size(x: i32, y: i32) -> Size {
+    Size::new(x.ppx(), y.ppx())
+}
+
+#[test]
+fn initial_size_is_preferred_size_limited_by_work_area_and_min_size() {
+    let hints = WindowSizeHints {
+        min: size(40, 30),
+        preferred: size(300, 200),
+    };
+    assert_eq!(hints.initial_size(None), size(300, 200));
+    let large = Rect::from_xywh(0.ppx(), 27.ppx(), 1600.ppx(), 873.ppx());
+    assert_eq!(hints.initial_size(Some(large)), size(300, 200));
+    let narrow = Rect::from_xywh(0.ppx(), 0.ppx(), 100.ppx(), 873.ppx());
+    assert_eq!(hints.initial_size(Some(narrow)), size(100, 200));
+    let low = Rect::from_xywh(0.ppx(), 0.ppx(), 1600.ppx(), 150.ppx());
+    assert_eq!(hints.initial_size(Some(low)), size(300, 150));
+    // The content doesn't fit in a window that is smaller than the minimal size.
+    let tiny = Rect::from_xywh(0.ppx(), 0.ppx(), 20.ppx(), 10.ppx());
+    assert_eq!(hints.initial_size(Some(tiny)), size(40, 30));
+}
+
+#[test]
+fn window_grows_to_preferred_size_when_hints_change() {
+    let hints = WindowSizeHints {
+        min: size(40, 30),
+        preferred: size(300, 200),
+    };
+    assert_eq!(hints.adjusted_size(size(300, 200), None, true), None);
+    assert_eq!(hints.adjusted_size(size(500, 400), None, true), None);
+    assert_eq!(
+        hints.adjusted_size(size(100, 100), None, true),
+        Some(size(300, 200))
+    );
+    // A window never shrinks.
+    assert_eq!(
+        hints.adjusted_size(size(100, 400), None, true),
+        Some(size(300, 400))
+    );
+    assert_eq!(
+        hints.adjusted_size(size(500, 100), None, true),
+        Some(size(500, 200))
+    );
+}
+
+#[test]
+fn window_only_grows_to_min_size_when_hints_stay() {
+    let hints = WindowSizeHints {
+        min: size(40, 30),
+        preferred: size(300, 200),
+    };
+    // The user has made the window smaller than its preferred size.
+    assert_eq!(hints.adjusted_size(size(100, 100), None, false), None);
+    assert_eq!(hints.adjusted_size(size(40, 30), None, false), None);
+    assert_eq!(
+        hints.adjusted_size(size(20, 100), None, false),
+        Some(size(40, 100))
+    );
+    assert_eq!(
+        hints.adjusted_size(size(1, 1), None, false),
+        Some(size(40, 30))
+    );
+}
+
+#[test]
+fn position_of_new_window_is_inside_work_area() {
+    let area = Rect::from_xywh(0.ppx(), 27.ppx(), 1600.ppx(), 873.ppx());
+    let window = size(200, 100);
+    assert_eq!(
+        position_in_work_area(point(50, 60), window, area),
+        point(50, 60)
+    );
+    assert_eq!(
+        position_in_work_area(point(-5, 10), window, area),
+        point(0, 27)
+    );
+    assert_eq!(
+        position_in_work_area(point(1500, 850), window, area),
+        point(1400, 800)
+    );
+    // A window that doesn't fit starts at the top left corner.
+    assert_eq!(
+        position_in_work_area(point(100, 100), size(2000, 1000), area),
+        point(0, 27)
+    );
 }
 
 // Accessibility.
@@ -510,12 +603,19 @@ fn builders_set_settings_of_os_window() {
 
 #[test]
 fn native_attributes_of_ordinary_window() {
-    let size = Size::new(300.ppx(), 200.ppx());
-    let attributes = Window::new("title").native_attributes(size);
+    let hints = WindowSizeHints {
+        min: size(40, 30),
+        preferred: size(300, 200),
+    };
+    let attributes = Window::new("title").native_attributes(hints, None);
     assert_eq!(attributes.title, "title");
     assert_eq!(
         attributes.inner_size,
         Some(PhysicalSize::new(300u32, 200u32).into())
+    );
+    assert_eq!(
+        attributes.min_inner_size,
+        Some(PhysicalSize::new(40u32, 30u32).into())
     );
     assert_eq!(attributes.position, None);
     assert!(attributes.decorations);
@@ -527,7 +627,11 @@ fn native_attributes_of_ordinary_window() {
 
 #[test]
 fn native_attributes_of_popup() {
-    let attributes = popup().native_attributes(Size::new(50.ppx(), 60.ppx()));
+    let hints = WindowSizeHints {
+        min: size(5, 6),
+        preferred: size(50, 60),
+    };
+    let attributes = popup().native_attributes(hints, None);
     assert_eq!(attributes.title, "popup");
     assert_eq!(
         attributes.inner_size,
@@ -541,6 +645,25 @@ fn native_attributes_of_popup() {
     assert!(!attributes.resizable);
     assert_eq!(attributes.window_level, WindowLevel::AlwaysOnTop);
     assert!(!attributes.visible);
+}
+
+#[test]
+fn native_attributes_keep_window_in_work_area() {
+    let hints = WindowSizeHints {
+        min: size(5, 6),
+        preferred: size(50, 600),
+    };
+    // The popup is at (30, -40).
+    let area = Rect::from_xywh(0.ppx(), 27.ppx(), 1600.ppx(), 400.ppx());
+    let attributes = popup().native_attributes(hints, Some(area));
+    assert_eq!(
+        attributes.inner_size,
+        Some(PhysicalSize::new(50u32, 400u32).into())
+    );
+    assert_eq!(
+        attributes.position,
+        Some(PhysicalPosition::new(30i32, 27i32).into())
+    );
 }
 
 #[test]
@@ -780,4 +903,52 @@ fn theme_gives_padding_only_to_window_with_default_padding() {
     assert_eq!(style(".0.plain").min_padding, padding(0));
     assert_eq!(style(".0.padded").padding, padding(11));
     assert_eq!(style(".0.padded").min_padding, padding(1));
+}
+
+#[test]
+fn window_is_not_asked_for_min_size_after_larger_size_is_requested() {
+    let hints = WindowSizeHints {
+        min: size(90, 73),
+        preferred: size(116, 99),
+    };
+    // The hints have changed: the window is asked to grow to the preferred height.
+    let requested = hints.adjusted_size(size(374, 35), None, true);
+    assert_eq!(requested, Some(size(374, 99)));
+    // The OS has not applied it yet. Asking for the minimal height would cancel it.
+    assert_eq!(hints.adjusted_size(size(374, 35), requested, false), None);
+    assert_eq!(hints.adjusted_size(size(374, 73), requested, false), None);
+    assert_eq!(hints.adjusted_size(size(374, 99), requested, false), None);
+    // A request that doesn't reach the minimal size doesn't prevent another one.
+    assert_eq!(
+        hints.adjusted_size(size(50, 35), Some(size(374, 35)), false),
+        Some(size(374, 73))
+    );
+    // New hints are applied regardless of the earlier request.
+    assert_eq!(
+        hints.adjusted_size(size(374, 35), Some(size(374, 50)), true),
+        Some(size(374, 99))
+    );
+}
+
+#[test]
+fn theme_marks_focused_button_only_in_active_window() {
+    let window = Window::new("window")
+        .with_child("first", Button::new("first").arc())
+        .unwrap()
+        .with_child("second", Button::new("second").arc())
+        .unwrap();
+    let mut app = test_app_with_font(Proxy::new(window.arc()));
+    let window = id(&app, ".0");
+    assert!(app.ui().is_focused(id(&app, ".0.first")).unwrap());
+    let normal = border_color(&app, ".0.second");
+    assert_eq!(border_color(&app, ".0.first"), normal);
+
+    app.window_focus_changed(window, true).unwrap();
+    assert_ne!(border_color(&app, ".0.first"), normal);
+    assert_eq!(border_color(&app, ".0.second"), normal);
+
+    // For example, a menu of the window has been opened.
+    app.window_focus_changed(window, false).unwrap();
+    assert!(app.ui().is_focused(id(&app, ".0.first")).unwrap());
+    assert_eq!(border_color(&app, ".0.first"), normal);
 }

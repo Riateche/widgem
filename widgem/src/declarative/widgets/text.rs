@@ -66,7 +66,8 @@ mod tests;
 /// If the text that is specified is the text that the widget already shows, the cursor
 /// and the selection stay in place. Any other text replaces the shown text
 /// and puts the cursor at its end: this is what happens to an edit
-/// that the handler doesn't accept.
+/// that the handler doesn't accept. The cursor is at the start of the text
+/// that the widget is created with.
 ///
 /// An editable text also handles the mouse: a press of the left button puts
 /// the cursor at the pointer, and moving the pointer while the button is held
@@ -632,8 +633,8 @@ fn wrap(is_multiline: bool) -> Wrap {
 }
 
 /// Replaces the text of the editor and removes the selection. The cursor is put
-/// at the end of the text if `is_editable`, at the start of the text otherwise.
-fn set_editor_text(editor: &mut Editor<'_>, text: &str, is_editable: bool) {
+/// at the end of the text if `cursor_at_end`, at the start of the text otherwise.
+fn set_editor_text(editor: &mut Editor<'_>, text: &str, cursor_at_end: bool) {
     let end = editor.with_buffer_mut(|buffer| {
         set_buffer_text(buffer, text);
         let line = buffer.lines.len().saturating_sub(1);
@@ -641,7 +642,11 @@ fn set_editor_text(editor: &mut Editor<'_>, text: &str, is_editable: bool) {
         Cursor::new(line, index)
     });
     editor.set_selection(Selection::None);
-    editor.set_cursor(if is_editable { end } else { Cursor::new(0, 0) });
+    editor.set_cursor(if cursor_at_end {
+        end
+    } else {
+        Cursor::new(0, 0)
+    });
 }
 
 /// What an editable text does when a key is pressed.
@@ -943,7 +948,7 @@ impl Widget for Text {
         buffer.set_wrap(wrap(*self.multiline.get()));
         let mut editor = Editor::new(buffer);
         let text = sanitize(self.text.get(), *self.multiline.get());
-        set_editor_text(&mut editor, &text, *self.editable.get());
+        set_editor_text(&mut editor, &text, false);
         // The widget doesn't have the focus yet.
         editor.set_cursor_hidden(true);
         self.editor = Some(Locked::new(editor));

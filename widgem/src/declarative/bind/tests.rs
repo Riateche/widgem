@@ -74,13 +74,15 @@ fn binding_works_in_both_directions() {
         ..Form::default()
     });
     assert_eq!(value(&app, ".0.name"), "a");
+    // The cursor is at the start of the text that the input was created with.
     press(&mut app, ".0.name", 'b');
-    assert_eq!(form(&app).name, "ab");
-    assert_eq!(value(&app, ".0.name"), "ab");
-    assert_eq!(value(&app, ".0.same"), "ab");
+    assert_eq!(form(&app).name, "ba");
+    assert_eq!(value(&app, ".0.name"), "ba");
+    assert_eq!(value(&app, ".0.same"), "ba");
+    // The cursor is at the end of the text that has replaced the text of the input.
     press(&mut app, ".0.same", 'c');
-    assert_eq!(form(&app).name, "abc");
-    assert_eq!(value(&app, ".0.name"), "abc");
+    assert_eq!(form(&app).name, "bac");
+    assert_eq!(value(&app, ".0.name"), "bac");
 }
 
 #[test]
@@ -93,6 +95,6 @@ fn place_can_be_nested() {
     press(&mut app, ".0.1", 'b');
     let form = form(&app);
     assert_eq!(form.address.city, "a");
-    assert_eq!(form.items, ["x", "yb"]);
+    assert_eq!(form.items, ["x", "by"]);
     assert_eq!(form.name, "");
 }

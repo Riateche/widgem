@@ -920,7 +920,7 @@ fn dragged_grip_stops_at_the_ends_of_the_pager() {
 }
 
 #[test]
-fn pressed_grip_keeps_value() {
+fn moved_pointer_gives_value_of_position_of_grip() {
     let mut app = app(Host {
         range: Some(0..=10000),
         value: Some(4321),
@@ -929,13 +929,20 @@ fn pressed_grip_keeps_value() {
     let (start, _) = extent(&app, GRIP);
     move_to(&mut app, start + 2, 5);
     press(&mut app);
-    // The grip isn't moved along the axis.
+    assert_eq!(take_changes(&mut app), [0; 0]);
+    // The grip isn't moved along the axis. Many values have this position of the grip,
+    // and the value becomes the one that the position stands for.
     move_to(&mut app, start + 2, 8);
+    let snapped = take_changes(&mut app);
+    assert_eq!(snapped.len(), 1);
+    assert_ne!(snapped[0], 4321);
+    assert_eq!(extent(&app, GRIP).0, start);
+    move_to(&mut app, start + 2, 9);
     assert_eq!(take_changes(&mut app), [0; 0]);
     move_to(&mut app, start + 3, 8);
     assert_eq!(take_changes(&mut app).len(), 1);
     move_to(&mut app, start + 2, 8);
-    assert_eq!(take_changes(&mut app), [4321]);
+    assert_eq!(take_changes(&mut app), snapped);
     release(&mut app);
 }
 
@@ -992,27 +999,41 @@ fn press_on_any_part_gives_focus() {
 }
 
 #[test]
-fn border_of_focused_grip_is_not_covered() {
+fn border_of_focused_grip_is_not_covered_by_other_parts() {
     for is_vertical in [false, true] {
         let mut app = app(Host {
             is_vertical,
             ..Host::default()
         });
+        let window = window(&app);
+        let (width, height) = if is_vertical { (14, 100) } else { (100, 14) };
+        // The focus is not shown in a window that is not active.
+        press_key(&mut app, NamedKey::Home);
+        let mut pixmap = tiny_skia::Pixmap::new(width, height).unwrap();
+        app.draw_window(window, &mut pixmap).unwrap();
+        let (start, _) = extent(&app, GRIP);
+        let (x, y) = if is_vertical { (7, start) } else { (start, 7) };
+        let color = pixmap.pixel(x as u32, y as u32).unwrap();
+        assert_eq!(
+            (color.red(), color.green(), color.blue()),
+            (0xc4, 0xc4, 0xc4)
+        );
+        app.window_focus_changed(window, true).unwrap();
         for key in [NamedKey::Home, NamedKey::End] {
             press_key(&mut app, key);
-            let (width, height) = if is_vertical { (14, 100) } else { (100, 14) };
             let mut pixmap = tiny_skia::Pixmap::new(width, height).unwrap();
-            let window = window(&app);
             app.draw_window(window, &mut pixmap).unwrap();
             let (start, end) = extent(&app, GRIP);
+            // `--focus-border` of the theme. The grip is drawn last, so the borders
+            // of the buttons that it touches at the ends of the range are under it.
+            let focus_border = (0x26, 0x70, 0x9e);
             for pos in [start, end - 1] {
                 let pos = pos as u32;
                 let (x, y) = if is_vertical { (7, pos) } else { (pos, 7) };
                 let color = pixmap.pixel(x, y).unwrap();
-                // `--focus-border` of the theme.
                 assert_eq!(
                     (color.red(), color.green(), color.blue()),
-                    (0x26, 0x70, 0x9e),
+                    focus_border,
                     "{key:?} {x},{y}"
                 );
             }

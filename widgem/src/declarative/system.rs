@@ -13,6 +13,7 @@ use {
             tree::WidgetId,
             widget::Widget,
         },
+        monitor::MonitorExt,
         pixmap::Pixmap,
         types::{Point, Rect},
     },
@@ -549,6 +550,28 @@ impl System {
     pub fn available_monitors(&self) -> Vec<MonitorHandle> {
         with_active_event_loop(|event_loop| event_loop.available_monitors().collect())
             .unwrap_or_default()
+    }
+
+    /// Returns the area that a new window should be in: the part of a monitor that is not
+    /// taken by the panels of the OS (see `MonitorExt::work_area`). It's the monitor
+    /// that contains `position` (the position of the new window, if it's specified),
+    /// or else the primary monitor, or else the first monitor.
+    ///
+    /// Returns `None` if there are no monitors or the application is not running
+    /// in an event loop (e.g. in tests).
+    pub(crate) fn work_area(&self, position: Option<Point>) -> Option<Rect> {
+        with_active_event_loop(|event_loop| {
+            let monitor = position
+                .and_then(|position| {
+                    event_loop
+                        .available_monitors()
+                        .find(|monitor| monitor.rect().contains(position))
+                })
+                .or_else(|| event_loop.primary_monitor())
+                .or_else(|| event_loop.available_monitors().next())?;
+            Some(monitor.work_area())
+        })
+        .flatten()
     }
 
     /// Returns `true` if the application is running in an event loop,

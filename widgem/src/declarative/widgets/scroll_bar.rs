@@ -154,8 +154,6 @@ struct Drag {
     pointer: PhysicalPixels,
     /// Position of the grip relative to the pager when the grip was pressed.
     grip_offset: PhysicalPixels,
-    /// The value when the grip was pressed.
-    value: i32,
 }
 
 /// Movement of the grip by pages.
@@ -438,7 +436,6 @@ impl ScrollBar {
                 pointer: along(self.axis(), grip + input.pos()),
                 grip_offset: along(self.axis(), grip)
                     - along(self.axis(), arranged.pager.top_left()),
-                value: self.value(),
             }),
             ElementState::Released => None,
         };
@@ -458,15 +455,12 @@ impl ScrollBar {
         let pos = arranged.grip.top_left() + event.data().pos();
         let offset = drag.grip_offset + along(self.axis(), pos) - drag.pointer;
         let offset = offset.clamp(PhysicalPixels::ZERO, max_offset);
-        let value = if offset == drag.grip_offset {
-            // Several values can have the same position of the grip.
-            drag.value.into()
-        } else {
-            let (start, end) = self.range();
-            let range = f64::from(end) - f64::from(start);
-            let ratio = f64::from(offset.to_i32()) / f64::from(max_offset.to_i32());
-            i64::from(start) + (ratio * range).round() as i64
-        };
+        // Several values can have the same position of the grip. The value becomes
+        // the one that the position stands for, even if the grip stays where it was pressed.
+        let (start, end) = self.range();
+        let range = f64::from(end) - f64::from(start);
+        let ratio = f64::from(offset.to_i32()) / f64::from(max_offset.to_i32());
+        let value = i64::from(start) + (ratio * range).round() as i64;
         self.change_value(value);
         Ok(false)
     }

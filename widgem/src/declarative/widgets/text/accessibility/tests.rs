@@ -391,7 +391,7 @@ fn single_line_text_is_a_text_input() {
         "tree root=.0\n\
          .0: Window label=\"window\" bounds=0,0 60x16 children=[.0.text]\n\
          .0.text: TextInput value=\"one\" bounds=0,0 60x16 \
-         actions=[Focus, SetValue, SetTextSelection] selection=+1:3..+1:3 children=[+1]\n\
+         actions=[Focus, SetValue, SetTextSelection] selection=+1:0..+1:0 children=[+1]\n\
          +1: TextRun value=\"one\" bounds=0,0 60x16\n\
          focus=.0.text\n"
     );
@@ -404,9 +404,9 @@ fn selection_follows_the_cursor_and_the_text() {
     press(&mut app, KeyCode::Char('x'));
     assert_eq!(
         accessibility_changes(&mut app, &path(WINDOW)),
-        ".0.text: TextInput value=\"onex\" bounds=0,0 60x16 \
-         actions=[Focus, SetValue, SetTextSelection] selection=+1:4..+1:4 children=[+1]\n\
-         +1: TextRun value=\"onex\" bounds=0,0 60x16\n\
+        ".0.text: TextInput value=\"xone\" bounds=0,0 60x16 \
+         actions=[Focus, SetValue, SetTextSelection] selection=+1:1..+1:1 children=[+1]\n\
+         +1: TextRun value=\"xone\" bounds=0,0 60x16\n\
          focus=.0.text\n"
     );
     let to_start = shortcut_press(&standard_shortcuts().move_to_start_of_line);
@@ -414,7 +414,7 @@ fn selection_follows_the_cursor_and_the_text() {
         .unwrap();
     assert_eq!(
         accessibility_changes(&mut app, &path(WINDOW)),
-        ".0.text: TextInput value=\"onex\" bounds=0,0 60x16 \
+        ".0.text: TextInput value=\"xone\" bounds=0,0 60x16 \
          actions=[Focus, SetValue, SetTextSelection] selection=+1:0..+1:0 children=[+1]\n\
          focus=.0.text\n"
     );

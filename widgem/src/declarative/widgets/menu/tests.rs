@@ -287,6 +287,20 @@ fn items_are_in_column_as_wide_as_menu() {
     }
 }
 
+#[test]
+fn border_of_menu_does_not_move_items() {
+    let app = menu_app();
+    let window = app.ui().container_style(id(&app, WINDOW)).unwrap();
+    assert_eq!(window.border.width, 1.ppx());
+    // The items start at the corner of the window, so the pointer is over
+    // the first item when the menu is opened at the position of the pointer.
+    let first = app.ui().rect_in_window(id(&app, &item("a"))).unwrap();
+    assert_eq!(first.unwrap().top_left(), point(0, 0));
+    let size = app.ui().geometry(id(&app, WINDOW)).unwrap().unwrap().rect();
+    let content = app.ui().rect_in_window(id(&app, CONTENT)).unwrap().unwrap();
+    assert_eq!(size.size(), content.size());
+}
+
 // Current item.
 
 #[test]

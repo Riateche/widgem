@@ -394,6 +394,7 @@ fn clip_takes_all_ancestors_into_account() {
             size: size(50, 20),
             origin: Point::new(0.ppx(), 10.ppx()),
             clip: Rect::default(),
+            mouse_area: None,
         })
     );
     assert_eq!(

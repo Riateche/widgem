@@ -6,7 +6,7 @@ pub mod build_output;
 pub mod children;
 pub mod draw;
 pub mod event;
-mod event_loop;
+pub(crate) mod event_loop;
 pub mod input;
 pub mod key;
 pub mod layout;

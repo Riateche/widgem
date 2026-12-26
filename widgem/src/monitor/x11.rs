@@ -1,5 +1,6 @@
 use {
     crate::{
+        declarative,
         event_loop::with_active_event_loop,
         types::{PpxSuffix, Rect},
     },
@@ -349,8 +350,13 @@ impl Client {
     }
 
     fn work_area(&self, monitor: &MonitorHandle) -> anyhow::Result<Rect> {
-        let num_monitors =
-            with_active_event_loop(|event_loop| event_loop.available_monitors().count());
+        // The application runs in one of the two event loops.
+        let num_monitors = declarative::event_loop::with_active_event_loop(|event_loop| {
+            event_loop.available_monitors().count()
+        })
+        .unwrap_or_else(|| {
+            with_active_event_loop(|event_loop| event_loop.available_monitors().count())
+        });
         trace!("num_monitors = {num_monitors:?}");
 
         // _NET_WORKAREA is usually correct if there is only one monitor.

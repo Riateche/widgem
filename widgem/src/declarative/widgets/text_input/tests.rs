@@ -353,6 +353,9 @@ fn typing_without_handler_updates_unspecified_value() {
 #[test]
 fn specified_value_follows_handler() {
     let mut app = test_app_with_font(Host::controlled("ab"));
+    // The cursor is at the start of the value that the input was created with.
+    let end = shortcut_press(&standard_shortcuts().move_to_end_of_line);
+    assert!(app.keyboard_input(&path(".0"), end).unwrap());
     let (host_id, input) = (id(&app, "root"), id(&app, ".0"));
     let events = log_events(app.ui_mut());
     let builds = log_builds(app.ui_mut());
@@ -377,6 +380,9 @@ fn specified_value_follows_handler() {
 #[test]
 fn specified_value_stays_if_handler_does_not_change_it() {
     let mut app = test_app_with_font(Host::controlled("ab"));
+    // The cursor is at the start of the value that the input was created with.
+    let end = shortcut_press(&standard_shortcuts().move_to_end_of_line);
+    assert!(app.keyboard_input(&path(".0"), end).unwrap());
     host_mut(&mut app).read_only = true;
     type_text(&mut app, "cd");
     press(&mut app, KeyCode::Backspace);
@@ -412,6 +418,9 @@ fn value_specified_by_parent_replaces_typed_value() {
 #[test]
 fn cursor_stays_in_place_when_host_accepts_edit() {
     let mut app = test_app_with_font(Host::controlled("ad"));
+    // The cursor is at the start of the value that the input was created with.
+    let end = shortcut_press(&standard_shortcuts().move_to_end_of_line);
+    assert!(app.keyboard_input(&path(".0"), end).unwrap());
     let left = shortcut_press(&standard_shortcuts().move_to_previous_char);
     assert!(app.keyboard_input(&path(".0"), left).unwrap());
     // Each key is inserted after the previous one, not at the end
@@ -768,4 +777,45 @@ fn press_next_to_short_text_puts_cursor_at_its_end() {
     type_in(&mut app, "x");
     let input = app.ui().widget_at::<TextInput>(&path(".input")).unwrap();
     assert_eq!(input.value(), "abcx");
+}
+
+#[test]
+fn press_in_padding_is_handled_by_text() {
+    let mut app = scrolled_app();
+    type_in(&mut app, "abc");
+    let window = app.ui().root();
+    let rect = app.ui().rect_in_window(id(&app, ".input")).unwrap();
+    let rect = rect.unwrap();
+    let text = app.ui().geometry(id(&app, ".input.0")).unwrap().unwrap();
+    // The text is inside the border and the paddings of the input, and the area
+    // where it receives mouse events is the whole input.
+    assert!(text.clip.top() > PhysicalPixels::ZERO);
+    assert_eq!(
+        text.mouse_area,
+        Some(Rect::from_pos_size(Point::default(), rect.size()))
+    );
+
+    // Above the text, in the top border of the input.
+    let pos = Point::new(rect.right() - PhysicalPixels::from_i32(10), rect.top());
+    app.cursor_moved(window, DeviceId::dummy(), pos).unwrap();
+    app.mouse_input(
+        window,
+        DeviceId::dummy(),
+        ElementState::Pressed,
+        MouseButton::Left,
+    )
+    .unwrap();
+    // The text has consumed the press.
+    assert_eq!(app.ui().mouse_grabber(window), Some(id(&app, ".input.0")));
+    app.mouse_input(
+        window,
+        DeviceId::dummy(),
+        ElementState::Released,
+        MouseButton::Left,
+    )
+    .unwrap();
+    // The cursor is at the start of the text: the pointer was above the first line.
+    type_in(&mut app, "x");
+    let input = app.ui().widget_at::<TextInput>(&path(".input")).unwrap();
+    assert_eq!(input.value(), "xabc");
 }

@@ -21,12 +21,15 @@ use {
             },
         },
         shortcut::KeyCombinations,
-        types::{Point, Size},
+        types::{Point, Rect, Size},
     },
     anyhow::bail,
     derive_more::Debug,
-    std::sync::Arc,
-    tracing::info,
+    std::{
+        cmp::{max, min},
+        sync::Arc,
+    },
+    tracing::{info, trace},
     winit::{
         dpi::{PhysicalPosition, PhysicalSize},
         window::{WindowAttributes, WindowId, WindowLevel},
@@ -47,11 +50,95 @@ mod tests;
 /// that makes the widget take the scale of the OS window.
 const SCALE_TOLERANCE: f32 = 0.1;
 
+/// Sizes of a `Window` that follow from its content, in physical pixels.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct WindowSizeHints {
+    /// The smallest size that the content fits in. The user cannot make
+    /// the OS window smaller.
+    pub min: Size,
+    /// The size that the content prefers.
+    pub preferred: Size,
+}
+
+impl WindowSizeHints {
+    /// Returns the size that a new OS window is created with: the preferred size,
+    /// but not larger than `work_area` (the area of the monitor that is not taken
+    /// by the panels of the OS, if it's known) and not smaller than the minimal size.
+    pub(crate) fn initial_size(&self, work_area: Option<Rect>) -> Size {
+        let Some(work_area) = work_area else {
+            return Size::new(
+                max(self.min.x(), self.preferred.x()),
+                max(self.min.y(), self.preferred.y()),
+            );
+        };
+        Size::new(
+            max(self.min.x(), min(self.preferred.x(), work_area.size_x())),
+            max(self.min.y(), min(self.preferred.y(), work_area.size_y())),
+        )
+    }
+
+    /// Returns the size that an OS window of the size `current` should be asked
+    /// to have, or `None` if it can stay as it is.
+    ///
+    /// A window grows to the preferred size when the hints change (`is_changed`),
+    /// so new content is not cut off, and to the minimal size at any time.
+    /// A window never shrinks: the user may have made it larger.
+    ///
+    /// `requested` is the size that the window has been asked to have before, if any.
+    /// The OS may apply it later, so `current` can still be the old size. While the hints
+    /// stay, the window is not asked again for a size that is not larger than that:
+    /// a request for the minimal size would cancel the one for the preferred size.
+    pub(crate) fn adjusted_size(
+        &self,
+        current: Size,
+        requested: Option<Size>,
+        is_changed: bool,
+    ) -> Option<Size> {
+        let (target, reached) = if is_changed {
+            (self.preferred, current)
+        } else {
+            let requested = requested.unwrap_or(current);
+            let reached = Size::new(
+                max(current.x(), requested.x()),
+                max(current.y(), requested.y()),
+            );
+            (self.min, reached)
+        };
+        if reached.x() >= target.x() && reached.y() >= target.y() {
+            return None;
+        }
+        Some(Size::new(
+            max(reached.x(), target.x()),
+            max(reached.y(), target.y()),
+        ))
+    }
+}
+
+/// Moves `position` of a new OS window of the size `size` so that the window is inside
+/// `work_area`. A window that doesn't fit starts at the top left corner of the area.
+fn position_in_work_area(position: Point, size: Size, work_area: Rect) -> Point {
+    Point::new(
+        max(
+            work_area.left(),
+            min(position.x(), work_area.right() - size.x()),
+        ),
+        max(
+            work_area.top(),
+            min(position.y(), work_area.bottom() - size.y()),
+        ),
+    )
+}
+
 /// OS window of a `Window` that is in a tree. A clone doesn't have it.
 #[derive(Debug, Default)]
 struct NativeWindow {
     /// It's shared with the surface that the window is drawn on.
     window: Option<Arc<winit::window::Window>>,
+    /// The hints that the OS window has been told about (see `Window::sync_native_size`).
+    size_hints: Option<WindowSizeHints>,
+    /// The size that the OS window has been asked to have since these hints were set
+    /// (see `WindowSizeHints::adjusted_size`).
+    requested_size: Option<Size>,
     /// Whether creating the window has failed. It's not attempted again.
     creation_failed: bool,
 }
@@ -224,6 +311,7 @@ impl Window {
     }
 
     /// Sets whether the user can resize the OS window. They can by default.
+    /// The OS window is changed when the setting changes.
     pub fn with_resizable(mut self, resizable: bool) -> Self {
         self.resizable.specify(resizable);
         self
@@ -391,12 +479,21 @@ impl Window {
     }
 
     /// Returns the attributes that the OS window is created with:
-    /// the properties of the widget and the inner size `size`.
+    /// the properties of the widget, the inner size that follows from `hints`
+    /// (see `WindowSizeHints::initial_size`) and the minimal inner size.
+    /// `work_area` is the area of the monitor of the window that is not taken
+    /// by the panels of the OS, if it's known: a window that has a position is moved
+    /// inside it.
     ///
     /// The window is created hidden: the accessibility adapter of a window
     /// must be created before the window is shown for the first time. The event loop
     /// shows the window after that.
-    pub(crate) fn native_attributes(&self, size: Size) -> WindowAttributes {
+    pub(crate) fn native_attributes(
+        &self,
+        hints: WindowSizeHints,
+        work_area: Option<Rect>,
+    ) -> WindowAttributes {
+        let size = hints.initial_size(work_area);
         let level = if self.always_on_top() {
             WindowLevel::AlwaysOnTop
         } else {
@@ -405,11 +502,16 @@ impl Window {
         let mut attributes = WindowAttributes::default()
             .with_title(self.title())
             .with_inner_size(PhysicalSize::<u32>::from(size))
+            .with_min_inner_size(PhysicalSize::<u32>::from(hints.min))
             .with_decorations(self.decorations())
             .with_resizable(self.resizable())
             .with_window_level(level)
             .with_visible(false);
         if let Some(position) = self.position() {
+            let position = match work_area {
+                Some(work_area) => position_in_work_area(position, size, work_area),
+                None => position,
+            };
             attributes = attributes.with_position(PhysicalPosition::<i32>::from(position));
         }
         #[cfg(target_os = "macos")]
@@ -429,7 +531,7 @@ impl Window {
         attributes
     }
 
-    /// Creates the OS window with the inner size `size`, if it doesn't exist.
+    /// Creates the OS window, if it doesn't exist.
     /// Nothing is created if the application is not running in an event loop.
     ///
     /// The window is created with `native_attributes`. Its position on the desktop
@@ -437,11 +539,16 @@ impl Window {
     ///
     /// Returns `true` if the scale of the widget has been replaced by the scale
     /// factor of the new window: it was not what `added` had expected.
-    pub(crate) fn init_native(&mut self, system: &mut System, size: Size) -> anyhow::Result<bool> {
+    pub(crate) fn init_native(
+        &mut self,
+        system: &mut System,
+        hints: WindowSizeHints,
+        work_area: Option<Rect>,
+    ) -> anyhow::Result<bool> {
         if !self.needs_native() {
             return Ok(false);
         }
-        let window = match system.create_window(self.native_attributes(size)) {
+        let window = match system.create_window(self.native_attributes(hints, work_area)) {
             Ok(Some(window)) => window,
             Ok(None) => return Ok(false),
             Err(error) => {
@@ -452,6 +559,7 @@ impl Window {
         let real_scale = window.scale_factor() as f32;
         self.inner_position = window.inner_position().ok().map(Point::from);
         self.native.window = Some(Arc::new(window));
+        self.native.size_hints = Some(hints);
         if system.fixed_scale().is_none() && (self.scale - real_scale).abs() >= SCALE_TOLERANCE {
             info!(
                 "rescaling window after creating it: {} -> {real_scale}",
@@ -468,6 +576,37 @@ impl Window {
         if let Some(window) = &self.native.window {
             // The new size is reported with an event if it's applied later.
             let _ = window.request_inner_size(PhysicalSize::<u32>::from(size));
+        }
+    }
+
+    /// Tells the OS window, if it exists, about the sizes that follow from the content
+    /// of the widget: sets its minimal inner size and asks it to grow if its content
+    /// may not fit (see `WindowSizeHints::adjusted_size`).
+    ///
+    /// Returns the new inner size if the OS window has been resized immediately.
+    /// Otherwise, the new size is reported with an event if it's applied later.
+    pub(crate) fn sync_native_size(&mut self, hints: WindowSizeHints) -> Option<Size> {
+        let window = self.native.window.as_ref()?;
+        let is_changed = self.native.size_hints != Some(hints);
+        if is_changed {
+            trace!("size hints of window changed: {hints:?}");
+            window.set_min_inner_size(Some(PhysicalSize::<u32>::from(hints.min)));
+            self.native.size_hints = Some(hints);
+            self.native.requested_size = None;
+        }
+        let current = Size::from(window.inner_size());
+        let size = hints.adjusted_size(current, self.native.requested_size, is_changed)?;
+        trace!(
+            "requesting resize: inner_size={current:?}, hints={hints:?}, \
+             is_changed={is_changed}, new_size={size:?}"
+        );
+        self.native.requested_size = Some(size);
+        let applied = window.request_inner_size(PhysicalSize::<u32>::from(size))?;
+        let applied = Size::from(applied);
+        if applied == current {
+            None
+        } else {
+            Some(applied)
         }
     }
 
@@ -531,9 +670,15 @@ impl Widget for Window {
             }
         }
         flags |= position_flags;
+        let resizable_flags = self.resizable.update(resizable);
+        if resizable_flags.contains(UpdateFlags::data_modified) {
+            if let Some(window) = &self.native.window {
+                window.set_resizable(self.resizable());
+            }
+        }
+        flags |= resizable_flags;
         // These are only used when the OS window is created.
         flags |= self.decorations.update(decorations);
-        flags |= self.resizable.update(resizable);
         flags |= self.always_on_top.update(always_on_top);
         flags |= self.x11_window_type.update(x11_window_type);
         flags |= self.skip_taskbar.update(skip_taskbar);

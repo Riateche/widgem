@@ -13,6 +13,7 @@ mod text_area;
 mod text_input;
 mod window;
 
+pub(crate) use self::window::WindowSizeHints;
 pub use self::{
     button::Button,
     image::Image,

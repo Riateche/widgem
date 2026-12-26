@@ -758,7 +758,27 @@ impl Editing {
         }
         let app = builder.build().unwrap();
         let window = app.ui().find(&key_path(".0")).unwrap();
-        Self { app, edits, window }
+        let mut editing = Self { app, edits, window };
+        if *editing.widget().editable.get() {
+            editing.move_cursor_to_end();
+        }
+        editing
+    }
+
+    /// Puts the cursor at the end of the text. A new text has it at the start,
+    /// and most tests of editing are easier to follow when the typed text
+    /// is added to the end.
+    fn move_cursor_to_end(&mut self) {
+        let id = self.app.ui().find(&key_path(EDITED)).unwrap();
+        let widget = self.app.ui_mut().widget_mut(id).unwrap();
+        let widget = widget.downcast_mut::<Text>().unwrap();
+        let mut editor = widget.editor.as_ref().unwrap().lock();
+        let end = editor.with_buffer(|buffer| {
+            let line = buffer.lines.len().saturating_sub(1);
+            let index = buffer.lines.last().map_or(0, |line| line.text().len());
+            Cursor::new(line, index)
+        });
+        editor.set_cursor(end);
     }
 
     fn widget(&self) -> &Text {
@@ -954,6 +974,24 @@ fn text_that_is_not_editable_ignores_input() {
     assert_eq!(editing.selected(), None);
     assert_eq!(editing.edits(), [""; 0]);
     assert!(!editing.app.ui().is_ime_allowed(editing.window));
+}
+
+#[test]
+fn cursor_is_at_start_of_text_that_widget_is_created_with() {
+    let mut editing = Editing::new(Host::new("ab"));
+    // The cursor of the tests is moved to the end.
+    assert_eq!(editing.cursor(), (0, 2));
+    // A widget that replaces this one is created with its text.
+    editing.change_host(|host| host.is_multiline = false);
+    editing.change_host(|host| host.value = "abc".into());
+    assert_eq!(editing.cursor(), (0, 3));
+
+    let mut app = window_app("ab", "");
+    let id = drawn_text_id(&app);
+    let widget = app.ui_mut().widget_mut(id).unwrap();
+    let widget = widget.downcast_mut::<Text>().unwrap();
+    let cursor = widget.editor.as_ref().unwrap().lock().cursor();
+    assert_eq!((cursor.line, cursor.index), (0, 0));
 }
 
 #[test]
@@ -2056,10 +2094,11 @@ fn text_is_bound() {
     });
     let path = ".0.bound";
     assert_eq!(shown_text(&app, path), "a");
+    // The cursor is at the start of the text that the widget was created with.
     press_in(&mut app, path, 'b');
     press_in(&mut app, path, 'c');
-    assert_eq!(owner(&app).bound, "abc");
-    assert_eq!(shown_text(&app, path), "abc");
+    assert_eq!(owner(&app).bound, "bca");
+    assert_eq!(shown_text(&app, path), "bca");
 }
 
 // Showing the cursor.

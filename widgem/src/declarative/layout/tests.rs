@@ -222,7 +222,7 @@ fn text_input_with_long_value_keeps_its_width() {
     assert!(text > 130, "{text}");
     assert_eq!(width(&app, ".i"), 130);
     // The text is not wrapped. The part of it that is inside the padding
-    // and the border is shown: the input has the focus, so it's the end of the text,
+    // and the border is shown: the input has the focus, so it's the start of the text,
     // where the cursor is.
     let geometry = app.ui().geometry(id(&app, ".i.0")).unwrap().unwrap();
     assert_eq!(
@@ -230,10 +230,8 @@ fn text_input_with_long_value_keeps_its_width() {
         Rect::from_xywh(4.ppx(), 4.ppx(), 122.ppx(), LINE.ppx())
     );
     let rect = geometry.rect();
-    assert!(rect.left() < 0.ppx(), "{rect:?}");
-    // The cursor is next to the last character, which can end before the last pixel.
-    let hidden_end = (rect.right() - 126.ppx()).to_i32();
-    assert!((0..=1).contains(&hidden_end), "{rect:?}");
+    assert_eq!(rect.left(), 4.ppx(), "{rect:?}");
+    assert!(rect.right() > 126.ppx(), "{rect:?}");
 }
 
 #[test]
@@ -354,8 +352,8 @@ fn horizontal_and_vertical_blocks() {
             .arc()
     };
     let css = "
-        Block { gap: 0 }
-        Block:min { gap: 0 }
+        Window, Block { gap: 0 }
+        Window:min, Block:min { gap: 0 }
         .cell { width: 30px; height: 20px }
     ";
     let app = app(
