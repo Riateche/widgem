@@ -22,7 +22,7 @@ pub enum Change {
         /// of its own (see `WidgetWithSizeHint`).
         is_container: bool,
         /// Whether the widget takes part in arranging the widgets it contains
-        /// (see `WidgetWithLayout`).
+        /// or reacts to its size being chosen (see `WidgetWithLayout`).
         has_layout_extension: bool,
     },
     /// The widget was modified or could have been modified.

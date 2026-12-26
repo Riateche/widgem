@@ -14,6 +14,8 @@
 //!   at its `left` and `top` with its preferred size.
 //! - A widget can change how the widgets it contains are arranged and cut off
 //!   parts of them (see `WidgetWithLayout`).
+//! - A widget can ask for a part of it to be shown when its size is chosen
+//!   (see `ArrangeContext::scroll_to_rect`).
 
 use {
     crate::{
@@ -31,7 +33,7 @@ use {
                 computed::GridPlacement,
                 values::{GridAutoFlow, Position},
             },
-            system::System,
+            system::{ScrollRequest, System},
             tree::{Change, Tree, WidgetId},
             ui::style::{LayoutImpact, StyleUpdate, Styles},
             widget::UpdateFlags,
@@ -147,7 +149,7 @@ struct LayoutEntry {
     /// (see `WidgetWithSizeHint`).
     is_container: bool,
     /// Whether the widget takes part in arranging the widgets it contains
-    /// (see `WidgetWithLayout`).
+    /// or reacts to its size being chosen (see `WidgetWithLayout`).
     has_layout_extension: bool,
     /// Size of the window set by `Ui::set_window_size`. Only for a `Window`.
     requested_size: Option<Size>,
@@ -296,6 +298,10 @@ struct ArrangedItem {
 impl Layout {
     /// Lets the widget `id`, which has the size `size`, change the rects of the widgets
     /// that it contains and cut off parts of them (see `WidgetWithLayout::arrange`).
+    /// `items` is empty for a widget that has content of its own.
+    ///
+    /// The requests to show a part of the widget that it makes are stored in the system
+    /// (see `ArrangeContext::scroll_to_rect`).
     fn adjust_rects(
         &mut self,
         cx: &mut LayoutContext<'_>,
@@ -304,6 +310,7 @@ impl Layout {
         items: &mut [ArrangedItem],
     ) {
         let (tree, styles) = (cx.tree, cx.styles);
+        let system = &mut *cx.system;
         let Some(style) = styles.widget_style(id) else {
             return;
         };
@@ -333,19 +340,39 @@ impl Layout {
         let ids: Vec<WidgetId> = items.iter().map(|item| item.id).collect();
         // The hints calculated here are stored like any other hints, so the widget
         // arranges its items again when they change.
-        let height_hint = move |index: usize, width: PhysicalPixels| match ids.get(index) {
-            Some(item) => self.height_hint(cx, *item, width).preferred,
-            None => PhysicalPixels::ZERO,
+        let height_hint = move |system: &mut System, index: usize, width: PhysicalPixels| {
+            let Some(item) = ids.get(index) else {
+                return PhysicalPixels::ZERO;
+            };
+            let mut cx = LayoutContext {
+                tree,
+                styles,
+                system,
+            };
+            self.height_hint(&mut cx, *item, width).preferred
         };
-        let mut ctx =
-            ArrangeContext::new(size, content_rect, style, children, Box::new(height_hint));
+        let mut ctx = ArrangeContext::new(
+            system,
+            size,
+            content_rect,
+            style,
+            children,
+            Box::new(height_hint),
+        );
         if let Err(error) = widget.arrange(&mut ctx) {
             warn!(%id, "failed to arrange the children of a widget: {error:#}");
             return;
         }
-        for (item, arranged) in items.iter_mut().zip(ctx.into_rects()) {
+        let (rects, scroll_requests) = ctx.into_parts();
+        for (item, arranged) in items.iter_mut().zip(rects) {
             item.rect = arranged.rect;
             item.clip = arranged.clip;
+        }
+        for rect in scroll_requests {
+            cx.system.request_scroll(ScrollRequest {
+                widget: id,
+                rect: Some(rect),
+            });
         }
     }
 
@@ -387,7 +414,8 @@ impl Layout {
                             if !entry.is_container {
                                 // The size of the content could have changed.
                                 self.queue.add_hints(*id, entry);
-                            } else if entry.has_layout_extension {
+                            }
+                            if entry.has_layout_extension {
                                 // The result of `WidgetWithLayout::arrange`
                                 // could have changed.
                                 self.queue.add_arrange(*id, entry);
@@ -799,12 +827,21 @@ impl Layout {
 
     /// Calculates the geometry of the widgets that the specified widget contains.
     /// The geometry of the widget itself must be calculated already.
+    ///
+    /// A widget that has content of its own contains nothing: it's only told
+    /// about its size (see `WidgetWithLayout::arrange`).
     fn arrange_items(&mut self, cx: &mut LayoutContext<'_>, id: WidgetId) {
         let Some(geometry) = self.geometry(id).copied() else {
             return;
         };
-        let Some(container) = layout_styles(cx.styles, id).and_then(|styles| styles.container)
-        else {
+        let Some(styles) = layout_styles(cx.styles, id) else {
+            return;
+        };
+        let Some(container) = styles.container else {
+            let entry = self.entries.get(&id);
+            if entry.is_some_and(|entry| entry.has_layout_extension) {
+                self.adjust_rects(cx, id, geometry.size, &mut []);
+            }
             return;
         };
         if let Some(hook) = &mut self.on_layout {

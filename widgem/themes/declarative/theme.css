@@ -171,6 +171,23 @@ TextArea:min {
     padding: 0px 1px;
     width: 2em;
 }
+TextArea {
+    height: 6.2em;
+}
+TextArea:min {
+    height: 1em;
+}
+TextArea ScrollArea,
+TextArea Text {
+    size-policy-x: expanding;
+    size-policy-y: expanding;
+}
+/* The size of the area doesn't depend on its text, and its paddings
+   are not reduced when the text doesn't fit. */
+TextArea ScrollArea {
+    width: 0px;
+    height: 0px;
+}
 Window:active TextInput:focus,
 Window:active TextArea:focus {
     border-color: #6464ff;

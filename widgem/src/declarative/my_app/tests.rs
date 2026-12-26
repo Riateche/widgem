@@ -72,7 +72,7 @@ fn text<'a>(app: &'a App, at: &str) -> &'a str {
 
 /// Text displayed by the text input at the path.
 fn input_text<'a>(app: &'a App, input: &str) -> &'a str {
-    text(app, &format!("{input}.text"))
+    text(app, &format!("{input}.0"))
 }
 
 /// Presses a key in the text input at the path.
@@ -109,9 +109,9 @@ fn initial_tree() {
             ".0.form MyForm",
             ".0.form.0 Block",
             ".0.form.0.comment TextInput",
-            ".0.form.0.comment.text Text",
+            ".0.form.0.comment.0 Text",
             ".0.form.0.name TextInput",
-            ".0.form.0.name.text Text",
+            ".0.form.0.name.0 Text",
             ".0.form.0.status Text",
             ".0.form.0.submit Button",
             ".0.form.0.submit.icon Image",
@@ -146,7 +146,7 @@ fn typing_name_updates_form_and_displayed_text() {
         format!("{FORM}.0"),
         format!("{FORM}.0.greeting"),
         NAME.to_string(),
-        format!("{NAME}.text"),
+        format!("{NAME}.0"),
     ];
     assert_eq!(builds.take(), built.map(|at| id(&app, &at)));
     // The widgets are the same persistent widgets.
@@ -193,9 +193,10 @@ fn typing_comment_changes_only_the_input() {
     let input = app.ui().widget_at::<TextInput>(&path(COMMENT)).unwrap();
     assert_eq!(input.value(), "hi");
     // Only the handler of the input is called, and nobody else is built.
+    // The input is built once more when its text asks it to show the cursor.
     let comment = id(&app, COMMENT);
     assert_eq!(events.take(), [comment, comment]);
-    let built = [comment, id(&app, &format!("{COMMENT}.text"))];
+    let built = [comment, id(&app, &format!("{COMMENT}.0")), comment];
     assert_eq!(builds.take(), [built, built].concat());
     assert_eq!(form(&app).name(), "");
     assert_eq!(input_text(&app, NAME), "");

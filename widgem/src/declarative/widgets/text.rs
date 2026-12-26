@@ -14,7 +14,7 @@ use {
                 FocusEvent, FocusReason, InputMethodEvent, KeyEvents, KeyboardInput, MouseEvents,
                 MouseInputEvent, MouseMoveEvent, WidgetWithKeyEvents, WidgetWithMouseEvents,
             },
-            layout::{SizeHintRequest, WidgetWithSizeHint},
+            layout::{ArrangeContext, SizeHintRequest, WidgetWithLayout, WidgetWithSizeHint},
             property::{ObservableProperty, Property},
             style::{
                 InheritedStyle, Style, StyleComputer, TextStyle, WidgetWithItemStyle,
@@ -34,7 +34,9 @@ use {
         types::{LogicalPixels, PhysicalPixels, Point, PpxSuffix, Rect, Size},
     },
     anyhow::{Context, bail},
-    cosmic_text::{Attrs, Buffer, Cursor, FontSystem, Metrics, Motion, Selection, Shaping, Wrap},
+    cosmic_text::{
+        Attrs, Buffer, Cursor, FontSystem, Metrics, Motion, Scroll, Selection, Shaping, Wrap,
+    },
     derive_more::Debug,
     std::{
         borrow::Cow,
@@ -83,6 +85,11 @@ mod tests;
 /// starting again from the phase in which it's visible whenever the user does something
 /// with the text.
 ///
+/// The widget doesn't scroll its text: the part of the text that doesn't fit
+/// into the widget is cut off. A widget that shows a part of the text
+/// (e.g. `TextInput` or `ScrollArea`) gives the text the size it needs and is asked
+/// to show the cursor (see `WidgetWithLayout::arrange`).
+///
 /// Assistive technologies see the widget as a label, or as a text input
 /// if it's editable (see `WidgetWithAccessibility::accessibility_nodes`).
 #[derive(Debug, Clone)]
@@ -127,6 +134,11 @@ pub struct Text {
     /// Whether the cursor is in the phase of blinking in which it's not shown.
     #[debug(skip)]
     is_cursor_blinked_out: bool,
+    /// The area of the cursor that the widgets containing this widget
+    /// have been asked to show last (see `WidgetWithLayout::arrange`).
+    /// `None` if they have to be asked again, wherever the cursor is.
+    #[debug(skip)]
+    requested_cursor_rect: Locked<Option<Rect>>,
 }
 
 /// A value that can be changed through a shared reference to the widget: by what
@@ -223,6 +235,7 @@ impl Default for Text {
             image: Locked::new(None),
             blink_timer: None,
             is_cursor_blinked_out: false,
+            requested_cursor_rect: Locked::new(None),
         }
     }
 }
@@ -328,8 +341,10 @@ impl Text {
     /// from the phase in which the cursor is shown. Stops the blinking otherwise.
     ///
     /// It's called when something happens to the text or its cursor,
-    /// so the user sees where the cursor is.
+    /// so the user sees where the cursor is. For the same reason, the cursor
+    /// is scrolled to (see `scroll_to_cursor`).
     fn restart_blink(&mut self, system: &mut SystemContext<'_>) {
+        self.scroll_to_cursor();
         self.is_cursor_blinked_out = false;
         if *self.editable.get() && self.is_focused {
             match &self.blink_timer {
@@ -343,6 +358,13 @@ impl Text {
             system.cancel_timer(timer);
         }
         self.update_cursor_visibility();
+    }
+
+    /// Makes the widgets that contain this widget show the cursor when the layout
+    /// is calculated, even if the cursor stays where it is
+    /// (see `WidgetWithLayout::arrange`).
+    fn scroll_to_cursor(&mut self) {
+        *self.requested_cursor_rect.get_mut() = None;
     }
 
     /// Switches the phase of blinking of the cursor.
@@ -446,7 +468,7 @@ impl Text {
         }
         // Measuring the text leaves its lines laid out for another width
         // until the text is shaped again.
-        editor.shape_as_needed(system.font_system_mut(), false);
+        shape(editor, system.font_system_mut());
         let x = input.pos().x().to_i32();
         let y = input.pos().y().to_i32();
         let Some(hit) = editor.with_buffer(|buffer| buffer.hit(x as f32, y as f32)) else {
@@ -464,7 +486,7 @@ impl Text {
         let Some(editor) = self.editor.as_mut().map(Locked::get_mut) else {
             return Ok(false);
         };
-        editor.shape_as_needed(system.font_system_mut(), false);
+        shape(editor, system.font_system_mut());
         let action = if input.button() == MouseButton::Middle {
             Action::Click {
                 x,
@@ -523,16 +545,10 @@ impl Text {
 
 /// Lays the text out in an area of the specified size, which must not be empty:
 /// the lines are wrapped at its width (if the text can have more than one line),
-/// and the lines that are shown in it are shaped. The text of an editable text
-/// is scrolled so that its cursor is shown.
-fn shape_for_size(
-    editor: &mut Editor<'_>,
-    font_system: &mut FontSystem,
-    size: Size,
-    is_editable: bool,
-) {
+/// and the lines that fit into it are shaped (see `shape`).
+fn shape_for_size(editor: &mut Editor<'_>, font_system: &mut FontSystem, size: Size) {
     set_buffer_size(editor, font_system, size);
-    shape_shown_lines(editor, font_system, is_editable);
+    shape(editor, font_system);
 }
 
 /// Sets the size of the area that the text is laid out in.
@@ -551,16 +567,21 @@ fn set_buffer_size(editor: &mut Editor<'_>, font_system: &mut FontSystem, size: 
     });
 }
 
-/// Shapes the lines that are shown in the area of the text.
-fn shape_shown_lines(editor: &mut Editor<'_>, font_system: &mut FontSystem, is_editable: bool) {
-    if is_editable {
-        // The cursor stays in the shown part of the text.
-        editor.shape_as_needed(font_system, false);
-    } else {
-        editor.with_buffer_mut(|buffer| {
+/// Shapes the lines that fit into the area of the text, starting with its first line.
+///
+/// The text is not scrolled in its area: the widgets that contain the widget
+/// choose which part of it is shown. So the position of a line doesn't depend
+/// on where the cursor is.
+fn shape(editor: &mut Editor<'_>, font_system: &mut FontSystem) {
+    // The editor scrolls the text to its cursor if the cursor is outside of the area,
+    // which can be smaller than the text until the layout is calculated.
+    editor.shape_as_needed(font_system, false);
+    editor.with_buffer_mut(|buffer| {
+        if buffer.scroll() != Scroll::default() {
+            buffer.set_scroll(Scroll::default());
             buffer.borrow_with(font_system).shape_until_scroll(false);
-        });
-    }
+        }
+    });
 }
 
 /// Applies the font size and the line height of `style` to the text, if they are
@@ -620,8 +641,6 @@ fn set_editor_text(editor: &mut Editor<'_>, text: &str, is_editable: bool) {
         Cursor::new(line, index)
     });
     editor.set_selection(Selection::None);
-    // The editor scrolls to its cursor, and a text that is not edited
-    // is shown from its start.
     editor.set_cursor(if is_editable { end } else { Cursor::new(0, 0) });
 }
 
@@ -885,6 +904,7 @@ impl Widget for Text {
             image: _,
             blink_timer: _,
             is_cursor_blinked_out: _,
+            requested_cursor_rect: _,
         } = new.downcast_ref::<Self>().ok_or(TypeMismatch)?;
         let mut flags = UpdateFlags::default();
         let editable_flags = self.editable.update(editable);
@@ -955,6 +975,10 @@ impl Widget for Text {
     }
 
     fn as_widget_with_size_hint(&self) -> Option<&dyn WidgetWithSizeHint> {
+        Some(self)
+    }
+
+    fn as_widget_with_layout(&self) -> Option<&dyn WidgetWithLayout> {
         Some(self)
     }
 
@@ -1047,7 +1071,8 @@ impl WidgetWithMouseEvents for Text {
 
     /// Selects the text of an editable text from the place where the left button
     /// was pressed to the pointer, while the button is held. After a double
-    /// or a triple click, whole words or lines are selected.
+    /// or a triple click, whole words or lines are selected. The end of the selection
+    /// that follows the pointer is scrolled to.
     ///
     /// The event is consumed only while the text is being selected.
     fn mouse_move(&mut self, mut event: Event<'_, MouseMoveEvent>) -> anyhow::Result<bool> {
@@ -1063,12 +1088,14 @@ impl WidgetWithMouseEvents for Text {
         let pos = event.data().pos();
         let font_system = event.system().font_system_mut();
         // The text is measured again after each event.
-        editor.shape_as_needed(font_system, false);
+        shape(editor, font_system);
         let action = Action::Drag {
             x: pos.x().to_i32(),
             y: pos.y().to_i32(),
         };
         editor.action(font_system, action);
+        // The pointer can be outside of the part of the text that is shown.
+        self.scroll_to_cursor();
         Ok(true)
     }
 }
@@ -1125,7 +1152,7 @@ impl WidgetWithKeyEvents for Text {
                 // Measuring the text leaves its lines laid out for another width
                 // until the text is shaped again, and the keys that work
                 // with lines depend on it.
-                editor.shape_as_needed(system.font_system_mut(), false);
+                shape(editor, system.font_system_mut());
                 editor.action(system.font_system_mut(), action);
             }
             Some(EditCommand::Cut) => {
@@ -1296,7 +1323,7 @@ impl WidgetWithAccessibility for Text {
     /// The lines of the text as they are displayed in the widget are text runs:
     /// additional nodes with the positions of the characters and the words.
     /// The selection and the cursor of an editable text are reported
-    /// as the text selection. Only the lines that are shown have text runs,
+    /// as the text selection. Only the lines that fit into the widget have text runs,
     /// and there are none if the application has no fonts.
     ///
     /// Returns no nodes if this is not a persistent widget.
@@ -1331,7 +1358,7 @@ impl WidgetWithAccessibility for Text {
         if font_system.db().is_empty() || size.x() <= 0.ppx() || size.y() <= 0.ppx() {
             return Ok(Some(nodes));
         }
-        shape_for_size(editor, font_system, size, *self.editable.get());
+        shape_for_size(editor, font_system, size);
         let width = size.x().to_i32() as f32;
         let runs = editor.with_buffer(|buffer| accessibility::text_runs(buffer, width));
         if *self.editable.get() {
@@ -1353,7 +1380,8 @@ impl WidgetWithAccessibility for Text {
                     }
                 }
             };
-            // The line of the cursor is shown. The other end of the selection may not be.
+            // The ends of the selection have no positions if their lines don't fit
+            // into the widget.
             if let Some(focus) = accessibility::position_of(&runs, cursor) {
                 let anchor = accessibility::position_of(&runs, anchor).unwrap_or(focus);
                 nodes = nodes.with_text_selection(TextSelection { anchor, focus });
@@ -1409,7 +1437,7 @@ impl WidgetWithAccessibility for Text {
             }
             (accesskit::Action::SetTextSelection, Some(ActionData::SetTextSelection(data))) => {
                 // The positions refer to the text runs as they were reported.
-                shape_shown_lines(editor, system.font_system_mut(), true);
+                shape(editor, system.font_system_mut());
                 let width = editor.with_buffer(|buffer| buffer.size().0.unwrap_or(0.0));
                 let runs = editor.with_buffer(|buffer| accessibility::text_runs(buffer, width));
                 let anchor = accessibility::cursor_at(&runs, data.anchor);
@@ -1452,9 +1480,59 @@ impl WidgetWithSizeHint for Text {
     }
 }
 
+impl WidgetWithLayout for Text {
+    /// Asks the widgets that contain an editable text that has the focus to show
+    /// its cursor (see `ArrangeContext::scroll_to_rect`), if the cursor is not
+    /// where it was when they were asked last or if the user has done something
+    /// with the text since then.
+    ///
+    /// The position of the cursor is the one it has in a text of the size
+    /// chosen by the layout. If nothing has happened to the cursor, the part
+    /// of the text that is shown stays as the user has chosen it.
+    ///
+    /// Nothing is done if the application has no fonts or this is not a persistent widget.
+    fn arrange(&self, ctx: &mut ArrangeContext<'_>) -> anyhow::Result<()> {
+        if !*self.editable.get() || !self.is_focused {
+            return Ok(());
+        }
+        let Some(editor) = &self.editor else {
+            return Ok(());
+        };
+        let size = ctx.size();
+        if size.x() <= 0.ppx() || size.y() <= 0.ppx() {
+            return Ok(());
+        }
+        let mut editor = editor.lock();
+        let editor = &mut *editor;
+        apply_metrics(editor, ctx.style().inherited());
+        let font_system = ctx.system().font_system_mut();
+        if font_system.db().is_empty() {
+            return Ok(());
+        }
+        shape_for_size(editor, font_system, size);
+        let Some((x, y)) = editor.cursor_position() else {
+            return Ok(());
+        };
+        let line_height = editor.with_buffer(|buffer| buffer.metrics().line_height);
+        let rect = Rect::from_xywh(
+            x.ppx(),
+            y.ppx(),
+            CURSOR_WIDTH.ppx(),
+            (line_height.ceil() as i32).ppx(),
+        );
+        let mut requested = self.requested_cursor_rect.lock();
+        if *requested != Some(rect) {
+            ctx.scroll_to_rect(rect);
+            *requested = Some(rect);
+        }
+        Ok(())
+    }
+}
+
 impl WidgetWithDraw for Text {
     /// Draws the text wrapped at the width of the widget (if it can have more than
-    /// one line), with the text color of the style, and its cursor and selection. The text that doesn't fit into the size of the widget is not drawn.
+    /// one line), with the text color of the style, and its cursor and selection.
+    /// The text that doesn't fit into the size of the widget is not drawn.
     ///
     /// The image of the text is stored and drawn again while the text, the size
     /// and the style stay the same.
@@ -1490,7 +1568,7 @@ impl WidgetWithDraw for Text {
                     && image.pixmap.height() == pixmap_height
             });
         if !is_image_valid {
-            shape_shown_lines(editor, font_system, *self.editable.get());
+            shape(editor, font_system);
             let mut pixmap =
                 Pixmap::new(pixmap_width, pixmap_height).context("failed to create pixmap")?;
             editor.draw(

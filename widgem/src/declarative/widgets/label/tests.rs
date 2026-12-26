@@ -142,13 +142,13 @@ fn input_reports_its_label_and_label_is_described_by_its_text() {
     assert_eq!(
         tree,
         "tree root=root\n\
-         root: Window label=\"window\" bounds=0,0 100x40 children=[.input.text, .label.text]\n\
-         .input.text: TextInput labelled_by=[.label.text] value=\"\" bounds=0,0 100x16 \
+         root: Window label=\"window\" bounds=0,0 100x40 children=[.input.0, .label.text]\n\
+         .input.0: TextInput labelled_by=[.label.text] value=\"\" bounds=0,0 100x16 \
          actions=[Focus, SetValue, SetTextSelection] selection=+1:0..+1:0 children=[+1]\n\
-         +1: TextRun value=\"\" bounds=0,0 1x16\n\
+         +1: TextRun value=\"\" bounds=0,0 100x16\n\
          .label.text: Label value=\"Name\" bounds=0,16 45x24 children=[+2]\n\
          +2: TextRun value=\"Name\" bounds=4,20 37x16\n\
-         focus=.input.text\n"
+         focus=.input.0\n"
     );
 }
 
@@ -215,11 +215,11 @@ fn change_form(app: &mut App, change: impl FnOnce(&mut Form)) {
 fn with_focus(app: &App) -> Vec<&'static str> {
     let paths = [
         ".0.form.a",
-        ".0.form.a.text",
+        ".0.form.a.0",
         ".0.form.label",
         ".0.form.label.text",
         ".0.form.b",
-        ".0.form.b.text",
+        ".0.form.b.0",
     ];
     let is_focused = |at: &&str| app.ui().is_focused(id(app, at)).unwrap();
     paths.into_iter().filter(is_focused).collect()
@@ -235,10 +235,10 @@ fn click_on_label_focuses_input() {
     let window = id(&app, ".0");
     // Labels cannot receive the focus.
     assert_eq!(app.ui().focusable_widgets(window).count(), 2);
-    assert_eq!(with_focus(&app), [".0.form.a", ".0.form.a.text"]);
+    assert_eq!(with_focus(&app), [".0.form.a", ".0.form.a.0"]);
 
     click_at(&mut app, &path(".0.form.label"));
-    assert_eq!(with_focus(&app), [".0.form.b", ".0.form.b.text"]);
+    assert_eq!(with_focus(&app), [".0.form.b", ".0.form.b.0"]);
     let key = key_input(KeyCode::Char('x'), ElementState::Pressed);
     app.window_keyboard_input(window, key).unwrap();
     assert_eq!(input_value(&app, ".0.form.b"), "x");
@@ -250,7 +250,7 @@ fn click_on_plain_label_keeps_focus() {
     let mut app = test_app_with_font(Form::new());
     change_form(&mut app, |form| form.is_unlinked = true);
     click_at(&mut app, &path(".0.form.label"));
-    assert_eq!(with_focus(&app), [".0.form.a", ".0.form.a.text"]);
+    assert_eq!(with_focus(&app), [".0.form.a", ".0.form.a.0"]);
 }
 
 #[test]
@@ -258,12 +258,12 @@ fn click_on_label_of_disabled_input_keeps_focus() {
     let mut app = test_app_with_font(Form::new());
     change_form(&mut app, |form| form.is_target_disabled = true);
     click_at(&mut app, &path(".0.form.label"));
-    assert_eq!(with_focus(&app), [".0.form.a", ".0.form.a.text"]);
+    assert_eq!(with_focus(&app), [".0.form.a", ".0.form.a.0"]);
 
     // The link works again when the input is enabled.
     change_form(&mut app, |form| form.is_target_disabled = false);
     click_at(&mut app, &path(".0.form.label"));
-    assert_eq!(with_focus(&app), [".0.form.b", ".0.form.b.text"]);
+    assert_eq!(with_focus(&app), [".0.form.b", ".0.form.b.0"]);
 }
 
 #[test]
@@ -311,5 +311,5 @@ fn rebuild_with_new_slot_ids_only_checks_the_slots() {
     assert_eq!(accessibility_changes(&mut app, &path(".0")), "");
 
     click_at(&mut app, &path(".0.form.label"));
-    assert_eq!(with_focus(&app), [".0.form.b", ".0.form.b.text"]);
+    assert_eq!(with_focus(&app), [".0.form.b", ".0.form.b.0"]);
 }

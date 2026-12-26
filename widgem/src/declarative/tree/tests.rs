@@ -908,7 +908,8 @@ fn changes_are_recorded_for_added_modified_and_removed_widgets() {
                 parent: Some(window),
                 window: Some(window),
                 is_container: false,
-                has_layout_extension: false,
+                // An editable text asks to show its cursor.
+                has_layout_extension: true,
             },
         ]
     );

@@ -9,6 +9,7 @@ use {
             event::{Event, event_queue},
             input::{MouseInputEvent, WidgetWithMouseEvents},
             key::KeyPath,
+            layout::WidgetWithScrollRequests,
             style::{Theme, WidgetStyle},
             system::System,
             test_widgets::{
@@ -2059,4 +2060,241 @@ fn text_is_bound() {
     press_in(&mut app, path, 'c');
     assert_eq!(owner(&app).bound, "abc");
     assert_eq!(shown_text(&app, path), "abc");
+}
+
+// Showing the cursor.
+
+/// Contains an editable `Text` (`text`), whose text is not specified, and records
+/// the rects it's asked to show. They are in its coordinates, which are
+/// the coordinates of the text.
+#[derive(Debug, Clone, Default, Widget)]
+#[provide_extensions(WidgetWithScrollRequests)]
+struct Viewer {
+    /// Makes the text not editable.
+    read_only: Property<bool>,
+    requests: Arc<Mutex<Vec<Rect>>>,
+    #[debug(skip)]
+    common: WidgetCommon,
+}
+
+impl Build for Viewer {
+    fn build(&self, _ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
+        let text = Text::new()
+            .with_editable(!self.read_only())
+            .with_focusable(true);
+        BuildOutput::new().with_child("text", text.arc())
+    }
+}
+
+impl WidgetWithScrollRequests for Viewer {
+    fn scroll_to_rect(&mut self, event: Event<'_, Rect>) -> anyhow::Result<()> {
+        self.requests.lock().unwrap().push(*event.data());
+        Ok(())
+    }
+}
+
+const VIEWED: &str = ".v.text";
+
+/// Creates an application with a font and a stylesheet whose root widget is a `Window`
+/// that contains a `Viewer` at `.v` and another focusable `Text` after it.
+/// The text of the `Viewer` has the focus.
+fn viewer_app(viewer: Viewer, css: &str) -> App {
+    let other = Text::new().with_text("other").with_focusable(true);
+    let window = Window::new("window")
+        .with_child("v", viewer.arc())
+        .unwrap()
+        .with_child("z", other.arc())
+        .unwrap();
+    test_app_builder(window)
+        .with_font(test_font_path())
+        .with_theme(Theme::empty())
+        .with_css(css)
+        .unwrap()
+        .build()
+        .unwrap()
+}
+
+/// The rects that the `Viewer` has been asked to show since the previous call.
+fn take_requests(app: &App) -> Vec<Rect> {
+    let viewer = app.ui().widget_at::<Viewer>(&key_path(".v")).unwrap();
+    mem::take(&mut *viewer.requests.lock().unwrap())
+}
+
+fn viewed(app: &App) -> &Text {
+    app.ui().widget_at::<Text>(&key_path(VIEWED)).unwrap()
+}
+
+/// The area of the cursor of the text of the `Viewer`, as the text is laid out now.
+fn cursor_rect(app: &App) -> Rect {
+    let editor = viewed(app).editor.as_ref().unwrap().lock();
+    let (x, y) = editor.cursor_position().unwrap();
+    let line_height = editor.with_buffer(|buffer| buffer.metrics().line_height);
+    Rect::from_xywh(x.ppx(), y.ppx(), 1.ppx(), (line_height as i32).ppx())
+}
+
+/// Sends a key to the text of the `Viewer`, which must consume it.
+fn press_viewed(app: &mut App, input: KeyboardInput) {
+    assert!(app.keyboard_input(&key_path(VIEWED), input).unwrap());
+}
+
+fn type_viewed(app: &mut App, text: &str) {
+    for char in text.chars() {
+        let key = if char == ' ' {
+            KeyCode::Space
+        } else {
+            KeyCode::Char(char)
+        };
+        press_viewed(app, key_input(key, ElementState::Pressed));
+    }
+}
+
+#[test]
+fn focused_editable_text_asks_to_show_its_cursor() {
+    let mut app = viewer_app(Viewer::new(), "");
+    // The text has received the focus. Its cursor is at the start.
+    let start = cursor_rect(&app);
+    assert_eq!(start.top_left(), Point::default());
+    assert!(start.size_y() > 0.ppx());
+    assert_eq!(take_requests(&app), [start]);
+
+    type_viewed(&mut app, "ab");
+    let requests = take_requests(&app);
+    assert_eq!(requests.len(), 2);
+    assert!(requests[0].left() > 0.ppx(), "{requests:?}");
+    assert!(requests[1].left() > requests[0].left(), "{requests:?}");
+    assert_eq!(requests[1], cursor_rect(&app));
+    assert_eq!(requests[1].size(), start.size());
+}
+
+#[test]
+fn cursor_that_stays_is_not_shown_again() {
+    let mut app = viewer_app(Viewer::new(), "");
+    type_viewed(&mut app, "ab");
+    take_requests(&app);
+    // The text is arranged again when its cursor blinks and when another part of it
+    // is shown.
+    advance_time(&mut app, CURSOR_BLINK_INTERVAL);
+    assert!(viewed(&app).is_cursor_blinked_out);
+    let root = app.ui().root();
+    let size = Size::new(5.ppx(), 5.ppx());
+    app.resized(root, Some(size)).unwrap();
+    app.process_events().unwrap();
+    let text = app.ui().find(&key_path(VIEWED)).unwrap();
+    let geometry = app.ui().geometry(text).unwrap().unwrap();
+    assert_ne!(geometry.clip, geometry.rect());
+    assert_eq!(take_requests(&app), []);
+}
+
+#[test]
+fn cursor_is_shown_again_when_user_does_something_with_text() {
+    let mut app = viewer_app(Viewer::new(), "");
+    type_viewed(&mut app, "ab");
+    take_requests(&app);
+    // The cursor is already at the end of the line.
+    press_viewed(&mut app, shortcut_press(&shortcuts().move_to_end_of_line));
+    assert_eq!(take_requests(&app), [cursor_rect(&app)]);
+}
+
+#[test]
+fn text_without_focus_does_not_ask_to_show_its_cursor() {
+    let mut app = viewer_app(Viewer::new(), "");
+    type_viewed(&mut app, "ab");
+    take_requests(&app);
+    let root = app.ui().root();
+    let tab = KeyboardInput::named(NamedKey::Tab, ElementState::Pressed);
+    app.window_keyboard_input(root, tab).unwrap();
+    assert!(!viewed(&app).is_focused);
+    assert_eq!(take_requests(&app), []);
+}
+
+#[test]
+fn text_that_is_not_editable_does_not_ask_to_show_its_cursor() {
+    let app = viewer_app(Viewer::new().with_read_only(true), "");
+    assert!(viewed(&app).is_focused);
+    assert_eq!(take_requests(&app), []);
+}
+
+#[test]
+fn cursor_is_shown_again_when_text_is_wrapped_differently() {
+    let mut app = viewer_app(Viewer::new(), "");
+    type_viewed(&mut app, "hello world hello world");
+    let wide = take_requests(&app).pop().unwrap();
+    assert_eq!(wide.top(), 0.ppx());
+
+    // Nothing is done with the text, but its cursor is on another line now.
+    app.system_mut().add_css("Text { width: 60px }").unwrap();
+    app.process_events().unwrap();
+    let requests = take_requests(&app);
+    assert_eq!(requests, [cursor_rect(&app)]);
+    assert!(requests[0].top() > 0.ppx(), "{requests:?}");
+    assert!(requests[0].left() < wide.left(), "{requests:?}");
+}
+
+#[test]
+fn text_is_not_scrolled_inside_widget() {
+    // The widget is lower than two lines.
+    let mut app = viewer_app(Viewer::new(), "Text { height: 20px }");
+    for line in ["a", "b", "c"] {
+        type_viewed(&mut app, line);
+        press_viewed(
+            &mut app,
+            shortcut_press(&shortcuts().insert_paragraph_separator),
+        );
+    }
+    let state = |app: &App| {
+        let editor = viewed(app).editor.as_ref().unwrap().lock();
+        let first_line = editor.with_buffer(|buffer| {
+            let run = buffer.layout_runs().next().unwrap();
+            (run.line_i, run.line_top)
+        });
+        (
+            editor.cursor().line,
+            editor.with_buffer(|buffer| buffer.scroll()),
+            first_line,
+        )
+    };
+    // The cursor is below the widget, and the first line is still at its top.
+    let expected = (3, Scroll::default(), (0, 0.0));
+    assert_eq!(state(&app), expected);
+    let root = app.ui().root();
+    let mut pixmap = Pixmap::new(200, 100).unwrap();
+    app.draw_window(root, &mut pixmap).unwrap();
+    assert_eq!(state(&app), expected);
+}
+
+#[test]
+fn end_of_selection_that_follows_pointer_is_shown() {
+    let mut app = viewer_app(Viewer::new(), "");
+    type_viewed(&mut app, "hello world");
+    take_requests(&app);
+    let root = app.ui().root();
+    let text = app.ui().find(&key_path(VIEWED)).unwrap();
+    let rect = app.ui().rect_in_window(text).unwrap().unwrap();
+    let middle = rect.top() + rect.size_y() / 2;
+    let move_to = |app: &mut App, x: PhysicalPixels| {
+        let pos = Point::new(x, middle);
+        app.cursor_moved(root, DeviceId::dummy(), pos).unwrap();
+    };
+
+    // The pointer is at the end of the text, where the cursor is.
+    move_to(&mut app, rect.right() - 1.ppx());
+    app.mouse_input(
+        root,
+        DeviceId::dummy(),
+        ElementState::Pressed,
+        MouseButton::Left,
+    )
+    .unwrap();
+    let end = cursor_rect(&app);
+    assert_eq!(take_requests(&app), [end]);
+
+    move_to(&mut app, rect.left());
+    assert_eq!(viewed(&app).selected_text().as_deref(), Some("hello world"));
+    let start = cursor_rect(&app);
+    assert_eq!(start.left(), 0.ppx());
+    assert_eq!(take_requests(&app), [start]);
+
+    // The pointer is moved along the line of the text: the cursor stays at the start.
+    move_to(&mut app, rect.left() - 20.ppx());
+    assert_eq!(take_requests(&app), [start]);
 }

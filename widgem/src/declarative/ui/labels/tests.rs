@@ -96,7 +96,7 @@ fn link_is_found_at_different_depths() {
     assert_eq!(labels_of(&app, ".0.label"), [""; 0]);
     assert_eq!(targets_of(&app, ".0.g.h.input"), [""; 0]);
     assert_eq!(targets_of(&app, ".0.label.text"), [""; 0]);
-    assert_eq!(labels_of(&app, ".0.g.h.input.text"), [""; 0]);
+    assert_eq!(labels_of(&app, ".0.g.h.input.0"), [""; 0]);
     assert_eq!(sizes(&app), (2, 1, 1));
 }
 
@@ -278,6 +278,6 @@ fn link_across_windows_is_ignored() {
     assert_eq!(focused(&app, labels), Some(id(&app, ".0.labels.b")));
 
     let tree = accessibility_tree(&mut app, &path(".0.inputs"));
-    assert!(tree.contains(".0.inputs.input.text: TextInput value="));
+    assert!(tree.contains(".0.inputs.input.0: TextInput value="));
     assert!(!tree.contains("labelled_by"));
 }

@@ -9,7 +9,7 @@ use crate::{
         widget::{Widget, WidgetArc},
         widgets::{Block, Button, Text, TextInput, Window},
     },
-    types::{PpxSuffix, Size},
+    types::{PpxSuffix, Rect, Size},
 };
 
 /// Height of a line of text in the built-in theme.
@@ -195,14 +195,15 @@ fn button_shrinks_to_its_minimal_size() {
 fn text_input() {
     let mut app = app(window(vec![("i", TextInput::new().arc())]), "");
     // The width is 10em, and the font size is 13px. The text is surrounded
-    // by a padding of 3 and a border of 1. An empty text has the width of the cursor.
+    // by a padding of 3 and a border of 1. A text that is narrower takes
+    // the whole area inside them.
     assert_eq!(
         app.ui().layout_dump(),
         format!(
             "\
             root 0,0 130x{height}\n\
             .i 0,0 130x{height}\n\
-            .i.text 4,4 1x{LINE}\n",
+            .i.0 4,4 122x{LINE}\n",
             height = LINE + 8
         )
     );
@@ -217,20 +218,22 @@ fn text_input_with_long_value_keeps_its_width() {
         window(vec![("i", TextInput::new().with_value(value).arc())]),
         "",
     );
-    let text = width(&app, ".i.text");
+    let text = width(&app, ".i.0");
     assert!(text > 130, "{text}");
-    // The text is not wrapped. It doesn't fit, so there is no space for the padding
-    // and the border, and the part of the text outside the input is cut off.
+    assert_eq!(width(&app, ".i"), 130);
+    // The text is not wrapped. The part of it that is inside the padding
+    // and the border is shown: the input has the focus, so it's the end of the text,
+    // where the cursor is.
+    let geometry = app.ui().geometry(id(&app, ".i.0")).unwrap().unwrap();
     assert_eq!(
-        app.ui().layout_dump(),
-        format!(
-            "\
-            root 0,0 130x{height}\n\
-            .i 0,0 130x{height}\n\
-            .i.text 0,4 {text}x{LINE} (shown: 0,4 130x{LINE})\n",
-            height = LINE + 8
-        )
+        geometry.clip,
+        Rect::from_xywh(4.ppx(), 4.ppx(), 122.ppx(), LINE.ppx())
     );
+    let rect = geometry.rect();
+    assert!(rect.left() < 0.ppx(), "{rect:?}");
+    // The cursor is next to the last character, which can end before the last pixel.
+    let hidden_end = (rect.right() - 126.ppx()).to_i32();
+    assert!((0..=1).contains(&hidden_end), "{rect:?}");
 }
 
 #[test]
@@ -244,7 +247,7 @@ fn text_input_follows_font_size() {
         "\
         root 0,0 200x38\n\
         .i 0,0 200x38\n\
-        .i.text 4,4 1x30\n"
+        .i.0 4,4 192x30\n"
     );
 }
 
@@ -290,11 +293,11 @@ fn form() {
             .f 10,10 {form_size}\n\
             .f.\"1\" 0,0 {label}x{LINE}\n\
             .f.\"2\" {field_x},0 130x26\n\
-            .f.\"2\".text 4,4 1x{LINE}\n\
+            .f.\"2\".0 4,4 122x{LINE}\n\
             .f.\"3\" {field_x},33 {multiline}x36\n\
             .f.\"4\" 0,76 {short_label}x{LINE}\n\
             .f.\"5\" {field_x},76 130x26\n\
-            .f.\"5\".text 4,4 1x{LINE}\n\
+            .f.\"5\".0 4,4 122x{LINE}\n\
             .f.\"6\" {field_x},109 {button_width}x28\n\
             .f.\"6\".icon 0,0 0x0 (not shown)\n\
             .f.\"6\".text 5,5 {button_text}x{LINE}\n",
@@ -321,8 +324,8 @@ fn form_shrinks_gaps_and_inputs() {
         ((label + 1 + 26, LINE + 2), (label + 7 + 130, LINE + 8))
     );
     resize(&mut app, label + 1 + 26, LINE + 2);
-    // The input is wider than its content needs, so its horizontal padding
-    // is not reduced.
+    // The text is shown inside the horizontal padding that the input has
+    // when there is enough space. The vertical padding is reduced.
     assert_eq!(
         app.ui().layout_dump(),
         format!(
@@ -331,7 +334,7 @@ fn form_shrinks_gaps_and_inputs() {
             .f 0,0 {form_size}\n\
             .f.\"1\" 0,0 {label}x{LINE}\n\
             .f.\"2\" {field_x},0 26x{height}\n\
-            .f.\"2\".text 4,1 1x{LINE}\n",
+            .f.\"2\".0 4,1 18x{LINE}\n",
             form_size = format!("{}x{}", label + 27, LINE + 2),
             field_x = label + 1,
             height = LINE + 2,

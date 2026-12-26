@@ -6,7 +6,7 @@ use {
             build_context::BuildContext,
             build_output::BuildOutput,
             key::Key,
-            layout::WidgetWithLayout,
+            layout::{WidgetWithLayout, WidgetWithSizeHint},
             property::Property,
             style::{Style, Theme, WidgetWithStyle},
             test_widgets::{
@@ -1775,6 +1775,135 @@ fn widget_with_layout_survives_invalidation() {
     app.ui_mut().invalidate_layout();
     app.update_layout();
     assert_eq!(app.ui().layout_dump(), dump);
+}
+
+// Widgets with content of their own that react to their size.
+
+/// A widget with content of the size `size` that records the sizes it's arranged with
+/// and asks to show `shown` (x, y, width, height) each time.
+#[derive(Debug, Clone, Widget)]
+#[provide_extensions(WidgetWithSizeHint, WidgetWithLayout)]
+struct Leaf {
+    #[property(required, copy)]
+    size: Property<(i32, i32)>,
+    #[property(required, copy)]
+    shown: Property<Option<(i32, i32, i32, i32)>>,
+    /// Makes `arrange` fail after it has asked to show `shown`.
+    #[property(required)]
+    fail: Property<bool>,
+    /// `arrange` cannot change the widget, so what it learns is stored outside of it.
+    arranged: Arc<Mutex<Vec<Size>>>,
+    #[debug(skip)]
+    common: WidgetCommon,
+}
+
+impl Build for Leaf {
+    fn build(&self, _ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
+        Ok(BuildOutput::new())
+    }
+}
+
+impl WidgetWithSizeHint for Leaf {
+    fn size_hint(&self, _request: &mut SizeHintRequest<'_>) -> anyhow::Result<Size> {
+        let (width, height) = self.size();
+        Ok(size(width, height))
+    }
+}
+
+impl WidgetWithLayout for Leaf {
+    fn arrange(&self, ctx: &mut ArrangeContext<'_>) -> anyhow::Result<()> {
+        self.arranged.lock().unwrap().push(ctx.size());
+        if let Some((x, y, width, height)) = self.shown() {
+            ctx.scroll_to_rect(rect(x, y, width, height));
+        }
+        if self.fail() {
+            ctx.set_rect(&Key::from("missing"), Rect::default())?;
+        }
+        Ok(())
+    }
+}
+
+/// Creates a window with a `Leaf` (`.p.0`) in a `Proxy`.
+fn leaf_app(leaf: Leaf) -> App {
+    app(window(vec![("p", Proxy::new(leaf.arc()).arc())]), "")
+}
+
+/// Sizes that the `Leaf` has been arranged with since the previous call.
+fn take_arranged(app: &App) -> Vec<Size> {
+    let leaf = app.ui().widget_at::<Leaf>(&".p.0".parse().unwrap());
+    mem::take(&mut *leaf.unwrap().arranged.lock().unwrap())
+}
+
+/// Makes the `Proxy` build another `Leaf` and updates the layout.
+fn set_leaf(app: &mut App, leaf: Leaf) {
+    let proxy = id(app, ".p");
+    let widget = app.ui_mut().widget_mut(proxy).unwrap();
+    widget.downcast_mut::<Proxy>().unwrap().content = leaf.arc();
+    let (ui, system) = app.ui_and_system_mut();
+    ui.expand(system, proxy).unwrap();
+    app.update_layout();
+}
+
+#[test]
+fn widget_with_content_is_told_its_size() {
+    let mut app = leaf_app(Leaf::new((30, 10), None, false));
+    assert_eq!(take_arranged(&app), [size(30, 10)]);
+    // Nothing is modified.
+    app.update_layout();
+    assert_eq!(take_arranged(&app), []);
+
+    set_leaf(&mut app, Leaf::new((40, 10), None, false));
+    assert_eq!(take_arranged(&app), [size(40, 10)]);
+    // The size hint is the size of the content.
+    assert_eq!(hints(&mut app, ".p.0", None), fixed_hints(40, 10));
+}
+
+#[test]
+fn widget_with_content_is_arranged_again_when_it_could_have_changed() {
+    let mut app = leaf_app(Leaf::new((30, 10), None, false));
+    take_arranged(&app);
+    // A handler of the widget could have changed what `arrange` depends on.
+    let leaf = id(&app, ".p.0");
+    app.ui_mut().widget_mut(leaf).unwrap();
+    app.update_layout();
+    assert_eq!(take_arranged(&app), [size(30, 10)]);
+}
+
+#[test]
+fn widget_with_content_is_arranged_again_when_another_part_of_it_is_shown() {
+    let mut app = leaf_app(Leaf::new((30, 10), None, false));
+    take_arranged(&app);
+    resize(&mut app, "root", 20, 10);
+    let geometry = *app.ui().geometry(id(&app, ".p.0")).unwrap().unwrap();
+    assert_eq!(geometry.rect(), rect(0, 0, 30, 10));
+    assert_eq!(geometry.clip, rect(0, 0, 20, 10));
+    assert_eq!(take_arranged(&app), [size(30, 10)]);
+}
+
+#[test]
+fn widget_asks_to_show_its_part_when_it_is_arranged() {
+    let mut app = leaf_app(Leaf::new((30, 10), None, false));
+    assert_eq!(app.system_mut().take_scroll_requests(), []);
+
+    set_leaf(&mut app, Leaf::new((30, 10), Some((5, 2, 1, 8)), false));
+    let request = ScrollRequest {
+        widget: id(&app, ".p.0"),
+        rect: Some(rect(5, 2, 1, 8)),
+    };
+    assert_eq!(app.system_mut().take_scroll_requests(), [request]);
+
+    // The widget is not arranged again.
+    app.update_layout();
+    assert_eq!(app.system_mut().take_scroll_requests(), []);
+}
+
+#[traced_test]
+#[test]
+fn requests_of_failed_arrange_are_discarded() {
+    let mut app = leaf_app(Leaf::new((30, 10), None, false));
+    set_leaf(&mut app, Leaf::new((30, 10), Some((5, 2, 1, 8)), true));
+    assert!(logs_contain("failed to arrange the children of a widget"));
+    assert_eq!(app.system_mut().take_scroll_requests(), []);
 }
 
 // Widgets that restrict the shown part of their children.

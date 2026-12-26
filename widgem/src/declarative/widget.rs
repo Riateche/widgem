@@ -313,7 +313,8 @@ pub trait Widget: Build + Any + Debug + Send + Sync {
     /// Returns this widget as an implementation of the `WidgetWithLayout` extension trait.
     ///
     /// Must return `Some(self)` if the widget implements the trait and `None` otherwise.
-    /// Only widgets that change how the widgets they contain are arranged implement it.
+    /// Only widgets that change how the widgets they contain are arranged
+    /// or that react to their size being chosen implement it.
     /// `#[derive(Widget)]` returns the widget if the struct has
     /// the `#[provide_extensions(WidgetWithLayout)]` attribute.
     fn as_widget_with_layout(&self) -> Option<&dyn WidgetWithLayout> {

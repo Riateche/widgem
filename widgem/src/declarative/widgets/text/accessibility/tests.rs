@@ -546,24 +546,24 @@ fn text_input_is_the_node_of_its_text() {
     let root = path("root");
     let tree = accessibility_tree(&mut app, &root);
     assert!(
-        tree.contains("root: Window label=\"window\" bounds=0,0 60x32 children=[.a.text, .b.text]"),
+        tree.contains("root: Window label=\"window\" bounds=0,0 60x32 children=[.a.0, .b.0]"),
         "{tree}"
     );
     assert!(
-        tree.contains(".a.text: TextInput value=\"one\" bounds=0,0 60x16 actions=[Focus, SetValue, SetTextSelection]"),
+        tree.contains(".a.0: TextInput value=\"one\" bounds=0,0 60x16 actions=[Focus, SetValue, SetTextSelection]"),
         "{tree}"
     );
-    assert!(tree.ends_with("focus=.a.text\n"), "{tree}");
+    assert!(tree.ends_with("focus=.a.0\n"), "{tree}");
 
     // Focusing the node of the text focuses the input.
     let request = accesskit::ActionRequest {
         action: accesskit::Action::Focus,
         target_tree: accesskit::TreeId::ROOT,
-        target_node: NodeId(id(&app, ".b.text").as_u64()),
+        target_node: NodeId(id(&app, ".b.0").as_u64()),
         data: None,
     };
     let window = app.ui().root();
     app.accessibility_action(window, request).unwrap();
     assert_eq!(app.ui().focused_widget(window), Some(id(&app, ".b")));
-    assert_eq!(accessibility_changes(&mut app, &root), "focus=.b.text\n");
+    assert_eq!(accessibility_changes(&mut app, &root), "focus=.b.0\n");
 }

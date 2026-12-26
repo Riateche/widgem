@@ -60,8 +60,8 @@ pub enum ScrollBarPolicy {
 ///
 /// The same is done to show a widget inside the content when it receives
 /// the keyboard focus from the Tab key or from an assistive technology
-/// (not from the mouse) and when it asks for that
-/// (see `SystemContext::scroll_to_rect`): the content is moved as little as it's needed.
+/// (not from the mouse) and when it asks for that (see `SystemContext::scroll_to_rect`
+/// and `ArrangeContext::scroll_to_rect`): the content is moved as little as it's needed.
 ///
 /// The preferred size of the scroll area is the preferred size of the content,
 /// together with the scroll bars that are always shown. The built-in theme
@@ -145,7 +145,7 @@ fn viewport(geometry: WidgetGeometry<'_>) -> Rect {
 /// that is shown: the smallest change of the scroll position that shows
 /// the whole range or, if the range is larger than what is shown, as much of it
 /// as possible.
-fn scroll_delta(start: i32, end: i32, view_start: i32, view_end: i32) -> i32 {
+pub(super) fn scroll_delta(start: i32, end: i32, view_start: i32, view_end: i32) -> i32 {
     let (before, after) = (start - view_start, end - view_end);
     let fits = end - start <= view_end - view_start;
     if fits {
@@ -314,6 +314,12 @@ impl ScrollArea {
     /// The widget that is scrolled.
     pub fn content(&self) -> &WidgetArc {
         &self.content
+    }
+
+    /// The key that the scroll area builds its content with: the path
+    /// of the content relative to the scroll area.
+    pub fn content_key() -> Key {
+        CONTENT.clone()
     }
 
     /// Implementation of `Widget::update`.

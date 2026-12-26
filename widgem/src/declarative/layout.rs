@@ -87,32 +87,37 @@ impl<'a> SizeHintRequest<'a> {
     }
 }
 
-/// Widget extension trait of a widget that takes part in arranging the widgets it contains.
+/// Widget extension trait of a widget that takes part in arranging the widgets it contains
+/// or reacts to its own size being chosen.
 ///
 /// The widgets are arranged in a grid, as usual, and the widget can change the resulting
 /// positions and sizes and cut off parts of the widgets (see `arrange`).
 /// It doesn't affect the size hints.
 ///
-/// It has no effect on a widget that has content of its own (see `WidgetWithSizeHint`):
-/// such a widget doesn't contain other widgets.
+/// A widget that has content of its own (see `WidgetWithSizeHint`) doesn't contain
+/// other widgets, so it has nothing to arrange. It can still ask for a part of its content
+/// to be shown (see `ArrangeContext::scroll_to_rect`).
 ///
 /// `Widget::as_widget_with_layout` of the widget
 /// must return the widget. `#[derive(Widget)]` does it if the struct has
 /// the `#[provide_extensions(WidgetWithLayout)]` attribute.
 pub trait WidgetWithLayout {
-    /// Called after the layout has chosen the positions and the sizes of the children
-    /// and before they are applied. The widget can change them with `ArrangeContext::set_rect`
+    /// Called after the layout has chosen the size of the widget and the positions
+    /// and the sizes of its children, before they are applied to the children.
+    /// The widget can change them with `ArrangeContext::set_rect`
     /// and restrict the part of a child that is shown with `ArrangeContext::set_clip`.
     ///
     /// The result may only depend on the data of the widget and on `ctx`. It's called again when
-    /// the widget is modified, when its size, its scale or its font size changes,
-    /// and when its children have to be arranged again for another reason.
+    /// the widget is modified, when its size, the part of it that is shown, its scale
+    /// or its font size changes, and when its children have to be arranged again
+    /// for another reason.
     ///
     /// The widget cannot be changed by this. Its event handlers get the resulting
     /// geometry from the event (see `Event::geometry`).
     ///
     /// If an error is returned, it is logged as a warning, and the changes
-    /// made with `ArrangeContext::set_rect` and `ArrangeContext::set_clip` are discarded.
+    /// made with `ArrangeContext::set_rect` and `ArrangeContext::set_clip`
+    /// and the requests made with `ArrangeContext::scroll_to_rect` are discarded.
     fn arrange(&self, ctx: &mut ArrangeContext<'_>) -> anyhow::Result<()>;
 }
 
@@ -136,8 +141,8 @@ pub(crate) struct ArrangedChild {
 /// if the struct has the `#[provide_extensions(WidgetWithScrollRequests)]` attribute.
 pub trait WidgetWithScrollRequests {
     /// Called when a widget inside this widget has asked to be shown
-    /// (see `SystemContext::scroll_to_rect`) or has received the keyboard focus
-    /// from the Tab key or from an assistive technology.
+    /// (see `SystemContext::scroll_to_rect` and `ArrangeContext::scroll_to_rect`)
+    /// or has received the keyboard focus from the Tab key or from an assistive technology.
     /// The data of the event is what should be shown, in the coordinates of this widget
     /// according to the current layout (see `Event::geometry`). It can be outside
     /// of this widget.
@@ -160,25 +165,30 @@ pub(crate) struct ArrangedRect {
 
 /// Returns the preferred height that the child with the specified index
 /// in `ArrangeContext::children` has when it has the specified width.
-pub(crate) type HeightHintFn<'a> = dyn FnMut(usize, PhysicalPixels) -> PhysicalPixels + 'a;
+pub(crate) type HeightHintFn<'a> =
+    dyn FnMut(&mut System, usize, PhysicalPixels) -> PhysicalPixels + 'a;
 
 /// The size of a widget and the geometry of its children.
 /// See `WidgetWithLayout::arrange`.
 ///
 /// Only the children that take part in the layout are available: hidden widgets
-/// and nested windows don't.
+/// and nested windows don't. A widget that has content of its own has no children here.
 #[derive(derive_more::Debug)]
 pub struct ArrangeContext<'a> {
+    system: &'a mut System,
     size: Size,
     content_rect: Rect,
     style: WidgetStyle<'a>,
     children: Vec<ArrangedChild>,
     #[debug(skip)]
     height_hint: Box<HeightHintFn<'a>>,
+    /// See `scroll_to_rect`.
+    scroll_requests: Vec<Rect>,
 }
 
 impl<'a> ArrangeContext<'a> {
     pub(crate) fn new(
+        system: &'a mut System,
         size: Size,
         content_rect: Rect,
         style: WidgetStyle<'a>,
@@ -186,12 +196,31 @@ impl<'a> ArrangeContext<'a> {
         height_hint: Box<HeightHintFn<'a>>,
     ) -> Self {
         Self {
+            system,
             size,
             content_rect,
             style,
             children,
             height_hint,
+            scroll_requests: Vec::new(),
         }
+    }
+
+    /// Global state of the application.
+    pub fn system(&mut self) -> &mut System {
+        self.system
+    }
+
+    /// Asks the widgets that contain the widget to show `rect`, a part of the widget
+    /// in its coordinates, according to the size that the widget has now.
+    /// It works like `SystemContext::scroll_to_rect`.
+    ///
+    /// `WidgetWithLayout::arrange` is called more often than something changes
+    /// in the widget (e.g. when another part of it becomes shown), so the widget
+    /// should only ask for it when it's needed: otherwise the user cannot choose
+    /// what is shown.
+    pub fn scroll_to_rect(&mut self, rect: Rect) {
+        self.scroll_requests.push(rect);
     }
 
     /// Size of the widget.
@@ -243,7 +272,7 @@ impl<'a> ArrangeContext<'a> {
     /// Returns `None` if there is no such child or it doesn't take part in the layout.
     pub fn preferred_height(&mut self, key: &Key, width: PhysicalPixels) -> Option<PhysicalPixels> {
         let index = self.index(key)?;
-        Some((self.height_hint)(index, width))
+        Some((self.height_hint)(self.system, index, width))
     }
 
     /// Whether the child takes extra space along the axis when it's available.
@@ -276,10 +305,13 @@ impl<'a> ArrangeContext<'a> {
         Ok(())
     }
 
-    pub(crate) fn into_rects(self) -> impl Iterator<Item = ArrangedRect> {
-        self.children.into_iter().map(|child| ArrangedRect {
+    /// Returns what `WidgetWithLayout::arrange` has chosen for each child
+    /// and the rects passed to `scroll_to_rect`.
+    pub(crate) fn into_parts(self) -> (impl Iterator<Item = ArrangedRect>, Vec<Rect>) {
+        let rects = self.children.into_iter().map(|child| ArrangedRect {
             rect: child.rect,
             clip: child.clip,
-        })
+        });
+        (rects, self.scroll_requests)
     }
 }

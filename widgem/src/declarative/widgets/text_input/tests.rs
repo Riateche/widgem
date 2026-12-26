@@ -135,7 +135,7 @@ fn value(app: &App) -> &str {
 
 /// Text displayed by the text input.
 fn displayed(app: &App) -> &str {
-    app.ui().widget_at::<Text>(&path(".0.text")).unwrap().text()
+    app.ui().widget_at::<Text>(&path(".0.0")).unwrap().text()
 }
 
 fn press(app: &mut App, key: KeyCode) {
@@ -252,8 +252,8 @@ fn clone_box() {
 fn builds_editable_single_line_text() {
     let input = TextInput::new().with_value("abc");
     let children = built_children(&input);
-    assert_eq!(children.keys().collect::<Vec<_>>(), [&Key::from("text")]);
-    let text = children.get(&Key::from("text")).unwrap();
+    assert_eq!(children.keys().collect::<Vec<_>>(), [&Key::from(0)]);
+    let text = children.get(&Key::from(0)).unwrap();
     let text = text.downcast_ref::<Text>().unwrap();
     assert_eq!(text.text(), "abc");
     assert!(text.is_editable());
@@ -261,7 +261,7 @@ fn builds_editable_single_line_text() {
     // The input receives the focus, and the text handles the keys.
     assert!(!text.is_focusable());
     assert!(input.is_focusable());
-    assert_eq!(input.key_event_delegate(), Some(path(".text")));
+    assert_eq!(input.key_event_delegate(), Some(path(".0")));
     assert!(input.as_widget_with_mouse_events().is_none());
 }
 
@@ -274,7 +274,7 @@ fn tree_shape() {
         .lines()
         .map(|line| line.split(" {").next().unwrap().to_owned())
         .collect();
-    assert_eq!(paths, ["root Host", ".0 TextInput", ".0.text Text"]);
+    assert_eq!(paths, ["root Host", ".0 TextInput", ".0.0 Text"]);
     assert_eq!(displayed(&app), "abc");
 }
 
@@ -322,7 +322,7 @@ fn mouse_input_is_ignored() {
     let mut app = test_app_with_font(Host::default());
     let events = log_events(app.ui_mut());
     let click = mouse_input_event(ElementState::Pressed);
-    deliver_mouse_input(&mut app, &path(".0.text"), click).unwrap();
+    deliver_mouse_input(&mut app, &path(".0.0"), click).unwrap();
     assert_eq!(events.take(), []);
 }
 
@@ -344,7 +344,7 @@ fn typing_without_handler_updates_unspecified_value() {
     app.keyboard_input(&path("root"), key).unwrap();
     let input = app.ui().widget_at::<TextInput>(&path("root")).unwrap();
     assert_eq!(input.value(), "a");
-    let text = app.ui().widget_at::<Text>(&path(".text")).unwrap();
+    let text = app.ui().widget_at::<Text>(&path(".0")).unwrap();
     assert_eq!(text.text(), "a");
 }
 
@@ -363,7 +363,7 @@ fn specified_value_follows_handler() {
     assert_eq!(events.take(), [input, host_id]);
     // The handler runs before anything is built, so each widget is built once,
     // with the new value.
-    assert_eq!(builds.take(), [host_id, input, id(&app, ".0.text")]);
+    assert_eq!(builds.take(), [host_id, input, id(&app, ".0.0")]);
     assert_eq!(host(&app).name, "abc");
     assert_eq!(value(&app), "abc");
     assert_eq!(displayed(&app), "abc");
@@ -454,7 +454,7 @@ impl Build for TwoInputs {
 
 /// Paths of the widgets that have the `:focus` pseudo-class.
 fn with_focus(app: &App) -> Vec<&'static str> {
-    let paths = [".0", ".0.a", ".0.a.text", ".0.b", ".0.b.text"];
+    let paths = [".0", ".0.a", ".0.a.0", ".0.b", ".0.b.0"];
     let is_focused = |at: &&str| app.ui().is_focused(id(app, at)).unwrap();
     paths.into_iter().filter(is_focused).collect()
 }
@@ -469,12 +469,12 @@ fn input_is_focused_with_its_text_by_click_and_tab() {
     let window = id(&app, ".0");
     // The first input is focused at start. The text is its delegate.
     assert_eq!(app.ui().focusable_widgets(window).count(), 2);
-    assert_eq!(with_focus(&app), [".0.a", ".0.a.text"]);
+    assert_eq!(with_focus(&app), [".0.a", ".0.a.0"]);
     assert!(app.ui().is_ime_allowed(window));
 
     // A click on the text of an input focuses the input.
-    click_at(&mut app, &path(".0.b.text"));
-    assert_eq!(with_focus(&app), [".0.b", ".0.b.text"]);
+    click_at(&mut app, &path(".0.b.0"));
+    assert_eq!(with_focus(&app), [".0.b", ".0.b.0"]);
     let key = key_input(KeyCode::Char('x'), ElementState::Pressed);
     app.window_keyboard_input(window, key).unwrap();
     assert_eq!(input_value(&app, ".0.b"), "x");
@@ -483,10 +483,10 @@ fn input_is_focused_with_its_text_by_click_and_tab() {
     // The input doesn't consume Tab.
     let tab = KeyboardInput::named(NamedKey::Tab, ElementState::Pressed);
     app.window_keyboard_input(window, tab).unwrap();
-    assert_eq!(with_focus(&app), [".0.a", ".0.a.text"]);
+    assert_eq!(with_focus(&app), [".0.a", ".0.a.0"]);
     assert_eq!(input_value(&app, ".0.b"), "x");
     click_at(&mut app, &path(".0.b"));
-    assert_eq!(with_focus(&app), [".0.b", ".0.b.text"]);
+    assert_eq!(with_focus(&app), [".0.b", ".0.b.0"]);
 }
 
 #[test]
@@ -508,7 +508,7 @@ fn press_on_text_puts_cursor_at_pointer_and_pointer_enters_input() {
         .with_child("input", TextInput::new().arc())
         .unwrap();
     let mut app = test_app_with_font(window);
-    let (input, text) = (path(".input"), path(".input.text"));
+    let (input, text) = (path(".input"), path(".input.0"));
     let input_id = app.ui().find(&input).unwrap();
     assert_eq!(app.ui().focused_widget(app.ui().root()), Some(input_id));
     for char in "abc".chars() {
@@ -558,7 +558,7 @@ fn padded_app() -> App {
 #[test]
 fn accessibility_delegate_is_text() {
     let mut widget = TextInput::new();
-    assert_eq!(widget.accessibility_delegate(), Some(path(".text")));
+    assert_eq!(widget.accessibility_delegate(), Some(path(".0")));
     assert!(widget.as_widget_with_accessibility().is_some());
     assert!(widget.as_widget_with_accessibility_mut().is_some());
     assert!(widget.accessibility.is_enabled());
@@ -568,15 +568,15 @@ fn accessibility_delegate_is_text() {
 fn node_of_text_has_bounds_of_widget() {
     let mut app = padded_app();
     let tree = accessibility_tree(&mut app, &path("root"));
-    // The runs have the position of the text.
+    // The runs have the position of the text, which takes the area inside the padding.
     assert_eq!(
         tree,
         "tree root=root\n\
-         root: Window label=\"window\" bounds=0,0 100x24 children=[.a.text]\n\
-         .a.text: TextInput value=\"\" bounds=0,0 100x24 \
+         root: Window label=\"window\" bounds=0,0 100x24 children=[.a.0]\n\
+         .a.0: TextInput value=\"\" bounds=0,0 100x24 \
          actions=[Focus, SetValue, SetTextSelection] selection=+1:0..+1:0 children=[+1]\n\
-         +1: TextRun value=\"\" bounds=4,4 1x16\n\
-         focus=.a.text\n"
+         +1: TextRun value=\"\" bounds=4,4 92x16\n\
+         focus=.a.0\n"
     );
 }
 
@@ -658,4 +658,114 @@ fn observer_only_receives_values_accepted_by_owner() {
     }
     let observer = app.ui().widget_at::<Observer>(&path("root")).unwrap();
     assert_eq!(observer.values, ["1", "12", "123"]);
+}
+
+// Scrolling.
+
+const LONG: &str = "A value that is much longer than the input";
+
+/// Creates a window with a `TextInput` at `.input` that has the built-in theme:
+/// it's 130 wide, and its text is shown in the area from 4 to 126.
+fn scrolled_app() -> App {
+    let window = Window::new("window")
+        .with_child("input", TextInput::new().arc())
+        .unwrap();
+    test_app_with_font(window)
+}
+
+/// The left and the right edges of the text of the input and of its shown part,
+/// in the coordinates of the input.
+fn text_span(app: &App) -> ((i32, i32), (i32, i32)) {
+    let geometry = app.ui().geometry(id(app, ".input.0")).unwrap().unwrap();
+    let span = |rect: Rect| (rect.left().to_i32(), rect.right().to_i32());
+    (span(geometry.rect()), span(geometry.clip))
+}
+
+/// Sends a key to the input, which must consume it.
+fn press_in(app: &mut App, input: KeyboardInput) {
+    assert!(app.keyboard_input(&path(".input"), input).unwrap());
+}
+
+fn type_in(app: &mut App, text: &str) {
+    for char in text.chars() {
+        let key = if char == ' ' {
+            KeyCode::Space
+        } else {
+            KeyCode::Char(char)
+        };
+        press_in(app, key_input(key, ElementState::Pressed));
+    }
+}
+
+#[test]
+fn long_text_is_cut_off_and_scrolled_to_cursor() {
+    let mut app = scrolled_app();
+    // A short text takes the area inside the padding and the border.
+    type_in(&mut app, "ab");
+    assert_eq!(text_span(&app), ((4, 126), (4, 126)));
+
+    type_in(&mut app, LONG);
+    let ((left, right), shown) = text_span(&app);
+    assert_eq!(shown, (4, 126));
+    assert!(left < 4, "{left}");
+    // The cursor is next to the last character, which can end before the last pixel
+    // of the text.
+    assert!((126..=127).contains(&right), "{right}");
+
+    // The cursor stays in the shown part, so the text is not moved.
+    let shortcuts = standard_shortcuts();
+    press_in(&mut app, shortcut_press(&shortcuts.move_to_previous_char));
+    assert_eq!(text_span(&app).0, (left, right));
+
+    press_in(&mut app, shortcut_press(&shortcuts.move_to_start_of_line));
+    assert_eq!(text_span(&app), ((4, 4 + right - left), (4, 126)));
+    press_in(&mut app, shortcut_press(&shortcuts.move_to_end_of_line));
+    assert_eq!(text_span(&app).0, (left, right));
+}
+
+#[test]
+fn text_is_moved_back_when_it_gets_shorter() {
+    let mut app = scrolled_app();
+    type_in(&mut app, LONG);
+    assert!(text_span(&app).0.0 < 4);
+    press_in(&mut app, shortcut_press(&standard_shortcuts().select_all));
+    type_in(&mut app, "x");
+    assert_eq!(text_span(&app), ((4, 126), (4, 126)));
+}
+
+#[test]
+fn text_is_moved_back_when_input_gets_wider() {
+    let mut app = scrolled_app();
+    type_in(&mut app, LONG);
+    assert!(text_span(&app).0.0 < 4);
+    app.system_mut()
+        .add_css("TextInput { width: 600px }")
+        .unwrap();
+    app.process_events().unwrap();
+    assert_eq!(text_span(&app), ((4, 596), (4, 596)));
+}
+
+#[test]
+fn press_next_to_short_text_puts_cursor_at_its_end() {
+    let mut app = scrolled_app();
+    type_in(&mut app, "abc");
+    press_in(
+        &mut app,
+        shortcut_press(&standard_shortcuts().move_to_start_of_line),
+    );
+    let window = app.ui().root();
+    let rect = app.ui().rect_in_window(id(&app, ".input")).unwrap();
+    let rect = rect.unwrap();
+    let pos = Point::new(
+        rect.right() - PhysicalPixels::from_i32(10),
+        rect.top() + rect.size_y() / 2,
+    );
+    app.cursor_moved(window, DeviceId::dummy(), pos).unwrap();
+    for state in [ElementState::Pressed, ElementState::Released] {
+        app.mouse_input(window, DeviceId::dummy(), state, MouseButton::Left)
+            .unwrap();
+    }
+    type_in(&mut app, "x");
+    let input = app.ui().widget_at::<TextInput>(&path(".input")).unwrap();
+    assert_eq!(input.value(), "abcx");
 }
