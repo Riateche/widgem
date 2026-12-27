@@ -1456,7 +1456,16 @@ impl WidgetWithAccessibility for Text {
                 let old_text = editor.with_buffer(text_without_preedit);
                 let text = sanitize(&text, *self.multiline.get());
                 if old_text != *text {
-                    set_editor_text(editor, &text, true);
+                    // The cursor stays in the same place if possible.
+                    let cursor = editor.cursor();
+                    set_editor_text(editor, &text, false);
+                    let is_valid = editor.with_buffer(|buffer| {
+                        let line = buffer.lines.get(cursor.line);
+                        line.is_some_and(|line| line.text().is_char_boundary(cursor.index))
+                    });
+                    if is_valid {
+                        editor.set_cursor(cursor);
+                    }
                 }
                 self.report_edit(&old_text);
             }

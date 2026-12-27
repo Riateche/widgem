@@ -469,7 +469,7 @@ pub trait WidgetWithItemStyle: WidgetWithStyle + Sized {
 /// See `WidgetWithStyle` for the priority of the values set by these methods.
 ///
 /// The trait has no required methods: it uses the state required for `WidgetWithStyle`.
-/// Every widget has a background and a border (see `ContainerStyle`).
+/// Every widget has a background and a border (see `CommonStyle`).
 pub trait WidgetWithBackground: WidgetWithStyle + Sized {
     /// Sets the background (`background`): a color or a `Background`.
     fn with_background(mut self, background: impl Into<Background>) -> Self {
@@ -480,7 +480,7 @@ pub trait WidgetWithBackground: WidgetWithStyle + Sized {
 }
 
 /// Widget extension trait for widgets that arrange other widgets inside a box
-/// (see `ContainerStyle`). It adds the builder methods that set
+/// (see `CommonStyle`). It adds the builder methods that set
 /// the CSS properties of the box: padding, border, gaps, alignment and direction.
 ///
 /// See `WidgetWithStyle` for the priority of the values set by these methods.

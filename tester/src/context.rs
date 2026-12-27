@@ -354,7 +354,7 @@ pub(crate) struct RunContext {
 }
 
 enum ContextInner {
-    Check(CheckContext),
+    Check(Box<CheckContext>),
     /// `None` after the app has been run.
     Run(Option<RunContext>),
 }
@@ -370,7 +370,12 @@ impl Context {
         exe_path: OsString,
     ) -> anyhow::Result<Self> {
         Ok(Context(Arc::new(Mutex::new(ContextInner::Check(
-            CheckContext::new(uitest_context, test_name, test_case_dir, exe_path)?,
+            Box::new(CheckContext::new(
+                uitest_context,
+                test_name,
+                test_case_dir,
+                exe_path,
+            )?),
         )))))
     }
 

@@ -255,7 +255,7 @@ fn node_of_text_has_bounds_of_widget() {
     assert_eq!(
         tree,
         "tree root=root\n\
-         root: Window label=\"window\" bounds=0,0 100x24 children=[.a.0.0, .a.0.2]\n\
+         root: Window label=\"window\" children=[.a.0.0, .a.0.2]\n\
          .a.0.0: MultilineTextInput value=\"\" bounds=0,0 100x24 \
          actions=[Focus, SetValue, SetTextSelection] selection=+1:0..+1:0 children=[+1]\n\
          +1: TextRun value=\"\" bounds=4,4 1x16\n\

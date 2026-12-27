@@ -391,7 +391,7 @@ fn two_items() -> Window {
 
 const TWO_ITEMS_TREE: &str = "\
     tree root=root\n\
-    root: Window label=\"window\" bounds=0,0 50x30 children=[.a, .g.b]\n\
+    root: Window label=\"window\" children=[.a, .g.b]\n\
     .a: Group label=\"A\" bounds=0,0 30x10 actions=[Click]\n\
     .g.b: Group label=\"B\" bounds=0,10 50x20 actions=[Click]\n\
     focus=root\n";
@@ -485,7 +485,7 @@ fn widget_without_a_node_is_skipped() {
     assert_eq!(
         tree(&mut app, ROOT),
         "tree root=root\n\
-         root: Window label=\"window\" bounds=0,0 30x10 children=[.p.c]\n\
+         root: Window label=\"window\" children=[.p.c]\n\
          .p.c: Group label=\"C\" bounds=0,0 30x10 actions=[Click]\n\
          focus=root\n"
     );
@@ -494,7 +494,7 @@ fn widget_without_a_node_is_skipped() {
     change(&mut app, ".p", |item| item.has_node = true);
     assert_eq!(
         changes(&mut app, ROOT),
-        "root: Window label=\"window\" bounds=0,0 30x10 children=[.p]\n\
+        "root: Window label=\"window\" children=[.p]\n\
          .p: Group label=\"P\" bounds=0,0 30x10 actions=[Click] children=[.p.c]\n\
          focus=root\n"
     );
@@ -511,7 +511,7 @@ fn widget_with_accessibility_turned_off_is_not_asked() {
     assert_eq!(
         tree(&mut app, ROOT),
         "tree root=root\n\
-         root: Window label=\"window\" bounds=0,0 30x10 children=[.p.c]\n\
+         root: Window label=\"window\" children=[.p.c]\n\
          .p.c: Group label=\"C\" bounds=0,0 30x10 actions=[Click]\n\
          focus=root\n"
     );
@@ -526,7 +526,7 @@ fn window_without_a_node_has_an_empty_root() {
     assert_eq!(
         tree(&mut app, ROOT),
         "tree root=root\n\
-         root: Window bounds=0,0 30x10 children=[.a]\n\
+         root: Window children=[.a]\n\
          .a: Group label=\"A\" bounds=0,0 30x10 actions=[Click]\n\
          focus=root\n"
     );
@@ -543,7 +543,7 @@ fn nested_window_has_its_own_tree() {
     assert_eq!(
         tree(&mut app, ROOT),
         "tree root=root\n\
-         root: Window label=\"window\" bounds=0,0 30x10 children=[.a]\n\
+         root: Window label=\"window\" children=[.a]\n\
          .a: Group label=\"A\" bounds=0,0 30x10 actions=[Click]\n\
          focus=root\n"
     );
@@ -551,7 +551,7 @@ fn nested_window_has_its_own_tree() {
     assert_eq!(
         tree(&mut app, ".n"),
         "tree root=.n\n\
-         .n: Window label=\"window\" bounds=0,0 50x20 children=[.n.b]\n\
+         .n: Window label=\"window\" children=[.n.b]\n\
          .n.b: Group label=\"B\" bounds=0,0 50x20 actions=[Click]\n\
          focus=.n\n"
     );
@@ -592,8 +592,7 @@ fn added_and_removed_widgets_change_the_children() {
     });
     assert_eq!(
         changes(&mut app, ROOT),
-        "root: Window label=\"window\" bounds=0,0 30x10 children=[.p]\n\
-         .p: Group label=\"P\" bounds=0,0 30x10 actions=[Click] children=[.p.x]\n\
+        ".p: Group label=\"P\" bounds=0,0 30x10 actions=[Click] children=[.p.x]\n\
          .p.x: Group label=\"X\" bounds=0,0 30x10 actions=[Click]\n\
          focus=root\n"
     );
@@ -601,8 +600,7 @@ fn added_and_removed_widgets_change_the_children() {
     change(&mut app, ".p", |item| item.content = Children::new());
     assert_eq!(
         changes(&mut app, ROOT),
-        "root: Window label=\"window\" bounds=0,0 0x0 children=[.p]\n\
-         .p: Group label=\"P\" bounds=0,0 0x0 actions=[Click]\n\
+        ".p: Group label=\"P\" bounds=0,0 0x0 actions=[Click]\n\
          focus=root\n"
     );
 }
@@ -614,7 +612,7 @@ fn turning_accessibility_off_removes_the_node() {
     change(&mut app, ".a", |item| item.accessibility.set_enabled(false));
     assert_eq!(
         changes(&mut app, ROOT),
-        "root: Window label=\"window\" bounds=0,0 50x30 children=[.g.b]\n\
+        "root: Window label=\"window\" children=[.g.b]\n\
          focus=root\n"
     );
 }
@@ -626,7 +624,7 @@ fn disabled_widget_has_a_disabled_node() {
     assert_eq!(
         tree(&mut app, ROOT),
         "tree root=root\n\
-         root: Window label=\"window\" bounds=0,0 30x10 children=[.a]\n\
+         root: Window label=\"window\" children=[.a]\n\
          .a: Group label=\"A\" bounds=0,0 30x10 disabled actions=[Click]\n\
          focus=root\n"
     );
@@ -640,7 +638,7 @@ fn hidden_widget_has_no_node() {
     app.process_events().unwrap();
     assert_eq!(
         changes(&mut app, ROOT),
-        "root: Window label=\"window\" bounds=0,0 50x20 children=[.g.b]\n\
+        "root: Window label=\"window\" children=[.g.b]\n\
          .g.b: Group label=\"B\" bounds=0,0 50x20 actions=[Click]\n\
          focus=root\n"
     );
@@ -650,13 +648,14 @@ fn hidden_widget_has_no_node() {
 fn bounds_follow_the_layout() {
     let mut app = app(two_items(), "");
     tree(&mut app, ROOT);
-    let root = id(&app, ROOT);
-    app.resized(root, Some(Size::new(80.ppx(), 60.ppx())))
-        .unwrap();
-    let changes = changes(&mut app, ROOT);
-    assert!(
-        changes.starts_with("root: Window label=\"window\" bounds=0,0 80x60 children="),
-        "{changes}"
+    app.system_mut().add_css(".a { height: 25px }").unwrap();
+    app.process_events().unwrap();
+    // The window has another size too, but its node has no bounds.
+    assert_eq!(
+        changes(&mut app, ROOT),
+        ".a: Group label=\"A\" bounds=0,0 30x25 actions=[Click]\n\
+         .g.b: Group label=\"B\" bounds=0,25 50x20 actions=[Click]\n\
+         focus=root\n"
     );
     // The widget is asked again for its new size.
     let a = item(&app, ".a");
@@ -676,7 +675,7 @@ fn additional_nodes_are_the_first_children() {
     assert_eq!(
         tree(&mut app, ROOT),
         "tree root=root\n\
-         root: Window label=\"window\" bounds=0,0 50x30 children=[.b, .p]\n\
+         root: Window label=\"window\" children=[.b, .p]\n\
          .b: Group label=\"B\" bounds=0,0 50x20 actions=[Click]\n\
          .p: Group label=\"A\" bounds=0,20 30x10 actions=[Click] selection=+1:1..+2:2 \
          children=[+1, +2, .p.c]\n\
@@ -730,7 +729,7 @@ fn delegate_has_the_bounds_of_its_owner() {
     assert_eq!(
         tree(&mut app, ROOT),
         "tree root=root\n\
-         root: Window label=\"window\" bounds=0,0 50x40 children=[.b, .p.c]\n\
+         root: Window label=\"window\" children=[.b, .p.c]\n\
          .b: Group label=\"B\" bounds=0,0 50x20 actions=[Click]\n\
          .p.c: Group label=\"C\" bounds=0,20 40x20 actions=[Click] selection=+1:1..+2:2 \
          children=[+1, +2]\n\
@@ -754,8 +753,7 @@ fn bounds_of_delegate_follow_its_owner() {
     app.process_events().unwrap();
     assert_eq!(
         changes(&mut app, ROOT),
-        "root: Window label=\"window\" bounds=0,0 50x50 children=[.b, .p.c]\n\
-         .p.c: Group label=\"C\" bounds=0,20 50x30 actions=[Click] selection=+1:1..+2:2 \
+        ".p.c: Group label=\"C\" bounds=0,20 50x30 actions=[Click] selection=+1:1..+2:2 \
          children=[+1, +2]\n\
          +1: TextRun bounds=10,30 5x10\n\
          +2: TextRun bounds=10,40 5x10\n\
@@ -779,7 +777,7 @@ fn owner_with_a_node_keeps_its_bounds() {
     change(&mut app, ".p", |item| item.has_node = true);
     assert_eq!(
         changes(&mut app, ROOT),
-        "root: Window label=\"window\" bounds=0,0 50x40 children=[.b, .p]\n\
+        "root: Window label=\"window\" children=[.b, .p]\n\
          .p: Group label=\"P\" bounds=0,20 40x20 actions=[Click] children=[.p.c]\n\
          focus=root\n"
     );
@@ -802,7 +800,7 @@ fn delegate_of_a_delegate_has_the_bounds_of_the_first_owner() {
     assert_eq!(
         tree(&mut app, ROOT),
         "tree root=root\n\
-         root: Window label=\"window\" bounds=0,0 50x30 children=[.p.c.d]\n\
+         root: Window label=\"window\" children=[.p.c.d]\n\
          .p.c.d: Group label=\"D\" bounds=0,0 50x30 actions=[Click]\n\
          focus=root\n"
     );
@@ -869,7 +867,7 @@ fn focused_node_follows_the_keyboard_focus() {
     assert_eq!(
         tree(&mut app, ROOT),
         "tree root=root\n\
-         root: Window label=\"window\" bounds=0,0 0x0 children=[.a, .b, .p.c]\n\
+         root: Window label=\"window\" children=[.a, .b, .p.c]\n\
          .a: Group label=\"A\" bounds=0,0 0x0 actions=[Focus, Click]\n\
          .b: Group label=\"B\" bounds=0,0 0x0 actions=[Focus, Click]\n\
          .p.c: Group label=\"C\" bounds=0,0 0x0 actions=[Focus, Click]\n\
@@ -1128,7 +1126,7 @@ fn label_of_owner_is_reported_by_its_delegate() {
     assert_eq!(
         tree(&mut app, ROOT),
         "tree root=root\n\
-         root: Window label=\"window\" bounds=0,0 50x30 children=[.l.t, .p.c]\n\
+         root: Window label=\"window\" children=[.l.t, .p.c]\n\
          .l.t: Group label=\"T\" bounds=0,0 50x20 actions=[Click]\n\
          .p.c: Group label=\"C\" labelled_by=[.l.t] bounds=0,20 30x10 actions=[Click]\n\
          focus=root\n"

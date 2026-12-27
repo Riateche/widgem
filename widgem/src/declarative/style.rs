@@ -20,7 +20,7 @@
 //! the declarations of the matching rules and the inline style. The result is converted
 //! to [computed styles](computed): the [inherited style](computed::InheritedStyle)
 //! that every widget has, the [item style](computed::ItemStyle) and
-//! the [container style](computed::ContainerStyle) used by the layout,
+//! the [common style](computed::CommonStyle) used by the layout,
 //! and a typed style for some widgets.
 //!
 //! An application starts with the stylesheets of a [`Theme`]. A stylesheet can have

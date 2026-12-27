@@ -142,7 +142,7 @@ fn input_reports_its_label_and_label_is_described_by_its_text() {
     assert_eq!(
         tree,
         "tree root=root\n\
-         root: Window label=\"window\" bounds=0,0 100x40 children=[.input.0, .label.text]\n\
+         root: Window label=\"window\" children=[.input.0, .label.text]\n\
          .input.0: TextInput labelled_by=[.label.text] value=\"\" bounds=0,0 100x16 \
          actions=[Focus, SetValue, SetTextSelection] selection=+1:0..+1:0 children=[+1]\n\
          +1: TextRun value=\"\" bounds=0,0 100x16\n\

@@ -114,6 +114,31 @@ impl WindowSizeHints {
     }
 }
 
+/// A request for another size of an OS window. The OS may apply it later.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct SizeRequest {
+    /// The size of the window when the request was made.
+    pub from: Size,
+    /// The requested size.
+    pub to: Size,
+}
+
+impl SizeRequest {
+    /// Returns the requested size while the OS can still apply it: the window has
+    /// the size `current`, which is the size it had when the request was made.
+    ///
+    /// Once the window has another size, the OS has reacted to the request
+    /// or something else has resized the window (e.g. the user), so the request
+    /// doesn't tell anything about the size that the window is going to have.
+    pub(crate) fn pending(&self, current: Size) -> Option<Size> {
+        if current == self.from {
+            Some(self.to)
+        } else {
+            None
+        }
+    }
+}
+
 /// Moves `position` of a new OS window of the size `size` so that the window is inside
 /// `work_area`. A window that doesn't fit starts at the top left corner of the area.
 fn position_in_work_area(position: Point, size: Size, work_area: Rect) -> Point {
@@ -136,9 +161,9 @@ struct NativeWindow {
     window: Option<Arc<winit::window::Window>>,
     /// The hints that the OS window has been told about (see `Window::sync_native_size`).
     size_hints: Option<WindowSizeHints>,
-    /// The size that the OS window has been asked to have since these hints were set
-    /// (see `WindowSizeHints::adjusted_size`).
-    requested_size: Option<Size>,
+    /// The last request for another size of the OS window made since these hints
+    /// were set (see `WindowSizeHints::adjusted_size`).
+    size_request: Option<SizeRequest>,
     /// Whether creating the window has failed. It's not attempted again.
     creation_failed: bool,
 }
@@ -592,15 +617,23 @@ impl Window {
             trace!("size hints of window changed: {hints:?}");
             window.set_min_inner_size(Some(PhysicalSize::<u32>::from(hints.min)));
             self.native.size_hints = Some(hints);
-            self.native.requested_size = None;
+            self.native.size_request = None;
         }
         let current = Size::from(window.inner_size());
-        let size = hints.adjusted_size(current, self.native.requested_size, is_changed)?;
+        let requested = self.native.size_request;
+        let requested = requested.and_then(|request| request.pending(current));
+        if requested.is_none() {
+            self.native.size_request = None;
+        }
+        let size = hints.adjusted_size(current, requested, is_changed)?;
         trace!(
             "requesting resize: inner_size={current:?}, hints={hints:?}, \
              is_changed={is_changed}, new_size={size:?}"
         );
-        self.native.requested_size = Some(size);
+        self.native.size_request = Some(SizeRequest {
+            from: current,
+            to: size,
+        });
         let applied = window.request_inner_size(PhysicalSize::<u32>::from(size))?;
         let applied = Size::from(applied);
         if applied == current {

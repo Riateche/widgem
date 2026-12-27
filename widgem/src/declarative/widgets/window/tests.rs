@@ -511,7 +511,7 @@ fn accessibility_node_is_window_with_title() {
     assert_eq!(
         accessibility_tree(&mut app, &root),
         "tree root=root\n\
-         root: Window label=\"Settings\" bounds=0,0 40x30\n\
+         root: Window label=\"Settings\"\n\
          focus=root\n"
     );
 
@@ -523,7 +523,7 @@ fn accessibility_node_is_window_with_title() {
     app.process_events().unwrap();
     assert_eq!(
         accessibility_changes(&mut app, &root),
-        "root: Window label=\"Other\" bounds=0,0 40x30\n\
+        "root: Window label=\"Other\"\n\
          focus=root\n"
     );
 }
@@ -951,4 +951,28 @@ fn theme_marks_focused_button_only_in_active_window() {
     app.window_focus_changed(window, false).unwrap();
     assert!(app.ui().is_focused(id(&app, ".0.first")).unwrap());
     assert_eq!(border_color(&app, ".0.first"), normal);
+}
+
+#[test]
+fn size_request_is_pending_until_window_has_another_size() {
+    let hints = WindowSizeHints {
+        min: size(90, 73),
+        preferred: size(116, 99),
+    };
+    let request = SizeRequest {
+        from: size(374, 35),
+        to: size(374, 99),
+    };
+    // The OS has not reacted yet.
+    assert_eq!(request.pending(size(374, 35)), Some(size(374, 99)));
+    // The window has been resized, by the request or by something else.
+    assert_eq!(request.pending(size(374, 99)), None);
+    assert_eq!(request.pending(size(374, 73)), None);
+    assert_eq!(request.pending(size(1, 1)), None);
+    // A window that is made smaller than its minimal size later is asked to grow.
+    let requested = request.pending(size(1, 1));
+    assert_eq!(
+        hints.adjusted_size(size(1, 1), requested, false),
+        Some(size(90, 73))
+    );
 }

@@ -514,8 +514,12 @@ fn build_nodes(
             order.push(node_id);
             let rect = cx.layout.rect_in_window(cx.tree, id);
             let mut primary = reported.primary().clone();
-            if let Some(rect) = cx.layout.rect_in_window(cx.tree, bounds_owner) {
-                primary.set_bounds(rect.into());
+            // The node of a window has no bounds: the OS knows where the window is,
+            // and its frame and its title bar belong to it too.
+            if id != window {
+                if let Some(rect) = cx.layout.rect_in_window(cx.tree, bounds_owner) {
+                    primary.set_bounds(rect.into());
+                }
             }
             if !cx.styles.is_enabled(id).unwrap_or(true) {
                 primary.set_disabled();

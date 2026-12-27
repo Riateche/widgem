@@ -19,6 +19,7 @@ pub fn main(ctx: &mut Context) -> anyhow::Result<()> {
         })
     })?;
     let window = ctx.wait_for_window_by_pid()?;
+    ctx.set_blinking_expected(true);
     window.snapshot("label")?;
     window.close()?;
     Ok(())

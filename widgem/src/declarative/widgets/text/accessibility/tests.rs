@@ -261,7 +261,7 @@ fn text_is_a_label_with_a_run_for_each_row() {
     assert_eq!(
         accessibility_tree(&mut app, &path(WINDOW)),
         "tree root=.0\n\
-         .0: Window label=\"window\" bounds=0,0 60x48 children=[.0.text]\n\
+         .0: Window label=\"window\" children=[.0.text]\n\
          .0.text: Label value=\"Hello big world\\nab\" bounds=0,0 60x48 actions=[Focus] \
          children=[+1, +2, +3]\n\
          +1: TextRun value=\"Hello big\" bounds=0,0 60x16\n\
@@ -339,7 +339,7 @@ fn empty_text_has_an_empty_run() {
     assert_eq!(
         accessibility_tree(&mut app, &path(WINDOW)),
         "tree root=.0\n\
-         .0: Window label=\"window\" bounds=0,0 60x16 children=[.0.text]\n\
+         .0: Window label=\"window\" children=[.0.text]\n\
          .0.text: MultilineTextInput value=\"\" bounds=0,0 60x16 \
          actions=[Focus, SetValue, SetTextSelection] selection=+1:0..+1:0 children=[+1]\n\
          +1: TextRun value=\"\" bounds=0,0 60x16\n\
@@ -355,8 +355,7 @@ fn runs_follow_the_width() {
     app.process_events().unwrap();
     assert_eq!(
         accessibility_changes(&mut app, &path(WINDOW)),
-        ".0: Window label=\"window\" bounds=0,0 300x16 children=[.0.text]\n\
-         .0.text: Label value=\"Hello big world\" bounds=0,0 300x16 actions=[Focus] \
+        ".0.text: Label value=\"Hello big world\" bounds=0,0 300x16 actions=[Focus] \
          children=[+1]\n\
          +1: TextRun value=\"Hello big world\" bounds=0,0 300x16\n\
          focus=.0.text\n"
@@ -374,7 +373,7 @@ fn text_without_fonts_has_no_runs() {
     assert_eq!(
         accessibility_tree(&mut app, &path(WINDOW)),
         "tree root=.0\n\
-         .0: Window label=\"window\" bounds=0,0 60x20 children=[.0.text]\n\
+         .0: Window label=\"window\" children=[.0.text]\n\
          .0.text: MultilineTextInput value=\"Hello\" bounds=0,0 60x20 \
          actions=[Focus, SetValue, SetTextSelection]\n\
          focus=.0.text\n"
@@ -389,7 +388,7 @@ fn single_line_text_is_a_text_input() {
     assert_eq!(
         accessibility_tree(&mut app, &path(WINDOW)),
         "tree root=.0\n\
-         .0: Window label=\"window\" bounds=0,0 60x16 children=[.0.text]\n\
+         .0: Window label=\"window\" children=[.0.text]\n\
          .0.text: TextInput value=\"one\" bounds=0,0 60x16 \
          actions=[Focus, SetValue, SetTextSelection] selection=+1:0..+1:0 children=[+1]\n\
          +1: TextRun value=\"one\" bounds=0,0 60x16\n\
@@ -438,6 +437,29 @@ fn set_value_edits_the_text() {
     // The same value is not an edit.
     request(&mut app, accesskit::Action::SetValue, value);
     assert_eq!(edits(&app).len(), 1);
+}
+
+#[test]
+fn set_value_keeps_the_cursor_where_the_new_text_has_its_place() {
+    let mut app = app(Host::new("one").single_line());
+    accessibility_tree(&mut app, &path(WINDOW));
+    let value = accesskit::ActionData::Value("Hello".into());
+    request(&mut app, accesskit::Action::SetValue, value);
+    let changes = accessibility_changes(&mut app, &path(WINDOW));
+    assert!(changes.contains("selection=+1:0..+1:0"), "{changes}");
+
+    let to_end = shortcut_press(&standard_shortcuts().move_to_end_of_line);
+    app.window_keyboard_input(id(&app, WINDOW), to_end).unwrap();
+    let value = accesskit::ActionData::Value("Hello world".into());
+    request(&mut app, accesskit::Action::SetValue, value);
+    let changes = accessibility_changes(&mut app, &path(WINDOW));
+    assert!(changes.contains("selection=+1:5..+1:5"), "{changes}");
+
+    // The text is shorter than the position of the cursor.
+    let value = accesskit::ActionData::Value("Hi".into());
+    request(&mut app, accesskit::Action::SetValue, value);
+    let changes = accessibility_changes(&mut app, &path(WINDOW));
+    assert!(changes.contains("selection=+1:0..+1:0"), "{changes}");
 }
 
 #[test]
@@ -546,7 +568,7 @@ fn text_input_is_the_node_of_its_text() {
     let root = path("root");
     let tree = accessibility_tree(&mut app, &root);
     assert!(
-        tree.contains("root: Window label=\"window\" bounds=0,0 60x32 children=[.a.0, .b.0]"),
+        tree.contains("root: Window label=\"window\" children=[.a.0, .b.0]"),
         "{tree}"
     );
     assert!(

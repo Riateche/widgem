@@ -2,11 +2,11 @@
 //!
 //! Every widget has an [`InheritedStyle`]: the properties that propagate to descendants.
 //! Every widget that takes part in the layout has an [`ItemStyle`]
-//! and a [`ContainerStyle`]. Some widgets also have
+//! and a [`CommonStyle`]. Some widgets also have
 //! a style of a type that is specific to the type of the widget (e.g. [`TextStyle`]),
 //! created by the [`StyleComputer`] of the widget.
 //!
-//! Lengths of [`ItemStyle`] and [`ContainerStyle`] are in physical pixels: `em` is resolved,
+//! Lengths of [`ItemStyle`] and [`CommonStyle`] are in physical pixels: `em` is resolved,
 //! and the result is scaled by the [total scale](InheritedStyle::total_scale) of the widget.
 //! The font size and the line height of [`InheritedStyle`] are in logical pixels
 //! and are not scaled.
