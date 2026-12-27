@@ -156,7 +156,7 @@ pub enum Value {
 
 /// A supported property with a value.
 #[derive(Debug, Clone, PartialEq)]
-pub struct Declaration {
+pub(crate) struct Declaration {
     pub property: Property,
     pub value: Value,
     /// Whether the declaration was marked with `!important`.
@@ -165,7 +165,7 @@ pub struct Declaration {
 
 /// Result of parsing a single CSS property.
 #[derive(Debug, Clone, PartialEq)]
-pub enum ParsedProperty {
+pub(crate) enum ParsedProperty {
     /// Supported property with a valid value, with desugared shorthands.
     Declarations(Vec<Declaration>),
     /// Property that references variables (`var(--name)`).
@@ -181,14 +181,14 @@ pub enum ParsedProperty {
 /// Property that references variables. Its value is unknown until
 /// the [variables](Variables) are known.
 #[derive(Debug, Clone, PartialEq)]
-pub struct DeferredProperty {
+pub(crate) struct DeferredProperty {
     property: CssProperty<'static>,
     important: bool,
 }
 
 impl DeferredProperty {
     /// Name of the property as written in CSS.
-    pub fn name(&self) -> String {
+    pub(super) fn name(&self) -> String {
         self.property.property_id().name().to_string()
     }
 
@@ -196,7 +196,7 @@ impl DeferredProperty {
     ///
     /// Fails if a referenced variable is not defined and the reference has no fallback value,
     /// or if the resulting value is not supported.
-    pub fn resolve(&self, variables: &VariableLookup<'_>) -> Result<Vec<Declaration>> {
+    pub(super) fn resolve(&self, variables: &VariableLookup<'_>) -> Result<Vec<Declaration>> {
         let resolved = match &self.property {
             CssProperty::Unparsed(property) => property
                 .clone()
@@ -222,26 +222,26 @@ impl DeferredProperty {
 
 /// Value of a variable.
 #[derive(Debug, Clone, PartialEq)]
-pub struct VariableValue(TokenList<'static>);
+pub(crate) struct VariableValue(TokenList<'static>);
 
 /// Defined variables.
 #[derive(Debug, Clone, Default)]
-pub struct Variables {
+pub(super) struct Variables {
     values: HashMap<String, VariableValue>,
 }
 
 impl Variables {
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self::default()
     }
 
     /// Defines a variable or replaces its value. `name` must include the leading `--`.
-    pub fn set(&mut self, name: impl Into<String>, value: VariableValue) {
+    pub(super) fn set(&mut self, name: impl Into<String>, value: VariableValue) {
         self.values.insert(name.into(), value);
     }
 
     /// Prepares the variables for resolving [deferred properties](DeferredProperty).
-    pub fn lookup(&self) -> VariableLookup<'_> {
+    pub(super) fn lookup(&self) -> VariableLookup<'_> {
         VariableLookup(
             self.values
                 .iter()
@@ -253,7 +253,7 @@ impl Variables {
 
 /// Variables in the form that is used for substitution. Created by [`Variables::lookup`].
 #[derive(Debug)]
-pub struct VariableLookup<'a>(HashMap<&'a str, TokenList<'static>>);
+pub(super) struct VariableLookup<'a>(HashMap<&'a str, TokenList<'static>>);
 
 const _: fn() = || {
     fn assert_send_sync<T: Send + Sync>() {}
@@ -264,7 +264,7 @@ const _: fn() = || {
 /// Parses the content of a `style` attribute (`name: value; name: value`).
 ///
 /// Unsupported properties and values are skipped with a warning.
-pub fn parse_inline(css: &str) -> Result<Vec<ParsedProperty>> {
+pub(crate) fn parse_inline(css: &str) -> Result<Vec<ParsedProperty>> {
     let attribute = StyleAttribute::parse(css, ParserOptions::default())
         .map_err(|err| anyhow!("invalid CSS: {err}"))?;
     Ok(parse_declaration_block(&attribute.declarations))
@@ -273,7 +273,7 @@ pub fn parse_inline(css: &str) -> Result<Vec<ParsedProperty>> {
 /// Parses all properties of a declaration block.
 ///
 /// Unsupported properties and values are skipped with a warning.
-pub fn parse_declaration_block(block: &DeclarationBlock<'_>) -> Vec<ParsedProperty> {
+pub(super) fn parse_declaration_block(block: &DeclarationBlock<'_>) -> Vec<ParsedProperty> {
     let normal = block.declarations.iter().map(|property| (property, false));
     let important = block
         .important_declarations
@@ -295,7 +295,7 @@ pub fn parse_declaration_block(block: &DeclarationBlock<'_>) -> Vec<ParsedProper
 /// Parses a single CSS property.
 ///
 /// Fails if the property or its value is not supported.
-pub fn parse_property(property: &CssProperty<'_>, important: bool) -> Result<ParsedProperty> {
+fn parse_property(property: &CssProperty<'_>, important: bool) -> Result<ParsedProperty> {
     let values = match property {
         CssProperty::Custom(custom) => match &custom.name {
             CustomPropertyName::Custom(name) => {

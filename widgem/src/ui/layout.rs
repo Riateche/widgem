@@ -36,9 +36,11 @@
 //!
 //! So the geometry only depends on the size of the window and on the size hints.
 
+#[cfg(test)]
+use {crate::key::KeyPath, std::fmt::Write};
 use {
     crate::{
-        key::{Key, KeyPath},
+        key::Key,
         layout::{
             ArrangeContext, ArrangeScrollRequest, ArrangedChild, ArrangedRect, SizeHint,
             SizeHintRequest, WidgetWithLayout,
@@ -63,8 +65,7 @@ use {
     std::{
         cmp::Reverse,
         collections::{BinaryHeap, HashMap},
-        fmt::{self, Write},
-        mem,
+        fmt, mem,
         sync::Arc,
     },
     tracing::warn,
@@ -75,7 +76,7 @@ mod tests;
 
 /// Size and position of a widget, in physical pixels.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Geometry {
+pub(crate) struct Geometry {
     pub size: Size,
     /// Position of the top left corner of the widget relative to the top left corner
     /// of its parent. Zero for a `Window`.
@@ -94,13 +95,13 @@ pub struct Geometry {
 
 impl Geometry {
     /// Position and size of the widget in the coordinates of its parent.
-    pub fn rect(&self) -> Rect {
+    pub(crate) fn rect(&self) -> Rect {
         Rect::from_pos_size(self.origin, self.size)
     }
 
     /// The part of the widget that is shown in the window, in the coordinates
     /// of the widget. An empty rect at zero position if no part is shown.
-    pub fn visible_area(&self) -> Rect {
+    pub(super) fn visible_area(&self) -> Rect {
         if self.clip.is_empty() {
             Rect::default()
         } else {
@@ -111,7 +112,7 @@ impl Geometry {
 
 /// Size hints of a widget, in physical pixels.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct SizeHints {
+pub(crate) struct SizeHints {
     /// The size that the layout doesn't go below.
     pub min: Size,
     /// The size that is used when there is enough space.
@@ -130,7 +131,7 @@ type SizeHintHook = Box<dyn FnMut(WidgetId, SizeHintKind) + Send>;
 
 /// A kind of size hint of a widget.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum SizeHintKind {
+pub(crate) enum SizeHintKind {
     /// The horizontal size hint when nothing restricts the widget.
     Width,
     /// The vertical size hint of the widget that has the specified width.
@@ -297,6 +298,7 @@ struct LayoutStyles<'a> {
     common: &'a CommonStyle,
 }
 
+#[cfg(test)]
 fn format_rect(rect: Rect) -> String {
     format!(
         "{},{} {}x{}",
@@ -552,6 +554,7 @@ impl Layout {
     }
 
     /// See `Ui::on_size_hint`.
+    #[cfg(test)]
     pub(super) fn on_size_hint(
         &mut self,
         hook: impl FnMut(WidgetId, SizeHintKind) + Send + 'static,
@@ -560,6 +563,7 @@ impl Layout {
     }
 
     /// See `Ui::on_layout`.
+    #[cfg(test)]
     pub(super) fn on_layout(&mut self, hook: impl FnMut(WidgetId) + Send + 'static) {
         self.on_layout = Some(Box::new(hook));
     }
@@ -1495,6 +1499,7 @@ impl Layout {
     }
 
     /// See `Ui::invalidate_layout`.
+    #[cfg(test)]
     pub(super) fn invalidate(&mut self) {
         self.queue.invalid = true;
     }
@@ -1574,6 +1579,7 @@ impl Layout {
     }
 
     /// See `Ui::layout_dump`.
+    #[cfg(test)]
     pub(super) fn dump(&self, tree: &Tree) -> String {
         let mut output = String::new();
         // Contains widgets with the paths of their parents.

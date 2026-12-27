@@ -143,6 +143,7 @@ impl AccessibilityTrees {
     }
 
     /// See `Ui::is_accessibility_active`.
+    #[cfg(test)]
     pub(super) fn is_active(&self, window: WidgetId) -> bool {
         self.windows.contains_key(&window)
     }

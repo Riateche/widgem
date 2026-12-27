@@ -83,23 +83,6 @@ pub(crate) trait GeometrySource {
     fn content_rect(&self, id: WidgetId) -> Option<Rect>;
 }
 
-/// A tree without a layout: no widget has a geometry.
-pub(crate) struct NoGeometry;
-
-impl GeometrySource for NoGeometry {
-    fn size(&self, _id: WidgetId) -> Option<Size> {
-        None
-    }
-
-    fn rect(&self, _id: WidgetId) -> Option<Rect> {
-        None
-    }
-
-    fn content_rect(&self, _id: WidgetId) -> Option<Rect> {
-        None
-    }
-}
-
 /// What an event is created from, besides its data: the global state of the application
 /// and what the system knows about the widget that handles the event.
 pub(crate) struct EventContext<'a> {
@@ -111,7 +94,7 @@ pub(crate) struct EventContext<'a> {
 
 impl<'a> EventContext<'a> {
     /// Creates a context that only gives access to `system`.
-    pub(crate) fn without_view(system: &'a mut System) -> Self {
+    fn without_view(system: &'a mut System) -> Self {
         Self { system, view: None }
     }
 }
@@ -283,14 +266,14 @@ type QueuedFn = Box<dyn for<'a> FnOnce(&mut dyn Widget, EventContext<'a>) + Send
 
 /// A pending call of an event handler: the data of an emitted event
 /// together with the handler that will receive it.
-pub struct QueuedCall {
+pub(crate) struct QueuedCall {
     target: WidgetId,
     call: QueuedFn,
 }
 
 impl QueuedCall {
     /// The widget that must be passed to `invoke`.
-    pub fn target(&self) -> WidgetId {
+    pub(crate) fn target(&self) -> WidgetId {
         self.target
     }
 
@@ -302,7 +285,8 @@ impl QueuedCall {
     /// was registered for, an error is logged and the handler is not called.
     ///
     /// The style and the geometry of the widget are not available from the event.
-    pub fn invoke(self, widget: &mut dyn Widget, system: &mut System) {
+    #[cfg(test)]
+    pub(crate) fn invoke(self, widget: &mut dyn Widget, system: &mut System) {
         self.invoke_in(widget, EventContext::without_view(system));
     }
 
@@ -321,14 +305,15 @@ impl Debug for QueuedCall {
 }
 
 /// Capacity of the event queue of an application.
-pub const DEFAULT_EVENT_QUEUE_CAPACITY: usize = 1024;
+pub(crate) const DEFAULT_EVENT_QUEUE_CAPACITY: usize = 1024;
 
 /// Creates a queue of pending event handler calls that holds at most `capacity` calls.
 ///
 /// Emitting an event only adds calls to the queue through the sending side.
 /// The owner of the receiving side takes them out, in the order the events were emitted,
 /// and invokes them.
-pub fn event_queue(capacity: usize) -> (EventQueueSender, EventQueueReceiver) {
+#[cfg(test)]
+pub(crate) fn event_queue(capacity: usize) -> (EventQueueSender, EventQueueReceiver) {
     let (sender, receiver) = crossbeam_channel::bounded(capacity);
     (
         EventQueueSender {
@@ -372,7 +357,7 @@ pub(crate) fn event_queue_with_waker(
 ///
 /// It can be used from any thread.
 #[derive(Clone)]
-pub struct EventQueueSender {
+pub(crate) struct EventQueueSender {
     sender: Sender<QueuedCall>,
     /// Called after each call added to the queue.
     waker: Option<Arc<dyn Fn() + Send + Sync>>,
@@ -383,7 +368,8 @@ impl EventQueueSender {
     ///
     /// If the queue is full or its receiving side no longer exists,
     /// a warning is logged and the call is discarded.
-    pub fn push(
+    #[cfg(test)]
+    pub(crate) fn push(
         &self,
         target: WidgetId,
         call: impl FnOnce(&mut dyn Widget, &mut System) + Send + 'static,
@@ -392,7 +378,7 @@ impl EventQueueSender {
     }
 
     /// Like `push`, but `call` receives everything an event can be created from.
-    pub(crate) fn push_with_context(
+    fn push_with_context(
         &self,
         target: WidgetId,
         call: impl for<'a> FnOnce(&mut dyn Widget, EventContext<'a>) + Send + 'static,
@@ -426,24 +412,26 @@ impl Debug for EventQueueSender {
 }
 
 /// Receiving side of the event queue.
-pub struct EventQueueReceiver(crossbeam_channel::Receiver<QueuedCall>);
+pub(crate) struct EventQueueReceiver(crossbeam_channel::Receiver<QueuedCall>);
 
 impl EventQueueReceiver {
     /// Removes the oldest call from the queue.
-    pub fn pop(&self) -> Option<QueuedCall> {
+    pub(crate) fn pop(&self) -> Option<QueuedCall> {
         self.0.try_recv().ok()
     }
 
-    pub fn len(&self) -> usize {
+    pub(crate) fn len(&self) -> usize {
         self.0.len()
     }
 
-    pub fn is_empty(&self) -> bool {
+    #[cfg(test)]
+    pub(crate) fn is_empty(&self) -> bool {
         self.0.is_empty()
     }
 
     /// Maximum number of calls in the queue.
-    pub fn capacity(&self) -> usize {
+    #[cfg(test)]
+    fn capacity(&self) -> usize {
         self.0.capacity().unwrap_or(usize::MAX)
     }
 }
@@ -485,7 +473,7 @@ pub(crate) fn erase_handler<W: Widget, E: 'static>(
 }
 
 /// A registered event handler: what to call and on which widget.
-pub struct Receiver<E> {
+struct Receiver<E> {
     target: WidgetId,
     queue: EventQueueSender,
     call: Arc<ReceiverFn<E>>,

@@ -14,7 +14,7 @@ mod tests;
 /// Size hints of a track of a grid (a row or a column) along the axis of the grid
 /// that is being solved.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct TrackHint {
+pub(crate) struct TrackHint {
     /// The size that the track is never made smaller than.
     pub min: PhysicalPixels,
     /// The size that the track has when there is enough space.
@@ -31,7 +31,7 @@ pub struct TrackHint {
 /// that is smaller than the minimal one is treated as the minimal one.
 /// Gaps can be negative: then adjacent tracks overlap.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct AxisOptions {
+pub(crate) struct AxisOptions {
     /// Space before the first track.
     pub padding_start: PhysicalPixels,
     /// Space after the last track.
@@ -45,7 +45,7 @@ pub struct AxisOptions {
 
 /// Result of `solve_axis`.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct AxisSolution {
+pub(super) struct AxisSolution {
     pub padding_start: PhysicalPixels,
     pub padding_end: PhysicalPixels,
     /// Sizes of the tracks.
@@ -61,7 +61,7 @@ impl AxisSolution {
     /// It is smaller than the available space if the space is larger than needed and
     /// there are no expanding tracks. It is larger than the available space if the tracks
     /// don't fit even with their minimal sizes.
-    pub fn used(&self) -> PhysicalPixels {
+    pub(super) fn used(&self) -> PhysicalPixels {
         self.padding_start
             + self.padding_end
             + self.sizes.iter().sum::<PhysicalPixels>()
@@ -86,7 +86,7 @@ fn div_round(numerator: i64, denominator: i64) -> i64 {
 
 /// Splits `total` into `count` parts that differ by at most one pixel.
 /// A negative `total` is treated as zero.
-pub fn fair_split(count: usize, total: PhysicalPixels) -> Vec<PhysicalPixels> {
+pub(super) fn fair_split(count: usize, total: PhysicalPixels) -> Vec<PhysicalPixels> {
     let total = max(to_i64(total), 0);
     let count = count as i64;
     let mut previous = 0;
@@ -110,7 +110,7 @@ pub fn fair_split(count: usize, total: PhysicalPixels) -> Vec<PhysicalPixels> {
 /// `low` and `high` must have the same length, and each `high` must not be smaller than
 /// the corresponding `low`. If `total` is smaller than the sum of `low` or larger
 /// than the sum of `high`, the nearest of these sums is used instead.
-pub fn scale_segments(
+fn scale_segments(
     low: &[PhysicalPixels],
     high: &[PhysicalPixels],
     total: PhysicalPixels,
@@ -144,7 +144,7 @@ pub fn scale_segments(
 
 /// Returns the total space that the paddings, the tracks and the gaps take with
 /// their minimal sizes and with their preferred sizes.
-pub fn axis_totals(
+pub(crate) fn axis_totals(
     tracks: &[TrackHint],
     options: &AxisOptions,
 ) -> (PhysicalPixels, PhysicalPixels) {
@@ -175,7 +175,7 @@ pub fn axis_totals(
 ///   minimal sizes. A negative gap is not changed.
 /// - If the minimal sizes of the tracks alone don't fit, the paddings and the gaps
 ///   are zero, and the tracks take more space than available.
-pub fn solve_axis(
+pub(super) fn solve_axis(
     tracks: &[TrackHint],
     total: PhysicalPixels,
     options: &AxisOptions,

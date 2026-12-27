@@ -452,6 +452,7 @@ impl Focus {
     }
 
     /// See `Ui::focused_widget`.
+    #[cfg(test)]
     pub(super) fn focused_widget(&self, window: WidgetId) -> Option<WidgetId> {
         self.windows.get(&window)?.focused
     }
@@ -470,6 +471,7 @@ impl Focus {
     }
 
     /// See `Ui::focusable_widgets`.
+    #[cfg(test)]
     pub(super) fn focusable_widgets(
         &self,
         window: WidgetId,
@@ -498,6 +500,7 @@ impl Focus {
     }
 
     /// See `Ui::is_window_focused`.
+    #[cfg(test)]
     pub(super) fn is_window_focused(&self, window: WidgetId) -> bool {
         let state = self.windows.get(&window);
         state.is_some_and(|state| state.is_window_focused)
@@ -516,6 +519,7 @@ impl Focus {
     }
 
     /// See `Ui::ime_cursor_area`.
+    #[cfg(test)]
     pub(super) fn ime_cursor_area(&self, window: WidgetId) -> Option<Rect> {
         self.windows.get(&window)?.ime_cursor_area
     }

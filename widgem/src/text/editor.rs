@@ -18,7 +18,7 @@ use {
 
 /// A wrapper of [`Buffer`] for easy editing
 #[derive(Debug, Clone)]
-pub struct Editor<'buffer> {
+pub(crate) struct Editor<'buffer> {
     buffer_ref: BufferRef<'buffer>,
     cursor: Cursor,
     cursor_x_opt: Option<i32>,
@@ -100,7 +100,7 @@ fn cursor_position(cursor: &Cursor, run: &LayoutRun) -> Option<(i32, i32)> {
     Some((x, run.line_top as i32))
 }
 
-pub struct EditorDrawStyle {
+pub(crate) struct EditorDrawStyle {
     pub text_color: Color,
     pub cursor_color: Color,
     pub selection_color: Color,
@@ -109,7 +109,7 @@ pub struct EditorDrawStyle {
 
 impl<'buffer> Editor<'buffer> {
     /// Create a new [`Editor`] with the provided [`Buffer`]
-    pub fn new(buffer: impl Into<BufferRef<'buffer>>) -> Self {
+    pub(crate) fn new(buffer: impl Into<BufferRef<'buffer>>) -> Self {
         Self {
             buffer_ref: buffer.into(),
             cursor: Cursor::default(),
@@ -125,7 +125,7 @@ impl<'buffer> Editor<'buffer> {
     }
 
     /// Draw the editor
-    pub fn draw<F>(
+    pub(crate) fn draw<F>(
         &self,
         font_system: &mut FontSystem,
         cache: &mut SwashCache,

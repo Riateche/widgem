@@ -67,7 +67,7 @@ impl<'a> Slots<'a> {
 /// Inheritance and initial values are not handled here: a property that is not set
 /// or is `unset` has no value.
 #[derive(Debug)]
-pub struct Cascade<'a> {
+pub(crate) struct Cascade<'a> {
     normal: Slots<'a>,
     min: Slots<'a>,
     selection: Slots<'a>,
@@ -78,7 +78,7 @@ impl<'a> Cascade<'a> {
     ///
     /// `inline` are declarations of the inline style of the element
     /// in the order of increasing priority.
-    pub fn new(
+    pub(crate) fn new(
         style_sheets: &'a StyleSheets,
         element: &impl Element,
         inline: &'a [Declaration],
@@ -123,19 +123,19 @@ impl<'a> Cascade<'a> {
     }
 
     /// Returns the value of the property, or `None` if it's not set.
-    pub fn value(&self, property: Property) -> Option<&'a Value> {
+    pub(super) fn value(&self, property: Property) -> Option<&'a Value> {
         self.normal.get(property)
     }
 
     /// Returns the value of the property that is used for calculating
     /// the minimal size of the element, or `None` if it's not set.
-    pub fn min_value(&self, property: Property) -> Option<&'a Value> {
+    pub(super) fn min_value(&self, property: Property) -> Option<&'a Value> {
         self.min.get(property)
     }
 
     /// Returns the value of the property for the selected text inside the element,
     /// or `None` if it's not set.
-    pub fn selection_value(&self, property: Property) -> Option<&'a Value> {
+    pub(super) fn selection_value(&self, property: Property) -> Option<&'a Value> {
         self.selection.get(property)
     }
 }

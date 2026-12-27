@@ -1,14 +1,23 @@
 //! The widget tree together with the subsystems that work on it.
 
+#[cfg(test)]
 use {
     crate::{
         build_output::BuildOutput,
+        key::{Key, KeyPath},
+        style::{CommonStyle, ComputedStyle, ItemStyle},
+        tree::LifecycleAction,
+    },
+    anyhow::Context,
+    std::collections::BTreeMap,
+};
+use {
+    crate::{
         event::{Event, EventContext, EventQueueSender, QueuedCall, ReceiverFn},
         input::{FocusReason, InputMethodEvent, KeyboardInput},
-        key::{Key, KeyPath},
-        style::{CommonStyle, ComputedStyle, InheritedStyle, ItemStyle},
+        style::InheritedStyle,
         system::{ScrollRequest, System},
-        tree::{Change, LifecycleAction, Tree, WidgetId},
+        tree::{Change, Tree, WidgetId},
         types::{PhysicalPixels, Point, Rect, Size},
         ui::{
             accessibility::{AccessibilityTrees, ResolvedAction, UpdateContext},
@@ -24,8 +33,8 @@ use {
         },
         widget::WidgetBox,
     },
-    anyhow::{Context, bail},
-    std::{collections::BTreeMap, ops::Deref, sync::Arc},
+    anyhow::bail,
+    std::{ops::Deref, sync::Arc},
     tiny_skia::Pixmap,
     tracing::{debug, warn},
     winit::{
@@ -44,7 +53,9 @@ mod layout;
 mod mouse;
 mod style;
 
-pub use layout::{Geometry, SizeHintKind, SizeHints};
+#[cfg(test)]
+pub(crate) use layout::SizeHintKind;
+pub(crate) use layout::{Geometry, SizeHints};
 
 /// The user interface: the persistent widget tree and the state of everything
 /// that works on it (styles, layout, mouse, keyboard focus, links between labels
@@ -53,7 +64,7 @@ pub use layout::{Geometry, SizeHintKind, SizeHints};
 /// The tree can be read through `Deref`. Everything that changes the tree
 /// or the state around it is done with the methods of this type.
 #[derive(Debug)]
-pub struct Ui {
+pub(crate) struct Ui {
     tree: Tree,
     styles: Styles,
     layout: Layout,
@@ -66,7 +77,11 @@ pub struct Ui {
 
 impl Ui {
     /// Creates a user interface whose tree contains only the root widget (see `Tree::new`).
-    pub fn new(system: &mut System, root: WidgetBox, event_sender: EventQueueSender) -> Self {
+    pub(crate) fn new(
+        system: &mut System,
+        root: WidgetBox,
+        event_sender: EventQueueSender,
+    ) -> Self {
         let mut ui = Self {
             tree: Tree::new(system, root, event_sender),
             styles: Styles::default(),
@@ -107,31 +122,42 @@ impl Ui {
     }
 
     /// See `Tree::on_build`.
-    pub fn on_build(&mut self, hook: impl FnMut(WidgetId) + Send + 'static) {
+    #[cfg(test)]
+    pub(crate) fn on_build(&mut self, hook: impl FnMut(WidgetId) + Send + 'static) {
         self.tree.on_build(hook);
     }
 
     /// See `Tree::on_event`.
-    pub fn on_event(&mut self, hook: impl FnMut(WidgetId) + Send + 'static) {
+    #[cfg(test)]
+    pub(crate) fn on_event(&mut self, hook: impl FnMut(WidgetId) + Send + 'static) {
         self.tree.on_event(hook);
     }
 
     /// Sets a function that is called with the id of a widget each time
     /// its style is calculated. It replaces the previous one.
     /// Intended for tests and debugging.
-    pub fn on_style(&mut self, hook: impl FnMut(WidgetId) + Send + 'static) {
+    #[cfg(test)]
+    pub(crate) fn on_style(&mut self, hook: impl FnMut(WidgetId) + Send + 'static) {
         self.styles.on_style(hook);
     }
 
     /// See `Tree::on_lifecycle`.
-    pub fn on_lifecycle(&mut self, hook: impl FnMut(WidgetId, LifecycleAction) + Send + 'static) {
+    #[cfg(test)]
+    pub(crate) fn on_lifecycle(
+        &mut self,
+        hook: impl FnMut(WidgetId, LifecycleAction) + Send + 'static,
+    ) {
         self.tree.on_lifecycle(hook);
     }
 
     /// Sets a function that is called with the id of a widget and the kind of the hint
     /// each time a size hint of the widget is calculated.
     /// It replaces the previous one. Intended for tests and debugging.
-    pub fn on_size_hint(&mut self, hook: impl FnMut(WidgetId, SizeHintKind) + Send + 'static) {
+    #[cfg(test)]
+    pub(crate) fn on_size_hint(
+        &mut self,
+        hook: impl FnMut(WidgetId, SizeHintKind) + Send + 'static,
+    ) {
         self.layout.on_size_hint(hook);
     }
 
@@ -139,13 +165,22 @@ impl Ui {
     /// the content of the widget is arranged: the widgets it contains, if there are any.
     /// It replaces the previous one.
     /// Intended for tests and debugging.
-    pub fn on_layout(&mut self, hook: impl FnMut(WidgetId) + Send + 'static) {
+    #[cfg(test)]
+    pub(crate) fn on_layout(&mut self, hook: impl FnMut(WidgetId) + Send + 'static) {
         self.layout.on_layout(hook);
     }
 
-    /// See `Tree::handle_event`. The style and the geometry of the widget
-    /// are available from the event (see `Event::style` and `Event::geometry`).
-    pub fn handle_event(&mut self, system: &mut System, call: QueuedCall) -> Option<WidgetId> {
+    /// Calls a pending event handler on its target widget.
+    /// The style and the geometry of the widget are available from the event
+    /// (see `Event::style` and `Event::geometry`).
+    ///
+    /// Returns the target. If the target has been removed since the event was emitted,
+    /// the call is discarded and `None` is returned.
+    pub(crate) fn handle_event(
+        &mut self,
+        system: &mut System,
+        call: QueuedCall,
+    ) -> Option<WidgetId> {
         self.apply_changes(system);
         let id = call.target();
         let (styles, layout) = (&self.styles, &self.layout);
@@ -207,12 +242,13 @@ impl Ui {
     }
 
     /// See `Tree::widget_mut`.
-    pub fn widget_mut(&mut self, id: WidgetId) -> anyhow::Result<&mut WidgetBox> {
+    pub(crate) fn widget_mut(&mut self, id: WidgetId) -> anyhow::Result<&mut WidgetBox> {
         self.tree.widget_mut(id)
     }
 
     /// See `Tree::reconcile_built`.
-    pub fn reconcile_built(
+    #[cfg(test)]
+    pub(crate) fn reconcile_built(
         &mut self,
         system: &mut System,
         parent: WidgetId,
@@ -224,7 +260,8 @@ impl Ui {
     }
 
     /// See `Tree::add_child`.
-    pub fn add_child(
+    #[cfg(test)]
+    pub(crate) fn add_child(
         &mut self,
         system: &mut System,
         parent: WidgetId,
@@ -237,28 +274,37 @@ impl Ui {
     }
 
     /// See `Tree::remove_subtree`.
-    pub fn remove_subtree(&mut self, system: &mut System, id: WidgetId) -> anyhow::Result<()> {
+    #[cfg(test)]
+    pub(crate) fn remove_subtree(
+        &mut self,
+        system: &mut System,
+        id: WidgetId,
+    ) -> anyhow::Result<()> {
         let result = self.tree.remove_subtree(system, id);
         self.apply_changes(system);
         result
     }
 
     /// See `Tree::clear`.
-    pub fn clear(&mut self, system: &mut System) {
+    pub(crate) fn clear(&mut self, system: &mut System) {
         self.tree.clear(system);
         self.apply_changes(system);
     }
 
-    /// See `Tree::expand`. `build` of a widget can read the geometry of the widget
-    /// (see `BuildContext::geometry`).
-    pub fn expand(&mut self, system: &mut System, start: WidgetId) -> anyhow::Result<()> {
+    /// Brings the part of the tree below `start` up to date with the current state of `start`
+    /// (see `Tree::expand_many_with_geometry`). `build` of a widget can read the geometry
+    /// of the widget (see `BuildContext::geometry`).
+    ///
+    /// An error is returned only if `start` does not exist.
+    pub(crate) fn expand(&mut self, system: &mut System, start: WidgetId) -> anyhow::Result<()> {
         self.tree.node(start)?;
         self.expand_many(system, [start])
     }
 
-    /// See `Tree::expand_many`. `build` of a widget can read the geometry of the widget
-    /// (see `BuildContext::geometry`).
-    pub fn expand_many(
+    /// Brings the parts of the tree below the specified widgets up to date
+    /// (see `Tree::expand_many_with_geometry`). `build` of a widget can read the geometry
+    /// of the widget (see `BuildContext::geometry`).
+    pub(crate) fn expand_many(
         &mut self,
         system: &mut System,
         starts: impl IntoIterator<Item = WidgetId>,
@@ -280,7 +326,7 @@ impl Ui {
     /// with `expand_many`, and then the styles and the layout must be calculated again.
     ///
     /// The layout should be up to date (see `update_layout`).
-    pub fn widgets_with_stale_geometry(&self) -> Vec<WidgetId> {
+    pub(crate) fn widgets_with_stale_geometry(&self) -> Vec<WidgetId> {
         let geometry = LayoutGeometry {
             styles: &self.styles,
             layout: &self.layout,
@@ -301,7 +347,7 @@ impl Ui {
     ///
     /// The widgets are not notified: a widget gets its style in everything that happens
     /// after the styles are calculated (see `Event::style`).
-    pub fn update_styles(&mut self, system: &mut System) {
+    pub(crate) fn update_styles(&mut self, system: &mut System) {
         self.apply_changes(system);
         // A widget could have been enabled, disabled, shown or hidden,
         // or it could have changed itself.
@@ -318,7 +364,7 @@ impl Ui {
     /// Returns the style properties of the widget that propagate to its descendants.
     ///
     /// Returns an error if the style of the widget has not been calculated yet.
-    pub fn inherited_style(&self, id: WidgetId) -> anyhow::Result<&Arc<InheritedStyle>> {
+    pub(crate) fn inherited_style(&self, id: WidgetId) -> anyhow::Result<&Arc<InheritedStyle>> {
         self.tree.node(id)?;
         self.styles.inherited(id)
     }
@@ -326,7 +372,8 @@ impl Ui {
     /// Returns the style of the widget as an item of the layout.
     ///
     /// Returns an error if the style of the widget has not been calculated yet.
-    pub fn item_style(&self, id: WidgetId) -> anyhow::Result<&ItemStyle> {
+    #[cfg(test)]
+    pub(crate) fn item_style(&self, id: WidgetId) -> anyhow::Result<&ItemStyle> {
         self.tree.node(id)?;
         self.styles.item(id)
     }
@@ -334,7 +381,8 @@ impl Ui {
     /// Returns the style of the widget as a container of other widgets.
     ///
     /// Returns an error if the style of the widget has not been calculated yet.
-    pub fn common_style(&self, id: WidgetId) -> anyhow::Result<&CommonStyle> {
+    #[cfg(test)]
+    pub(crate) fn common_style(&self, id: WidgetId) -> anyhow::Result<&CommonStyle> {
         self.tree.node(id)?;
         self.styles.common(id)
     }
@@ -344,13 +392,15 @@ impl Ui {
     ///
     /// Returns an error if the style of the widget has not been calculated yet
     /// or if the widget doesn't have a style of type `S`.
-    pub fn style<S: ComputedStyle>(&self, id: WidgetId) -> anyhow::Result<&S> {
+    #[cfg(test)]
+    pub(crate) fn style<S: ComputedStyle>(&self, id: WidgetId) -> anyhow::Result<&S> {
         self.tree.node(id)?;
         self.styles.computed(id)
     }
 
     /// Returns the style of the widget at the specified path. See `style`.
-    pub fn style_at<S: ComputedStyle>(&self, path: &KeyPath) -> anyhow::Result<&S> {
+    #[cfg(test)]
+    pub(crate) fn style_at<S: ComputedStyle>(&self, path: &KeyPath) -> anyhow::Result<&S> {
         let id = self
             .tree
             .find(path)
@@ -362,21 +412,24 @@ impl Ui {
     /// A disabled widget has the `:disabled` pseudo-class.
     ///
     /// Returns an error if the style of the widget has not been calculated yet.
-    pub fn is_enabled(&self, id: WidgetId) -> anyhow::Result<bool> {
+    #[cfg(test)]
+    pub(crate) fn is_enabled(&self, id: WidgetId) -> anyhow::Result<bool> {
         self.tree.node(id)?;
         self.styles.is_enabled(id)
     }
 
     /// Returns whether the mouse pointer has entered the widget and not left it:
     /// whether the widget has the `:hover` pseudo-class.
-    pub fn is_hovered(&self, id: WidgetId) -> anyhow::Result<bool> {
+    #[cfg(test)]
+    pub(crate) fn is_hovered(&self, id: WidgetId) -> anyhow::Result<bool> {
         self.tree.node(id)?;
         Ok(self.styles.is_hovered(id))
     }
 
     /// Returns whether the widget has the `:focus` pseudo-class: it has the keyboard focus
     /// of its window, or it's a key event delegate of the widget that has it.
-    pub fn is_focused(&self, id: WidgetId) -> anyhow::Result<bool> {
+    #[cfg(test)]
+    pub(crate) fn is_focused(&self, id: WidgetId) -> anyhow::Result<bool> {
         self.tree.node(id)?;
         Ok(self.styles.is_focused(id))
     }
@@ -396,7 +449,7 @@ impl Ui {
     /// The layout depends on the styles, so the styles should be up to date
     /// (see `update_styles`). A widget whose style is not calculated yet
     /// is not included in the layout.
-    pub fn update_layout(&mut self, system: &mut System) {
+    pub(crate) fn update_layout(&mut self, system: &mut System) {
         self.apply_changes(system);
         let mut cx = LayoutContext {
             tree: &self.tree,
@@ -413,7 +466,8 @@ impl Ui {
     ///
     /// This is needed after a change that the tree doesn't know about, e.g. when a font
     /// is added to the application.
-    pub fn invalidate_layout(&mut self) {
+    #[cfg(test)]
+    fn invalidate_layout(&mut self) {
         self.layout.invalidate();
     }
 
@@ -424,7 +478,11 @@ impl Ui {
     /// The widgets are arranged in the new size by the next `update_layout`.
     ///
     /// Returns an error if there is no such widget or if it's not a `Window`.
-    pub fn set_window_size(&mut self, id: WidgetId, size: Option<Size>) -> anyhow::Result<()> {
+    pub(crate) fn set_window_size(
+        &mut self,
+        id: WidgetId,
+        size: Option<Size>,
+    ) -> anyhow::Result<()> {
         self.layout.set_window_size(&self.tree, id, size)
     }
 
@@ -432,7 +490,7 @@ impl Ui {
     ///
     /// Returns `None` if the widget is not in the layout: it's not in a window
     /// or it's hidden.
-    pub fn geometry(&self, id: WidgetId) -> anyhow::Result<Option<&Geometry>> {
+    pub(crate) fn geometry(&self, id: WidgetId) -> anyhow::Result<Option<&Geometry>> {
         self.tree.node(id)?;
         Ok(self.layout.geometry(id))
     }
@@ -440,7 +498,8 @@ impl Ui {
     /// Returns the position and the size of the widget in the coordinates of its window.
     ///
     /// Returns `None` if the widget is not in the layout (see `geometry`).
-    pub fn rect_in_window(&self, id: WidgetId) -> anyhow::Result<Option<Rect>> {
+    #[cfg(test)]
+    pub(crate) fn rect_in_window(&self, id: WidgetId) -> anyhow::Result<Option<Rect>> {
         self.tree.node(id)?;
         Ok(self.layout.rect_in_window(&self.tree, id))
     }
@@ -450,7 +509,8 @@ impl Ui {
     /// Contains one line for each widget that has a geometry, in the order of `dump`:
     /// the key path, the position in the parent and the size. If a part of the widget
     /// is cut off, the line also contains the part that is shown.
-    pub fn layout_dump(&self) -> String {
+    #[cfg(test)]
+    pub(crate) fn layout_dump(&self) -> String {
         self.layout.dump(&self.tree)
     }
 
@@ -464,7 +524,7 @@ impl Ui {
     ///
     /// Returns an error if there is no such widget or if it doesn't take part
     /// in the layout: its style is not calculated yet or it's hidden.
-    pub fn size_hint(
+    pub(crate) fn size_hint(
         &mut self,
         system: &mut System,
         id: WidgetId,
@@ -497,7 +557,7 @@ impl Ui {
     /// in a `Window` inside this window.
     ///
     /// Returns an error if there is no such widget or if it's not a `Window`.
-    pub fn draw_window(
+    pub(crate) fn draw_window(
         &mut self,
         system: &mut System,
         window: WidgetId,
@@ -526,7 +586,7 @@ impl Ui {
     /// (see `expand_many`). The layout should be up to date.
     ///
     /// Returns an error if `window` is not a `Window` of the tree.
-    pub fn cursor_moved(
+    pub(crate) fn cursor_moved(
         &mut self,
         system: &mut System,
         window: WidgetId,
@@ -550,7 +610,7 @@ impl Ui {
     /// Handles the mouse pointer leaving a `Window`: dispatches `mouse_leave`
     /// to the widgets that the pointer has entered, except the mouse grabber.
     /// See `cursor_moved`.
-    pub fn cursor_left(
+    pub(crate) fn cursor_left(
         &mut self,
         system: &mut System,
         window: WidgetId,
@@ -587,7 +647,7 @@ impl Ui {
     /// if it can. The focus doesn't change if there is no such widget.
     ///
     /// Nothing is dispatched if the position of the pointer is not known.
-    pub fn mouse_input(
+    pub(crate) fn mouse_input(
         &mut self,
         system: &mut System,
         window: WidgetId,
@@ -622,7 +682,7 @@ impl Ui {
     /// See `cursor_moved`.
     ///
     /// Nothing is dispatched if the position of the pointer is not known.
-    pub fn mouse_wheel(
+    pub(crate) fn mouse_wheel(
         &mut self,
         system: &mut System,
         window: WidgetId,
@@ -652,7 +712,7 @@ impl Ui {
     ///
     /// The widget of the window that has the keyboard focus keeps it and is notified
     /// (see `FocusEvent::WindowFocusChanged`).
-    pub fn window_focus_changed(
+    pub(crate) fn window_focus_changed(
         &mut self,
         system: &mut System,
         window: WidgetId,
@@ -681,7 +741,7 @@ impl Ui {
     ///
     /// Returns the widgets that have been notified: they must be brought up to date
     /// with `expand_many`.
-    pub fn update_mouse_grab(&mut self, system: &mut System) -> Vec<WidgetId> {
+    pub(crate) fn update_mouse_grab(&mut self, system: &mut System) -> Vec<WidgetId> {
         self.apply_changes(system);
         let mut touched = Vec::new();
         let mut cx = InputContext {
@@ -700,13 +760,14 @@ impl Ui {
     /// the shape requested by a widget under the pointer or by the mouse grabber
     /// when the pointer moved last (see `WidgetWithMouseEvents::cursor_icon`),
     /// or the default one if there is no such widget.
-    pub fn cursor_icon(&self, window: WidgetId) -> winit::window::CursorIcon {
+    pub(crate) fn cursor_icon(&self, window: WidgetId) -> winit::window::CursorIcon {
         self.mouse.cursor_icon(&self.tree, window)
     }
 
     /// Returns the widget that receives all mouse events of a `Window`
     /// until all mouse buttons are released, if there is one.
-    pub fn mouse_grabber(&self, window: WidgetId) -> Option<WidgetId> {
+    #[cfg(test)]
+    pub(crate) fn mouse_grabber(&self, window: WidgetId) -> Option<WidgetId> {
         self.mouse.grabber(window)
     }
 
@@ -763,7 +824,8 @@ impl Ui {
     /// An error of a callback is logged, and the event is considered not consumed by it.
     ///
     /// Returns an error if there is no such widget or it does not have keyboard events.
-    pub fn keyboard_input(
+    #[cfg(test)]
+    pub(crate) fn keyboard_input(
         &mut self,
         system: &mut System,
         id: WidgetId,
@@ -793,7 +855,8 @@ impl Ui {
     /// An error of a callback is logged, and the event is considered not consumed by it.
     ///
     /// Returns an error if there is no such widget or it does not have keyboard events.
-    pub fn input_method_event(
+    #[cfg(test)]
+    pub(crate) fn input_method_event(
         &mut self,
         system: &mut System,
         id: WidgetId,
@@ -827,7 +890,7 @@ impl Ui {
     ///
     /// Returns the widgets that have been notified of a focus change:
     /// they must be brought up to date with `expand_many`.
-    pub fn update_focus(&mut self, system: &mut System) -> Vec<WidgetId> {
+    pub(crate) fn update_focus(&mut self, system: &mut System) -> Vec<WidgetId> {
         self.apply_changes(system);
         let mut touched = Vec::new();
         let mut cx = InputContext {
@@ -907,7 +970,8 @@ impl Ui {
     ///
     /// Returns an error if there is no such widget or it cannot receive the focus
     /// (see `focusable_widgets`).
-    pub fn set_focus(
+    #[cfg(test)]
+    pub(crate) fn set_focus(
         &mut self,
         system: &mut System,
         id: WidgetId,
@@ -928,7 +992,8 @@ impl Ui {
     }
 
     /// Returns the widget of a `Window` that has the keyboard focus, if there is one.
-    pub fn focused_widget(&self, window: WidgetId) -> Option<WidgetId> {
+    #[cfg(test)]
+    pub(crate) fn focused_widget(&self, window: WidgetId) -> Option<WidgetId> {
         self.focus.focused_widget(window)
     }
 
@@ -938,40 +1003,47 @@ impl Ui {
     /// These are the widgets that are focusable (see `WidgetWithKeyEvents::is_focusable`)
     /// and are not disabled or hidden, as of the last calculation of the styles.
     /// The widgets of a nested `Window` belong to that window.
-    pub fn focusable_widgets(&self, window: WidgetId) -> impl Iterator<Item = WidgetId> + '_ {
+    #[cfg(test)]
+    pub(crate) fn focusable_widgets(
+        &self,
+        window: WidgetId,
+    ) -> impl Iterator<Item = WidgetId> + '_ {
         self.focus.focusable_widgets(window)
     }
 
     /// Returns the modifier keys that are held down in a `Window`
     /// (see `set_modifiers`).
-    pub fn modifiers(&self, window: WidgetId) -> ModifiersState {
+    pub(crate) fn modifiers(&self, window: WidgetId) -> ModifiersState {
         self.focus.modifiers(window)
     }
 
     /// Returns whether a `Window` is the active window of the OS,
     /// as reported to `window_focus_changed`.
-    pub fn is_window_focused(&self, window: WidgetId) -> bool {
+    #[cfg(test)]
+    fn is_window_focused(&self, window: WidgetId) -> bool {
         self.focus.is_window_focused(window)
     }
 
     /// Returns whether the input method should be enabled in a `Window`: the focused widget
     /// of the window or one of its key event delegates accepts its events
     /// (see `WidgetWithKeyEvents::accepts_input_method`).
-    pub fn is_ime_allowed(&self, window: WidgetId) -> bool {
+    #[cfg(test)]
+    pub(crate) fn is_ime_allowed(&self, window: WidgetId) -> bool {
         self.focus.is_ime_allowed(&self.tree, window)
     }
 
     /// Returns where the input method of a `Window` should show its window,
     /// in the coordinates of the window: the area that a widget reported with
     /// `DrawContext::set_ime_cursor_area` when the window was drawn last.
-    pub fn ime_cursor_area(&self, window: WidgetId) -> Option<Rect> {
+    #[cfg(test)]
+    pub(crate) fn ime_cursor_area(&self, window: WidgetId) -> Option<Rect> {
         self.focus.ime_cursor_area(window)
     }
 
     /// Stores the modifier keys that are held down in a `Window`.
     ///
     /// Returns an error if the widget is not a `Window`.
-    pub fn set_modifiers(
+    pub(crate) fn set_modifiers(
         &mut self,
         window: WidgetId,
         modifiers: ModifiersState,
@@ -981,7 +1053,8 @@ impl Ui {
 
     /// Returns whether a widget of a `Window` has called `System::cancel_ime_preedit`
     /// since the previous call. The input method of the OS window must be reset then.
-    pub fn take_ime_reset_request(&mut self, window: WidgetId) -> bool {
+    #[cfg(test)]
+    pub(crate) fn take_ime_reset_request(&mut self, window: WidgetId) -> bool {
         self.ime_resets.take(window)
     }
 
@@ -1007,7 +1080,7 @@ impl Ui {
     /// up to date with `expand_many`.
     ///
     /// Returns an error if the widget is not a `Window`.
-    pub fn window_keyboard_input(
+    pub(crate) fn window_keyboard_input(
         &mut self,
         system: &mut System,
         window: WidgetId,
@@ -1034,7 +1107,7 @@ impl Ui {
     /// up to date with `expand_many`.
     ///
     /// Returns an error if the widget is not a `Window`.
-    pub fn window_input_method_event(
+    pub(crate) fn window_input_method_event(
         &mut self,
         system: &mut System,
         window: WidgetId,
@@ -1064,7 +1137,7 @@ impl Ui {
     /// the next `accessibility_update` returns the whole tree.
     ///
     /// Returns an error if the widget is not a `Window`.
-    pub fn set_accessibility_active(
+    pub(crate) fn set_accessibility_active(
         &mut self,
         window: WidgetId,
         is_active: bool,
@@ -1078,7 +1151,8 @@ impl Ui {
 
     /// Returns whether the accessibility tree of a `Window` is requested
     /// (see `set_accessibility_active`).
-    pub fn is_accessibility_active(&self, window: WidgetId) -> bool {
+    #[cfg(test)]
+    fn is_accessibility_active(&self, window: WidgetId) -> bool {
         self.accessibility.is_active(window)
     }
 
@@ -1100,7 +1174,7 @@ impl Ui {
     ///
     /// Returns `None` if nothing has changed or if the tree is not requested
     /// (see `set_accessibility_active`).
-    pub fn accessibility_update(
+    pub(crate) fn accessibility_update(
         &mut self,
         system: &mut System,
         window: WidgetId,
@@ -1133,7 +1207,7 @@ impl Ui {
     /// up to date with `expand_many`.
     ///
     /// Returns an error if the widget is not a `Window`.
-    pub fn accessibility_action(
+    pub(crate) fn accessibility_action(
         &mut self,
         system: &mut System,
         window: WidgetId,

@@ -12,14 +12,14 @@ mod tests;
 /// Cells of a grid that are occupied by an item: ranges of indices of columns and rows,
 /// starting from zero. The ranges are never empty.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Cell {
+pub(crate) struct Cell {
     pub columns: Range<usize>,
     pub rows: Range<usize>,
 }
 
 /// Result of `place_items`.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub struct Placement {
+pub(crate) struct Placement {
     /// Cells of each item, in the order of the items.
     pub cells: Vec<Cell>,
     pub column_count: usize,
@@ -149,7 +149,7 @@ fn compress(ranges: &[Range<usize>]) -> (Vec<Range<usize>>, usize) {
 /// Only the lines where some item starts or ends matter: tracks that are not
 /// occupied by any item don't exist in the result, and an item that spans several
 /// tracks that no other item separates occupies one track.
-pub fn place_items(flow: GridAutoFlow, items: &[GridPlacement]) -> Placement {
+pub(crate) fn place_items(flow: GridAutoFlow, items: &[GridPlacement]) -> Placement {
     let specified: Vec<Specified> = items
         .iter()
         .map(|item| {

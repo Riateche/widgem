@@ -8,7 +8,6 @@ use {
     crate::{
         event::Event,
         key::Key,
-        layout::track::AxisHint,
         style::WidgetStyle,
         system::System,
         types::{Axis, PhysicalPixels, Rect, Size},
@@ -17,11 +16,13 @@ use {
     std::fmt::Debug,
 };
 
-pub mod align;
-pub mod container;
-pub mod grid;
-pub mod solve;
-pub mod track;
+pub(crate) mod align;
+pub(crate) mod container;
+pub(crate) mod grid;
+pub(crate) mod solve;
+pub(crate) mod track;
+
+pub use self::track::AxisHint;
 
 #[cfg(test)]
 mod tests;
@@ -136,8 +137,7 @@ impl From<Size> for SizeHint {
 /// Returns the stored size hint of a child along one axis: the horizontal one
 /// if the width is `None`, the vertical one for this width otherwise.
 /// Returns `None` if there is no child with this key.
-pub(crate) type ChildHint<'a> =
-    Box<dyn FnMut(&Key, Option<PhysicalPixels>) -> Option<AxisHint> + 'a>;
+type ChildHint<'a> = Box<dyn FnMut(&Key, Option<PhysicalPixels>) -> Option<AxisHint> + 'a>;
 
 /// What a widget needs to calculate the size of its content.
 /// See `WidgetWithSizeHint::size_hint`.
@@ -345,8 +345,7 @@ pub(crate) struct ArrangedRect {
 
 /// Returns the preferred height that the child with the specified index
 /// in `ArrangeContext::children` has when it has the specified width.
-pub(crate) type HeightHintFn<'a> =
-    dyn FnMut(&mut System, usize, PhysicalPixels) -> PhysicalPixels + 'a;
+type HeightHintFn<'a> = dyn FnMut(&mut System, usize, PhysicalPixels) -> PhysicalPixels + 'a;
 
 /// The size of a widget and the geometry of its children.
 /// See `WidgetWithLayout::arrange`.

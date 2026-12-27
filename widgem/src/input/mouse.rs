@@ -35,7 +35,7 @@ impl MouseInputEvent {
     /// Creates the event. `pos` is the position of the pointer in the coordinates
     /// of the widget that receives the event. No modifier keys are pressed
     /// (see `with_modifiers`).
-    pub fn new(
+    pub(crate) fn new(
         device_id: DeviceId,
         state: ElementState,
         button: MouseButton,
@@ -57,7 +57,7 @@ impl MouseInputEvent {
     }
 
     /// Sets the modifier keys that are pressed.
-    pub fn with_modifiers(mut self, modifiers: ModifiersState) -> Self {
+    pub(crate) fn with_modifiers(mut self, modifiers: ModifiersState) -> Self {
         self.modifiers = modifiers;
         self
     }
@@ -115,7 +115,7 @@ pub struct MouseScrollEvent {
 impl MouseScrollEvent {
     /// Creates the event. `pos` is the position of the pointer in the coordinates
     /// of the widget that receives the event.
-    pub fn new(
+    pub(crate) fn new(
         device_id: DeviceId,
         delta: MouseScrollDelta,
         touch_phase: TouchPhase,
@@ -175,7 +175,7 @@ pub struct MouseEnterEvent {
 impl MouseEnterEvent {
     /// Creates the event. `pos` is the position of the pointer in the coordinates
     /// of the widget that receives the event.
-    pub fn new(device_id: DeviceId, pos: Point) -> Self {
+    pub(crate) fn new(device_id: DeviceId, pos: Point) -> Self {
         Self { device_id, pos }
     }
 
@@ -201,7 +201,12 @@ pub struct MouseMoveEvent {
 impl MouseMoveEvent {
     /// Creates the event. `pos` is the position of the pointer in the coordinates
     /// of the widget that receives the event.
-    pub fn new(device_id: DeviceId, pos: Point, pos_in_window: Point, is_inside: bool) -> Self {
+    pub(crate) fn new(
+        device_id: DeviceId,
+        pos: Point,
+        pos_in_window: Point,
+        is_inside: bool,
+    ) -> Self {
         Self {
             device_id,
             pos,
@@ -235,7 +240,7 @@ impl MouseMoveEvent {
 pub struct MouseLeaveEvent {}
 
 impl MouseLeaveEvent {
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {}
     }
 }
@@ -245,7 +250,7 @@ impl MouseLeaveEvent {
 pub struct MouseGrabLostEvent {}
 
 impl MouseGrabLostEvent {
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {}
     }
 }

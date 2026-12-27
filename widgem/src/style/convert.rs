@@ -30,7 +30,7 @@ use {
     tiny_skia::{Color, GradientStop},
 };
 
-pub fn color(value: &CssColor) -> Result<Color> {
+pub(super) fn color(value: &CssColor) -> Result<Color> {
     if let CssColor::RGBA(color) = value {
         Ok(Color::from_rgba8(
             color.red,
@@ -43,7 +43,7 @@ pub fn color(value: &CssColor) -> Result<Color> {
     }
 }
 
-pub fn length(value: &LengthValue) -> Result<Length> {
+pub(super) fn length(value: &LengthValue) -> Result<Length> {
     match value {
         LengthValue::Px(value) => Ok(Length::Px((*value).lpx())),
         LengthValue::Em(value) => Ok(Length::Em((*value).em())),
@@ -51,7 +51,7 @@ pub fn length(value: &LengthValue) -> Result<Length> {
     }
 }
 
-pub fn length_percentage(value: &LengthPercentage) -> Result<Length> {
+pub(super) fn length_percentage(value: &LengthPercentage) -> Result<Length> {
     match value {
         DimensionPercentage::Dimension(value) => length(value),
         DimensionPercentage::Percentage(_) => bail!("percentage is not supported here"),
@@ -60,19 +60,19 @@ pub fn length_percentage(value: &LengthPercentage) -> Result<Length> {
 }
 
 /// Returns `None` for `auto`.
-pub fn length_percentage_or_auto(value: &LengthPercentageOrAuto) -> Result<Option<Length>> {
+pub(super) fn length_percentage_or_auto(value: &LengthPercentageOrAuto) -> Result<Option<Length>> {
     match value {
         LengthPercentageOrAuto::Auto => Ok(None),
         LengthPercentageOrAuto::LengthPercentage(value) => length_percentage(value).map(Some),
     }
 }
 
-pub fn padding(value: &LengthPercentageOrAuto) -> Result<Length> {
+pub(super) fn padding(value: &LengthPercentageOrAuto) -> Result<Length> {
     length_percentage_or_auto(value)?.context("auto is not supported in padding")
 }
 
 /// Returns `None` for `auto`.
-pub fn size(value: &Size) -> Result<Option<Length>> {
+pub(super) fn size(value: &Size) -> Result<Option<Length>> {
     match value {
         Size::Auto => Ok(None),
         Size::LengthPercentage(value) => length_percentage(value).map(Some),
@@ -80,14 +80,14 @@ pub fn size(value: &Size) -> Result<Option<Length>> {
     }
 }
 
-pub fn gap(value: &GapValue) -> Result<Length> {
+pub(super) fn gap(value: &GapValue) -> Result<Length> {
     match value {
         GapValue::Normal => Ok(Length::ZERO),
         GapValue::LengthPercentage(value) => length_percentage(value),
     }
 }
 
-pub fn font_size(value: &FontSize) -> Result<Length> {
+pub(super) fn font_size(value: &FontSize) -> Result<Length> {
     // `em` is not supported because in CSS it's relative to the parent's font size,
     // unlike `em` in any other property.
     if let FontSize::Length(DimensionPercentage::Dimension(LengthValue::Px(value))) = value {
@@ -97,7 +97,7 @@ pub fn font_size(value: &FontSize) -> Result<Length> {
     }
 }
 
-pub fn line_height(value: &font::LineHeight) -> Result<LineHeight> {
+pub(super) fn line_height(value: &font::LineHeight) -> Result<LineHeight> {
     match value {
         font::LineHeight::Normal => Ok(LineHeight::Normal),
         font::LineHeight::Number(value) => Ok(LineHeight::Number(*value)),
@@ -109,7 +109,7 @@ pub fn line_height(value: &font::LineHeight) -> Result<LineHeight> {
     }
 }
 
-pub fn border_width(value: &BorderSideWidth) -> Result<Length> {
+pub(super) fn border_width(value: &BorderSideWidth) -> Result<Length> {
     if let BorderSideWidth::Length(value) = value {
         match value {
             length::Length::Value(value) => length(value),
@@ -120,7 +120,7 @@ pub fn border_width(value: &BorderSideWidth) -> Result<Length> {
     }
 }
 
-pub fn border_style(value: &LineStyle) -> Result<BorderStyle> {
+pub(super) fn border_style(value: &LineStyle) -> Result<BorderStyle> {
     match value {
         LineStyle::None => Ok(BorderStyle::None),
         LineStyle::Solid => Ok(BorderStyle::Solid),
@@ -188,7 +188,7 @@ fn linear_gradient(value: &gradient::LinearGradient) -> Result<LinearGradient> {
     Ok(LinearGradient { start, end, stops })
 }
 
-pub fn background(value: &background::Background<'_>) -> Result<Background> {
+pub(super) fn background(value: &background::Background<'_>) -> Result<Background> {
     match &value.image {
         Image::None => Ok(Background::Color(color(&value.color)?)),
         Image::Gradient(gradient) => match gradient.as_ref() {
@@ -202,7 +202,7 @@ pub fn background(value: &background::Background<'_>) -> Result<Background> {
     }
 }
 
-pub fn text_align(value: &TextAlign) -> Result<Alignment> {
+pub(super) fn text_align(value: &TextAlign) -> Result<Alignment> {
     match value {
         TextAlign::Start => Ok(Alignment::Start),
         TextAlign::Center => Ok(Alignment::Middle),
@@ -211,7 +211,7 @@ pub fn text_align(value: &TextAlign) -> Result<Alignment> {
     }
 }
 
-pub fn vertical_align(value: &VerticalAlign) -> Result<Alignment> {
+pub(super) fn vertical_align(value: &VerticalAlign) -> Result<Alignment> {
     match value {
         VerticalAlign::Keyword(VerticalAlignKeyword::Top) => Ok(Alignment::Start),
         VerticalAlign::Keyword(VerticalAlignKeyword::Middle) => Ok(Alignment::Middle),
@@ -220,7 +220,7 @@ pub fn vertical_align(value: &VerticalAlign) -> Result<Alignment> {
     }
 }
 
-pub fn position(value: &position::Position) -> Result<Position> {
+pub(super) fn position(value: &position::Position) -> Result<Position> {
     match value {
         position::Position::Static => Ok(Position::Static),
         position::Position::Absolute => Ok(Position::Absolute),
@@ -228,7 +228,7 @@ pub fn position(value: &position::Position) -> Result<Position> {
     }
 }
 
-pub fn grid_auto_flow(value: &grid::GridAutoFlow) -> Result<GridAutoFlow> {
+pub(super) fn grid_auto_flow(value: &grid::GridAutoFlow) -> Result<GridAutoFlow> {
     if *value == grid::GridAutoFlow::Row {
         Ok(GridAutoFlow::Row)
     } else if *value == grid::GridAutoFlow::Column {
@@ -239,7 +239,7 @@ pub fn grid_auto_flow(value: &grid::GridAutoFlow) -> Result<GridAutoFlow> {
 }
 
 /// Returns `None` for `auto`.
-pub fn grid_line(value: &GridLine<'_>) -> Result<Option<i32>> {
+pub(super) fn grid_line(value: &GridLine<'_>) -> Result<Option<i32>> {
     match value {
         GridLine::Auto => Ok(None),
         GridLine::Line { index, name } => {

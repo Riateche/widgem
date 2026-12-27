@@ -15,7 +15,7 @@ use {
 /// Builds a window with a text input, until the user requests to close the window.
 #[derive(Debug, Clone, Widget)]
 #[skip(new)]
-pub struct RootWidget {
+struct RootWidget {
     /// Whether the window has a label to the left of the text input.
     with_placeholder: bool,
     text: String,
@@ -24,7 +24,7 @@ pub struct RootWidget {
 }
 
 impl RootWidget {
-    pub fn new(with_placeholder: bool) -> Self {
+    pub(crate) fn new(with_placeholder: bool) -> Self {
         Self {
             with_placeholder,
             text: "Hello world".into(),
@@ -61,7 +61,7 @@ impl Build for RootWidget {
 }
 
 #[widgem_tester::test]
-pub fn keys(ctx: &mut Context) -> anyhow::Result<()> {
+fn keys(ctx: &mut Context) -> anyhow::Result<()> {
     ctx.run(|| RootWidget::new(false))?;
     ctx.set_blinking_expected(true);
     let window = ctx.wait_for_window_by_pid()?;
@@ -128,7 +128,7 @@ pub fn keys(ctx: &mut Context) -> anyhow::Result<()> {
 }
 
 #[widgem_tester::test]
-pub fn empty(ctx: &mut Context) -> anyhow::Result<()> {
+pub(crate) fn empty(ctx: &mut Context) -> anyhow::Result<()> {
     ctx.run(|| RootWidget::new(false))?;
     ctx.set_blinking_expected(true);
     let window = ctx.wait_for_window_by_pid()?;
@@ -152,7 +152,7 @@ pub fn empty(ctx: &mut Context) -> anyhow::Result<()> {
 }
 
 #[widgem_tester::test]
-pub fn mouse(ctx: &mut Context) -> anyhow::Result<()> {
+fn mouse(ctx: &mut Context) -> anyhow::Result<()> {
     ctx.run(|| RootWidget::new(false))?;
     ctx.set_blinking_expected(true);
     let window = ctx.wait_for_window_by_pid()?;
@@ -183,7 +183,7 @@ pub fn mouse(ctx: &mut Context) -> anyhow::Result<()> {
 }
 
 #[widgem_tester::test]
-pub fn resize(ctx: &mut Context) -> anyhow::Result<()> {
+pub(crate) fn resize(ctx: &mut Context) -> anyhow::Result<()> {
     ctx.run(|| RootWidget::new(true))?;
     ctx.set_blinking_expected(true);
     let window = ctx.wait_for_window_by_pid()?;

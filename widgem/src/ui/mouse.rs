@@ -490,6 +490,7 @@ impl Mouse {
     }
 
     /// See `Ui::mouse_grabber`.
+    #[cfg(test)]
     pub(super) fn grabber(&self, window: WidgetId) -> Option<WidgetId> {
         self.windows.get(&window)?.grabber
     }

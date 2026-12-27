@@ -1,6 +1,6 @@
 use winit::keyboard::{KeyCode, NamedKey};
 
-pub fn parse_key(text: &str) -> Option<NamedKey> {
+pub(super) fn parse_key(text: &str) -> Option<NamedKey> {
     let key = match text {
         "alt" => NamedKey::Alt,
         "altgraph" => NamedKey::AltGraph,
@@ -313,7 +313,7 @@ pub fn parse_key(text: &str) -> Option<NamedKey> {
     Some(key)
 }
 
-pub fn parse_keycode(text: &str) -> Option<KeyCode> {
+pub(super) fn parse_keycode(text: &str) -> Option<KeyCode> {
     let key = match text {
         "backquote" | "`" => KeyCode::Backquote,
         "backslash" | r"\" => KeyCode::Backslash,

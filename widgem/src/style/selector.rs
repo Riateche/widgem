@@ -34,7 +34,7 @@ bitflags! {
 }
 
 /// Something that selectors can be matched against.
-pub trait Element: Sized {
+pub(crate) trait Element: Sized {
     /// Name that is matched by the tag name selector.
     fn tag(&self) -> &str;
     /// All classes of the element.
@@ -108,7 +108,7 @@ enum Combinator {
 /// `:current`, `:enabled`, `:disabled`, `:min`, `::selection`, descendant combinator
 /// and child combinator (`>`).
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Selector {
+pub(crate) struct Selector {
     /// Conditions on the element itself.
     subject: Compound,
     /// Conditions on ancestors of the element, starting from the nearest one.
@@ -184,7 +184,7 @@ impl Selector {
     /// `:min` and `::selection` are not checked here because they don't describe the element:
     /// they choose which of the element's styles the rule contributes to.
     /// See [`is_min`](Self::is_min) and [`is_selection`](Self::is_selection).
-    pub fn matches<E: Element>(&self, element: &E) -> bool {
+    pub(super) fn matches<E: Element>(&self, element: &E) -> bool {
         self.subject.matches(element) && self.ancestors_match(0, element)
     }
 
@@ -209,18 +209,18 @@ impl Selector {
 
     /// Whether the selector has the `:min` pseudo-class, i.e. it only applies
     /// when the minimal size of the element is calculated.
-    pub fn is_min(&self) -> bool {
+    pub(super) fn is_min(&self) -> bool {
         self.is_min
     }
 
     /// Whether the selector has the `::selection` pseudo-element, i.e. it applies
     /// to the selected text inside the element.
-    pub fn is_selection(&self) -> bool {
+    pub(super) fn is_selection(&self) -> bool {
         self.is_selection
     }
 
     /// Selectors with higher specificity take priority.
-    pub fn specificity(&self) -> u32 {
+    pub(super) fn specificity(&self) -> u32 {
         self.specificity
     }
 

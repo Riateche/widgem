@@ -233,12 +233,12 @@ impl Default for System {
 /// How long a `Button` with `auto_repeat` has to be held down
 /// before it starts emitting `triggered` repeatedly, unless it's changed
 /// with `AppBuilder::with_auto_repeat_delay`.
-pub const DEFAULT_AUTO_REPEAT_DELAY: Duration = Duration::from_millis(500);
+pub(crate) const DEFAULT_AUTO_REPEAT_DELAY: Duration = Duration::from_millis(500);
 
 /// Time between the `triggered` events that a `Button` with `auto_repeat`
 /// emits while it's held down, unless it's changed
 /// with `AppBuilder::with_auto_repeat_interval`.
-pub const DEFAULT_AUTO_REPEAT_INTERVAL: Duration = Duration::from_millis(50);
+pub(crate) const DEFAULT_AUTO_REPEAT_INTERVAL: Duration = Duration::from_millis(50);
 
 /// Locale of the font system that is used when the locale of the OS is not known.
 pub(crate) const DEFAULT_LOCALE: &str = "en-US";
@@ -249,7 +249,8 @@ impl System {
     /// `AppBuilder::build` loads the fonts. A state that is created in another way
     /// has no fonts until `set_font_system` is called, and texts cannot be measured
     /// without fonts.
-    pub fn new() -> Self {
+    #[cfg(test)]
+    pub(crate) fn new() -> Self {
         Self::default()
     }
 
@@ -267,7 +268,7 @@ impl System {
     ///
     /// Texts that are already shaped are not updated, so this should be done
     /// before the widgets are measured or drawn.
-    pub fn new_with_font_system(font_system: FontSystem) -> Self {
+    pub(crate) fn new_with_font_system(font_system: FontSystem) -> Self {
         Self {
             font_system,
             ..Self::default()
@@ -331,7 +332,7 @@ impl System {
     }
 
     /// All stylesheets of the application.
-    pub fn style_sheets(&self) -> &StyleSheets {
+    pub(crate) fn style_sheets(&self) -> &StyleSheets {
         &self.style_sheets
     }
 

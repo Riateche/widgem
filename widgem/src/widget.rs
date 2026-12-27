@@ -25,6 +25,7 @@ use {
 #[cfg(test)]
 mod tests;
 
+pub use crate::tree::WidgetId;
 /// Derives `Widget` and generates the constructor, property and event methods of a widget.
 ///
 /// See the documentation of the macro for the supported field kinds and attributes.

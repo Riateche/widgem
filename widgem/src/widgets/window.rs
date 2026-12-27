@@ -84,7 +84,7 @@ impl WindowSizeHints {
     /// The OS may apply it later, so `current` can still be the old size. While the hints
     /// stay, the window is not asked again for a size that is not larger than that:
     /// a request for the minimal size would cancel the one for the preferred size.
-    pub(crate) fn adjusted_size(
+    fn adjusted_size(
         &self,
         current: Size,
         requested: Option<Size>,
@@ -112,7 +112,7 @@ impl WindowSizeHints {
 
 /// A request for another size of an OS window. The OS may apply it later.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct SizeRequest {
+struct SizeRequest {
     /// The size of the window when the request was made.
     pub from: Size,
     /// The requested size.
@@ -126,7 +126,7 @@ impl SizeRequest {
     /// Once the window has another size, the OS has reacted to the request
     /// or something else has resized the window (e.g. the user), so the request
     /// doesn't tell anything about the size that the window is going to have.
-    pub(crate) fn pending(&self, current: Size) -> Option<Size> {
+    fn pending(&self, current: Size) -> Option<Size> {
         if current == self.from {
             Some(self.to)
         } else {
@@ -518,7 +518,7 @@ impl Window {
     /// The window is created hidden: the accessibility adapter of a window
     /// must be created before the window is shown for the first time. The event loop
     /// shows the window after that.
-    pub(crate) fn native_attributes(
+    fn native_attributes(
         &self,
         hints: WindowSizeHints,
         work_area: Option<Rect>,

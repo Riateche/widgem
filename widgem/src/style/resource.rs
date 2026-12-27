@@ -34,7 +34,7 @@ impl ResourceOrigin {
     ///
     /// The path must stay inside the origin: absolute paths and paths
     /// containing `..` are rejected.
-    pub fn load(&self, path: &str) -> Result<Cow<'static, [u8]>> {
+    pub(crate) fn load(&self, path: &str) -> Result<Cow<'static, [u8]>> {
         let is_plain = Path::new(path)
             .components()
             .all(|component| matches!(component, Component::Normal(_)));
@@ -102,7 +102,7 @@ impl StyleUrl {
     }
 
     /// Returns the content of the file.
-    pub fn load(&self) -> Result<Cow<'static, [u8]>> {
+    pub(crate) fn load(&self) -> Result<Cow<'static, [u8]>> {
         let origin = self.origin.as_ref().with_context(|| {
             format!(
                 "cannot load {:?}: the stylesheet does not have a resource origin",

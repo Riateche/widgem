@@ -1,5 +1,7 @@
 //! Keyboard input events.
 
+#[cfg(test)]
+use winit::keyboard::{NamedKey, NativeKeyCode};
 use {
     crate::{
         build_context::BuildContext,
@@ -11,7 +13,7 @@ use {
     derive_more::Debug,
     winit::{
         event::{ElementState, Ime, KeyEvent},
-        keyboard::{self, ModifiersState, NamedKey, NativeKeyCode, PhysicalKey, SmolStr},
+        keyboard::{self, ModifiersState, PhysicalKey, SmolStr},
     },
 };
 
@@ -50,7 +52,8 @@ impl KeyboardInput {
     ///
     /// The text is the text that this key normally produces, if any.
     /// The physical key is unknown; use `with_physical_key` to set it.
-    pub fn named(key: NamedKey, state: ElementState) -> Self {
+    #[cfg(test)]
+    pub(crate) fn named(key: NamedKey, state: ElementState) -> Self {
         Self {
             logical_key: keyboard::Key::Named(key),
             physical_key: PhysicalKey::Unidentified(NativeKeyCode::Unidentified),
@@ -61,23 +64,27 @@ impl KeyboardInput {
         }
     }
 
-    pub fn with_physical_key(mut self, key: keyboard::KeyCode) -> Self {
+    #[cfg(test)]
+    pub(crate) fn with_physical_key(mut self, key: keyboard::KeyCode) -> Self {
         self.physical_key = PhysicalKey::Code(key);
         self
     }
 
     /// Sets the text produced by the key press.
-    pub fn with_text(mut self, text: &str) -> Self {
+    #[cfg(test)]
+    pub(crate) fn with_text(mut self, text: &str) -> Self {
         self.text = Some(SmolStr::new(text));
         self
     }
 
-    pub fn with_modifiers(mut self, modifiers: ModifiersState) -> Self {
+    #[cfg(test)]
+    pub(crate) fn with_modifiers(mut self, modifiers: ModifiersState) -> Self {
         self.modifiers = modifiers;
         self
     }
 
-    pub fn with_repeat(mut self, is_repeat: bool) -> Self {
+    #[cfg(test)]
+    pub(crate) fn with_repeat(mut self, is_repeat: bool) -> Self {
         self.is_repeat = is_repeat;
         self
     }
@@ -106,7 +113,7 @@ pub struct InputMethodEvent {
 }
 
 impl InputMethodEvent {
-    pub fn new(ime: Ime) -> Self {
+    pub(crate) fn new(ime: Ime) -> Self {
         Self { ime }
     }
 

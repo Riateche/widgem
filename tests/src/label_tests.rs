@@ -9,7 +9,7 @@ use {
 };
 
 #[widgem_tester::test]
-pub fn main(ctx: &mut Context) -> anyhow::Result<()> {
+fn main(ctx: &mut Context) -> anyhow::Result<()> {
     ctx.run(|| {
         TestWindow::new(|| {
             Window::new(module_path!())

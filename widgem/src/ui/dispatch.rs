@@ -76,7 +76,7 @@ pub(super) struct ViewPosition {
 }
 
 impl ViewPosition {
-    pub fn new(tree: &Tree, layout: &Layout, id: WidgetId) -> Self {
+    pub(super) fn new(tree: &Tree, layout: &Layout, id: WidgetId) -> Self {
         let pos_in_window = layout.rect_in_window(tree, id).map(|rect| rect.top_left());
         let window = tree.get(id).and_then(|node| tree.get(node.window()?));
         let window_rect_on_desktop = window.and_then(|node| {
@@ -142,7 +142,7 @@ pub(super) struct InputContext<'a> {
     pub system: &'a mut System,
     pub ime_resets: &'a mut ImeResets,
     /// The widgets that the event has been dispatched to. They could have changed,
-    /// so they must be expanded (see `Tree::expand_many`).
+    /// so they must be expanded (see `Ui::expand_many`).
     pub touched: &'a mut Vec<WidgetId>,
 }
 

@@ -16,14 +16,14 @@ use {
     },
 };
 
-pub struct Context {}
+pub(crate) struct Context {}
 
 impl Context {
-    pub fn new() -> anyhow::Result<Self> {
+    pub(crate) fn new() -> anyhow::Result<Self> {
         Ok(Self {})
     }
 
-    pub fn active_window_id(&self) -> anyhow::Result<u32> {
+    pub(crate) fn active_window_id(&self) -> anyhow::Result<u32> {
         let ret = unsafe { GetActiveWindow() };
         check_winapi_error(!ret.is_null())?;
         Ok(ret as u32)
@@ -38,7 +38,7 @@ fn check_winapi_error(success: bool) -> anyhow::Result<()> {
     Ok(())
 }
 
-pub fn all_windows(context: &crate::Context) -> anyhow::Result<Vec<crate::Window>> {
+pub(crate) fn all_windows(context: &crate::Context) -> anyhow::Result<Vec<crate::Window>> {
     Ok(xcap::Window::all()?
         .into_iter()
         .map(|window| {
@@ -51,18 +51,18 @@ pub fn all_windows(context: &crate::Context) -> anyhow::Result<Vec<crate::Window
 }
 
 #[derive(Clone)]
-pub struct Window {
+pub(crate) struct Window {
     window: xcap::Window,
     context: crate::Context,
 }
 
 impl Window {
-    pub fn activate(&self) -> anyhow::Result<()> {
+    pub(crate) fn activate(&self) -> anyhow::Result<()> {
         let ret = unsafe { SetForegroundWindow(self.id()? as *mut c_void) };
         check_winapi_error(ret != 0)
     }
 
-    pub fn minimize(&self) -> anyhow::Result<()> {
+    pub(crate) fn minimize(&self) -> anyhow::Result<()> {
         let ret = unsafe {
             PostMessageW(
                 self.id()? as *mut c_void,
@@ -74,13 +74,13 @@ impl Window {
         check_winapi_error(ret != 0)
     }
 
-    pub fn close(&self) -> anyhow::Result<()> {
+    pub(crate) fn close(&self) -> anyhow::Result<()> {
         // xcap returns HWND pointer as window id.
         let ret = unsafe { PostMessageW(self.id()? as *mut c_void, WM_CLOSE, 0, 0) };
         check_winapi_error(ret != 0)
     }
 
-    pub fn resize(&self, width: i32, height: i32) -> anyhow::Result<()> {
+    pub(crate) fn resize(&self, width: i32, height: i32) -> anyhow::Result<()> {
         let hwnd = self.id()? as *mut c_void;
         let dpi = unsafe { GetDpiForWindow(hwnd) };
         check_winapi_error(dpi != 0)?;
@@ -123,19 +123,19 @@ impl Window {
         check_winapi_error(ret != 0)
     }
 
-    pub fn pid(&self) -> anyhow::Result<u32> {
+    pub(crate) fn pid(&self) -> anyhow::Result<u32> {
         self.window.pid().map_err(Into::into)
     }
 
-    pub fn id(&self) -> anyhow::Result<u32> {
+    pub(crate) fn id(&self) -> anyhow::Result<u32> {
         self.window.id().map_err(Into::into)
     }
 
-    pub fn app_name(&self) -> anyhow::Result<String> {
+    pub(crate) fn app_name(&self) -> anyhow::Result<String> {
         self.window.app_name().map_err(Into::into)
     }
 
-    pub fn title(&self) -> anyhow::Result<String> {
+    pub(crate) fn title(&self) -> anyhow::Result<String> {
         self.window.title().map_err(Into::into)
     }
 
@@ -150,33 +150,33 @@ impl Window {
         Ok(info.rcClient)
     }
 
-    pub fn x(&self) -> anyhow::Result<i32> {
+    pub(crate) fn x(&self) -> anyhow::Result<i32> {
         Ok(self.client_rect()?.left)
     }
 
-    pub fn y(&self) -> anyhow::Result<i32> {
+    pub(crate) fn y(&self) -> anyhow::Result<i32> {
         Ok(self.client_rect()?.top)
     }
 
-    pub fn width(&self) -> anyhow::Result<u32> {
+    pub(crate) fn width(&self) -> anyhow::Result<u32> {
         let rect = self.client_rect()?;
         Ok((rect.right - rect.left) as u32)
     }
 
-    pub fn height(&self) -> anyhow::Result<u32> {
+    pub(crate) fn height(&self) -> anyhow::Result<u32> {
         let rect = self.client_rect()?;
         Ok((rect.bottom - rect.top) as u32)
     }
 
-    pub fn is_minimized(&self) -> anyhow::Result<bool> {
+    pub(crate) fn is_minimized(&self) -> anyhow::Result<bool> {
         self.window.is_minimized().map_err(Into::into)
     }
 
-    pub fn is_maximized(&self) -> anyhow::Result<bool> {
+    pub(crate) fn is_maximized(&self) -> anyhow::Result<bool> {
         self.window.is_maximized().map_err(Into::into)
     }
 
-    pub fn capture_image(&self) -> anyhow::Result<RgbaImage> {
+    pub(crate) fn capture_image(&self) -> anyhow::Result<RgbaImage> {
         // `xcap` captures the whole window frame, including the title bar and borders.
         // Crop the image to the client area.
         let image = self.window.capture_image()?;
@@ -202,7 +202,7 @@ impl Window {
         Ok(crop_imm(&image, left as u32, top as u32, width as u32, height as u32).to_image())
     }
 
-    pub fn mouse_move(&self, x: i32, y: i32) -> anyhow::Result<()> {
+    pub(crate) fn mouse_move(&self, x: i32, y: i32) -> anyhow::Result<()> {
         let global_x = self.x()? + x;
         let global_y = self.y()? + y;
         self.context.mouse_move_global(global_x, global_y)

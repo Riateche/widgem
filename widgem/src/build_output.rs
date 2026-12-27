@@ -9,7 +9,7 @@ use {
 mod tests;
 
 /// Key of the child in a `BuildOutput` created from a single widget.
-pub static SINGLE_CHILD_KEY: LazyLock<Key> = LazyLock::new(|| Key::from(0));
+pub(crate) static SINGLE_CHILD_KEY: LazyLock<Key> = LazyLock::new(|| Key::from(0));
 
 /// Widgets returned by `Build::build`, with unique keys.
 ///
@@ -40,7 +40,7 @@ impl BuildOutput {
     }
 
     /// The children, ordered by key.
-    pub fn children(&self) -> &Children {
+    pub(crate) fn children(&self) -> &Children {
         &self.children
     }
 }

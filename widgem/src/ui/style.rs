@@ -1,5 +1,7 @@
 //! Calculation of styles of the widgets of a tree.
 
+#[cfg(test)]
+use std::any::type_name;
 use {
     crate::{
         style::{
@@ -14,7 +16,6 @@ use {
     },
     anyhow::Context,
     std::{
-        any::type_name,
         borrow::Cow,
         collections::{HashMap, HashSet},
         fmt, mem,
@@ -438,6 +439,7 @@ fn restyle(
 
 impl Styles {
     /// See `Ui::on_style`.
+    #[cfg(test)]
     pub(super) fn on_style(&mut self, hook: impl FnMut(WidgetId) + Send + 'static) {
         self.on_style = Some(Box::new(hook));
     }
@@ -589,6 +591,7 @@ impl Styles {
     }
 
     /// See `Ui::style`.
+    #[cfg(test)]
     pub(super) fn computed<S: ComputedStyle>(&self, id: WidgetId) -> anyhow::Result<&S> {
         let style = self.widget_styles(id)?;
         let computed = style
@@ -608,17 +611,20 @@ impl Styles {
 
     /// Returns whether the widget has all of the pseudo-classes that are determined
     /// by the system. `false` if there is no such widget.
+    #[cfg(test)]
     fn has_system_pseudoclasses(&self, id: WidgetId, pseudoclasses: PseudoClasses) -> bool {
         let entry = self.entries.get(&id);
         entry.is_some_and(|entry| entry.system_pseudoclasses.contains(pseudoclasses))
     }
 
     /// See `Ui::is_hovered`. `false` if there is no such widget.
+    #[cfg(test)]
     pub(super) fn is_hovered(&self, id: WidgetId) -> bool {
         self.has_system_pseudoclasses(id, PseudoClasses::HOVER)
     }
 
     /// See `Ui::is_focused`. `false` if there is no such widget.
+    #[cfg(test)]
     pub(super) fn is_focused(&self, id: WidgetId) -> bool {
         self.has_system_pseudoclasses(id, PseudoClasses::FOCUS)
     }

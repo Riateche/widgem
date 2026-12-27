@@ -1,6 +1,6 @@
-pub mod action;
-pub mod edit;
-pub mod editor;
+pub(crate) mod action;
+pub(crate) mod edit;
+pub(crate) mod editor;
 
 use {
     crate::types::{PhysicalPixels, PpxSuffix, Size},
@@ -10,7 +10,7 @@ use {
     std::{borrow::Cow, cmp::max, ops::Range},
 };
 
-pub fn text_without_preedit(buffer: &Buffer) -> String {
+pub(crate) fn text_without_preedit(buffer: &Buffer) -> String {
     buffer
         .lines
         .iter()
@@ -40,12 +40,12 @@ fn preedit_range(line: &BufferLine) -> Option<Range<usize>> {
 }
 
 /// Get current preedit text
-pub fn preedit_text(line: &BufferLine) -> Option<&str> {
+fn preedit_text(line: &BufferLine) -> Option<&str> {
     let range = preedit_range(line)?;
     Some(&line.text()[range])
 }
 
-pub trait AttrsExt {
+trait AttrsExt {
     fn is_preedit(&self) -> bool;
     fn preedit(self, preedit: bool) -> Self;
 }
@@ -73,14 +73,14 @@ impl AttrsExt for Attrs<'_> {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, From, Into)]
-pub struct Metadata(pub usize);
+pub(crate) struct Metadata(pub usize);
 
 impl Metadata {
-    pub fn is_preedit(self) -> bool {
+    pub(crate) fn is_preedit(self) -> bool {
         self.0 & 0x1 != 0
     }
 
-    pub fn with_preedit(mut self, preedit: bool) -> Self {
+    fn with_preedit(mut self, preedit: bool) -> Self {
         self.0 = (self.0 & !1) | (preedit as usize);
         self
     }

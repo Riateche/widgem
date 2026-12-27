@@ -17,10 +17,10 @@ mod tests;
 
 /// Maximum number of timer handles that can be dropped between two uses of the timers
 /// of an application without losing track of them.
-pub(crate) const DROPPED_TIMERS_CAPACITY: usize = 1024;
+const DROPPED_TIMERS_CAPACITY: usize = 1024;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub(crate) struct TimerId(u64);
+struct TimerId(u64);
 
 /// A handle of a timer of a widget. Clones are handles of the same timer.
 ///
@@ -95,7 +95,7 @@ pub(crate) struct Timers {
 }
 
 impl Timers {
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self::with_dropped_capacity(DROPPED_TIMERS_CAPACITY)
     }
 
@@ -114,7 +114,7 @@ impl Timers {
 
     /// Creates a timer of the widget that ticks at `deadline`: `callback` is called
     /// on the widget. A repeating timer then ticks again every `duration`.
-    pub fn add(
+    pub(crate) fn add(
         &mut self,
         widget_id: WidgetId,
         deadline: Instant,
@@ -147,18 +147,18 @@ impl Timers {
     }
 
     /// Makes the timer tick after its duration, counting from `now`.
-    pub fn reset(&mut self, timer: &Timer, now: Instant) {
+    pub(crate) fn reset(&mut self, timer: &Timer, now: Instant) {
         self.update(timer, |entry| Some(now + entry.duration));
     }
 
     /// Makes the timer tick at `deadline`.
-    pub fn reset_to(&mut self, timer: &Timer, deadline: Instant) {
+    pub(crate) fn reset_to(&mut self, timer: &Timer, deadline: Instant) {
         self.update(timer, |_| Some(deadline));
     }
 
     /// Changes the duration of the timer and makes it tick after the new duration,
     /// counting from `now`.
-    pub fn set_interval(&mut self, timer: &Timer, duration: Duration, now: Instant) {
+    pub(crate) fn set_interval(&mut self, timer: &Timer, duration: Duration, now: Instant) {
         self.update(timer, |entry| {
             entry.duration = duration;
             Some(now + duration)
@@ -166,12 +166,12 @@ impl Timers {
     }
 
     /// Makes the timer not tick until it's reset.
-    pub fn cancel(&mut self, timer: &Timer) {
+    pub(crate) fn cancel(&mut self, timer: &Timer) {
         self.update(timer, |_| None);
     }
 
     /// Removes all timers of the widget.
-    pub fn remove_widget(&mut self, widget_id: WidgetId) {
+    pub(crate) fn remove_widget(&mut self, widget_id: WidgetId) {
         for id in self.by_widget.remove(&widget_id).unwrap_or_default() {
             if let Some(deadline) = self.entries.remove(&id).and_then(|entry| entry.deadline) {
                 self.queue.remove(&(deadline, id));
@@ -180,14 +180,14 @@ impl Timers {
     }
 
     /// Time of the earliest tick. `None` if no timer is waiting for a tick.
-    pub fn next_deadline(&self) -> Option<Instant> {
+    pub(crate) fn next_deadline(&self) -> Option<Instant> {
         self.queue.first().map(|(deadline, _)| *deadline)
     }
 
     /// Starts a pass: a series of `pop_ready` calls in which each timer ticks
     /// at most once, so the series ends even if a timer is always ready
     /// (it has a zero interval, or its callback resets it to the current time).
-    pub fn start_pass(&mut self) {
+    pub(crate) fn start_pass(&mut self) {
         self.pass += 1;
     }
 
@@ -197,7 +197,7 @@ impl Timers {
     ///
     /// A repeating timer is scheduled to tick again. The ticks that it has missed
     /// (their time is `now` or earlier as well) are skipped.
-    pub fn pop_ready(&mut self, now: Instant) -> Option<(WidgetId, Arc<ReceiverFn<()>>)> {
+    pub(crate) fn pop_ready(&mut self, now: Instant) -> Option<(WidgetId, Arc<ReceiverFn<()>>)> {
         self.forget_dropped();
         let mut ticked = None;
         for &(deadline, id) in &self.queue {
@@ -237,7 +237,7 @@ impl Timers {
 
     /// Number of timers that exist.
     #[cfg(test)]
-    pub fn len(&mut self) -> usize {
+    pub(crate) fn len(&mut self) -> usize {
         self.forget_dropped();
         self.entries.len()
     }

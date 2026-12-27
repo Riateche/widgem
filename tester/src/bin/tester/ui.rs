@@ -39,7 +39,7 @@ const TEST_OUTPUT_AREA_HEIGHT: i32 = 150;
 /// The root widget: a window for running tests and reviewing their snapshots.
 #[derive(Debug, Clone, Widget)]
 #[skip(new)]
-pub struct TesterUi {
+pub(crate) struct TesterUi {
     #[debug(skip)]
     tester_logic: TesterLogic,
     /// The image of the current snapshot in the current mode.
@@ -69,7 +69,7 @@ fn mode_ui_name(mode: Mode) -> &'static str {
 }
 
 impl TesterUi {
-    pub fn new(tester_logic: TesterLogic) -> Self {
+    pub(crate) fn new(tester_logic: TesterLogic) -> Self {
         let mut this = TesterUi {
             tester_logic,
             pixmap: None,

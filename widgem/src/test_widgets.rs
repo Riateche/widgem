@@ -41,7 +41,7 @@ use {
 };
 
 /// Returns a `mouse_input` event of the left mouse button at zero position.
-pub fn mouse_input_event(state: ElementState) -> MouseInputEvent {
+pub(crate) fn mouse_input_event(state: ElementState) -> MouseInputEvent {
     let pos = Point::default();
     MouseInputEvent::new(
         DeviceId::dummy(),
@@ -60,7 +60,7 @@ pub fn mouse_input_event(state: ElementState) -> MouseInputEvent {
 /// by its parent (`before_mouse_input`, `after_mouse_input`): it's not dispatched
 /// (see `move_mouse_to` and `mouse_button` for that), so the widget doesn't have
 /// to be in a `Window`.
-pub fn deliver_mouse_input(
+pub(crate) fn deliver_mouse_input(
     app: &mut App,
     path: &KeyPath,
     event: MouseInputEvent,
@@ -69,13 +69,13 @@ pub fn deliver_mouse_input(
 }
 
 /// Returns the window that contains the widget at `path`.
-pub fn window_of(app: &App, path: &KeyPath) -> WidgetId {
+pub(crate) fn window_of(app: &App, path: &KeyPath) -> WidgetId {
     let id = app.ui().find(path).unwrap();
     app.ui().window_of(id).unwrap().unwrap()
 }
 
 /// Returns the position of the centre of the widget at `path` in its window.
-pub fn center_of(app: &App, path: &KeyPath) -> Point {
+fn center_of(app: &App, path: &KeyPath) -> Point {
     let id = app.ui().find(path).unwrap();
     let rect = app.ui().rect_in_window(id).unwrap().unwrap();
     Point::new(
@@ -85,14 +85,19 @@ pub fn center_of(app: &App, path: &KeyPath) -> Point {
 }
 
 /// Moves the mouse pointer to the centre of the widget at `path`.
-pub fn move_mouse_to(app: &mut App, path: &KeyPath) {
+pub(crate) fn move_mouse_to(app: &mut App, path: &KeyPath) {
     let (window, pos) = (window_of(app, path), center_of(app, path));
     app.cursor_moved(window, DeviceId::dummy(), pos).unwrap();
 }
 
 /// Presses or releases a mouse button in the window that contains the widget at `path`,
 /// at the current position of the mouse pointer.
-pub fn mouse_button(app: &mut App, path: &KeyPath, state: ElementState, button: MouseButton) {
+pub(crate) fn mouse_button(
+    app: &mut App,
+    path: &KeyPath,
+    state: ElementState,
+    button: MouseButton,
+) {
     let window = window_of(app, path);
     app.mouse_input(window, DeviceId::dummy(), state, button)
         .unwrap();
@@ -103,7 +108,7 @@ pub fn mouse_button(app: &mut App, path: &KeyPath, state: ElementState, button: 
 /// `key_input` creates a key event from it, and `key_code` returns it
 /// for the events that can be described this way.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum KeyCode {
+pub(crate) enum KeyCode {
     /// A key that produces a character.
     Char(char),
     Space,
@@ -116,7 +121,7 @@ pub enum KeyCode {
 /// The key of `KeyCode::Char` is the key that produces this character. If it's an ASCII
 /// letter or digit, the physical key is the key of the US layout with that character,
 /// otherwise the physical key is unknown.
-pub fn key_input(key: KeyCode, state: ElementState) -> KeyboardInput {
+pub(crate) fn key_input(key: KeyCode, state: ElementState) -> KeyboardInput {
     match key {
         KeyCode::Char(char) => {
             let text = SmolStr::new(char.encode_utf8(&mut [0; 4]));
@@ -142,7 +147,7 @@ pub fn key_input(key: KeyCode, state: ElementState) -> KeyboardInput {
 
 /// The key of the event as a `KeyCode`, or `None` if it's not one of the keys
 /// that `KeyCode` describes. Modifiers are not taken into account.
-pub fn key_code(input: &KeyboardInput) -> Option<KeyCode> {
+pub(crate) fn key_code(input: &KeyboardInput) -> Option<KeyCode> {
     match &input.logical_key {
         keyboard::Key::Named(NamedKey::Space) => Some(KeyCode::Space),
         keyboard::Key::Named(NamedKey::Backspace) => Some(KeyCode::Backspace),
@@ -181,7 +186,7 @@ fn physical_key_of_char(char: char) -> PhysicalKey {
 }
 
 /// Returns a press of the first key combination of a shortcut on this platform.
-pub fn shortcut_press(shortcut: &KeyCombinations) -> KeyboardInput {
+pub(crate) fn shortcut_press(shortcut: &KeyCombinations) -> KeyboardInput {
     let combination = &shortcut.0[0];
     let input = match &combination.key {
         ShortcutKey::Logical(key) => KeyboardInput::named(*key, ElementState::Pressed),
@@ -210,7 +215,7 @@ pub fn shortcut_press(shortcut: &KeyCombinations) -> KeyboardInput {
 
 /// Moves the mouse pointer to the centre of the widget at `path`,
 /// then presses and releases the left mouse button.
-pub fn click_at(app: &mut App, path: &KeyPath) {
+pub(crate) fn click_at(app: &mut App, path: &KeyPath) {
     move_mouse_to(app, path);
     mouse_button(app, path, ElementState::Pressed, MouseButton::Left);
     mouse_button(app, path, ElementState::Released, MouseButton::Left);
@@ -224,7 +229,7 @@ pub fn click_at(app: &mut App, path: &KeyPath) {
 ///
 /// Returns an error if there is no such widget, if it's not a `Text`,
 /// or if no fonts are loaded (see `AppBuilder`).
-pub fn measure_text(
+pub(crate) fn measure_text(
     ui: &Ui,
     system: &mut System,
     id: WidgetId,
@@ -243,11 +248,11 @@ pub fn measure_text(
 
 /// List of widgets reported by a hook of a `Tree`. Clones share the list.
 #[derive(Debug, Clone, Default)]
-pub struct IdLog(Arc<Mutex<Vec<WidgetId>>>);
+pub(crate) struct IdLog(Arc<Mutex<Vec<WidgetId>>>);
 
 impl IdLog {
     /// Returns the widgets reported since the previous call, in the order of the reports.
-    pub fn take(&self) -> Vec<WidgetId> {
+    pub(crate) fn take(&self) -> Vec<WidgetId> {
         mem::take(&mut *self.0.lock().unwrap())
     }
 
@@ -259,12 +264,12 @@ impl IdLog {
 /// List of calls reported by `Tracked` and `StyleTracked` widgets.
 /// Clones share the list.
 #[derive(Debug, Clone, Default)]
-pub struct LifecycleLog(Arc<Mutex<Vec<String>>>);
+pub(crate) struct LifecycleLog(Arc<Mutex<Vec<String>>>);
 
 impl LifecycleLog {
     /// Returns the calls reported since the previous call, in the order of the reports:
     /// `added <name>` or `removed <name>` for each of them.
-    pub fn take(&self) -> Vec<String> {
+    pub(crate) fn take(&self) -> Vec<String> {
         mem::take(&mut *self.0.lock().unwrap())
     }
 
@@ -274,7 +279,7 @@ impl LifecycleLog {
 }
 
 /// Starts recording the widgets built by `tree`.
-pub fn log_builds(ui: &mut Ui) -> IdLog {
+pub(crate) fn log_builds(ui: &mut Ui) -> IdLog {
     let log = IdLog::default();
     let hook_log = log.clone();
     ui.on_build(move |id| hook_log.push(id));
@@ -282,7 +287,7 @@ pub fn log_builds(ui: &mut Ui) -> IdLog {
 }
 
 /// Starts recording the widgets whose event handlers are called by `tree`.
-pub fn log_events(ui: &mut Ui) -> IdLog {
+pub(crate) fn log_events(ui: &mut Ui) -> IdLog {
     let log = IdLog::default();
     let hook_log = log.clone();
     ui.on_event(move |id| hook_log.push(id));
@@ -290,7 +295,7 @@ pub fn log_events(ui: &mut Ui) -> IdLog {
 }
 
 /// Starts recording the widgets whose styles are calculated by `tree`.
-pub fn log_styles(ui: &mut Ui) -> IdLog {
+pub(crate) fn log_styles(ui: &mut Ui) -> IdLog {
     let log = IdLog::default();
     let hook_log = log.clone();
     ui.on_style(move |id| hook_log.push(id));
@@ -298,7 +303,7 @@ pub fn log_styles(ui: &mut Ui) -> IdLog {
 }
 
 /// Starts recording the widgets whose content is arranged in `tree`.
-pub fn log_layouts(ui: &mut Ui) -> IdLog {
+pub(crate) fn log_layouts(ui: &mut Ui) -> IdLog {
     let log = IdLog::default();
     let hook_log = log.clone();
     ui.on_layout(move |id| hook_log.push(id));
@@ -307,22 +312,22 @@ pub fn log_layouts(ui: &mut Ui) -> IdLog {
 
 /// A size hint reported by the `on_size_hint` hook of a `Tree`: the widget
 /// and the kind of the hint that is calculated.
-pub type SizeHintReport = (WidgetId, SizeHintKind);
+type SizeHintReport = (WidgetId, SizeHintKind);
 
 /// List of size hints reported by the `on_size_hint` hook of a `Tree`.
 /// Clones share the list.
 #[derive(Debug, Clone, Default)]
-pub struct SizeHintLog(Arc<Mutex<Vec<SizeHintReport>>>);
+pub(crate) struct SizeHintLog(Arc<Mutex<Vec<SizeHintReport>>>);
 
 impl SizeHintLog {
     /// Returns the reports since the previous call, in the order they were made.
-    pub fn take(&self) -> Vec<SizeHintReport> {
+    pub(crate) fn take(&self) -> Vec<SizeHintReport> {
         mem::take(&mut *self.0.lock().unwrap())
     }
 }
 
 /// Starts recording the size hints calculated by `tree`.
-pub fn log_size_hints(ui: &mut Ui) -> SizeHintLog {
+pub(crate) fn log_size_hints(ui: &mut Ui) -> SizeHintLog {
     let log = SizeHintLog::default();
     let hook_log = log.clone();
     ui.on_size_hint(move |id, kind| hook_log.0.lock().unwrap().push((id, kind)));
@@ -332,17 +337,17 @@ pub fn log_size_hints(ui: &mut Ui) -> SizeHintLog {
 /// List of widgets and actions reported by the `on_lifecycle` hook of a `Tree`.
 /// Clones share the list.
 #[derive(Debug, Clone, Default)]
-pub struct ActionLog(Arc<Mutex<Vec<(WidgetId, LifecycleAction)>>>);
+pub(crate) struct ActionLog(Arc<Mutex<Vec<(WidgetId, LifecycleAction)>>>);
 
 impl ActionLog {
     /// Returns the reports since the previous call, in the order they were made.
-    pub fn take(&self) -> Vec<(WidgetId, LifecycleAction)> {
+    pub(crate) fn take(&self) -> Vec<(WidgetId, LifecycleAction)> {
         mem::take(&mut *self.0.lock().unwrap())
     }
 }
 
 /// Starts recording the widgets added to `tree` and removed from it.
-pub fn log_lifecycle(ui: &mut Ui) -> ActionLog {
+pub(crate) fn log_lifecycle(ui: &mut Ui) -> ActionLog {
     let log = ActionLog::default();
     let hook_log = log.clone();
     ui.on_lifecycle(move |id, action| hook_log.0.lock().unwrap().push((id, action)));
@@ -350,14 +355,14 @@ pub fn log_lifecycle(ui: &mut Ui) -> ActionLog {
 }
 
 /// Calls `build` of a widget that is not in a tree. Returns the widgets it builds.
-pub fn built_children(widget: &dyn Widget) -> Children {
+pub(crate) fn built_children(widget: &dyn Widget) -> Children {
     let (sender, _receiver) = event_queue(1);
     let mut ctx = BuildContext::new(WidgetId::for_tests(0), &sender);
     widget.build(&mut ctx).unwrap().children().clone()
 }
 
 /// Returns the widget of an output of `build` that was created from a single widget.
-pub fn single_built(output: &BuildOutput) -> anyhow::Result<WidgetArc> {
+pub(crate) fn single_built(output: &BuildOutput) -> anyhow::Result<WidgetArc> {
     let children = output.children();
     let widget = children.get(&SINGLE_CHILD_KEY);
     match widget {
@@ -368,19 +373,19 @@ pub fn single_built(output: &BuildOutput) -> anyhow::Result<WidgetArc> {
 
 /// Starts creating an application that doesn't load the fonts installed in the OS:
 /// loading them is slow and makes the result depend on the environment.
-pub fn test_app_builder(root: impl Widget) -> AppBuilder {
+pub(crate) fn test_app_builder(root: impl Widget) -> AppBuilder {
     App::builder(root).with_system_fonts(false)
 }
 
 /// Creates an application with the built-in theme that doesn't load
 /// the fonts installed in the OS.
-pub fn test_app(root: impl Widget) -> anyhow::Result<App> {
+pub(crate) fn test_app(root: impl Widget) -> anyhow::Result<App> {
     test_app_builder(root).build()
 }
 
 /// Creates an application with the built-in theme and the test font:
 /// a text cannot be measured, drawn or edited without fonts.
-pub fn test_app_with_font(root: impl Widget) -> App {
+pub(crate) fn test_app_with_font(root: impl Widget) -> App {
     test_app_builder(root)
         .with_font(test_font_path())
         .build()
@@ -389,7 +394,7 @@ pub fn test_app_with_font(root: impl Widget) -> App {
 
 /// Requests the accessibility tree of the `Window` at `path`
 /// and returns it as a text (see `accessibility_dump`).
-pub fn accessibility_tree(app: &mut App, path: &KeyPath) -> String {
+pub(crate) fn accessibility_tree(app: &mut App, path: &KeyPath) -> String {
     let window = app.ui().find(path).unwrap();
     app.set_accessibility_active(window, true).unwrap();
     accessibility_changes(app, path)
@@ -397,7 +402,7 @@ pub fn accessibility_tree(app: &mut App, path: &KeyPath) -> String {
 
 /// Returns what has changed in the accessibility tree of the `Window` at `path`
 /// as a text (see `accessibility_dump`). Returns an empty text if nothing has changed.
-pub fn accessibility_changes(app: &mut App, path: &KeyPath) -> String {
+pub(crate) fn accessibility_changes(app: &mut App, path: &KeyPath) -> String {
     let window = app.ui().find(path).unwrap();
     match app.accessibility_update(window) {
         Some(update) => accessibility_dump(app.ui(), &update),
@@ -419,7 +424,7 @@ pub fn accessibility_changes(app: &mut App, path: &KeyPath) -> String {
 /// of a widget is the path of the widget. The name of an additional node
 /// is `+` and its number. The first line names the root if the update
 /// is the whole tree, and the last line names the focused node.
-pub fn accessibility_dump(ui: &Ui, update: &accesskit::TreeUpdate) -> String {
+fn accessibility_dump(ui: &Ui, update: &accesskit::TreeUpdate) -> String {
     use std::fmt::Write;
 
     const ADDITIONAL_NODE_BIT: u64 = 1 << 63;
@@ -511,12 +516,12 @@ pub fn accessibility_dump(ui: &Ui, update: &accesskit::TreeUpdate) -> String {
 }
 
 /// Creates a new 1x1 image. Each call returns a pixmap that is not equal to the others.
-pub fn test_pixmap() -> Pixmap {
+pub(crate) fn test_pixmap() -> Pixmap {
     tiny_skia::Pixmap::new(1, 1).unwrap().into()
 }
 
 /// A font file for the tests that measure texts.
-pub fn test_font_path() -> PathBuf {
+pub(crate) fn test_font_path() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../tester/assets/fonts/NotoSans-Regular.ttf")
 }
 
@@ -526,28 +531,28 @@ pub fn test_font_path() -> PathBuf {
 /// Other methods of `Ui` and `Tree` are available through `Deref`.
 /// All widgets are removed when it is dropped (see `Ui::clear`).
 #[derive(Debug)]
-pub struct TestTree {
+pub(crate) struct TestTree {
     pub ui: Ui,
     pub system: System,
 }
 
 impl TestTree {
     /// Creates a tree containing only the root widget, without stylesheets and fonts.
-    pub fn new(root: WidgetBox, event_sender: EventQueueSender) -> Self {
+    pub(crate) fn new(root: WidgetBox, event_sender: EventQueueSender) -> Self {
         let mut system = System::new();
         let ui = Ui::new(&mut system, root, event_sender);
         Self { ui, system }
     }
 
-    pub fn system_mut(&mut self) -> &mut System {
+    pub(crate) fn system_mut(&mut self) -> &mut System {
         &mut self.system
     }
 
-    pub fn handle_event(&mut self, call: QueuedCall) -> Option<WidgetId> {
+    pub(crate) fn handle_event(&mut self, call: QueuedCall) -> Option<WidgetId> {
         self.ui.handle_event(&mut self.system, call)
     }
 
-    pub fn unrestricted_text_size(
+    pub(crate) fn unrestricted_text_size(
         &mut self,
         id: WidgetId,
         width: Option<PhysicalPixels>,
@@ -557,7 +562,7 @@ impl TestTree {
 
     /// Reconciles the child widgets of `parent` with an output of `build`
     /// that contains only `new_widget`. Returns the id of the resulting child.
-    pub fn reconcile_built(
+    pub(crate) fn reconcile_built(
         &mut self,
         parent: WidgetId,
         new_widget: &WidgetArc,
@@ -570,7 +575,7 @@ impl TestTree {
             .context("no child for the built widget")
     }
 
-    pub fn reconcile_built_output(
+    pub(crate) fn reconcile_built_output(
         &mut self,
         parent: WidgetId,
         output: &BuildOutput,
@@ -579,7 +584,7 @@ impl TestTree {
     }
 
     /// Builds `parent` and reconciles its child widgets with the output.
-    pub fn build_and_reconcile(
+    pub(crate) fn build_and_reconcile(
         &mut self,
         parent: WidgetId,
     ) -> anyhow::Result<&BTreeMap<Key, WidgetId>> {
@@ -589,7 +594,7 @@ impl TestTree {
         self.ui.reconcile_built(&mut self.system, parent, &output)
     }
 
-    pub fn add_child(
+    pub(crate) fn add_child(
         &mut self,
         parent: WidgetId,
         key: impl Into<Key>,
@@ -598,30 +603,30 @@ impl TestTree {
         self.ui.add_child(&mut self.system, parent, key, widget)
     }
 
-    pub fn remove_subtree(&mut self, id: WidgetId) -> anyhow::Result<()> {
+    pub(crate) fn remove_subtree(&mut self, id: WidgetId) -> anyhow::Result<()> {
         self.ui.remove_subtree(&mut self.system, id)
     }
 
-    pub fn expand(&mut self, start: WidgetId) -> anyhow::Result<()> {
+    pub(crate) fn expand(&mut self, start: WidgetId) -> anyhow::Result<()> {
         self.ui.expand(&mut self.system, start)
     }
 
-    pub fn expand_many(
+    pub(crate) fn expand_many(
         &mut self,
         starts: impl IntoIterator<Item = WidgetId>,
     ) -> anyhow::Result<()> {
         self.ui.expand_many(&mut self.system, starts)
     }
 
-    pub fn update_styles(&mut self) {
+    pub(crate) fn update_styles(&mut self) {
         self.ui.update_styles(&mut self.system);
     }
 
-    pub fn update_layout(&mut self) {
+    pub(crate) fn update_layout(&mut self) {
         self.ui.update_layout(&mut self.system);
     }
 
-    pub fn size_hint(
+    pub(crate) fn size_hint(
         &mut self,
         id: WidgetId,
         width: Option<PhysicalPixels>,
@@ -651,7 +656,7 @@ impl Drop for TestTree {
 }
 
 /// Creates a tree whose event queue is not processed.
-pub fn new_tree(root: WidgetBox) -> TestTree {
+pub(crate) fn new_tree(root: WidgetBox) -> TestTree {
     let (sender, _receiver) = event_queue(1);
     TestTree::new(root, sender)
 }
@@ -661,14 +666,14 @@ pub fn new_tree(root: WidgetBox) -> TestTree {
 /// Tests change `content` of a persistent `Proxy` to simulate
 /// a widget whose build output changes over time.
 #[derive(Debug, Clone)]
-pub struct Proxy {
+pub(crate) struct Proxy {
     pub content: WidgetArc,
     #[debug(skip)]
     pub common: WidgetCommon,
 }
 
 impl Proxy {
-    pub fn new(content: WidgetArc) -> Self {
+    pub(crate) fn new(content: WidgetArc) -> Self {
         Self {
             content,
             common: WidgetCommon::default(),
@@ -716,7 +721,7 @@ impl Widget for Proxy {
 /// Tests change `content` of a persistent `Group` to simulate
 /// a widget whose build output changes over time.
 #[derive(Debug, Clone)]
-pub struct Group {
+pub(crate) struct Group {
     pub content: Children,
     #[debug(skip)]
     pub common: WidgetCommon,
@@ -724,7 +729,7 @@ pub struct Group {
 
 impl Group {
     /// Creates a widget that builds nothing.
-    pub fn empty() -> Self {
+    pub(crate) fn empty() -> Self {
         Self {
             content: Children::new(),
             common: WidgetCommon::default(),
@@ -732,7 +737,7 @@ impl Group {
     }
 
     /// Creates a widget that builds the specified widgets. The keys must be unique.
-    pub fn new<K: Into<Key>>(content: impl IntoIterator<Item = (K, WidgetArc)>) -> Self {
+    pub(crate) fn new<K: Into<Key>>(content: impl IntoIterator<Item = (K, WidgetArc)>) -> Self {
         let mut children = Children::new();
         for (key, widget) in content {
             children.add(key, widget).unwrap();
@@ -779,7 +784,7 @@ impl Widget for Group {
 /// Builds a `Text` showing all its fields:
 /// a required property, an optional property and internal state.
 #[derive(Debug, Clone, Widget)]
-pub struct Caption {
+pub(crate) struct Caption {
     #[property(required)]
     pub text: Property<String>,
     pub highlighted: ObservableProperty<bool>,
@@ -804,7 +809,7 @@ impl Build for Caption {
 /// Produces a tree of arbitrary depth: builds a `Block` containing a `Nest`
 /// with `depth` reduced by one, down to a `Text` at depth 0.
 #[derive(Debug, Clone, Widget)]
-pub struct Nest {
+pub(crate) struct Nest {
     #[property(required)]
     pub depth: Property<usize>,
     #[debug(skip)]
@@ -825,7 +830,7 @@ impl Build for Nest {
 
 /// A widget whose `build` fails because it adds two children with the same key.
 #[derive(Debug, Clone, Widget)]
-pub struct Broken {
+pub(crate) struct Broken {
     #[debug(skip)]
     common: WidgetCommon,
 }
@@ -842,7 +847,7 @@ impl Build for Broken {
 
 /// Builds a `Text` showing `text`, or fails if `fail` is set.
 #[derive(Debug, Clone)]
-pub struct Flaky {
+pub(crate) struct Flaky {
     pub text: String,
     pub fail: bool,
     #[debug(skip)]
@@ -850,7 +855,7 @@ pub struct Flaky {
 }
 
 impl Flaky {
-    pub fn new(text: impl Into<String>) -> Self {
+    pub(crate) fn new(text: impl Into<String>) -> Self {
         Self {
             text: text.into(),
             fail: false,
@@ -859,7 +864,7 @@ impl Flaky {
     }
 
     /// Creates a widget that fails to build.
-    pub fn failing(text: impl Into<String>) -> Self {
+    pub(crate) fn failing(text: impl Into<String>) -> Self {
         Self {
             text: text.into(),
             fail: true,
@@ -912,7 +917,7 @@ impl Widget for Flaky {
 /// Keys pressed on the clicker itself are typed; the Enter key makes
 /// the keyboard callback fail.
 #[derive(Debug, Clone, Widget)]
-pub struct Clicker {
+pub(crate) struct Clicker {
     #[property(required)]
     pub max_clicks: Property<u32>,
     #[debug(skip)]
@@ -972,7 +977,7 @@ impl Build for Clicker {
 /// A key press on the panel itself hides the clicker, the next one shows it again.
 /// `build` fails while `fail` is set.
 #[derive(Debug, Clone, Default, Widget)]
-pub struct Panel {
+pub(crate) struct Panel {
     pub clicker_clicks: u32,
     pub clicker_hidden: bool,
     pub fail: bool,
@@ -1020,7 +1025,7 @@ impl Build for Panel {
 /// Builds `content`, or a `Text` showing `name` if there is none.
 /// `added` and `removed` fail after reporting the call if `fail` is set.
 #[derive(Debug, Clone)]
-pub struct Tracked {
+pub(crate) struct Tracked {
     pub name: String,
     pub log: LifecycleLog,
     pub content: Option<WidgetArc>,
@@ -1030,7 +1035,7 @@ pub struct Tracked {
 }
 
 impl Tracked {
-    pub fn new(name: impl Into<String>, log: &LifecycleLog) -> Self {
+    pub(crate) fn new(name: impl Into<String>, log: &LifecycleLog) -> Self {
         Self {
             name: name.into(),
             log: log.clone(),
@@ -1040,13 +1045,13 @@ impl Tracked {
         }
     }
 
-    pub fn with_content(mut self, content: WidgetArc) -> Self {
+    pub(crate) fn with_content(mut self, content: WidgetArc) -> Self {
         self.content = Some(content);
         self
     }
 
     /// Makes `added` and `removed` fail.
-    pub fn failing(mut self) -> Self {
+    pub(crate) fn failing(mut self) -> Self {
         self.fail = true;
         self
     }
@@ -1121,7 +1126,7 @@ impl Widget for Tracked {
 }
 
 /// Calls `Widget::update` outside of a tree.
-pub trait UpdateForTests {
+pub(crate) trait UpdateForTests {
     /// Calls `Widget::update` with an event that gives access to a new `System`.
     fn update_for_tests(&mut self, new: &dyn Widget) -> Result<UpdateFlags, TypeMismatch>;
 }
@@ -1135,7 +1140,7 @@ impl<W: Widget + ?Sized> UpdateForTests for W {
 
 /// Moves the clock of the application forward, then processes all events:
 /// the timers whose time has come tick, each of them at most once.
-pub fn advance_time(app: &mut App, duration: Duration) {
+pub(crate) fn advance_time(app: &mut App, duration: Duration) {
     app.system_mut().advance_clock(duration);
     app.process_events().unwrap();
 }

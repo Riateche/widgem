@@ -19,7 +19,7 @@ mod tests;
 
 /// Stylesheet added by `MyApp` when the dark theme is requested.
 /// It redefines variables of the built-in theme.
-pub const DARK_THEME_CSS: &str = "
+const DARK_THEME_CSS: &str = "
     :root {
         --foreground: #ffffff;
         --background: #202020;
@@ -30,7 +30,7 @@ pub const DARK_THEME_CSS: &str = "
 /// The window title shows the name that was submitted last.
 /// When the form requests the dark theme, the application switches to it.
 #[derive(Debug, Clone, Default, Widget)]
-pub struct MyApp {
+pub(crate) struct MyApp {
     submitted_name: Option<String>,
     is_dark: bool,
     #[debug(skip)]
@@ -81,7 +81,7 @@ impl Build for MyApp {
 /// - `status` displays the number of submissions.
 /// - `reset` is displayed after the first submission; it clears the name and the count.
 #[derive(Debug, Clone, Default, Widget)]
-pub struct MyForm {
+struct MyForm {
     name: String,
     submit_count: u32,
     /// Emitted with the name when the form is submitted.
@@ -95,11 +95,11 @@ pub struct MyForm {
 }
 
 impl MyForm {
-    pub fn name(&self) -> &str {
+    pub(crate) fn name(&self) -> &str {
         &self.name
     }
 
-    pub fn submit_count(&self) -> u32 {
+    fn submit_count(&self) -> u32 {
         self.submit_count
     }
 

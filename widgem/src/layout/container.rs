@@ -24,7 +24,7 @@ mod tests;
 /// - If `border_collapse` is set, the gaps are reduced by `max_item_border`:
 ///   the largest width of the borders of the items of the grid. A gap can
 ///   become negative: then the borders of adjacent items overlap.
-pub fn axis_options(
+pub(crate) fn axis_options(
     style: &CommonStyle,
     axis: Axis,
     max_item_border: PhysicalPixels,
@@ -73,7 +73,7 @@ pub fn axis_options(
 ///
 /// The paddings are the ones that are used when there is enough space. If the container
 /// is smaller than its paddings, the area is empty.
-pub fn content_rect(style: &CommonStyle, size: Size) -> Rect {
+pub(crate) fn content_rect(style: &CommonStyle, size: Size) -> Rect {
     let horizontal = axis_options(style, Axis::X, PhysicalPixels::ZERO);
     let vertical = axis_options(style, Axis::Y, PhysicalPixels::ZERO);
     let left = min(horizontal.padding_start, size.x());
@@ -90,7 +90,7 @@ pub fn content_rect(style: &CommonStyle, size: Size) -> Rect {
 ///   the minimal size. Without it, the minimal size is not larger than
 ///   the preferred size.
 /// - `policy` (`size-policy-x` or `size-policy-y`) replaces `expanding`.
-pub fn item_hint(
+pub(crate) fn item_hint(
     hint: AxisHint,
     size: Option<PhysicalPixels>,
     min_size: Option<PhysicalPixels>,
@@ -126,7 +126,7 @@ pub fn item_hint(
 /// for the heights of the first pass. With the same hints, `hint(Axis::X, widths)`
 /// is the width hint of the container for the height of the first pass.
 #[derive(Debug, Clone, Copy)]
-pub struct Grid<'a> {
+pub(crate) struct Grid<'a> {
     pub style: &'a CommonStyle,
     pub placement: &'a Placement,
     /// The largest width of the borders of the items. Only used
@@ -161,7 +161,7 @@ impl Grid<'_> {
     /// of the items along this axis, in the order of the cells of the placement.
     ///
     /// The container is expanding if any of its tracks is.
-    pub fn hint(&self, axis: Axis, items: &[AxisHint]) -> AxisHint {
+    pub(crate) fn hint(&self, axis: Axis, items: &[AxisHint]) -> AxisHint {
         let options = axis_options(self.style, axis, self.max_item_border);
         let tracks = self.tracks(axis, items, &options);
         let (min, preferred) = axis_totals(&tracks, &options);
@@ -178,7 +178,12 @@ impl Grid<'_> {
     ///
     /// If the tracks don't take all the space, they are placed according to
     /// `text_align` (for `Axis::X`) or `vertical_align` (for `Axis::Y`).
-    pub fn extents(&self, axis: Axis, total: PhysicalPixels, items: &[AxisHint]) -> Vec<Extent> {
+    pub(crate) fn extents(
+        &self,
+        axis: Axis,
+        total: PhysicalPixels,
+        items: &[AxisHint],
+    ) -> Vec<Extent> {
         let options = axis_options(self.style, axis, self.max_item_border);
         let tracks = self.tracks(axis, items, &options);
         let solution = solve_axis(&tracks, total, &options);

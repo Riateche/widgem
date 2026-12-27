@@ -26,7 +26,7 @@ use {
 mod tests;
 
 /// The class added by `WidgetWithLayoutStyle::with_default_padding`.
-pub const DEFAULT_PADDING_CLASS: &str = "default_padding";
+pub(super) const DEFAULT_PADDING_CLASS: &str = "default_padding";
 
 /// CSS classes, individually set properties and inline style of a widget:
 /// the state required for the `WidgetWithStyle` extension trait.

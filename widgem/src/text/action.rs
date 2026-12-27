@@ -2,7 +2,7 @@ use {cosmic_text::AttrsOwned, derive_more::From};
 
 /// A motion to perform on a [`Cursor`]
 #[derive(Clone, Copy, Debug, Eq, PartialEq, From)]
-pub enum Motion {
+pub(crate) enum Motion {
     /// Move cursor to start of document
     DocumentStart,
     /// Move cursor to end of document
@@ -12,7 +12,7 @@ pub enum Motion {
 
 /// An action to perform on an [`Editor`]
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub enum Action {
+pub(crate) enum Action {
     /// Move the cursor with some motion
     Motion { motion: Motion, select: bool },
     /// Clear selection

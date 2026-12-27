@@ -1,12 +1,20 @@
 //! Entry point: owns the persistent widget tree, keeps it up to date
 //! and runs it in an event loop.
 
+#[cfg(test)]
 use {
     crate::{
-        event::{DEFAULT_EVENT_QUEUE_CAPACITY, EventQueueReceiver, EventQueueSender, event_queue},
-        event_loop,
-        input::{FocusReason, InputMethodEvent, KeyboardInput},
+        event::{DEFAULT_EVENT_QUEUE_CAPACITY, event_queue},
+        input::FocusReason,
         key::KeyPath,
+    },
+    anyhow::bail,
+};
+use {
+    crate::{
+        event::{EventQueueReceiver, EventQueueSender},
+        event_loop,
+        input::{InputMethodEvent, KeyboardInput},
         style::{StyleSheet, Theme},
         system::{DEFAULT_AUTO_REPEAT_DELAY, DEFAULT_AUTO_REPEAT_INTERVAL, DEFAULT_LOCALE, System},
         text::use_first_font_as_default_family,
@@ -16,7 +24,7 @@ use {
         widget::{Widget, WidgetBox},
         widgets::{Window, WindowSizeHints},
     },
-    anyhow::{Context, bail},
+    anyhow::Context,
     cosmic_text::{FontSystem, fontdb},
     std::{
         mem,
@@ -140,14 +148,14 @@ impl AppBuilder {
 
     /// Sets how long a `Button` with `auto_repeat` (e.g. an arrow of a `ScrollBar`)
     /// has to be held down before it starts emitting `triggered` repeatedly.
-    /// Default is `DEFAULT_AUTO_REPEAT_DELAY`.
+    /// Default is 500 ms.
     pub fn with_auto_repeat_delay(mut self, delay: Duration) -> Self {
         self.auto_repeat_delay = delay;
         self
     }
 
     /// Sets the time between the `triggered` events that a `Button` with `auto_repeat`
-    /// emits while it's held down. Default is `DEFAULT_AUTO_REPEAT_INTERVAL`.
+    /// emits while it's held down. Default is 50 ms.
     pub fn with_auto_repeat_interval(mut self, interval: Duration) -> Self {
         self.auto_repeat_interval = interval;
         self
@@ -180,7 +188,8 @@ impl AppBuilder {
     ///
     /// The application is not running in an event loop yet, so it has no OS windows.
     /// Use `run` to show it to the user.
-    pub fn build(self) -> anyhow::Result<App> {
+    #[cfg(test)]
+    pub(crate) fn build(self) -> anyhow::Result<App> {
         let (sender, receiver) = event_queue(DEFAULT_EVENT_QUEUE_CAPACITY);
         self.build_with_sender(sender, receiver)
     }
@@ -233,14 +242,6 @@ impl AppBuilder {
 }
 
 impl App {
-    /// Creates an application with the specified root widget and the built-in theme,
-    /// expands the widget tree, calculates the styles and the layout.
-    ///
-    /// Use `builder` to choose another theme or to add stylesheets.
-    pub fn new(root: impl Widget) -> anyhow::Result<Self> {
-        Self::builder(root).build()
-    }
-
     /// Creates an application with the specified root widget and the built-in theme
     /// and runs it in an event loop until it quits. Returns the exit status.
     /// See `AppBuilder::run`.
@@ -264,50 +265,53 @@ impl App {
         }
     }
 
-    pub fn ui(&self) -> &Ui {
+    pub(crate) fn ui(&self) -> &Ui {
         &self.ui
     }
 
-    pub fn ui_mut(&mut self) -> &mut Ui {
+    #[cfg(test)]
+    pub(crate) fn ui_mut(&mut self) -> &mut Ui {
         &mut self.ui
     }
 
     /// Global state of the application.
-    pub fn system(&self) -> &System {
+    pub(crate) fn system(&self) -> &System {
         &self.system
     }
 
     /// Global state of the application.
-    pub fn system_mut(&mut self) -> &mut System {
+    #[cfg(test)]
+    pub(crate) fn system_mut(&mut self) -> &mut System {
         &mut self.system
     }
 
     /// The user interface together with the global state that its methods require.
-    pub fn ui_and_system_mut(&mut self) -> (&mut Ui, &mut System) {
+    #[cfg(test)]
+    pub(crate) fn ui_and_system_mut(&mut self) -> (&mut Ui, &mut System) {
         (&mut self.ui, &mut self.system)
     }
 
     /// Brings the styles of all widgets up to date (see `Ui::update_styles`).
-    pub fn update_styles(&mut self) {
+    pub(crate) fn update_styles(&mut self) {
         self.ui.update_styles(&mut self.system);
     }
 
     /// Brings the sizes and the positions of all widgets up to date
     /// (see `Ui::update_layout`). The styles should be up to date.
-    pub fn update_layout(&mut self) {
+    pub(crate) fn update_layout(&mut self) {
         self.ui.update_layout(&mut self.system);
     }
 
     /// Sets the size of a `Window` and updates the layout (see `Ui::set_window_size`).
     /// The widgets that read their geometry in `build` are built again if it has changed.
-    pub fn resized(&mut self, id: WidgetId, size: Option<Size>) -> anyhow::Result<()> {
+    pub(crate) fn resized(&mut self, id: WidgetId, size: Option<Size>) -> anyhow::Result<()> {
         self.ui.set_window_size(id, size)?;
         self.update_layout_and_rebuild()
     }
 
     /// Draws a `Window` and the widgets in it into `pixmap` (see `Ui::draw_window`).
     /// The styles and the layout should be up to date.
-    pub fn draw_window(
+    pub(crate) fn draw_window(
         &mut self,
         id: WidgetId,
         pixmap: &mut tiny_skia::Pixmap,
@@ -372,7 +376,7 @@ impl App {
     /// with `AppBuilder::with_scale`.
     ///
     /// Returns an error if there is no such widget or if it's not a `Window`.
-    pub fn scale_factor_changed(&mut self, id: WidgetId, scale: f32) -> anyhow::Result<()> {
+    pub(crate) fn scale_factor_changed(&mut self, id: WidgetId, scale: f32) -> anyhow::Result<()> {
         self.window(id)?;
         if self.system.fixed_scale().is_some() {
             return Ok(());
@@ -391,7 +395,7 @@ impl App {
     /// has turned that off.
     ///
     /// Returns an error if there is no such widget or if it's not a `Window`.
-    pub fn close_requested(&mut self, id: WidgetId) -> anyhow::Result<()> {
+    pub(crate) fn close_requested(&mut self, id: WidgetId) -> anyhow::Result<()> {
         let close_requested = self.window(id)?.close_requested();
         if close_requested.has_receivers() {
             close_requested.emit(());
@@ -434,7 +438,7 @@ impl App {
     /// if it should keep running: the status passed to `System::exit`, or else 0
     /// if the tree has had `Window` widgets and has none of them now
     /// (unless it's turned off with `AppBuilder::with_exit_after_last_window_closes`).
-    pub fn exit_status(&self) -> Option<i32> {
+    pub(crate) fn exit_status(&self) -> Option<i32> {
         if let Some(status) = self.system.exit_status() {
             return Some(status);
         }
@@ -451,7 +455,7 @@ impl App {
     ///
     /// Like the other functions that dispatch mouse events, returns an error
     /// if there is no such widget or if it's not a `Window`.
-    pub fn cursor_moved(
+    pub(crate) fn cursor_moved(
         &mut self,
         window: WidgetId,
         device_id: DeviceId,
@@ -471,7 +475,7 @@ impl App {
     /// `inner_position` is `None` if the OS doesn't tell where the window is.
     ///
     /// Returns an error if there is no such widget or if it's not a `Window`.
-    pub fn window_moved(
+    pub(crate) fn window_moved(
         &mut self,
         window: WidgetId,
         inner_position: Option<Point>,
@@ -487,14 +491,14 @@ impl App {
 
     /// Dispatches the mouse pointer leaving a `Window` (see `Ui::cursor_left`)
     /// and processes all events.
-    pub fn cursor_left(&mut self, window: WidgetId) -> anyhow::Result<()> {
+    pub(crate) fn cursor_left(&mut self, window: WidgetId) -> anyhow::Result<()> {
         let touched = self.ui.cursor_left(&mut self.system, window)?;
         self.expand_and_process_events(touched)
     }
 
     /// Dispatches a press or a release of a mouse button in a `Window`
     /// (see `Ui::mouse_input`) and processes all events.
-    pub fn mouse_input(
+    pub(crate) fn mouse_input(
         &mut self,
         window: WidgetId,
         device_id: DeviceId,
@@ -509,7 +513,7 @@ impl App {
 
     /// Dispatches scrolling with the mouse wheel or a touchpad in a `Window`
     /// (see `Ui::mouse_wheel`) and processes all events.
-    pub fn mouse_wheel(
+    pub(crate) fn mouse_wheel(
         &mut self,
         window: WidgetId,
         device_id: DeviceId,
@@ -524,7 +528,7 @@ impl App {
 
     /// Handles a `Window` getting or losing the input focus
     /// (see `Ui::window_focus_changed`) and processes all events.
-    pub fn window_focus_changed(
+    pub(crate) fn window_focus_changed(
         &mut self,
         window: WidgetId,
         is_focused: bool,
@@ -571,7 +575,12 @@ impl App {
     ///
     /// Returns whether the event was consumed. Returns an error if there is no such widget
     /// or it does not have keyboard events.
-    pub fn keyboard_input(&mut self, path: &KeyPath, input: KeyboardInput) -> anyhow::Result<bool> {
+    #[cfg(test)]
+    pub(crate) fn keyboard_input(
+        &mut self,
+        path: &KeyPath,
+        input: KeyboardInput,
+    ) -> anyhow::Result<bool> {
         let id = self.find(path)?;
         if self.ui.widget(id)?.as_widget_with_key_events().is_none() {
             bail!("widget at {path} does not have keyboard events");
@@ -584,7 +593,7 @@ impl App {
     /// Handles a key press or release in a `Window` (see `Ui::window_keyboard_input`)
     /// and processes all events: the focused widget of the window receives the input,
     /// the shortcuts of the window are triggered, and an unconsumed Tab moves the focus.
-    pub fn window_keyboard_input(
+    pub(crate) fn window_keyboard_input(
         &mut self,
         window: WidgetId,
         input: KeyboardInput,
@@ -597,7 +606,7 @@ impl App {
 
     /// Handles an input method event in a `Window`
     /// (see `Ui::window_input_method_event`) and processes all events.
-    pub fn window_input_method_event(
+    pub(crate) fn window_input_method_event(
         &mut self,
         window: WidgetId,
         event: InputMethodEvent,
@@ -610,7 +619,7 @@ impl App {
 
     /// Stores the modifier keys that are held down in a `Window`
     /// (see `Ui::set_modifiers`).
-    pub fn modifiers_changed(
+    pub(crate) fn modifiers_changed(
         &mut self,
         window: WidgetId,
         modifiers: ModifiersState,
@@ -620,14 +629,15 @@ impl App {
 
     /// Gives the keyboard focus of its window to the widget (see `Ui::set_focus`)
     /// and processes all events.
-    pub fn set_focus(&mut self, id: WidgetId, reason: FocusReason) -> anyhow::Result<()> {
+    #[cfg(test)]
+    pub(crate) fn set_focus(&mut self, id: WidgetId, reason: FocusReason) -> anyhow::Result<()> {
         let touched = self.ui.set_focus(&mut self.system, id, reason)?;
         self.handle_events_and_update(touched)
     }
 
     /// Sets whether the accessibility tree of a `Window` is requested
     /// (see `Ui::set_accessibility_active`).
-    pub fn set_accessibility_active(
+    pub(crate) fn set_accessibility_active(
         &mut self,
         window: WidgetId,
         is_active: bool,
@@ -638,14 +648,17 @@ impl App {
     /// Returns what has changed in the accessibility tree of a `Window`
     /// (see `Ui::accessibility_update`). The application should be up to date
     /// (see `process_events`).
-    pub fn accessibility_update(&mut self, window: WidgetId) -> Option<accesskit::TreeUpdate> {
+    pub(crate) fn accessibility_update(
+        &mut self,
+        window: WidgetId,
+    ) -> Option<accesskit::TreeUpdate> {
         self.ui.accessibility_update(&mut self.system, window)
     }
 
     /// Handles an action that an assistive technology has requested for a node
     /// of the accessibility tree of a `Window` (see `Ui::accessibility_action`)
     /// and processes all events.
-    pub fn accessibility_action(
+    pub(crate) fn accessibility_action(
         &mut self,
         window: WidgetId,
         request: accesskit::ActionRequest,
@@ -663,7 +676,7 @@ impl App {
     /// the OS windows up to date.
     ///
     /// Each timer ticks at most once per call.
-    pub fn process_events(&mut self) -> anyhow::Result<()> {
+    pub(crate) fn process_events(&mut self) -> anyhow::Result<()> {
         self.handle_events_and_update(Vec::new())
     }
 
@@ -699,7 +712,7 @@ impl App {
 
     /// Time of the earliest tick of a timer: `process_events` should be called then.
     /// `None` if no timer is waiting for a tick.
-    pub fn next_timer_deadline(&self) -> Option<Instant> {
+    pub(crate) fn next_timer_deadline(&self) -> Option<Instant> {
         self.system.next_timer_deadline()
     }
 
@@ -961,6 +974,7 @@ impl App {
         }
     }
 
+    #[cfg(test)]
     fn find(&self, path: &KeyPath) -> anyhow::Result<WidgetId> {
         self.ui
             .find(path)

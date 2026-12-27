@@ -21,14 +21,14 @@ use {
     tracing::{trace, warn},
 };
 
-pub mod calibration;
+pub(crate) mod calibration;
 
-pub struct Context {
+pub(crate) struct Context {
     calibration: Option<CalibrationData>,
 }
 
 // TODO: avoid iterating over all apps if only windows_by_pid is requested.
-pub fn all_windows(context: &crate::Context) -> anyhow::Result<Vec<crate::Window>> {
+pub(crate) fn all_windows(context: &crate::Context) -> anyhow::Result<Vec<crate::Window>> {
     unsafe {
         // We could get the list of apps using `NSWorkspace::sharedWorkspace().runningApplications()`.
         // However, this list never updates because we're not running a macos event loop
@@ -57,7 +57,7 @@ pub fn all_windows(context: &crate::Context) -> anyhow::Result<Vec<crate::Window
 }
 
 impl Context {
-    pub fn new() -> anyhow::Result<Self> {
+    pub(crate) fn new() -> anyhow::Result<Self> {
         unsafe {
             let args =
                 CFDictionary::from_slices(&[kAXTrustedCheckOptionPrompt], &[CFBoolean::new(true)]);
@@ -71,13 +71,13 @@ impl Context {
         })
     }
 
-    pub fn active_window_id(&self) -> anyhow::Result<u32> {
+    pub(crate) fn active_window_id(&self) -> anyhow::Result<u32> {
         todo!("active_window_id")
     }
 }
 
 #[derive(Clone)]
-pub struct Window {
+pub(crate) struct Window {
     pid: u32,
     ui_element: CFRetained<AXUIElement>,
     has_title: Arc<Mutex<Option<bool>>>,
@@ -86,20 +86,20 @@ pub struct Window {
 }
 
 impl Window {
-    pub fn pid(&self) -> anyhow::Result<u32> {
+    pub(crate) fn pid(&self) -> anyhow::Result<u32> {
         Ok(self.pid)
     }
 
     /// The window id
-    pub fn id(&self) -> anyhow::Result<u32> {
+    pub(crate) fn id(&self) -> anyhow::Result<u32> {
         Ok(self.xcap_window()?.id()?)
     }
     /// The window app name
-    pub fn app_name(&self) -> anyhow::Result<String> {
+    pub(crate) fn app_name(&self) -> anyhow::Result<String> {
         todo!("app_name")
     }
     /// The window title
-    pub fn title(&self) -> anyhow::Result<String> {
+    pub(crate) fn title(&self) -> anyhow::Result<String> {
         Ok(self
             .ui_element
             .attribute("AXTitle")?
@@ -174,12 +174,12 @@ impl Window {
     }
 
     /// The window x coordinate.
-    pub fn x(&self) -> anyhow::Result<i32> {
+    pub(crate) fn x(&self) -> anyhow::Result<i32> {
         Ok(self.position()?.x as i32)
     }
 
     /// The window x coordinate.
-    pub fn y(&self) -> anyhow::Result<i32> {
+    pub(crate) fn y(&self) -> anyhow::Result<i32> {
         Ok(self.position()?.y as i32)
     }
 
@@ -194,12 +194,12 @@ impl Window {
     }
 
     /// The window inner pixel width.
-    pub fn width(&self) -> anyhow::Result<u32> {
+    pub(crate) fn width(&self) -> anyhow::Result<u32> {
         Ok(self.outer_size()?.width as u32)
     }
 
     /// The window inner pixel height.
-    pub fn height(&self) -> anyhow::Result<u32> {
+    pub(crate) fn height(&self) -> anyhow::Result<u32> {
         let title_offset_y = self.title_offset_y()?;
         Ok((self.outer_size()?.height as u32).saturating_sub(title_offset_y))
     }
@@ -218,15 +218,15 @@ impl Window {
         Ok(value)
     }
 
-    pub fn is_minimized(&self) -> anyhow::Result<bool> {
+    pub(crate) fn is_minimized(&self) -> anyhow::Result<bool> {
         todo!("is_minimized")
     }
 
-    pub fn is_maximized(&self) -> anyhow::Result<bool> {
+    pub(crate) fn is_maximized(&self) -> anyhow::Result<bool> {
         todo!("is_maximized")
     }
 
-    pub fn capture_image(&self) -> anyhow::Result<RgbaImage> {
+    pub(crate) fn capture_image(&self) -> anyhow::Result<RgbaImage> {
         let image = self.capture_image_without_calibration()?;
         calibration::adjust_image(&self.context, image)
     }
@@ -236,12 +236,12 @@ impl Window {
         Ok(window.capture_image()?)
     }
 
-    pub fn activate(&self) -> anyhow::Result<()> {
+    pub(crate) fn activate(&self) -> anyhow::Result<()> {
         todo!("activate")
     }
 
     /// Move the mouse pointer to the coordinates specified relative to the window's inner position.
-    pub fn mouse_move(&self, x: i32, y: i32) -> anyhow::Result<()> {
+    pub(crate) fn mouse_move(&self, x: i32, y: i32) -> anyhow::Result<()> {
         let title_offset_y = self.title_offset_y()?;
         let position = self.position()?;
         self.context.mouse_move_global(
@@ -250,11 +250,11 @@ impl Window {
         )
     }
 
-    pub fn minimize(&self) -> anyhow::Result<()> {
+    pub(crate) fn minimize(&self) -> anyhow::Result<()> {
         todo!()
     }
 
-    pub fn close(&self) -> anyhow::Result<()> {
+    pub(crate) fn close(&self) -> anyhow::Result<()> {
         unsafe {
             if let Ok(Some(close_button)) = self.ui_element.attribute("AXCloseButton") {
                 let r = close_button
@@ -278,7 +278,7 @@ impl Window {
     }
 
     /// Change the window's inner size to the specified values.
-    pub fn resize(&self, width: i32, height: i32) -> anyhow::Result<()> {
+    pub(crate) fn resize(&self, width: i32, height: i32) -> anyhow::Result<()> {
         let title_offset_y = self.title_offset_y()?;
         unsafe {
             let mut new_size = CGSize {

@@ -10,7 +10,7 @@ use {
 };
 
 /// Creates stylesheets from CSS sources, in order of increasing priority.
-pub fn sheets(sources: &[&str]) -> StyleSheets {
+pub(super) fn sheets(sources: &[&str]) -> StyleSheets {
     let mut sheets = StyleSheets::new();
     for css in sources {
         sheets.add(Arc::new(StyleSheet::parse(css).unwrap()));
@@ -19,7 +19,7 @@ pub fn sheets(sources: &[&str]) -> StyleSheets {
 }
 
 /// Parses an inline style that doesn't reference variables.
-pub fn inline(css: &str) -> Vec<Declaration> {
+pub(super) fn inline(css: &str) -> Vec<Declaration> {
     parse_inline(css)
         .unwrap()
         .into_iter()
@@ -32,7 +32,7 @@ pub fn inline(css: &str) -> Vec<Declaration> {
 
 /// Description of a widget for selector matching.
 #[derive(Debug, Clone)]
-pub struct Item {
+pub(super) struct Item {
     tag: String,
     classes: Vec<String>,
     pseudoclasses: PseudoClasses,
@@ -41,7 +41,7 @@ pub struct Item {
 /// Creates items from a description like `Window Button.primary:active Layout`:
 /// widgets from the root to the widget of interest, each one written as a compound selector
 /// that lists the tag, the classes and the pseudo-classes of the widget.
-pub fn items(description: &str) -> Vec<Item> {
+pub(super) fn items(description: &str) -> Vec<Item> {
     description
         .split_whitespace()
         .map(|item| {
@@ -71,7 +71,7 @@ pub fn items(description: &str) -> Vec<Item> {
 
 /// The last of `items` as an element. The first item is the root.
 #[derive(Debug, Clone, Copy)]
-pub struct Chain<'a> {
+pub(super) struct Chain<'a> {
     pub items: &'a [Item],
 }
 

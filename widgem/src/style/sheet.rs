@@ -30,8 +30,8 @@ mod tests;
 /// A parsed stylesheet.
 ///
 /// Values of properties that reference variables are not known at this point
-/// because variables can be defined in another stylesheet. Add the stylesheet
-/// to [`StyleSheets`] to get the final rules.
+/// because variables can be defined in another stylesheet. The final rules
+/// are known when the stylesheet is added to an application.
 #[derive(Debug, Clone, PartialEq)]
 pub struct StyleSheet {
     rules: Vec<SheetRule>,
@@ -141,7 +141,7 @@ fn describe(value: &impl ToCss) -> String {
 
 /// A selector with the properties it sets.
 #[derive(Debug, Clone, PartialEq)]
-pub struct Rule {
+pub(crate) struct Rule {
     pub selector: Selector,
     /// Declarations of the rule in the order of appearance. A later declaration
     /// of the same property takes priority, unless an earlier one is important.
@@ -188,7 +188,7 @@ impl RuleIndex {
 
 /// All stylesheets that are in effect, in order of increasing priority.
 #[derive(Debug, Clone, Default)]
-pub struct StyleSheets {
+pub(crate) struct StyleSheets {
     sheets: Vec<Arc<StyleSheet>>,
     rules: Vec<Rule>,
     index: RuleIndex,
@@ -201,14 +201,15 @@ pub struct StyleSheets {
 }
 
 impl StyleSheets {
-    pub fn new() -> Self {
+    #[cfg(test)]
+    pub(crate) fn new() -> Self {
         Self::default()
     }
 
     /// Adds a stylesheet that takes priority over all previously added stylesheets.
     ///
     /// Variables defined in the new stylesheet apply to all stylesheets.
-    pub fn add(&mut self, sheet: Arc<StyleSheet>) {
+    pub(crate) fn add(&mut self, sheet: Arc<StyleSheet>) {
         self.sheets.push(sheet);
         self.update_rules();
     }
@@ -217,12 +218,13 @@ impl StyleSheets {
     /// and specificity, a later rule takes priority.
     ///
     /// The rules don't reference variables: all variables are already substituted.
-    pub fn rules(&self) -> &[Rule] {
+    #[cfg(test)]
+    pub(crate) fn rules(&self) -> &[Rule] {
         &self.rules
     }
 
     /// Returns the rules whose selectors match the element, in the same order as in `rules`.
-    pub fn matching_rules(&self, element: &impl Element) -> Vec<&Rule> {
+    pub(super) fn matching_rules(&self, element: &impl Element) -> Vec<&Rule> {
         let candidates = self.index.candidates(element);
         let mut matching = Vec::new();
         for position in candidates {
@@ -236,13 +238,13 @@ impl StyleSheets {
 
     /// Returns `true` if some rule applies to an element depending on whether
     /// one of its ancestors has this class (e.g. `.class > Text`).
-    pub fn has_ancestor_class(&self, class: &str) -> bool {
+    pub(crate) fn has_ancestor_class(&self, class: &str) -> bool {
         self.ancestor_classes.contains(class)
     }
 
     /// Returns the pseudo-classes whose presence on an ancestor of an element is used
     /// by some rule to decide if it applies to the element (e.g. `Button:active > Layout`).
-    pub fn ancestor_pseudoclasses(&self) -> PseudoClasses {
+    pub(crate) fn ancestor_pseudoclasses(&self) -> PseudoClasses {
         self.ancestor_pseudoclasses
     }
 
@@ -250,7 +252,7 @@ impl StyleSheets {
     /// substituting variables defined by the stylesheets.
     ///
     /// Everything that is invalid or not supported is skipped with a warning.
-    pub fn parse_inline(&self, css: &str) -> Vec<Declaration> {
+    pub(crate) fn parse_inline(&self, css: &str) -> Vec<Declaration> {
         let properties = match parse_inline(css) {
             Ok(properties) => properties,
             Err(err) => {

@@ -385,7 +385,7 @@ thread_local! {
 
 }
 
-pub fn work_area(monitor: &MonitorHandle) -> Rect {
+pub(super) fn work_area(monitor: &MonitorHandle) -> Rect {
     CLIENT.with(|connection| {
         if let Some(connection) = connection {
             match connection.work_area(monitor) {

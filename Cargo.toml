@@ -81,6 +81,10 @@ accesskit = { git = "https://github.com/Riateche/accesskit.git", rev = "4b964aed
 accesskit_consumer = { git = "https://github.com/Riateche/accesskit.git", rev = "4b964aed" }
 accesskit_macos = { git = "https://github.com/Riateche/accesskit.git", rev = "4b964aed" }
 
+[workspace.lints.rust]
+
+unreachable_pub = "warn"
+
 [workspace.lints.clippy]
 
 wildcard_dependencies = "deny"

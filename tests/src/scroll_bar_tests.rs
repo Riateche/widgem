@@ -19,7 +19,7 @@ use {
 /// to close the window. Shortcuts of the window change the settings.
 #[derive(Debug, Clone, Widget)]
 #[skip(new)]
-pub struct RootWidget {
+struct RootWidget {
     range: RangeInclusive<i32>,
     axis: Axis,
     focusable: bool,
@@ -30,7 +30,7 @@ pub struct RootWidget {
 }
 
 impl RootWidget {
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             range: 0..=100,
             axis: Axis::X,
@@ -103,7 +103,7 @@ impl Build for RootWidget {
 }
 
 #[widgem_tester::test]
-pub fn main(ctx: &mut Context) -> anyhow::Result<()> {
+fn main(ctx: &mut Context) -> anyhow::Result<()> {
     ctx.run(RootWidget::new)?;
     let window = ctx.wait_for_window_by_pid()?;
     window.mouse_move(0, 0)?;
@@ -116,7 +116,7 @@ pub fn main(ctx: &mut Context) -> anyhow::Result<()> {
 }
 
 #[widgem_tester::test]
-pub fn keyboard(ctx: &mut Context) -> anyhow::Result<()> {
+fn keyboard(ctx: &mut Context) -> anyhow::Result<()> {
     ctx.run(RootWidget::new)?;
     let window = ctx.wait_for_window_by_pid()?;
     window.resize(160, 66)?;
@@ -156,7 +156,7 @@ pub fn keyboard(ctx: &mut Context) -> anyhow::Result<()> {
 }
 
 #[widgem_tester::test]
-pub fn mouse_scroll(ctx: &mut Context) -> anyhow::Result<()> {
+fn mouse_scroll(ctx: &mut Context) -> anyhow::Result<()> {
     ctx.run(RootWidget::new)?;
     let window = ctx.wait_for_window_by_pid()?;
     window.resize(160, 66)?;
@@ -202,7 +202,7 @@ pub fn mouse_scroll(ctx: &mut Context) -> anyhow::Result<()> {
 }
 
 #[widgem_tester::test]
-pub fn pager(ctx: &mut Context) -> anyhow::Result<()> {
+fn pager(ctx: &mut Context) -> anyhow::Result<()> {
     ctx.run(RootWidget::new)?;
     let window = ctx.wait_for_window_by_pid()?;
     window.resize(160, 66)?;
@@ -248,7 +248,7 @@ pub fn pager(ctx: &mut Context) -> anyhow::Result<()> {
 }
 
 #[widgem_tester::test]
-pub fn resize(ctx: &mut Context) -> anyhow::Result<()> {
+pub(crate) fn resize(ctx: &mut Context) -> anyhow::Result<()> {
     ctx.run(RootWidget::new)?;
     let window = ctx.wait_for_window_by_pid()?;
     ctx.input_key(Key::Unicode('t'))?;
@@ -290,7 +290,7 @@ pub fn resize(ctx: &mut Context) -> anyhow::Result<()> {
 }
 
 #[widgem_tester::test]
-pub fn right_arrow(ctx: &mut Context) -> anyhow::Result<()> {
+fn right_arrow(ctx: &mut Context) -> anyhow::Result<()> {
     ctx.run(RootWidget::new)?;
     let window = ctx.wait_for_window_by_pid()?;
     window.resize(160, 66)?;
@@ -315,7 +315,7 @@ pub fn right_arrow(ctx: &mut Context) -> anyhow::Result<()> {
 }
 
 #[widgem_tester::test]
-pub fn slider_extremes(ctx: &mut Context) -> anyhow::Result<()> {
+fn slider_extremes(ctx: &mut Context) -> anyhow::Result<()> {
     ctx.run(RootWidget::new)?;
     let window = ctx.wait_for_window_by_pid()?;
     window.resize(160, 66)?;
@@ -349,7 +349,7 @@ pub fn slider_extremes(ctx: &mut Context) -> anyhow::Result<()> {
 }
 
 #[widgem_tester::test]
-pub fn slider(ctx: &mut Context) -> anyhow::Result<()> {
+fn slider(ctx: &mut Context) -> anyhow::Result<()> {
     ctx.run(RootWidget::new)?;
     let window = ctx.wait_for_window_by_pid()?;
     window.resize(160, 66)?;

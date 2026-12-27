@@ -10,7 +10,7 @@ use {
 ///
 /// Characters of a multi-character operator (`::`, `->`, `|=`) and of a lifetime
 /// are not separated.
-pub fn text(tokens: impl ToTokens) -> String {
+pub(crate) fn text(tokens: impl ToTokens) -> String {
     let mut output = String::new();
     write_tokens(tokens.to_token_stream(), &mut output);
     output.truncate(output.trim_end().len());

@@ -262,7 +262,7 @@ enum Shape<'a> {
 }
 
 /// Generates the code for `#[derive(Widget)]`.
-pub fn expand(input: TokenStream) -> Result<TokenStream> {
+pub(crate) fn expand(input: TokenStream) -> Result<TokenStream> {
     let input: DeriveInput = syn::parse2(input)?;
     let fields = match &input.data {
         Data::Struct(data) => match &data.fields {

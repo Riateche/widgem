@@ -6,7 +6,7 @@ use {
 };
 
 /// A trait to allow easy replacements of [`Editor`], like `SyntaxEditor`
-pub trait Edit<'buffer> {
+pub(crate) trait Edit<'buffer> {
     // /// Mutably borrows `self` together with an [`FontSystem`] for more convenient methods
     // fn borrow_with<'font_system>(
     //     &'font_system mut self,

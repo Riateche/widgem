@@ -35,27 +35,21 @@ use {
 static REGISTRY: OnceLock<Mutex<Registry>> = OnceLock::new();
 
 #[derive(Default)]
-pub struct Registry {
+struct Registry {
     #[allow(clippy::type_complexity)]
     tests: BTreeMap<String, Box<dyn FnOnce(&mut Context) -> anyhow::Result<()> + Send>>,
 }
 
 impl Registry {
-    pub fn new() -> Self {
-        Self {
-            tests: BTreeMap::new(),
-        }
-    }
-
-    pub fn tests(&self) -> impl Iterator<Item = &str> {
+    fn tests(&self) -> impl Iterator<Item = &str> {
         self.tests.keys().map(|s| s.as_str())
     }
 
-    pub fn has_test(&self, name: &str) -> bool {
+    fn has_test(&self, name: &str) -> bool {
         self.tests.contains_key(name)
     }
 
-    pub fn add_test(
+    fn add_test(
         &mut self,
         name: String,
         f: impl FnOnce(&mut Context) -> anyhow::Result<()> + Send + 'static,
@@ -64,7 +58,7 @@ impl Registry {
         assert!(old.is_none(), "duplicate test name");
     }
 
-    pub fn run_test(&mut self, name: &str, ctx: &mut Context) -> anyhow::Result<()> {
+    fn run_test(&mut self, name: &str, ctx: &mut Context) -> anyhow::Result<()> {
         self.tests.remove(name).expect("invalid test name")(ctx)
     }
 }

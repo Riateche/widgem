@@ -312,10 +312,7 @@ impl CheckContext {
         }
     }
 
-    pub fn wait_for_windows_by_pid(
-        &self,
-        num_windows: usize,
-    ) -> anyhow::Result<Vec<uitest::Window>> {
+    fn wait_for_windows_by_pid(&self, num_windows: usize) -> anyhow::Result<Vec<uitest::Window>> {
         let r = self.wait_for_windows_by_pid_inner(num_windows);
         if r.is_err() {
             self.capture_full_screen()?;
@@ -323,12 +320,12 @@ impl CheckContext {
         r
     }
 
-    pub fn wait_for_window_by_pid(&self) -> anyhow::Result<uitest::Window> {
+    fn wait_for_window_by_pid(&self) -> anyhow::Result<uitest::Window> {
         let mut windows = self.wait_for_windows_by_pid(1)?;
         Ok(windows.remove(0))
     }
 
-    pub fn test_subject_pid(&self) -> anyhow::Result<u32> {
+    fn test_subject_pid(&self) -> anyhow::Result<u32> {
         self.pid.context("app has not been started yet")
     }
 }
@@ -349,7 +346,7 @@ fn load_image(path: &Path) -> anyhow::Result<RgbaImage> {
 }
 
 /// Options of the test subject app. The app is created by [Context::run].
-pub(crate) struct RunContext {
+struct RunContext {
     default_scale: bool,
 }
 

@@ -76,7 +76,7 @@ impl InheritedStyle {
     /// Returns `true` if the content of a widget with this style (e.g. a text)
     /// can have a different size than with the style `old`: the font size,
     /// the line height, the zoom or the scale is different.
-    pub fn affects_content_size(&self, old: &Self) -> bool {
+    pub(crate) fn affects_content_size(&self, old: &Self) -> bool {
         let Self {
             font_size,
             line_height_value,
@@ -108,7 +108,7 @@ impl InheritedStyle {
     ///
     /// If the result is the same as the style of the parent, the parent's `Arc` is returned,
     /// so `Arc::ptr_eq` can be used to detect that the widget doesn't change anything.
-    pub fn compute(
+    pub(crate) fn compute(
         parent: Option<&Arc<Self>>,
         cascade: &Cascade<'_>,
         window_scale: Option<f32>,
@@ -178,7 +178,7 @@ pub struct StyleInput<'a> {
 
 impl<'a> StyleInput<'a> {
     /// `inherited` is the inherited style of the same widget.
-    pub fn new(cascade: &'a Cascade<'a>, inherited: &'a InheritedStyle) -> Self {
+    pub(crate) fn new(cascade: &'a Cascade<'a>, inherited: &'a InheritedStyle) -> Self {
         Self { cascade, inherited }
     }
 
@@ -420,7 +420,7 @@ pub struct ItemStyle {
 }
 
 impl ItemStyle {
-    pub fn new(input: &StyleInput<'_>) -> Self {
+    pub(crate) fn new(input: &StyleInput<'_>) -> Self {
         let position = if let Some(Value::Position(position)) = input.value(Property::Position) {
             *position
         } else {
@@ -520,7 +520,7 @@ impl CommonStyle {
     /// Returns `true` if the layout of a widget with this style can be different
     /// from the layout of a widget with the style `old`: something other than
     /// the background, the color and the radius of the border is different.
-    pub fn affects_layout(&self, old: &Self) -> bool {
+    pub(crate) fn affects_layout(&self, old: &Self) -> bool {
         let Self {
             background: _,
             border,
@@ -546,7 +546,7 @@ impl CommonStyle {
             || *layout_ignores_border != old.layout_ignores_border
     }
 
-    pub fn new(input: &StyleInput<'_>) -> Self {
+    pub(crate) fn new(input: &StyleInput<'_>) -> Self {
         let padding = |min: bool| Padding {
             top: input.physical_length_for(Property::PaddingTop, min),
             right: input.physical_length_for(Property::PaddingRight, min),

@@ -124,7 +124,7 @@ impl ApplicationHandler for CalibrationApp {
     }
 }
 
-pub fn run(context: crate::Context) -> anyhow::Result<()> {
+pub(crate) fn run(context: crate::Context) -> anyhow::Result<()> {
     let event_loop = winit::event_loop::EventLoop::new()?;
     let mut handler = CalibrationApp {
         context,
@@ -138,7 +138,7 @@ pub fn run(context: crate::Context) -> anyhow::Result<()> {
     Ok(())
 }
 
-pub fn load() -> anyhow::Result<Option<CalibrationData>> {
+pub(crate) fn load() -> anyhow::Result<Option<CalibrationData>> {
     let json_path = calibration_json_path()?;
     let info = match fs_err::read_to_string(&json_path) {
         Ok(data) => serde_json::from_str(&data)?,
@@ -197,7 +197,7 @@ enum Axis {
 }
 
 #[derive(Debug, Clone)]
-pub struct CalibrationData {
+pub(crate) struct CalibrationData {
     pub info: CalibrationInfo,
     pub image: RgbaImage,
 }
@@ -252,13 +252,13 @@ impl CalibrationData {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct CalibrationInfo {
+pub(crate) struct CalibrationInfo {
     pub x: AxisCalibrationInfo,
     pub y: AxisCalibrationInfo,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct AxisCalibrationInfo {
+pub(crate) struct AxisCalibrationInfo {
     pub skip: u32,
     pub ignore_start: u32,
     pub ignore_end: u32,
@@ -377,7 +377,7 @@ fn analyze_axis(image: &RgbaImage, axis: Axis) -> anyhow::Result<AxisCalibration
 }
 
 // Window screenshots on MacOS contain a system window frame, but we only need the content.
-pub fn adjust_image(ctx: &Context, mut image: RgbaImage) -> anyhow::Result<RgbaImage> {
+pub(super) fn adjust_image(ctx: &Context, mut image: RgbaImage) -> anyhow::Result<RgbaImage> {
     let width = image.width();
     let height = image.height();
 

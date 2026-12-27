@@ -9,7 +9,7 @@ use crate::{key::KeyPath, tree::WidgetId, widget::UpdateFlags};
 /// A widget referenced by a change record may no longer exist by the time
 /// the change record is observed.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Change {
+pub(crate) enum Change {
     /// The widget was added to the tree (see `Widget::added`).
     Added {
         id: WidgetId,

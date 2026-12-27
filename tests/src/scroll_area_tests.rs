@@ -26,14 +26,14 @@ fn text_items() -> anyhow::Result<Block> {
 /// The "R" shortcut of the window changes whether the window is resizable.
 #[derive(Debug, Clone, Widget)]
 #[skip(new)]
-pub struct RootWidget {
+struct RootWidget {
     resizable: bool,
     closed: bool,
     common: WidgetCommon,
 }
 
 impl RootWidget {
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             resizable: true,
             closed: false,
@@ -75,7 +75,7 @@ impl Build for RootWidget {
 }
 
 #[widgem_tester::test]
-pub fn main(ctx: &mut Context) -> anyhow::Result<()> {
+fn main(ctx: &mut Context) -> anyhow::Result<()> {
     ctx.run(RootWidget::new)?;
     let window = ctx.wait_for_window_by_pid()?;
     window.snapshot("scroll area")?;
@@ -136,7 +136,7 @@ pub fn main(ctx: &mut Context) -> anyhow::Result<()> {
 }
 
 #[widgem_tester::test]
-pub fn layout(ctx: &mut Context) -> anyhow::Result<()> {
+fn layout(ctx: &mut Context) -> anyhow::Result<()> {
     ctx.run(|| {
         TestWindow::new(|| {
             Window::new(module_path!())

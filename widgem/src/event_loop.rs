@@ -26,7 +26,7 @@ use {
 
 /// Event that is delivered to the application through the event loop.
 #[derive(Debug)]
-pub(crate) enum UserEvent {
+enum UserEvent {
     /// An event handler call has been added to the event queue of the application.
     Wake,
     /// An assistive technology has requested something from a window.

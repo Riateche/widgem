@@ -14,19 +14,19 @@ use {
 };
 
 #[derive(Debug, Clone)]
-pub struct Position {
+pub(crate) struct Position {
     pub test: String,
     pub snapshot: Option<u32>,
 }
 
 #[derive(Clone)]
-pub struct FileInfo {
+struct FileInfo {
     info: SingleSnapshotFile,
     pixmap: Option<Pixmap>,
 }
 
 #[derive(Clone)]
-pub struct Snapshot {
+struct Snapshot {
     confirmed: Option<FileInfo>,
     unconfirmed: Option<FileInfo>,
     diff_with_confirmed: Option<Pixmap>,
@@ -88,20 +88,20 @@ impl Snapshot {
 }
 
 #[derive(Clone)]
-pub struct Test {
+struct Test {
     name: String,
     index: usize,
     snapshots: BTreeMap<u32, Snapshot>,
 }
 
 #[derive(Clone)]
-pub struct Config {
+pub(crate) struct Config {
     pub tests_dir: PathBuf,
     pub run_script: Option<PathBuf>,
 }
 
 #[derive(Clone)]
-pub struct Tests {
+pub(crate) struct Tests {
     config: Config,
     snapshots_dir: PathBuf,
     test_names: Vec<String>,
@@ -109,7 +109,7 @@ pub struct Tests {
 }
 
 impl Tests {
-    pub fn new(config: Config) -> anyhow::Result<Self> {
+    pub(crate) fn new(config: Config) -> anyhow::Result<Self> {
         let mut tests = Tests {
             config,
             // Will be initialized immediately in refresh()
@@ -121,7 +121,7 @@ impl Tests {
         Ok(tests)
     }
 
-    pub fn refresh(&mut self) -> anyhow::Result<()> {
+    pub(crate) fn refresh(&mut self) -> anyhow::Result<()> {
         let data = query_data(&self.config.tests_dir)?;
         self.snapshots_dir = data.snapshots_dir;
         // Delete old tests that don't exist anymore.
@@ -168,7 +168,7 @@ impl Tests {
         Ok(())
     }
 
-    pub fn has_unconfirmed_snapshots(&self) -> bool {
+    pub(crate) fn has_unconfirmed_snapshots(&self) -> bool {
         self.tests.values().any(|test| {
             test.snapshots
                 .values()
@@ -176,7 +176,7 @@ impl Tests {
         })
     }
 
-    pub fn unconfirmed_snapshot_count(&self) -> usize {
+    pub(crate) fn unconfirmed_snapshot_count(&self) -> usize {
         self.tests
             .values()
             .flat_map(|test| test.snapshots.values())
@@ -184,15 +184,15 @@ impl Tests {
             .count()
     }
 
-    pub fn num_tests(&self) -> usize {
+    pub(crate) fn num_tests(&self) -> usize {
         self.tests.len()
     }
 
-    pub fn num_snapshots(&self, test: &str) -> usize {
+    pub(crate) fn num_snapshots(&self, test: &str) -> usize {
         self.tests.get(test).map_or(0, |test| test.snapshots.len())
     }
 
-    pub fn first_unconfirmed_pos_in_test(&self, test_name: &str) -> Option<Position> {
+    pub(crate) fn first_unconfirmed_pos_in_test(&self, test_name: &str) -> Option<Position> {
         let test = self.tests.get(test_name)?;
         for (number, snapshot) in &test.snapshots {
             if snapshot.unconfirmed.is_some() {
@@ -205,7 +205,7 @@ impl Tests {
         None
     }
 
-    pub fn next_unconfirmed_pos(&self, from: Option<&Position>) -> Option<Position> {
+    pub(crate) fn next_unconfirmed_pos(&self, from: Option<&Position>) -> Option<Position> {
         if let Some(from) = from {
             if let Some(test) = self.tests.get(&from.test) {
                 let from_snapshot = if let Some(from) = from.snapshot {
@@ -242,12 +242,15 @@ impl Tests {
         None
     }
 
-    pub fn next_unconfirmed_pos_in_next_tests(&self, from: Option<&Position>) -> Option<Position> {
+    pub(crate) fn next_unconfirmed_pos_in_next_tests(
+        &self,
+        from: Option<&Position>,
+    ) -> Option<Position> {
         let pos = self.next_test(from)?;
         self.next_unconfirmed_pos(Some(&pos))
     }
 
-    pub fn next_test(&self, from: Option<&Position>) -> Option<Position> {
+    pub(crate) fn next_test(&self, from: Option<&Position>) -> Option<Position> {
         let from_test = if let Some(from) = from {
             Bound::Excluded(&from.test)
         } else {
@@ -263,7 +266,7 @@ impl Tests {
         })
     }
 
-    pub fn previous_test(&self, from: Option<&Position>) -> Option<Position> {
+    pub(crate) fn previous_test(&self, from: Option<&Position>) -> Option<Position> {
         let from_test = if let Some(from) = from {
             Bound::Excluded(&from.test)
         } else {
@@ -279,7 +282,7 @@ impl Tests {
         })
     }
 
-    pub fn next_snapshot(&self, from: &Position) -> Option<Position> {
+    pub(crate) fn next_snapshot(&self, from: &Position) -> Option<Position> {
         let test = self.tests.get(&from.test)?;
         let from_snapshot = if let Some(from) = from.snapshot {
             Bound::Excluded(from)
@@ -296,7 +299,7 @@ impl Tests {
         })
     }
 
-    pub fn previous_snapshot(&self, from: &Position) -> Option<Position> {
+    pub(crate) fn previous_snapshot(&self, from: &Position) -> Option<Position> {
         let test = self.tests.get(&from.test)?;
         let from_snapshot = if let Some(from) = from.snapshot {
             Bound::Excluded(from)
@@ -313,7 +316,7 @@ impl Tests {
         })
     }
 
-    pub fn has_confirmed(&self, pos: &Position) -> bool {
+    pub(crate) fn has_confirmed(&self, pos: &Position) -> bool {
         pos.snapshot
             .and_then(|number| {
                 self.tests
@@ -324,7 +327,7 @@ impl Tests {
             .is_some()
     }
 
-    pub fn has_unconfirmed(&self, pos: &Position) -> bool {
+    pub(crate) fn has_unconfirmed(&self, pos: &Position) -> bool {
         pos.snapshot
             .and_then(|number| {
                 self.tests
@@ -335,7 +338,7 @@ impl Tests {
             .is_some()
     }
 
-    pub fn unconfirmed_description(&self, pos: &Position) -> Option<&str> {
+    pub(crate) fn unconfirmed_description(&self, pos: &Position) -> Option<&str> {
         pos.snapshot
             .and_then(|number| {
                 self.tests
@@ -346,7 +349,7 @@ impl Tests {
             .map(|file| file.info.description.as_str())
     }
 
-    pub fn confirmed_description(&self, pos: &Position) -> Option<&str> {
+    pub(crate) fn confirmed_description(&self, pos: &Position) -> Option<&str> {
         pos.snapshot
             .and_then(|number| {
                 self.tests
@@ -357,11 +360,11 @@ impl Tests {
             .map(|file| file.info.description.as_str())
     }
 
-    pub fn test_index(&self, test_name: &str) -> Option<usize> {
+    pub(crate) fn test_index(&self, test_name: &str) -> Option<usize> {
         self.tests.get(test_name).map(|test| test.index)
     }
 
-    pub fn unconfirmed_pixmap(&mut self, pos: &Position) -> anyhow::Result<Option<Pixmap>> {
+    pub(crate) fn unconfirmed_pixmap(&mut self, pos: &Position) -> anyhow::Result<Option<Pixmap>> {
         let Some(test) = self.tests.get_mut(&pos.test) else {
             return Ok(None);
         };
@@ -374,7 +377,7 @@ impl Tests {
         snapshot.unconfirmed_pixmap()
     }
 
-    pub fn confirmed_pixmap(&mut self, pos: &Position) -> anyhow::Result<Option<Pixmap>> {
+    pub(crate) fn confirmed_pixmap(&mut self, pos: &Position) -> anyhow::Result<Option<Pixmap>> {
         let Some(test) = self.tests.get_mut(&pos.test) else {
             return Ok(None);
         };
@@ -387,7 +390,7 @@ impl Tests {
         snapshot.confirmed_pixmap()
     }
 
-    pub fn diff_with_confirmed(&mut self, pos: &Position) -> anyhow::Result<Option<Pixmap>> {
+    pub(crate) fn diff_with_confirmed(&mut self, pos: &Position) -> anyhow::Result<Option<Pixmap>> {
         let Some(test) = self.tests.get_mut(&pos.test) else {
             return Ok(None);
         };
@@ -411,7 +414,7 @@ impl Tests {
         Ok(Some(pixmap))
     }
 
-    pub fn diff_with_previous_confirmed(
+    pub(crate) fn diff_with_previous_confirmed(
         &mut self,
         pos: &Position,
     ) -> anyhow::Result<Option<Pixmap>> {
@@ -447,7 +450,7 @@ impl Tests {
         Ok(Some(pixmap))
     }
 
-    pub fn approve(&mut self, pos: &Position) -> anyhow::Result<()> {
+    pub(crate) fn approve(&mut self, pos: &Position) -> anyhow::Result<()> {
         let test = self.tests.get_mut(&pos.test).context("no such test")?;
         let number = pos.snapshot.context("no current snapshot")?;
         let snapshot = test
@@ -458,11 +461,11 @@ impl Tests {
         Ok(())
     }
 
-    pub fn config(&self) -> &Config {
+    pub(crate) fn config(&self) -> &Config {
         &self.config
     }
 
-    pub fn closest_valid_pos(&self, from: &Position) -> Option<Position> {
+    pub(crate) fn closest_valid_pos(&self, from: &Position) -> Option<Position> {
         let test = self
             .tests
             .get(&from.test)
@@ -569,7 +572,7 @@ fn pixmap_diff(a: &Pixmap, b: &Pixmap) -> Pixmap {
     out.into()
 }
 
-pub fn query_data(path: &Path) -> anyhow::Result<QueryAllResponse> {
+fn query_data(path: &Path) -> anyhow::Result<QueryAllResponse> {
     let output = Command::new("cargo")
         .args(["run", "--", "query", "all"])
         .stdout(Stdio::piped())

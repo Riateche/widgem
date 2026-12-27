@@ -6,12 +6,11 @@ mod tests;
 mod change;
 mod expand;
 
-pub use change::Change;
+pub(crate) use change::Change;
 use {
     self::expand::GeometryQuery,
     crate::{
-        build_output::BuildOutput,
-        event::{Event, EventQueueSender, GeometrySource, QueuedCall},
+        event::{Event, EventQueueSender, GeometrySource},
         key::{Key, KeyPath},
         system::System,
         types::Rect,
@@ -20,13 +19,18 @@ use {
     },
     anyhow::{Context, bail},
     std::{
-        any::type_name,
-        collections::{BTreeMap, BTreeSet, HashMap, btree_map, hash_map},
-        fmt::{self, Display, Write},
+        collections::{BTreeMap, BTreeSet, HashMap, hash_map},
+        fmt::{self, Display},
         mem,
         sync::OnceLock,
     },
-    tracing::{debug, warn},
+    tracing::warn,
+};
+
+#[cfg(test)]
+use {
+    crate::build_output::BuildOutput,
+    std::{any::type_name, collections::btree_map, fmt::Write},
 };
 
 /// Identifies a persistent widget in a `Tree`.
@@ -61,7 +65,7 @@ impl Display for WidgetId {
 
 /// A persistent widget and its position in a `Tree`.
 #[derive(Debug)]
-pub struct Node {
+pub(crate) struct Node {
     id: WidgetId,
     /// Current persistent state of this widget.
     widget: WidgetBox,
@@ -87,48 +91,48 @@ pub struct Node {
 }
 
 impl Node {
-    pub fn id(&self) -> WidgetId {
+    pub(crate) fn id(&self) -> WidgetId {
         self.id
     }
 
     /// Current persistent state of the widget.
-    pub fn widget(&self) -> &WidgetBox {
+    pub(crate) fn widget(&self) -> &WidgetBox {
         &self.widget
     }
 
-    pub fn parent(&self) -> Option<WidgetId> {
+    pub(crate) fn parent(&self) -> Option<WidgetId> {
         self.parent.as_ref().map(|(parent, _)| *parent)
     }
 
     /// Number of steps from the root widget to this widget.
-    pub fn depth(&self) -> usize {
+    pub(crate) fn depth(&self) -> usize {
         self.depth
     }
 
     /// Children of this widget, ordered by key: the widgets returned by its `build`.
-    pub fn children(&self) -> &BTreeMap<Key, WidgetId> {
+    pub(crate) fn children(&self) -> &BTreeMap<Key, WidgetId> {
         &self.children
     }
 
     /// The child of this widget with the specified key.
-    pub fn child(&self, key: &Key) -> Option<WidgetId> {
+    pub(crate) fn child(&self, key: &Key) -> Option<WidgetId> {
         self.children.get(key).copied()
     }
 
     /// The key of this widget among the children of its parent.
     /// `None` for the root widget.
-    pub fn key(&self) -> Option<&Key> {
+    pub(crate) fn key(&self) -> Option<&Key> {
         self.parent.as_ref().map(|(_, key)| key)
     }
 
     /// The window that contains this widget: the closest `Window` among
     /// the widget and its ancestors.
-    pub fn window(&self) -> Option<WidgetId> {
+    pub(crate) fn window(&self) -> Option<WidgetId> {
         self.window
     }
 
     /// Whether this widget is a `Window`.
-    pub fn is_window(&self) -> bool {
+    pub(crate) fn is_window(&self) -> bool {
         self.window == Some(self.id)
     }
 }
@@ -142,7 +146,7 @@ impl Node {
 /// The widgets are stored in a flat map, and no operation is recursive,
 /// so the depth of the tree is not limited by the size of the call stack.
 #[derive(Debug)]
-pub struct Tree {
+pub(crate) struct Tree {
     nodes: HashMap<WidgetId, Node>,
     root: WidgetId,
     next_id: u64,
@@ -160,7 +164,7 @@ pub struct Tree {
 
 /// What happens to a persistent widget, as reported to the `Tree::on_lifecycle` hook.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum LifecycleAction {
+pub(crate) enum LifecycleAction {
     /// The widget is added to the tree (see `Widget::added`).
     Added,
     /// The widget is removed from the tree (see `Widget::removed`).
@@ -191,7 +195,11 @@ impl fmt::Debug for Hooks {
 
 impl Tree {
     /// Creates a tree containing only the root widget.
-    pub fn new(system: &mut System, root: WidgetBox, event_sender: EventQueueSender) -> Self {
+    pub(crate) fn new(
+        system: &mut System,
+        root: WidgetBox,
+        event_sender: EventQueueSender,
+    ) -> Self {
         let root_id = WidgetId(0);
         // The root can already use the queue when it's added.
         system.set_event_sender(event_sender.clone());
@@ -209,13 +217,14 @@ impl Tree {
         tree
     }
 
-    pub fn root(&self) -> WidgetId {
+    pub(crate) fn root(&self) -> WidgetId {
         self.root
     }
 
     /// Sets a function that is called with the id of a widget before each call
     /// of its `build`. It replaces the previous one. Intended for tests and debugging.
-    pub fn on_build(&mut self, hook: impl FnMut(WidgetId) + Send + 'static) {
+    #[cfg(test)]
+    pub(crate) fn on_build(&mut self, hook: impl FnMut(WidgetId) + Send + 'static) {
         self.hooks.on_build = Some(Box::new(hook));
     }
 
@@ -223,7 +232,8 @@ impl Tree {
     /// of an event handler on it: a handler of an emitted event or a before or after
     /// handler of a delivered event (see `DeliveredEvent`). It replaces the previous one.
     /// Intended for tests and debugging.
-    pub fn on_event(&mut self, hook: impl FnMut(WidgetId) + Send + 'static) {
+    #[cfg(test)]
+    pub(crate) fn on_event(&mut self, hook: impl FnMut(WidgetId) + Send + 'static) {
         self.hooks.on_event = Some(Box::new(hook));
     }
 
@@ -233,29 +243,20 @@ impl Tree {
     ///
     /// The root widget is added when the tree is created, before a hook can be set,
     /// so its addition is not reported.
-    pub fn on_lifecycle(&mut self, hook: impl FnMut(WidgetId, LifecycleAction) + Send + 'static) {
+    #[cfg(test)]
+    pub(crate) fn on_lifecycle(
+        &mut self,
+        hook: impl FnMut(WidgetId, LifecycleAction) + Send + 'static,
+    ) {
         self.hooks.on_lifecycle = Some(Box::new(hook));
-    }
-
-    /// Calls a pending event handler on its target widget.
-    ///
-    /// Returns the target. If the target has been removed since the event was emitted,
-    /// the call is discarded and `None` is returned.
-    pub fn handle_event(&mut self, system: &mut System, call: QueuedCall) -> Option<WidgetId> {
-        let id = call.target();
-        let result = self.call_event_handler(id, |widget, _| call.invoke(widget, system));
-        if result.is_none() {
-            debug!(%id, "event for a removed widget discarded");
-        }
-        result
     }
 
     /// Calls `handler`, which calls an event handler, with the widget and its children
     /// (see `call_handler`). The `on_event` hook is called before that.
     ///
-    /// Returns the widget: it must be brought up to date with `expand_many`.
+    /// Returns the widget: it must be brought up to date with `expand_many_with_geometry`.
     /// If there is no such widget, `handler` is not called and `None` is returned.
-    pub fn call_event_handler(
+    pub(crate) fn call_event_handler(
         &mut self,
         id: WidgetId,
         handler: impl FnOnce(&mut dyn Widget, &BTreeMap<Key, WidgetId>),
@@ -284,10 +285,10 @@ impl Tree {
     /// `handler` returns `None` if it has not called anything that could modify
     /// the widget: for example, if the widget turns out not to receive the event.
     /// Otherwise the widget is recorded as modified (see `Change::Modified`),
-    /// and it must be brought up to date with `expand_many`.
+    /// and it must be brought up to date with `expand_many_with_geometry`.
     ///
     /// If there is no such widget, `handler` is not called and `None` is returned.
-    pub fn call_handler<R>(
+    pub(crate) fn call_handler<R>(
         &mut self,
         id: WidgetId,
         handler: impl FnOnce(&mut dyn Widget, &BTreeMap<Key, WidgetId>) -> Option<R>,
@@ -303,49 +304,51 @@ impl Tree {
 
     /// Returns what has happened to the widgets since the previous call,
     /// in the order it happened.
-    pub fn take_changes(&mut self) -> Vec<Change> {
+    pub(crate) fn take_changes(&mut self) -> Vec<Change> {
         mem::take(&mut self.changes)
     }
 
     /// Number of widgets in the tree.
-    pub fn len(&self) -> usize {
+    #[cfg(test)]
+    pub(crate) fn len(&self) -> usize {
         self.nodes.len()
     }
 
     /// Always `false`: the root widget always exists.
-    pub fn is_empty(&self) -> bool {
+    #[cfg(test)]
+    pub(crate) fn is_empty(&self) -> bool {
         self.nodes.is_empty()
     }
 
-    pub fn contains(&self, id: WidgetId) -> bool {
+    pub(crate) fn contains(&self, id: WidgetId) -> bool {
         self.nodes.contains_key(&id)
     }
 
     /// Returns the widget with the specified id together with its position in the tree.
     ///
     /// Prefer this to multiple calls of the accessors below for the same widget.
-    pub fn node(&self, id: WidgetId) -> anyhow::Result<&Node> {
+    pub(crate) fn node(&self, id: WidgetId) -> anyhow::Result<&Node> {
         self.get(id)
             .with_context(|| format!("widget {id} not found"))
     }
 
     /// Like `node`, but returns `None` if there is no such widget.
-    pub fn get(&self, id: WidgetId) -> Option<&Node> {
+    pub(crate) fn get(&self, id: WidgetId) -> Option<&Node> {
         self.nodes.get(&id)
     }
 
     /// Whether the widget exists and is a `Window`.
-    pub fn is_window(&self, id: WidgetId) -> bool {
+    pub(crate) fn is_window(&self, id: WidgetId) -> bool {
         self.windows.contains(&id)
     }
 
-    pub fn widget(&self, id: WidgetId) -> anyhow::Result<&WidgetBox> {
+    pub(crate) fn widget(&self, id: WidgetId) -> anyhow::Result<&WidgetBox> {
         Ok(&self.node(id)?.widget)
     }
 
     /// Gives mutable access to a widget. The widget is recorded as modified
-    /// (see `Change::Modified`), and it must be brought up to date with `expand_many`.
-    pub fn widget_mut(&mut self, id: WidgetId) -> anyhow::Result<&mut WidgetBox> {
+    /// (see `Change::Modified`), and it must be brought up to date with `expand_many_with_geometry`.
+    pub(crate) fn widget_mut(&mut self, id: WidgetId) -> anyhow::Result<&mut WidgetBox> {
         let node = self
             .nodes
             .get_mut(&id)
@@ -358,7 +361,7 @@ impl Tree {
     }
 
     /// Returns all `Window` widgets of the tree, ordered by id.
-    pub fn windows(&self) -> impl Iterator<Item = WidgetId> + '_ {
+    pub(crate) fn windows(&self) -> impl Iterator<Item = WidgetId> + '_ {
         self.windows.iter().copied()
     }
 
@@ -384,32 +387,38 @@ impl Tree {
 
     /// Returns the window that contains the widget: the closest `Window` among
     /// the widget and its ancestors. A widget without such a window is not shown.
-    pub fn window_of(&self, id: WidgetId) -> anyhow::Result<Option<WidgetId>> {
+    #[cfg(test)]
+    pub(crate) fn window_of(&self, id: WidgetId) -> anyhow::Result<Option<WidgetId>> {
         Ok(self.node(id)?.window)
     }
 
-    pub fn parent(&self, id: WidgetId) -> anyhow::Result<Option<WidgetId>> {
+    #[cfg(test)]
+    pub(crate) fn parent(&self, id: WidgetId) -> anyhow::Result<Option<WidgetId>> {
         Ok(self.node(id)?.parent())
     }
 
     /// Number of steps from the root widget to this widget.
-    pub fn depth(&self, id: WidgetId) -> anyhow::Result<usize> {
+    #[cfg(test)]
+    pub(crate) fn depth(&self, id: WidgetId) -> anyhow::Result<usize> {
         Ok(self.node(id)?.depth)
     }
 
     /// Children of this widget, ordered by key: the widgets returned by its `build`.
-    pub fn children(&self, id: WidgetId) -> anyhow::Result<&BTreeMap<Key, WidgetId>> {
+    #[cfg(test)]
+    pub(crate) fn children(&self, id: WidgetId) -> anyhow::Result<&BTreeMap<Key, WidgetId>> {
         Ok(self.node(id)?.children())
     }
 
     /// The child of this widget with the specified key.
-    pub fn child(&self, id: WidgetId, key: &Key) -> anyhow::Result<Option<WidgetId>> {
+    #[cfg(test)]
+    pub(crate) fn child(&self, id: WidgetId, key: &Key) -> anyhow::Result<Option<WidgetId>> {
         Ok(self.node(id)?.child(key))
     }
 
     /// The key of this widget among the children of its parent.
     /// `None` for the root widget.
-    pub fn key(&self, id: WidgetId) -> anyhow::Result<Option<&Key>> {
+    #[cfg(test)]
+    pub(crate) fn key(&self, id: WidgetId) -> anyhow::Result<Option<&Key>> {
         Ok(self.node(id)?.key())
     }
 
@@ -419,7 +428,8 @@ impl Tree {
     /// An existing child of another type is replaced, losing its subtree.
     /// Children with keys that are no longer present are removed with their subtrees.
     /// Returns the children of `parent`.
-    pub fn reconcile_built(
+    #[cfg(test)]
+    pub(crate) fn reconcile_built(
         &mut self,
         system: &mut System,
         parent: WidgetId,
@@ -502,7 +512,8 @@ impl Tree {
     }
 
     /// Adds a child to `parent`. Returns an error if a child with this key already exists.
-    pub fn add_child(
+    #[cfg(test)]
+    pub(crate) fn add_child(
         &mut self,
         system: &mut System,
         parent: WidgetId,
@@ -524,7 +535,12 @@ impl Tree {
     }
 
     /// Removes a widget and all its successors. The root widget cannot be removed.
-    pub fn remove_subtree(&mut self, system: &mut System, id: WidgetId) -> anyhow::Result<()> {
+    #[cfg(test)]
+    pub(crate) fn remove_subtree(
+        &mut self,
+        system: &mut System,
+        id: WidgetId,
+    ) -> anyhow::Result<()> {
         if id == self.root {
             bail!("cannot remove the root widget");
         }
@@ -547,19 +563,20 @@ impl Tree {
     ///
     /// This must be done before the tree is dropped: dropping a tree
     /// that still has widgets doesn't notify them. The tree cannot be used afterwards.
-    pub fn clear(&mut self, system: &mut System) {
+    pub(crate) fn clear(&mut self, system: &mut System) {
         if let Some(root) = self.nodes.remove(&self.root) {
             self.drop_subtree(system, root, None);
         }
     }
 
     /// Returns the widget at the specified path.
-    pub fn find(&self, path: &KeyPath) -> Option<WidgetId> {
+    #[cfg(test)]
+    pub(crate) fn find(&self, path: &KeyPath) -> Option<WidgetId> {
         self.node_by_path(path).map(|(id, _)| id)
     }
 
     /// Returns the path of the specified widget.
-    pub fn path_of(&self, id: WidgetId) -> anyhow::Result<KeyPath> {
+    pub(crate) fn path_of(&self, id: WidgetId) -> anyhow::Result<KeyPath> {
         let mut keys = Vec::new();
         let mut node = self.node(id)?;
         if let Some(path) = node.path.get() {
@@ -578,7 +595,7 @@ impl Tree {
     ///
     /// Unlike `path_of`, it makes the widget keep its path, so it's meant for
     /// the widgets whose paths are needed repeatedly.
-    pub fn path(&self, id: WidgetId) -> anyhow::Result<&KeyPath> {
+    pub(crate) fn path(&self, id: WidgetId) -> anyhow::Result<&KeyPath> {
         let node = self.node(id)?;
         if let Some(path) = node.path.get() {
             return Ok(path);
@@ -588,7 +605,8 @@ impl Tree {
     }
 
     /// Returns the widget at the specified path if it has type `W`.
-    pub fn widget_at<W: Widget>(&self, path: &KeyPath) -> anyhow::Result<&W> {
+    #[cfg(test)]
+    pub(crate) fn widget_at<W: Widget>(&self, path: &KeyPath) -> anyhow::Result<&W> {
         let (_, node) = self
             .node_by_path(path)
             .with_context(|| format!("no widget at {path}"))?;
@@ -602,7 +620,8 @@ impl Tree {
     ///
     /// Contains one line with the key path and the widget for each widget
     /// in depth-first order: a widget is followed by its children.
-    pub fn dump(&self) -> String {
+    #[cfg(test)]
+    pub(crate) fn dump(&self) -> String {
         let mut output = String::new();
         // Contains widgets with the paths of their parents.
         let mut stack = vec![(self.root, KeyPath::root())];
@@ -628,6 +647,7 @@ impl Tree {
             .with_context(|| format!("widget {id} not found"))
     }
 
+    #[cfg(test)]
     fn node_by_path(&self, path: &KeyPath) -> Option<(WidgetId, &Node)> {
         let mut id = self.root;
         let mut node = self.nodes.get(&id)?;

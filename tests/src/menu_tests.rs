@@ -17,7 +17,7 @@ use {
 /// A button that shows a menu at the mouse pointer and displays the number
 /// of the item that was chosen.
 #[derive(Debug, Clone, Default, Widget)]
-pub struct MenuButton {
+struct MenuButton {
     /// Where the menu is on the desktop while it's shown.
     menu_position: Option<Point>,
     number: Option<u32>,

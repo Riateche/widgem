@@ -132,7 +132,7 @@ impl<'a> Painter<'a> {
     /// Creates a painter of a widget that has its top left corner at `top_left`
     /// in `pixmap`. If `mask` is specified, only the part of the pixmap where it's
     /// not transparent is drawn on (see `clip_mask`).
-    pub fn new(pixmap: &'a mut Pixmap, top_left: Point, mask: Option<&'a Mask>) -> Self {
+    pub(crate) fn new(pixmap: &'a mut Pixmap, top_left: Point, mask: Option<&'a Mask>) -> Self {
         Self {
             pixmap,
             mask,

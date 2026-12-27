@@ -13,7 +13,7 @@ use widgem::{
 /// The application quits then.
 #[derive(Debug, Clone, Widget)]
 #[skip(new)]
-pub struct TestWindow {
+pub(crate) struct TestWindow {
     build_window: fn() -> anyhow::Result<Window>,
     closed: bool,
     common: WidgetCommon,
@@ -21,7 +21,7 @@ pub struct TestWindow {
 
 impl TestWindow {
     /// `build_window` creates the window with its content.
-    pub fn new(build_window: fn() -> anyhow::Result<Window>) -> Self {
+    pub(crate) fn new(build_window: fn() -> anyhow::Result<Window>) -> Self {
         Self {
             build_window,
             closed: false,

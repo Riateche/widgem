@@ -17,20 +17,20 @@ mod tests;
 
 /// Position and size along one axis.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct Extent {
+pub(crate) struct Extent {
     pub start: PhysicalPixels,
     pub size: PhysicalPixels,
 }
 
 impl Extent {
-    pub fn end(&self) -> PhysicalPixels {
+    pub(super) fn end(&self) -> PhysicalPixels {
         self.start + self.size
     }
 }
 
 /// Returns the position of the content that takes `used` space
 /// in the `available` space. Content that doesn't fit is at the start.
-pub fn align_offset(
+pub(super) fn align_offset(
     alignment: Alignment,
     available: PhysicalPixels,
     used: PhysicalPixels,
@@ -45,7 +45,7 @@ pub fn align_offset(
 
 /// Returns the position and the size of each track. `offset` is the position
 /// of the start padding.
-pub fn track_extents(solution: &AxisSolution, offset: PhysicalPixels) -> Vec<Extent> {
+pub(super) fn track_extents(solution: &AxisSolution, offset: PhysicalPixels) -> Vec<Extent> {
     let mut start = offset + solution.padding_start;
     let mut gaps = solution.gaps.iter();
     solution
@@ -61,7 +61,7 @@ pub fn track_extents(solution: &AxisSolution, offset: PhysicalPixels) -> Vec<Ext
 
 /// Returns the position and the size of a cell that occupies a range of tracks,
 /// including the gaps between them. `tracks` must not be empty.
-pub fn span_extent(extents: &[Extent], tracks: Range<usize>) -> Extent {
+pub(super) fn span_extent(extents: &[Extent], tracks: Range<usize>) -> Extent {
     let start = extents[tracks.start].start;
     let end = extents[tracks.end - 1].end();
     Extent {
@@ -74,7 +74,7 @@ pub fn span_extent(extents: &[Extent], tracks: Range<usize>) -> Extent {
 /// Returns the position and the size of an item in its cell: an expanding item
 /// takes the whole cell, and another item is at the start of the cell and is not
 /// larger than its preferred size.
-pub fn place_in_cell(cell: Extent, preferred: PhysicalPixels, expanding: bool) -> Extent {
+pub(super) fn place_in_cell(cell: Extent, preferred: PhysicalPixels, expanding: bool) -> Extent {
     if expanding {
         cell
     } else {
@@ -87,7 +87,7 @@ pub fn place_in_cell(cell: Extent, preferred: PhysicalPixels, expanding: bool) -
 
 /// Returns the part of `rect` that is inside `visible_area` (both are in the same
 /// coordinates), or an empty rect at the origin if there is no such part.
-pub fn clip_rect(rect: Rect, visible_area: Rect) -> Rect {
+pub(crate) fn clip_rect(rect: Rect, visible_area: Rect) -> Rect {
     let clip = rect.intersect(visible_area);
     if clip.is_empty() {
         Rect::default()
@@ -97,12 +97,12 @@ pub fn clip_rect(rect: Rect, visible_area: Rect) -> Rect {
 }
 
 /// Returns the rect of an item that is not in the grid.
-pub fn absolute_rect(left: PhysicalPixels, top: PhysicalPixels, preferred: Size) -> Rect {
+pub(crate) fn absolute_rect(left: PhysicalPixels, top: PhysicalPixels, preferred: Size) -> Rect {
     Rect::from_pos_size(Point::new(left, top), preferred)
 }
 
 /// Combines horizontal and vertical extents of items into rects.
-pub fn rects(horizontal: &[Extent], vertical: &[Extent]) -> Vec<Rect> {
+pub(crate) fn rects(horizontal: &[Extent], vertical: &[Extent]) -> Vec<Rect> {
     debug_assert_eq!(horizontal.len(), vertical.len());
     horizontal
         .iter()

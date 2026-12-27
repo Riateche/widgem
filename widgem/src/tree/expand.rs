@@ -5,7 +5,7 @@ use {
     super::{Tree, WidgetId},
     crate::{
         build_context::BuildContext,
-        event::{GeometrySource, NoGeometry, WidgetView},
+        event::{GeometrySource, WidgetView},
         key::Key,
         style::WidgetStyle,
         system::System,
@@ -107,48 +107,12 @@ impl WidgetView for TrackedView<'_> {
 }
 
 impl Tree {
-    /// Brings the part of the tree below `start` up to date with the current state of `start`.
-    ///
-    /// The widget is built, and its child widgets are reconciled
-    /// with the output. Then the same is done for each child
-    /// that was created or modified by the reconciliation (see `Widget::update`);
-    /// what is below an unmodified child is already up to date.
-    ///
-    /// If `build` of a widget fails, the error is logged as a warning,
-    /// and the widgets derived from that widget are left unchanged.
-    /// The rest of the tree is still updated.
-    ///
-    /// Event handlers registered by `build` of a widget are called on that widget
-    /// through the event queue of this tree.
-    ///
-    /// The geometry of the widgets is not available to `build`
-    /// (see `expand_many_with_geometry`).
-    ///
-    /// The work is driven by an explicit list of pending widgets instead of recursion,
-    /// so the depth of the tree is not limited by the size of the call stack.
-    ///
-    /// An error is returned only if `start` does not exist.
-    pub fn expand(&mut self, system: &mut System, start: WidgetId) -> anyhow::Result<()> {
-        self.expand_with_hook(system, start, &NoGeometry, |_| {})
-    }
-
-    /// Calls `expand` for each of the specified widgets, shallowest first.
+    /// Brings the parts of the tree below the specified widgets up to date,
+    /// shallowest first (see `expand_with_hook`).
     ///
     /// Widgets that do not exist (possibly because an earlier expansion has removed them)
     /// and widgets that have already been expanded as a part of an earlier expansion
     /// are skipped, so every widget is expanded at most once.
-    pub fn expand_many(
-        &mut self,
-        system: &mut System,
-        starts: impl IntoIterator<Item = WidgetId>,
-    ) -> anyhow::Result<()> {
-        self.expand_many_with_geometry(system, starts, &NoGeometry)
-    }
-
-    /// Does the same as `expand_many`, and `build` of a widget can read where
-    /// the layout has put the widget and its children from `geometry`
-    /// (see `BuildContext::geometry`). What it has read is remembered
-    /// (see `stale_geometry_users`).
     pub(crate) fn expand_many_with_geometry(
         &mut self,
         system: &mut System,
@@ -171,7 +135,30 @@ impl Tree {
         Ok(())
     }
 
-    /// Implements `expand`. Calls `on_expand` for every expanded widget.
+    /// Brings the part of the tree below `start` up to date with the current state of `start`.
+    ///
+    /// The widget is built, and its child widgets are reconciled
+    /// with the output. Then the same is done for each child
+    /// that was created or modified by the reconciliation (see `Widget::update`);
+    /// what is below an unmodified child is already up to date.
+    ///
+    /// If `build` of a widget fails, the error is logged as a warning,
+    /// and the widgets derived from that widget are left unchanged.
+    /// The rest of the tree is still updated.
+    ///
+    /// Event handlers registered by `build` of a widget are called on that widget
+    /// through the event queue of this tree.
+    ///
+    /// `build` of a widget can read where the layout has put the widget and its children
+    /// from `geometry` (see `BuildContext::geometry`). What it has read is remembered
+    /// (see `stale_geometry_users`).
+    ///
+    /// The work is driven by an explicit list of pending widgets instead of recursion,
+    /// so the depth of the tree is not limited by the size of the call stack.
+    ///
+    /// An error is returned only if `start` does not exist.
+    ///
+    /// `on_expand` is called for every expanded widget.
     fn expand_with_hook(
         &mut self,
         system: &mut System,

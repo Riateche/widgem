@@ -29,7 +29,7 @@ impl AxisHint {
 
 /// An item of a grid along one axis.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct TrackItem {
+pub(super) struct TrackItem {
     /// Tracks that the item occupies. Must not be empty.
     pub tracks: Range<usize>,
     pub hint: AxisHint,
@@ -69,7 +69,7 @@ fn grow(
 ///
 /// `min_gap` and `gap` are the gaps between tracks for the minimal sizes and for
 /// the preferred sizes. They can be negative.
-pub fn track_hints(
+pub(super) fn track_hints(
     count: usize,
     items: &[TrackItem],
     min_gap: PhysicalPixels,
