@@ -177,6 +177,27 @@ fn current() {
 }
 
 #[test]
+fn checked() {
+    let checked = with_states("Checkbox", PseudoClasses::CHECKED);
+    let active = with_states("Checkbox", PseudoClasses::ACTIVE);
+    let both = with_states("Checkbox", PseudoClasses::CHECKED | PseudoClasses::ACTIVE);
+    assert!(matches("Checkbox:checked", &[checked]));
+    assert!(matches(":checked", &[checked]));
+    assert!(!matches("Checkbox:checked", &[active]));
+    assert!(!matches("Checkbox:checked", &[tag("Checkbox")]));
+    assert!(matches("Checkbox:checked:active", &[both]));
+    assert!(!matches("Checkbox:checked:active", &[checked]));
+    assert!(matches(
+        "Checkbox:checked > Image",
+        &[checked, tag("Image")]
+    ));
+    assert!(!matches(
+        "Checkbox:checked > Image",
+        &[active, tag("Image")]
+    ));
+}
+
+#[test]
 fn enabled_is_the_opposite_of_disabled() {
     let disabled = with_states("Button", PseudoClasses::DISABLED | PseudoClasses::HOVER);
     let hovered = with_states("Button", PseudoClasses::HOVER);
@@ -466,7 +487,7 @@ fn unsupported_selectors_are_ignored() {
         "Button[disabled]",
         "Button:not(.a)",
         "Button:is(.a, .b)",
-        "Button:checked",
+        "Button:indeterminate",
         "Button:focus-within",
         "Button:unknown",
         "Button::before",

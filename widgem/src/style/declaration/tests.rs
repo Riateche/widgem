@@ -412,6 +412,29 @@ fn size_policy() {
 }
 
 #[test]
+fn align_self() {
+    for (css, alignment) in [
+        ("align-self: start", Alignment::Start),
+        ("align-self: center", Alignment::Middle),
+        ("align-self: end", Alignment::End),
+    ] {
+        assert_eq!(
+            value(css),
+            (Property::AlignSelf, Value::Alignment(alignment)),
+            "{css}"
+        );
+    }
+    assert_eq!(
+        value("align-self: auto"),
+        (Property::AlignSelf, Value::Unset)
+    );
+    assert_eq!(
+        value("align-self: unset"),
+        (Property::AlignSelf, Value::Unset)
+    );
+}
+
+#[test]
 fn position() {
     assert_eq!(
         value("position: absolute"),
@@ -549,6 +572,11 @@ fn unsupported_properties_and_values_are_ignored() {
         "grid-auto-flow: diagonal",
         "text-align: justify",
         "vertical-align: baseline",
+        "align-self: stretch",
+        "align-self: baseline",
+        "align-self: flex-start",
+        "align-self: safe center",
+        "align-self: middle",
         "background: url('a.png')",
         "background: linear-gradient(45deg, #ffffff 0%, #000000 100%)",
         "background: linear-gradient(#ffffff, #000000)",

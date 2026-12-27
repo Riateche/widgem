@@ -8,7 +8,10 @@ use {
         track::{AxisHint, TrackItem, track_hints},
     },
     crate::{
-        style::{computed::CommonStyle, values::SizePolicy},
+        style::{
+            computed::CommonStyle,
+            values::{Alignment, SizePolicy},
+        },
         types::{Axis, PhysicalPixels, Rect, Size},
     },
     std::cmp::{max, min},
@@ -132,6 +135,9 @@ pub(crate) struct Grid<'a> {
     /// The largest width of the borders of the items. Only used
     /// if `border_collapse` is set.
     pub max_item_border: PhysicalPixels,
+    /// Vertical positions of the items in their cells (`align-self`), in the order
+    /// of the cells of the placement. An item without a value is at the start of its cell.
+    pub align_self: &'a [Alignment],
 }
 
 impl Grid<'_> {
@@ -178,6 +184,8 @@ impl Grid<'_> {
     ///
     /// If the tracks don't take all the space, they are placed according to
     /// `text_align` (for `Axis::X`) or `vertical_align` (for `Axis::Y`).
+    /// An item that doesn't take the whole height of its cell is placed in the cell
+    /// according to `align_self`. Horizontally, it's at the start of the cell.
     pub(crate) fn extents(
         &self,
         axis: Axis,
@@ -197,15 +205,20 @@ impl Grid<'_> {
             .cells
             .iter()
             .zip(items)
-            .map(|(cell, hint)| {
-                let tracks = match axis {
-                    Axis::X => cell.columns.clone(),
-                    Axis::Y => cell.rows.clone(),
+            .enumerate()
+            .map(|(index, (cell, hint))| {
+                let (tracks, alignment) = match axis {
+                    Axis::X => (cell.columns.clone(), Alignment::Start),
+                    Axis::Y => (
+                        cell.rows.clone(),
+                        self.align_self.get(index).copied().unwrap_or_default(),
+                    ),
                 };
                 place_in_cell(
                     span_extent(&track_extents, tracks),
                     hint.preferred,
                     hint.expanding,
+                    alignment,
                 )
             })
             .collect()

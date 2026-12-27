@@ -45,11 +45,12 @@ fn built_in_theme_has_valid_icons() {
     let ResourceOrigin::Bundle(files) = &**origin else {
         panic!("expected a bundle, got {origin:?}");
     };
-    assert_eq!(files.len(), 12);
+    assert_eq!(files.len(), 22);
     for (name, data) in files {
         let pixmap = Pixmap::from_svg(data, 1.0).unwrap();
-        assert!(pixmap.size_x() <= 8.ppx(), "{name}");
-        assert!(pixmap.size_y() <= 8.ppx(), "{name}");
+        let max_size = if name.starts_with("checkbox") { 14 } else { 8 };
+        assert!(pixmap.size_x() <= max_size.ppx(), "{name}");
+        assert!(pixmap.size_y() <= max_size.ppx(), "{name}");
     }
 }
 

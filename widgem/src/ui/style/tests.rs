@@ -768,18 +768,21 @@ impl Widget for Liar {
 }
 
 #[test]
-fn widget_can_only_report_active() {
+fn widget_can_only_report_active_and_checked() {
     let app = app(
         Liar::default(),
         "Liar:active { width: 1px } \
         Liar:hover { width: 2px } \
         Liar:focus { width: 3px } \
         Liar:disabled { width: 4px } \
-        Liar:enabled { height: 5px }",
+        Liar:current { width: 6px } \
+        Liar:enabled { height: 5px } \
+        Liar:checked { color: #00ff00 }",
     );
     let style = item_style(&app, ".0");
     assert_eq!(style.width, Some(1.ppx()));
     assert_eq!(style.height, Some(5.ppx()));
+    assert_eq!(color(&app, ".0"), green());
     assert!(is_enabled(&app, ".0"));
 }
 

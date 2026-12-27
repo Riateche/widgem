@@ -70,6 +70,58 @@ Window:active Button:focus {
     border-color: var(--focus-border);
 }
 
+Checkbox:disabled {
+    color: var(--disabled-foreground);
+}
+Checkbox {
+    grid-auto-flow: column;
+    vertical-align: middle;
+    gap: 2px;
+}
+/* The keyboard focus is shown with a frame around the text. The frame always
+   takes space, so the checkbox doesn't change its size. */
+Checkbox Text {
+    padding: 0 2px;
+    border: 1px solid transparent;
+    border-radius: 1px;
+}
+Window:active Checkbox:focus Text {
+    border-color: rgba(21, 94, 139, 0.33);
+    background: linear-gradient(rgba(61, 179, 253, 0.118) 0%, rgba(38, 112, 158, 0.118) 100%);
+}
+/* The image is next to the middle of the text. */
+Checkbox Image {
+    align-self: center;
+    content: url('checkbox.svg');
+}
+Checkbox:checked Image {
+    content: url('checkbox_checked.svg');
+}
+Checkbox:active Image {
+    content: url('checkbox_active.svg');
+}
+Checkbox:checked:active Image {
+    content: url('checkbox_checked_active.svg');
+}
+Window:active Checkbox:focus Image {
+    content: url('checkbox_focus.svg');
+}
+Window:active Checkbox:checked:focus Image {
+    content: url('checkbox_checked_focus.svg');
+}
+Window:active Checkbox:focus:active Image {
+    content: url('checkbox_focus_active.svg');
+}
+Window:active Checkbox:checked:focus:active Image {
+    content: url('checkbox_checked_focus_active.svg');
+}
+Checkbox:disabled Image {
+    content: url('checkbox_disabled.svg');
+}
+Checkbox:checked:disabled Image {
+    content: url('checkbox_checked_disabled.svg');
+}
+
 ScrollBar {
     border-collapse: collapse;
 }

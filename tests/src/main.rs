@@ -1,4 +1,5 @@
 mod button_tests;
+mod checkbox_tests;
 mod common;
 mod label_tests;
 mod menu_tests;

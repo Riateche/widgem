@@ -23,7 +23,10 @@ use {
         time::Duration,
     },
     tracing_test::traced_test,
-    winit::{event::DeviceId, keyboard},
+    winit::{
+        event::{DeviceId, ElementState, MouseButton},
+        keyboard,
+    },
 };
 
 /// Path of the button built by `Host`.
@@ -434,7 +437,8 @@ fn tree_shape() {
                 "icon: Specified(Some(Pixmap(Pixmap { data: \"...\", width: 1, height: 1 }))), ",
                 "auto_repeat: Unspecified(false), trigger_on_press: Unspecified(false), ",
                 "mouse_leave_sensitive: Unspecified(true), ",
-                "is_active: false, is_pressed: false, is_pressed_by_key: false, was_pressed_but_moved_out: false, ",
+                "is_active: false, press: PressState { is_pressed: false, is_pressed_by_key: false, ",
+                "was_pressed_but_moved_out: false }, ",
                 "repeat_timer: None, .. }",
             ),
             ".0.button.icon Image { pixmap: Specified(Some(Pixmap(Pixmap { data: \"...\", width: 1, height: 1 }))), prescaled: Unspecified(false), .. }",

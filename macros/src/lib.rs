@@ -158,9 +158,13 @@ pub fn test(_attr: TokenStream, item: TokenStream) -> TokenStream {
 ///   as `UpdateFlags::style_modified`.
 /// - **Hidden state**: any other field.
 ///   It is initialized with `Default::default()` and gets no methods.
-///   `update` retains it. A hidden field of type `bool` can be marked with
-///   `#[pseudoclass(active)]`: `Widget::pseudoclasses` then reports the `:active`
-///   pseudo-class while the field is `true`.
+///   `update` retains it.
+///
+/// A hidden field of type `bool` and a property of type `bool` can be marked with
+/// `#[pseudoclass(active)]` or `#[pseudoclass(checked)]`: `Widget::pseudoclasses`
+/// then reports the `:active` or the `:checked` pseudo-class while the value is `true`.
+/// When `update` changes the value of such a property, it also reports
+/// `UpdateFlags::style_modified`, so the style of the widget is calculated again.
 ///
 /// Documentation comments of a field are copied to its getter,
 /// `with_<name>` and `on_<name>` methods. `on_<name>_changed` and
@@ -194,6 +198,7 @@ pub fn test(_attr: TokenStream, item: TokenStream) -> TokenStream {
 ///     #[property(required)]
 ///     text: Property<String>,
 ///     icon: Property<Option<String>>,
+///     #[pseudoclass(checked)]
 ///     checked: ObservableProperty<bool>,
 ///     #[property(default = true)]
 ///     visible: Property<bool>,

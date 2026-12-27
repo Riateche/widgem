@@ -72,15 +72,21 @@ pub(super) fn span_extent(extents: &[Extent], tracks: Range<usize>) -> Extent {
 }
 
 /// Returns the position and the size of an item in its cell: an expanding item
-/// takes the whole cell, and another item is at the start of the cell and is not
-/// larger than its preferred size.
-pub(super) fn place_in_cell(cell: Extent, preferred: PhysicalPixels, expanding: bool) -> Extent {
+/// takes the whole cell, and another item is not larger than its preferred size
+/// and is placed in the cell according to `alignment`.
+pub(super) fn place_in_cell(
+    cell: Extent,
+    preferred: PhysicalPixels,
+    expanding: bool,
+    alignment: Alignment,
+) -> Extent {
     if expanding {
         cell
     } else {
+        let size = min(preferred, cell.size);
         Extent {
-            start: cell.start,
-            size: min(preferred, cell.size),
+            start: cell.start + align_offset(alignment, cell.size, size),
+            size,
         }
     }
 }

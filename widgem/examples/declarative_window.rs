@@ -21,8 +21,8 @@ use {
         types::{Axis, Point, PpxSuffix},
         widget::{Build, Widget, WidgetCommon},
         widgets::{
-            Block, Button, Image, LabelSlot, Menu, MenuAction, ScrollArea, ScrollBar, Text,
-            TextArea, TextInput, Window,
+            Block, Button, Checkbox, Image, LabelSlot, Menu, MenuAction, ScrollArea, ScrollBar,
+            Text, TextArea, TextInput, Window,
         },
     },
 };
@@ -124,6 +124,7 @@ struct Root {
     triggers: usize,
     name: String,
     notes: String,
+    is_checked: bool,
     scroll_value: i32,
     common: WidgetCommon,
 }
@@ -195,6 +196,16 @@ impl Build for Root {
                     .arc(),
                 )?
                 .with_child("7b menu", MenuButton::new().arc())?
+                .with_child(
+                    "7c checkbox",
+                    Checkbox::new(if self.is_checked {
+                        "Checkbox is checked"
+                    } else {
+                        "Checkbox"
+                    })
+                    .bind_is_checked(ctx, bind!(self.is_checked))
+                    .arc(),
+                )?
                 .with_child(
                     "8 scroll bar",
                     ScrollBar::new(Axis::X, 0..=1000)?

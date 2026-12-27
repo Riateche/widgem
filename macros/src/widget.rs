@@ -202,7 +202,7 @@ const COMMON_TYPE: &str = "WidgetCommon";
 
 /// Pseudo-classes that a widget can report with `#[pseudoclass(..)]`.
 /// The other ones are determined by the system.
-const WIDGET_PSEUDOCLASSES: &[&str] = &["active"];
+const WIDGET_PSEUDOCLASSES: &[&str] = &["active", "checked"];
 
 /// Role of a field of a widget struct.
 enum FieldKind {
@@ -214,10 +214,7 @@ enum FieldKind {
         args: PropertyArgs,
     },
     /// Internal state of the widget: any field that doesn't have another role.
-    Hidden {
-        /// Pseudo-class that the widget has while the field is `true`.
-        pseudoclass: Option<Ident>,
-    },
+    Hidden,
     Event {
         /// `E` in `EventEmitter<E>`.
         data_type: Type,
@@ -237,6 +234,9 @@ struct WidgetField {
     ident: Ident,
     docs: Vec<Attribute>,
     kind: FieldKind,
+    /// Pseudo-class that the widget has while the field is `true`, or while the value is `true`
+    /// if the field is a property.
+    pseudoclass: Option<Ident>,
 }
 
 /// Arguments of `#[property(..)]`.
@@ -313,7 +313,12 @@ pub(crate) fn expand(input: TokenStream) -> Result<TokenStream> {
     let mut has_common = false;
 
     for field in &fields {
-        let WidgetField { ident, docs, kind } = field;
+        let WidgetField {
+            ident,
+            docs,
+            kind,
+            pseudoclass,
+        } = field;
         let new_value = format_ident!("__new_{}", ident);
         match kind {
             FieldKind::Property {
@@ -321,6 +326,12 @@ pub(crate) fn expand(input: TokenStream) -> Result<TokenStream> {
                 is_observable,
                 args,
             } => {
+                if let Some(pseudoclass) = pseudoclass {
+                    let constant = pseudoclass_constant(pseudoclass);
+                    pseudoclasses.push(quote! {
+                        result.set(#root::style::PseudoClasses::#constant, *self.#ident.get());
+                    });
+                }
                 if skip_new && args.default.is_some() {
                     return Err(Error::new_spanned(
                         ident,
@@ -438,13 +449,27 @@ pub(crate) fn expand(input: TokenStream) -> Result<TokenStream> {
                     }
                 }
                 update_patterns.push(quote! { #ident: #new_value });
-                updates.push(quote! { self.#ident.update(#new_value) });
+                if pseudoclass.is_some() {
+                    // The style depends on the value.
+                    updates.push(quote! {
+                        {
+                            let old_value = *self.#ident.get();
+                            let mut flags = self.#ident.update(#new_value);
+                            if old_value != *self.#ident.get() {
+                                flags |= #root::widget::UpdateFlags::style_modified;
+                            }
+                            flags
+                        }
+                    });
+                } else {
+                    updates.push(quote! { self.#ident.update(#new_value) });
+                }
             }
-            FieldKind::Hidden { pseudoclass } => {
+            FieldKind::Hidden => {
                 new_fields.push(quote! { #ident: ::core::default::Default::default() });
                 update_patterns.push(quote! { #ident: _ });
                 if let Some(pseudoclass) = pseudoclass {
-                    let constant = format_ident!("{}", pseudoclass.to_string().to_uppercase());
+                    let constant = pseudoclass_constant(pseudoclass);
                     pseudoclasses.push(quote! {
                         result.set(#root::style::PseudoClasses::#constant, self.#ident);
                     });
@@ -851,7 +876,7 @@ fn parse_field(field: &Field) -> Result<WidgetField> {
             if !WIDGET_PSEUDOCLASSES.iter().any(|item| name == item) {
                 return Err(Error::new_spanned(
                     &name,
-                    "unknown pseudo-class: a widget can only report `active`",
+                    "unknown pseudo-class: a widget can only report `active` and `checked`",
                 ));
             }
             pseudoclass = Some((attr, name));
@@ -871,17 +896,18 @@ fn parse_field(field: &Field) -> Result<WidgetField> {
             extension_mode = Some((attr, mode));
         }
     }
+    let plain_type = generic_argument(&field.ty, "Property");
+    let observable_type = generic_argument(&field.ty, "ObservableProperty");
     if let Some((attr, _)) = &pseudoclass {
-        if !is_named(&field.ty, "bool") {
+        let value_type = observable_type.or(plain_type).unwrap_or(&field.ty);
+        if !is_named(value_type, "bool") {
             return Err(Error::new_spanned(
                 attr,
-                "`#[pseudoclass]` can only be used on a field of type `bool`",
+                "`#[pseudoclass]` can only be used on a field of type `bool`, \
+                 `Property<bool>` or `ObservableProperty<bool>`",
             ));
         }
     }
-
-    let plain_type = generic_argument(&field.ty, "Property");
-    let observable_type = generic_argument(&field.ty, "ObservableProperty");
     let data_type = generic_argument(&field.ty, "EventEmitter");
     let state = EXTENSION_TRAITS.iter().find_map(|extension| {
         let state_type = extension.state_type?;
@@ -931,12 +957,20 @@ fn parse_field(field: &Field) -> Result<WidgetField> {
     } else if is_named(&field.ty, COMMON_TYPE) {
         FieldKind::Common
     } else {
-        FieldKind::Hidden {
-            pseudoclass: pseudoclass.map(|(_, name)| name),
-        }
+        FieldKind::Hidden
     };
 
-    Ok(WidgetField { ident, docs, kind })
+    Ok(WidgetField {
+        ident,
+        docs,
+        kind,
+        pseudoclass: pseudoclass.map(|(_, name)| name),
+    })
+}
+
+/// Returns the name of the constant of `PseudoClasses` for a pseudo-class.
+fn pseudoclass_constant(pseudoclass: &Ident) -> Ident {
+    format_ident!("{}", pseudoclass.to_string().to_uppercase())
 }
 
 /// Returns the types of the state required for extension traits, for an error message.

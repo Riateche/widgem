@@ -260,6 +260,7 @@ fn empty_container() {
         style: &style,
         placement: &placement,
         max_item_border: 0.ppx(),
+        align_self: &[],
     };
     assert_eq!(hint(&grid, Axis::X, &[]), (2, 6, false));
     assert_eq!(hint(&grid, Axis::Y, &[]), (0, 4, false));
@@ -274,6 +275,7 @@ fn single_item() {
         style: &style,
         placement: &placement,
         max_item_border: 0.ppx(),
+        align_self: &[],
     };
     for axis in [Axis::X, Axis::Y] {
         assert_eq!(hint(&grid, axis, &[fixed(4, 10)]), (4, 10, false));
@@ -285,6 +287,64 @@ fn single_item() {
         // The item is not smaller than its minimal size.
         assert_eq!(extents(&grid, axis, 2, &[fixed(4, 10)]), [(0, 4)]);
     }
+}
+
+#[test]
+fn items_are_aligned_vertically_in_their_cells() {
+    let style = style();
+    let placement = place_items(GridAutoFlow::Column, &[auto(), auto(), auto(), auto()]);
+    let align_self = [
+        Alignment::Start,
+        Alignment::Middle,
+        Alignment::End,
+        Alignment::Middle,
+    ];
+    let grid = Grid {
+        style: &style,
+        placement: &placement,
+        max_item_border: 0.ppx(),
+        align_self: &align_self,
+    };
+    // The row is as tall as the tallest item. An expanding item takes the whole cell.
+    let heights = [fixed(4, 10), fixed(4, 10), fixed(4, 10), expanding(4, 30)];
+    assert_eq!(
+        extents(&grid, Axis::Y, 30, &heights),
+        [(0, 10), (10, 10), (20, 10), (0, 30)]
+    );
+    // The alignment doesn't change the hints and doesn't apply horizontally.
+    assert_eq!(hint(&grid, Axis::Y, &heights), (4, 30, true));
+    let placement = place_items(GridAutoFlow::Row, &[auto(), auto(), auto(), auto()]);
+    let grid = Grid {
+        style: &style,
+        placement: &placement,
+        max_item_border: 0.ppx(),
+        align_self: &align_self,
+    };
+    let widths = [fixed(4, 10), fixed(4, 10), fixed(4, 10), fixed(4, 30)];
+    assert_eq!(
+        extents(&grid, Axis::X, 30, &widths),
+        [(0, 10), (0, 10), (0, 10), (0, 30)]
+    );
+}
+
+#[test]
+fn items_without_alignment_are_at_the_start_of_their_cells() {
+    let style = style();
+    let placement = place_items(GridAutoFlow::Column, &[auto(), auto()]);
+    let grid = Grid {
+        style: &style,
+        placement: &placement,
+        max_item_border: 0.ppx(),
+        align_self: &[Alignment::End],
+    };
+    assert_eq!(
+        extents(&grid, Axis::Y, 30, &[fixed(4, 10), fixed(4, 30)]),
+        [(20, 10), (0, 30)]
+    );
+    assert_eq!(
+        extents(&grid, Axis::Y, 30, &[fixed(4, 30), fixed(4, 10)]),
+        [(0, 30), (0, 10)]
+    );
 }
 
 #[test]
@@ -301,6 +361,7 @@ fn items_side_by_side() {
         style: &style,
         placement: &placement,
         max_item_border: 0.ppx(),
+        align_self: &[],
     };
     let widths = [fixed(10, 20), expanding(10, 30), fixed(5, 5)];
     assert_eq!(hint(&grid, Axis::X, &widths), (29, 68, true));
@@ -359,6 +420,7 @@ fn free_space_is_placed_according_to_alignment() {
             style: &style,
             placement: &placement,
             max_item_border: 0.ppx(),
+            align_self: &[],
         };
         assert_eq!(extents(&grid, Axis::X, 100, &widths), horizontal);
         assert_eq!(extents(&grid, Axis::Y, 50, &heights), vertical);
@@ -387,6 +449,7 @@ fn alignment_is_not_used_if_there_is_expanding_item() {
         style: &style,
         placement: &placement,
         max_item_border: 0.ppx(),
+        align_self: &[],
     };
     assert_eq!(
         extents(&grid, Axis::X, 100, &[fixed(10, 20), expanding(10, 30)]),
@@ -406,6 +469,7 @@ fn form_with_two_columns() {
         style: &style,
         placement: &placement,
         max_item_border: 0.ppx(),
+        align_self: &[],
     };
     let widths = [
         fixed(30, 30),
@@ -444,6 +508,7 @@ fn item_that_spans_two_columns() {
         style: &style,
         placement: &placement,
         max_item_border: 0.ppx(),
+        align_self: &[],
     };
     let widths = [fixed(100, 100), fixed(10, 10), fixed(10, 10)];
     assert_eq!(hint(&grid, Axis::X, &widths), (100, 100, false));
@@ -470,6 +535,7 @@ fn collapsed_borders_overlap() {
         style: &style,
         placement: &placement,
         max_item_border: 1.ppx(),
+        align_self: &[],
     };
     let widths = [fixed(10, 10), fixed(10, 10), fixed(10, 10)];
     assert_eq!(hint(&grid, Axis::X, &widths), (28, 28, false));
@@ -494,6 +560,7 @@ fn border_of_container_takes_space() {
         style: &style,
         placement: &placement,
         max_item_border: 0.ppx(),
+        align_self: &[],
     };
     for axis in [Axis::X, Axis::Y] {
         assert_eq!(hint(&grid, axis, &[fixed(10, 10)]), (16, 16, false));
@@ -505,6 +572,7 @@ fn border_of_container_takes_space() {
         style: &style,
         placement: &placement,
         max_item_border: 0.ppx(),
+        align_self: &[],
     };
     for axis in [Axis::X, Axis::Y] {
         assert_eq!(hint(&grid, axis, &[fixed(10, 10)]), (12, 12, false));
@@ -525,6 +593,7 @@ fn paddings_shrink_when_minimal_size_does_not_fit() {
         style: &style,
         placement: &placement,
         max_item_border: 0.ppx(),
+        align_self: &[],
     };
     let widths = [fixed(10, 10)];
     assert_eq!(hint(&grid, Axis::X, &widths), (20, 20, false));
@@ -559,6 +628,7 @@ fn hint_matches_the_space_that_extents_use() {
         style: &style,
         placement: &placement,
         max_item_border: 0.ppx(),
+        align_self: &[],
     };
     let widths = [fixed(5, 11), fixed(8, 30), expanding(40, 90)];
     let hint = grid.hint(Axis::X, &widths);

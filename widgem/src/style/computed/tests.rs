@@ -377,6 +377,7 @@ fn default_item_style() {
             },
             size_policy_x: None,
             size_policy_y: None,
+            align_self: Alignment::Start,
             position: Position::Static,
             left: 0.ppx(),
             top: 0.ppx(),
@@ -427,6 +428,7 @@ const ALL_PROPERTIES: &str = "Layout {
     grid-column-end: 4;
     size-policy-x: fixed;
     size-policy-y: expanding;
+    align-self: center;
     position: absolute;
     left: 11px;
     top: 12px;
@@ -449,6 +451,7 @@ fn item_properties() {
             },
             size_policy_x: Some(SizePolicy::Fixed),
             size_policy_y: Some(SizePolicy::Expanding),
+            align_self: Alignment::Middle,
             position: Position::Absolute,
             left: 11.ppx(),
             top: 12.ppx(),

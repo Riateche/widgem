@@ -53,7 +53,7 @@ use {
         style::{
             CommonStyle, ItemStyle,
             computed::GridPlacement,
-            values::{GridAutoFlow, Position},
+            values::{Alignment, GridAutoFlow, Position},
         },
         system::{ScrollRequest, System},
         tree::{Change, Tree, WidgetId},
@@ -275,6 +275,8 @@ struct GridItems {
     placement: Placement,
     /// The largest width of the borders of `items`.
     max_item_border: PhysicalPixels,
+    /// Vertical positions of `items` in their cells (`align-self`).
+    align_self: Vec<Alignment>,
     /// Empty widgets. They are not in the grid.
     empty: Vec<WidgetId>,
     /// Widgets with `position: absolute`.
@@ -764,6 +766,7 @@ impl Layout {
         let mut absolute = Vec::new();
         let mut missing = Vec::new();
         let mut placements: Vec<GridPlacement> = Vec::new();
+        let mut align_self = Vec::new();
         let mut max_item_border = PhysicalPixels::ZERO;
         let children = tree.get(id).map(|node| node.children().values());
         for child in children.into_iter().flatten().copied() {
@@ -783,6 +786,7 @@ impl Layout {
                 Ok(false) => {
                     items.push(child);
                     placements.push(child_styles.item.grid);
+                    align_self.push(child_styles.item.align_self);
                     max_item_border = max_item_border.max(child_styles.common.border.width);
                 }
                 Err(request) => missing.push(request),
@@ -795,6 +799,7 @@ impl Layout {
             items,
             placement: place_items(flow, &placements),
             max_item_border,
+            align_self,
             empty,
             absolute,
         })
@@ -839,6 +844,7 @@ impl Layout {
             style: container,
             placement: &grid.placement,
             max_item_border: grid.max_item_border,
+            align_self: &grid.align_self,
         };
         let mut hint = grid.hint(Axis::X, &widths);
         let content = match self.content_hint(cx, id, container, SizeHintKind::Width, hint) {
@@ -921,6 +927,7 @@ impl Layout {
             style: common,
             placement: &grid.placement,
             max_item_border: grid.max_item_border,
+            align_self: &grid.align_self,
         };
         // The first pass of arranging the items of the widget that has this height
         // (see `grid_arrangement`).
@@ -1008,6 +1015,7 @@ impl Layout {
             style: common,
             placement: &grid.placement,
             max_item_border: grid.max_item_border,
+            align_self: &grid.align_self,
         };
         let extents = grid.extents(Axis::X, width, &widths);
         let mut heights = Vec::with_capacity(items.len());
@@ -1265,6 +1273,7 @@ impl Layout {
             style: common,
             placement: &grid.placement,
             max_item_border: grid.max_item_border,
+            align_self: &grid.align_self,
         };
         let mut horizontal = solver.extents(Axis::X, size.x(), &widths);
         let mut heights: Vec<AxisHint> = grid

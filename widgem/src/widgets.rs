@@ -1,11 +1,13 @@
 //! Built-in widgets.
 
 mod button;
+mod checkbox;
 mod image;
 mod label;
 mod layout;
 mod menu;
 mod menu_action;
+mod press;
 mod scroll_area;
 mod scroll_bar;
 mod text;
@@ -16,6 +18,7 @@ mod window;
 pub(crate) use self::window::WindowSizeHints;
 pub use self::{
     button::Button,
+    checkbox::Checkbox,
     image::Image,
     label::{Label, LabelSlot},
     layout::Block,

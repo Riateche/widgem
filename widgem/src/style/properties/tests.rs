@@ -247,6 +247,7 @@ fn item_property_methods() {
         .with_height(2.em())
         .with_size_policy_x(SizePolicy::Expanding)
         .with_size_policy_y(SizePolicy::Fixed)
+        .with_align_self(Alignment::End)
         .with_position(Position::Absolute)
         .with_left(3.5.lpx())
         .with_top((-4).lpx());
@@ -260,6 +261,7 @@ fn item_property_methods() {
                 Value::SizePolicy(SizePolicy::Expanding)
             ),
             (Property::SizePolicyY, Value::SizePolicy(SizePolicy::Fixed)),
+            (Property::AlignSelf, Value::Alignment(Alignment::End)),
             (Property::Position, Value::Position(Position::Absolute)),
             (Property::Left, px(3.5)),
             (Property::Top, px(-4.0)),

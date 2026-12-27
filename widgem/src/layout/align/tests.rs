@@ -70,15 +70,39 @@ fn span_extent_is_not_negative() {
 
 #[test]
 fn expanding_item_takes_the_cell() {
-    assert_eq!(place_in_cell(extent(5, 50), 20.ppx(), true), extent(5, 50));
-    assert_eq!(place_in_cell(extent(5, 10), 20.ppx(), true), extent(5, 10));
+    for alignment in [Alignment::Start, Alignment::Middle, Alignment::End] {
+        assert_eq!(
+            place_in_cell(extent(5, 50), 20.ppx(), true, alignment),
+            extent(5, 50)
+        );
+        assert_eq!(
+            place_in_cell(extent(5, 10), 20.ppx(), true, alignment),
+            extent(5, 10)
+        );
+    }
 }
 
 #[test]
 fn other_item_is_at_the_start_of_the_cell() {
-    assert_eq!(place_in_cell(extent(5, 50), 20.ppx(), false), extent(5, 20));
-    assert_eq!(place_in_cell(extent(5, 20), 20.ppx(), false), extent(5, 20));
-    assert_eq!(place_in_cell(extent(5, 10), 20.ppx(), false), extent(5, 10));
+    let place =
+        |cell, preferred: i32| place_in_cell(cell, preferred.ppx(), false, Alignment::Start);
+    assert_eq!(place(extent(5, 50), 20), extent(5, 20));
+    assert_eq!(place(extent(5, 20), 20), extent(5, 20));
+    assert_eq!(place(extent(5, 10), 20), extent(5, 10));
+}
+
+#[test]
+fn other_item_is_aligned_in_the_cell() {
+    let place = |cell, alignment| place_in_cell(cell, 20.ppx(), false, alignment);
+    assert_eq!(place(extent(5, 50), Alignment::Middle), extent(20, 20));
+    assert_eq!(place(extent(5, 50), Alignment::End), extent(35, 20));
+    // The free space that cannot be halved: the smaller part is before the item.
+    assert_eq!(place(extent(5, 25), Alignment::Middle), extent(7, 20));
+    // Without free space, the item takes the cell.
+    for alignment in [Alignment::Middle, Alignment::End] {
+        assert_eq!(place(extent(5, 20), alignment), extent(5, 20));
+        assert_eq!(place(extent(5, 10), alignment), extent(5, 10));
+    }
 }
 
 #[test]

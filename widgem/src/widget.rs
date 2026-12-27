@@ -275,7 +275,7 @@ pub trait Widget: Build + Any + Debug + Send + Sync {
     }
 
     /// Returns the pseudo-classes that this widget currently has according to its own state,
-    /// e.g. `:active` for a button that is held down.
+    /// e.g. `:active` for a button that is held down or `:checked` for a checked checkbox.
     ///
     /// Pseudo-classes that are determined by the system (`:hover`, `:focus`, `:disabled`)
     /// or assigned by the parent of the widget (`:current`) must not be returned.

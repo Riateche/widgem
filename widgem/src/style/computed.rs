@@ -410,6 +410,9 @@ pub struct ItemStyle {
     pub size_policy_x: Option<SizePolicy>,
     /// `None` if the policy is chosen by the widget.
     pub size_policy_y: Option<SizePolicy>,
+    /// Vertical position of the widget in its cell of the grid (`align-self`),
+    /// if the widget doesn't take the whole height of the cell.
+    pub align_self: Alignment,
     pub position: Position,
     /// Horizontal position in the parent (`left`). Zero unless `position`
     /// is `Position::Absolute`.
@@ -443,6 +446,7 @@ impl ItemStyle {
             },
             size_policy_x: input.size_policy(Property::SizePolicyX),
             size_policy_y: input.size_policy(Property::SizePolicyY),
+            align_self: input.alignment(Property::AlignSelf),
             position,
             left: offset(Property::Left),
             top: offset(Property::Top),

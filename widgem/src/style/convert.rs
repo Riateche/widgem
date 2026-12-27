@@ -9,7 +9,7 @@ use {
     anyhow::{Context, Result, bail},
     lightningcss::{
         properties::{
-            align::GapValue,
+            align::{AlignSelf, GapValue, SelfPosition},
             background,
             border::{BorderSideWidth, LineStyle},
             font::{self, FontSize, VerticalAlign, VerticalAlignKeyword},
@@ -208,6 +208,23 @@ pub(super) fn text_align(value: &TextAlign) -> Result<Alignment> {
         TextAlign::Center => Ok(Alignment::Middle),
         TextAlign::End => Ok(Alignment::End),
         _ => bail!("unsupported text-align (use start, center or end): {value:?}"),
+    }
+}
+
+/// Returns `None` for `auto`.
+pub(super) fn align_self(value: &AlignSelf) -> Result<Option<Alignment>> {
+    match value {
+        AlignSelf::Auto => Ok(None),
+        AlignSelf::SelfPosition {
+            overflow: None,
+            value,
+        } => match value {
+            SelfPosition::Start => Ok(Some(Alignment::Start)),
+            SelfPosition::Center => Ok(Some(Alignment::Middle)),
+            SelfPosition::End => Ok(Some(Alignment::End)),
+            _ => bail!("unsupported align-self (use start, center or end)"),
+        },
+        _ => bail!("unsupported align-self (use start, center or end)"),
     }
 }
 

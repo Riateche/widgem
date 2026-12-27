@@ -141,7 +141,7 @@ pub enum BorderStyle {
     Solid,
 }
 
-/// Value of `text-align` and `vertical-align`.
+/// Value of `text-align`, `vertical-align` and `align-self`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Alignment {
     #[default]

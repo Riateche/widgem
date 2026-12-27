@@ -17,14 +17,14 @@ use {
         system::SystemContext,
         timer::Timer,
         widget::{Build, Widget, WidgetCommon},
-        widgets::{Image, Text},
+        widgets::{
+            Image, Text,
+            press::{PressChange, PressState, is_space_key},
+        },
     },
     anyhow::bail,
     derive_more::Debug,
-    winit::{
-        event::{ElementState, MouseButton},
-        keyboard::{Key, KeyCode, NamedKey, PhysicalKey},
-    },
+    winit::keyboard::{Key, KeyCode, NamedKey, PhysicalKey},
 };
 
 #[cfg(test)]
@@ -95,12 +95,7 @@ pub struct Button {
     #[pseudoclass(active)]
     is_active: bool,
     /// Whether the button is pressed with the mouse or with the Space key.
-    is_pressed: bool,
-    /// Whether the button is pressed and it was the Space key that pressed it.
-    is_pressed_by_key: bool,
-    /// Whether the button was pressed with the mouse and stopped being pressed
-    /// because the pointer left it.
-    was_pressed_but_moved_out: bool,
+    press: PressState,
     /// The timer of `auto_repeat`. It ticks while the button is pressed.
     repeat_timer: Option<Timer>,
     #[debug(skip)]
@@ -108,19 +103,16 @@ pub struct Button {
 }
 
 impl Button {
-    /// Changes whether the button is pressed.
-    /// Emits `triggered` according to `trigger_on_press`, unless `suppress_trigger` is set.
+    /// Reacts to a change of whether the button is pressed, if there is one.
+    /// Emits `triggered` according to `trigger_on_press` if the change is a part of a click.
     /// Starts or stops the timer of `auto_repeat`.
-    fn set_pressed(&mut self, value: bool, suppress_trigger: bool, system: &mut SystemContext<'_>) {
-        if self.is_pressed == value {
+    fn pressed_changed(&mut self, change: Option<PressChange>, system: &mut SystemContext<'_>) {
+        let Some(change) = change else {
             return;
-        }
-        self.is_pressed = value;
+        };
+        let value = change.is_pressed;
         self.is_active = value;
-        if !value {
-            self.is_pressed_by_key = false;
-        }
-        if value == self.trigger_on_press() && !suppress_trigger {
+        if value == self.trigger_on_press() && change.is_click {
             self.triggered.emit(());
         }
         if value && self.auto_repeat() {
@@ -142,7 +134,7 @@ impl Button {
     /// Emits `triggered` for a button that is held down. Stops the timer
     /// if `auto_repeat` has been turned off in the meantime.
     fn auto_repeat_tick(&mut self, mut event: Event<'_, ()>) -> anyhow::Result<()> {
-        if self.is_pressed && self.auto_repeat() {
+        if self.press.is_pressed() && self.auto_repeat() {
             self.triggered.emit(());
         } else if let Some(timer) = &self.repeat_timer {
             event.system().cancel_timer(timer);
@@ -174,23 +166,15 @@ impl Build for Button {
 impl WidgetWithKeyEvents for Button {
     fn keyboard_input(&mut self, mut event: Event<'_, KeyboardInput>) -> anyhow::Result<bool> {
         let input = event.data();
-        let is_space = input.logical_key == Key::Named(NamedKey::Space)
-            || input.physical_key == PhysicalKey::Code(KeyCode::Space);
         let is_enter = input.logical_key == Key::Named(NamedKey::Enter)
             || input.physical_key == PhysicalKey::Code(KeyCode::Enter)
             || input.physical_key == PhysicalKey::Code(KeyCode::NumpadEnter);
         let (is_key_pressed, is_repeat) = (input.is_pressed(), input.is_repeat);
-        if is_space {
+        if is_space_key(input) {
             // The key works like the mouse button. While it's held down, the events
             // repeated by the OS are ignored: `auto_repeat` uses its own timer.
-            if is_key_pressed {
-                if !self.is_pressed && !is_repeat {
-                    self.is_pressed_by_key = true;
-                    self.set_pressed(true, false, event.system());
-                }
-            } else if self.is_pressed_by_key {
-                self.set_pressed(false, false, event.system());
-            }
+            let change = self.press.space_key_input(input);
+            self.pressed_changed(change, event.system());
             Ok(true)
         } else if is_enter {
             if is_key_pressed && !is_repeat {
@@ -206,58 +190,32 @@ impl WidgetWithKeyEvents for Button {
     /// and it loses the focus or its window becomes inactive: the release of the key
     /// would not reach it.
     fn focus_event(&mut self, mut event: Event<'_, FocusEvent>) -> anyhow::Result<()> {
-        let is_lost = match event.data() {
-            FocusEvent::Out | FocusEvent::WindowFocusChanged(false) => true,
-            FocusEvent::In(_) | FocusEvent::WindowFocusChanged(true) => false,
-        };
-        if is_lost && self.is_pressed_by_key {
-            self.set_pressed(false, true, event.system());
-        }
+        let change = self.press.focus_event(event.data());
+        self.pressed_changed(change, event.system());
         Ok(())
     }
 }
 
 impl WidgetWithMouseEvents for Button {
     fn mouse_input(&mut self, mut event: Event<'_, MouseInputEvent>) -> anyhow::Result<bool> {
-        let input = event.data();
-        if input.button() == MouseButton::Left {
-            match input.state() {
-                ElementState::Pressed => {
-                    // The mouse takes over a button that is held down with the Space key.
-                    self.is_pressed_by_key = false;
-                    self.set_pressed(true, false, event.system());
-                }
-                ElementState::Released => {
-                    self.was_pressed_but_moved_out = false;
-                    if !self.is_pressed_by_key {
-                        self.set_pressed(false, false, event.system());
-                    }
-                }
-            }
-        }
+        let change = self.press.mouse_input(event.data());
+        self.pressed_changed(change, event.system());
         Ok(true)
     }
 
     fn mouse_move(&mut self, mut event: Event<'_, MouseMoveEvent>) -> anyhow::Result<bool> {
-        if event.data().is_inside() {
-            if self.was_pressed_but_moved_out {
-                self.was_pressed_but_moved_out = false;
-                self.set_pressed(true, true, event.system());
-            }
-        } else if self.is_pressed && !self.is_pressed_by_key && self.mouse_leave_sensitive() {
-            self.was_pressed_but_moved_out = true;
-            self.set_pressed(false, true, event.system());
-        }
+        let change = self
+            .press
+            .mouse_move(event.data().is_inside(), self.mouse_leave_sensitive());
+        self.pressed_changed(change, event.system());
         Ok(true)
     }
 
     /// Releases the button without emitting `triggered`, if it's still pressed:
     /// it hasn't received the release of the mouse button.
     fn mouse_grab_lost(&mut self, mut event: Event<'_, MouseGrabLostEvent>) -> anyhow::Result<()> {
-        self.was_pressed_but_moved_out = false;
-        if !self.is_pressed_by_key {
-            self.set_pressed(false, true, event.system());
-        }
+        let change = self.press.mouse_grab_lost();
+        self.pressed_changed(change, event.system());
         Ok(())
     }
 }

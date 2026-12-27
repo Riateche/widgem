@@ -281,6 +281,59 @@ fn column_flow_places_widgets_side_by_side() {
 }
 
 #[test]
+fn align_self_places_widget_vertically_in_its_cell() {
+    let mut app = app(
+        window(vec![("a", sized("a")), ("b", sized("b"))]),
+        "Window { grid-auto-flow: column }",
+    );
+    for (css, top) in [
+        (".a { align-self: center }", 5),
+        (".a { align-self: end }", 10),
+        (".a { align-self: start }", 0),
+        (".a { align-self: end }", 10),
+        (".a { align-self: auto }", 0),
+    ] {
+        add_css(&mut app, css);
+        assert_eq!(
+            app.ui().layout_dump(),
+            format!("root 0,0 80x20\n.a 0,{top} 30x10\n.b 30,0 50x20\n"),
+            "{css}"
+        );
+    }
+    // The widget that makes the row taller is not moved.
+    add_css(&mut app, ".b { align-self: end }");
+    assert_eq!(
+        app.ui().layout_dump(),
+        "root 0,0 80x20\n\
+        .a 0,0 30x10\n\
+        .b 30,0 50x20\n"
+    );
+}
+
+#[test]
+fn align_self_does_not_move_widget_horizontally_or_expanding_widget() {
+    let mut app = app(
+        window(vec![("a", sized("a")), ("b", sized("b"))]),
+        ".a { align-self: end }",
+    );
+    // The widgets are in a column: the first one is narrower than its cell.
+    assert_eq!(
+        app.ui().layout_dump(),
+        "root 0,0 50x30\n.a 0,0 30x10\n.b 0,10 50x20\n"
+    );
+    add_css(
+        &mut app,
+        "Window { grid-auto-flow: column } .a { size-policy-y: expanding }",
+    );
+    assert_eq!(
+        app.ui().layout_dump(),
+        "root 0,0 80x20\n\
+        .a 0,0 30x20\n\
+        .b 30,0 50x20\n"
+    );
+}
+
+#[test]
 fn padding_gap_and_border_take_space() {
     let app = app(
         window(vec![("a", sized("a")), ("b", sized("b"))]),

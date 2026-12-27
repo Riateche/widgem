@@ -66,6 +66,7 @@ pub enum Property {
     GridColumnEnd,
     SizePolicyX,
     SizePolicyY,
+    AlignSelf,
     Position,
     Left,
     Top,
@@ -118,6 +119,7 @@ fn desugar_shorthands(name: &str) -> Option<&'static [Property]> {
         "grid-column-end" => &[Property::GridColumnEnd],
         "size-policy-x" => &[Property::SizePolicyX],
         "size-policy-y" => &[Property::SizePolicyY],
+        "align-self" => &[Property::AlignSelf],
         "position" => &[Property::Position],
         "left" => &[Property::Left],
         "top" => &[Property::Top],
@@ -626,6 +628,10 @@ fn typed_values(property: &CssProperty<'_>) -> Result<Vec<(Property, Value)>> {
         CssProperty::GridAutoFlow(value) => vec![(
             Property::GridAutoFlow,
             Value::GridAutoFlow(convert::grid_auto_flow(value)?),
+        )],
+        CssProperty::AlignSelf(value, _) => vec![(
+            Property::AlignSelf,
+            convert::align_self(value)?.map_or(Value::Unset, Value::Alignment),
         )],
         CssProperty::Position(value) => {
             vec![(

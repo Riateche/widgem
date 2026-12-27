@@ -34,6 +34,16 @@ fn built_in_resources() -> ResourceOrigin {
         };
     }
     ResourceOrigin::bundle([
+        icon!("checkbox.svg"),
+        icon!("checkbox_checked.svg"),
+        icon!("checkbox_active.svg"),
+        icon!("checkbox_checked_active.svg"),
+        icon!("checkbox_focus.svg"),
+        icon!("checkbox_checked_focus.svg"),
+        icon!("checkbox_focus_active.svg"),
+        icon!("checkbox_checked_focus_active.svg"),
+        icon!("checkbox_disabled.svg"),
+        icon!("checkbox_checked_disabled.svg"),
         icon!("scroll_left.svg"),
         icon!("scroll_left_disabled.svg"),
         icon!("scroll_right.svg"),

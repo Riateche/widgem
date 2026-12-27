@@ -452,6 +452,15 @@ pub trait WidgetWithItemStyle: WidgetWithStyle + Sized {
         self
     }
 
+    /// Sets the vertical position of the widget in its cell of the grid of the parent
+    /// (`align-self`), if the widget doesn't take the whole height of the cell.
+    /// Default is `Alignment::Start`.
+    fn with_align_self(mut self, alignment: Alignment) -> Self {
+        self.as_mut()
+            .set_property(Property::AlignSelf, Value::Alignment(alignment));
+        self
+    }
+
     /// Sets how the widget is positioned (`position`).
     fn with_position(mut self, position: Position) -> Self {
         self.as_mut()

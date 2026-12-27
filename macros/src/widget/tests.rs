@@ -348,6 +348,77 @@ fn pseudoclass_field() {
 }
 
 #[test]
+fn pseudoclass_of_property() {
+    let input = quote! {
+        struct Sample {
+            #[pseudoclass(checked)]
+            is_checked: ObservableProperty<bool>,
+            #[pseudoclass(active)]
+            is_down: Property<bool>,
+            common: WidgetCommon,
+        }
+    };
+    let code = text(expand(input.clone()).unwrap());
+    assert!(
+        code.contains(
+            "fn pseudoclasses ( & self ) -> :: widgem :: style :: PseudoClasses { \
+             let mut result = :: widgem :: style :: PseudoClasses :: empty ( ) ; \
+             result . set ( :: widgem :: style :: PseudoClasses :: CHECKED , * self . \
+             is_checked . get ( ) ) ; \
+             result . set ( :: widgem :: style :: PseudoClasses :: ACTIVE , * self . \
+             is_down . get ( ) ) ; \
+             result }"
+        ),
+        "{code}"
+    );
+    // A change of the value is a change of the style.
+    assert!(
+        code.contains(
+            "flags |= { let old_value = * self . is_checked . get ( ) ; \
+             let mut flags = self . is_checked . update ( __new_is_checked ) ; \
+             if old_value != * self . is_checked . get ( ) { \
+             flags |= :: widgem :: widget :: UpdateFlags :: style_modified ; } \
+             flags } ;"
+        ),
+        "{code}"
+    );
+    // The fields are still properties.
+    let signatures = signatures(input);
+    let names = names(&signatures);
+    for name in [
+        "is_checked",
+        "with_is_checked",
+        "bind_is_checked",
+        "on_is_checked_changed",
+        "is_down",
+        "with_is_down",
+        "pseudoclasses",
+    ] {
+        assert!(names.contains(&name), "{name}: {names:?}");
+    }
+}
+
+#[test]
+fn checked_pseudoclass_of_hidden_field() {
+    let code = text(
+        expand(quote! {
+            struct Sample {
+                #[pseudoclass(checked)]
+                is_on: bool,
+                common: WidgetCommon,
+            }
+        })
+        .unwrap(),
+    );
+    assert!(
+        code.contains(
+            "result . set ( :: widgem :: style :: PseudoClasses :: CHECKED , self . is_on ) ;"
+        ),
+        "{code}"
+    );
+}
+
+#[test]
 fn pseudoclasses_are_not_generated_by_default() {
     let code = text(
         expand(quote! {
@@ -367,7 +438,13 @@ fn pseudoclass_attribute_errors() {
         quote! {
             struct Sample {
                 #[pseudoclass(active)]
-                is_active: Property<bool>,
+                is_active: Property<u32>,
+            }
+        },
+        quote! {
+            struct Sample {
+                #[pseudoclass(checked)]
+                is_checked: ObservableProperty<Option<bool>>,
             }
         },
         quote! {
@@ -385,7 +462,8 @@ fn pseudoclass_attribute_errors() {
     ] {
         assert_eq!(
             error(input),
-            "`#[pseudoclass]` can only be used on a field of type `bool`"
+            "`#[pseudoclass]` can only be used on a field of type `bool`, \
+             `Property<bool>` or `ObservableProperty<bool>`"
         );
     }
     for name in [
@@ -401,7 +479,7 @@ fn pseudoclass_attribute_errors() {
                     state: bool,
                 }
             }),
-            "unknown pseudo-class: a widget can only report `active`"
+            "unknown pseudo-class: a widget can only report `active` and `checked`"
         );
     }
     assert_eq!(
