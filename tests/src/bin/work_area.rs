@@ -2,13 +2,11 @@ use {
     itertools::Itertools,
     widgem::{
         MonitorExt,
-        declarative::{
-            app::App,
-            build_context::BuildContext,
-            build_output::BuildOutput,
-            event::Event,
-            widget::{Build, TypeMismatch, UpdateFlags, Widget, WidgetBox, WidgetCommon},
-        },
+        app::App,
+        build_context::BuildContext,
+        build_output::BuildOutput,
+        event::Event,
+        widget::{Build, TypeMismatch, UpdateFlags, Widget, WidgetBox, WidgetCommon},
     },
 };
 

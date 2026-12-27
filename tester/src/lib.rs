@@ -26,7 +26,7 @@ use {
     },
     tracing::warn,
     tracing_subscriber::{EnvFilter, filter::LevelFilter},
-    widgem::declarative::{
+    widgem::{
         app::{App, AppBuilder},
         widget::Widget,
     },

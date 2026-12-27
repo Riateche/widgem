@@ -1,6 +1,6 @@
 use {
     crate::common::TestWindow,
-    widgem::declarative::{
+    widgem::{
         style::WidgetWithLayoutStyle,
         widget::Widget,
         widgets::{Button, Window},

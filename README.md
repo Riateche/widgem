@@ -20,7 +20,6 @@ widgem is a lightweight cross-platform desktop widget toolkit. It aims to provid
 - Web applications.
 - Animations.
 - GPU-accelerated rendering.
-- Declarative UI.
 
 ## Running snapshot tests
 

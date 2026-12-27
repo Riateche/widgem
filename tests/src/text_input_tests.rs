@@ -1,6 +1,6 @@
 use {
     std::{thread::sleep, time::Duration},
-    widgem::declarative::{
+    widgem::{
         bind::bind,
         build_context::BuildContext,
         build_output::BuildOutput,

@@ -10,22 +10,20 @@ use {
     tiny_skia::{Color, Paint, Rect, Transform},
     widgem::{
         Pixmap,
-        declarative::{
-            accessibility::WidgetWithAccessibility,
-            app::App,
-            bind::bind,
-            build_context::BuildContext,
-            build_output::BuildOutput,
-            event::Event,
-            menu::MenuItem,
-            style::WidgetWithStyle,
-            widget::{Build, Widget, WidgetCommon},
-            widgets::{
-                Block, Button, Image, LabelSlot, Menu, MenuAction, ScrollArea, ScrollBar, Text,
-                TextArea, TextInput, Window,
-            },
-        },
+        accessibility::WidgetWithAccessibility,
+        app::App,
+        bind::bind,
+        build_context::BuildContext,
+        build_output::BuildOutput,
+        event::Event,
+        menu::MenuItem,
+        style::WidgetWithStyle,
         types::{Axis, Point, PpxSuffix},
+        widget::{Build, Widget, WidgetCommon},
+        widgets::{
+            Block, Button, Image, LabelSlot, Menu, MenuAction, ScrollArea, ScrollBar, Text,
+            TextArea, TextInput, Window,
+        },
     },
 };
 

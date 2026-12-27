@@ -11,7 +11,7 @@ use {
         process::{self, Command},
     },
     tracing_subscriber::{EnvFilter, filter::LevelFilter},
-    widgem::declarative::app::App,
+    widgem::app::App,
 };
 
 #[derive(Parser)]

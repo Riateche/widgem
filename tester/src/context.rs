@@ -17,7 +17,7 @@ use {
         time::{Duration, Instant},
     },
     uitest::{Button, IGNORED_PIXEL, Key},
-    widgem::declarative::widget::Widget,
+    widgem::widget::Widget,
 };
 
 /// Interval between capture attempts for a changed or blinking snapshot.

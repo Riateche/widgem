@@ -258,11 +258,11 @@ fn struct_with_only_common_field() {
     assert!(signature(&signatures, "new").args.is_empty());
     assert_eq!(
         signature(&signatures, "common").output,
-        "& :: widgem :: declarative :: widget :: WidgetCommon"
+        "& :: widgem :: widget :: WidgetCommon"
     );
     assert_eq!(
         signature(&signatures, "common_mut").output,
-        "& mut :: widgem :: declarative :: widget :: WidgetCommon"
+        "& mut :: widgem :: widget :: WidgetCommon"
     );
 }
 
@@ -318,9 +318,9 @@ fn pseudoclass_field() {
     let code = text(&output);
     assert!(
         code.contains(
-            "fn pseudoclasses ( & self ) -> :: widgem :: declarative :: style :: PseudoClasses { \
-             let mut result = :: widgem :: declarative :: style :: PseudoClasses :: empty ( ) ; \
-             result . set ( :: widgem :: declarative :: style :: PseudoClasses :: ACTIVE , self . \
+            "fn pseudoclasses ( & self ) -> :: widgem :: style :: PseudoClasses { \
+             let mut result = :: widgem :: style :: PseudoClasses :: empty ( ) ; \
+             result . set ( :: widgem :: style :: PseudoClasses :: ACTIVE , self . \
              is_active ) ; \
              result }"
         ),
@@ -443,7 +443,7 @@ fn generics_are_passed_through() {
     );
     assert!(
         code.contains(
-            "impl < T : Item > :: widgem :: declarative :: widget :: Widget for Sample < T > \
+            "impl < T : Item > :: widgem :: widget :: Widget for Sample < T > \
              where T : Clone {"
         ),
         "{code}"
@@ -500,7 +500,7 @@ fn property_types_are_used_in_new() {
         })
         .unwrap(),
     );
-    let module = ":: widgem :: declarative :: property ::";
+    let module = ":: widgem :: property ::";
     for field in [
         format!(
             "title : {module} Property :: specified ( :: core :: convert :: Into :: into ( title ) )"
@@ -522,12 +522,12 @@ fn event_types_of_observable_property() {
     for name in ["on_icon_changed", "on_icon_change_requested"] {
         assert_eq!(
             signature(&signatures, name).args[2],
-            "impl :: widgem :: declarative :: event :: Handler < __W , Option < String > >"
+            "impl :: widgem :: event :: Handler < __W , Option < String > >"
         );
     }
     assert_eq!(
         signature(&signatures, "bind_icon").args[2],
-        ":: widgem :: declarative :: bind :: Bind < __W , Option < String > >"
+        ":: widgem :: bind :: Bind < __W , Option < String > >"
     );
 }
 
@@ -665,16 +665,16 @@ fn unsupported_items() {
 #[test]
 fn menu_item_extension() {
     let cast_methods = "fn as_menu_item ( & self ) -> :: core :: option :: Option < & dyn \
-         :: widgem :: declarative :: menu :: MenuItem > \
+         :: widgem :: menu :: MenuItem > \
          { :: core :: option :: Option :: Some ( self ) } \
          fn as_menu_item_mut ( & mut self ) -> :: core :: option :: Option < & mut dyn \
-         :: widgem :: declarative :: menu :: MenuItem > \
+         :: widgem :: menu :: MenuItem > \
          { :: core :: option :: Option :: Some ( self ) }";
     let state_access = "impl :: core :: convert :: AsRef \
-         < :: widgem :: declarative :: menu :: MenuItemEvents > for Sample { \
-         fn as_ref ( & self ) -> & :: widgem :: declarative :: menu :: MenuItemEvents { \
+         < :: widgem :: menu :: MenuItemEvents > for Sample { \
+         fn as_ref ( & self ) -> & :: widgem :: menu :: MenuItemEvents { \
          & self . item } }";
-    let trait_impl = "impl :: widgem :: declarative :: menu :: MenuItem for Sample { }";
+    let trait_impl = "impl :: widgem :: menu :: MenuItem for Sample { }";
 
     let derived = text(
         expand(quote! {
@@ -744,29 +744,28 @@ fn extension_trait_fields() {
     let code = text(&output);
     assert!(
         code.contains(
-            "impl :: core :: convert :: AsRef < :: widgem :: declarative :: input :: MouseEvents > \
+            "impl :: core :: convert :: AsRef < :: widgem :: input :: MouseEvents > \
              for Sample { \
-             fn as_ref ( & self ) -> & :: widgem :: declarative :: input :: MouseEvents { \
+             fn as_ref ( & self ) -> & :: widgem :: input :: MouseEvents { \
              & self . mouse } } \
-             impl :: core :: convert :: AsMut < :: widgem :: declarative :: input :: MouseEvents > \
+             impl :: core :: convert :: AsMut < :: widgem :: input :: MouseEvents > \
              for Sample { \
-             fn as_mut ( & mut self ) -> & mut :: widgem :: declarative :: input :: MouseEvents { \
+             fn as_mut ( & mut self ) -> & mut :: widgem :: input :: MouseEvents { \
              & mut self . mouse } }"
         ),
         "{code}"
     );
     assert!(
         code.contains(
-            "impl :: core :: convert :: AsRef < :: widgem :: declarative :: input :: KeyEvents > \
+            "impl :: core :: convert :: AsRef < :: widgem :: input :: KeyEvents > \
              for Sample { \
-             fn as_ref ( & self ) -> & :: widgem :: declarative :: input :: KeyEvents { \
+             fn as_ref ( & self ) -> & :: widgem :: input :: KeyEvents { \
              & self . keys } }"
         ),
         "{code}"
     );
     for trait_name in ["WidgetWithMouseEvents", "WidgetWithKeyEvents"] {
-        let trait_impl =
-            format!("impl :: widgem :: declarative :: input :: {trait_name} for Sample {{ }}");
+        let trait_impl = format!("impl :: widgem :: input :: {trait_name} for Sample {{ }}");
         assert!(code.contains(&trait_impl), "{code}");
     }
     assert!(
@@ -801,25 +800,25 @@ fn extension_trait_fields() {
         [
             (
                 "as_widget_with_mouse_events".to_string(),
-                ":: core :: option :: Option < & dyn :: widgem :: declarative :: input :: \
+                ":: core :: option :: Option < & dyn :: widgem :: input :: \
                  WidgetWithMouseEvents >"
                     .to_string()
             ),
             (
                 "as_widget_with_mouse_events_mut".to_string(),
-                ":: core :: option :: Option < & mut dyn :: widgem :: declarative :: input :: \
+                ":: core :: option :: Option < & mut dyn :: widgem :: input :: \
                  WidgetWithMouseEvents >"
                     .to_string()
             ),
             (
                 "as_widget_with_key_events".to_string(),
-                ":: core :: option :: Option < & dyn :: widgem :: declarative :: input :: \
+                ":: core :: option :: Option < & dyn :: widgem :: input :: \
                  WidgetWithKeyEvents >"
                     .to_string()
             ),
             (
                 "as_widget_with_key_events_mut".to_string(),
-                ":: core :: option :: Option < & mut dyn :: widgem :: declarative :: input :: \
+                ":: core :: option :: Option < & mut dyn :: widgem :: input :: \
                  WidgetWithKeyEvents >"
                     .to_string()
             ),
@@ -840,15 +839,15 @@ fn style_field() {
     let code = text(&output);
     assert!(
         code.contains(
-            "impl :: core :: convert :: AsRef < :: widgem :: declarative :: style :: Style > \
+            "impl :: core :: convert :: AsRef < :: widgem :: style :: Style > \
              for Sample { \
-             fn as_ref ( & self ) -> & :: widgem :: declarative :: style :: Style { \
+             fn as_ref ( & self ) -> & :: widgem :: style :: Style { \
              & self . style } }"
         ),
         "{code}"
     );
     assert!(
-        code.contains("impl :: widgem :: declarative :: style :: WidgetWithStyle for Sample { }"),
+        code.contains("impl :: widgem :: style :: WidgetWithStyle for Sample { }"),
         "{code}"
     );
     assert!(
@@ -861,7 +860,7 @@ fn style_field() {
     assert!(
         code.contains(
             "fn as_widget_with_style ( & self ) -> :: core :: option :: Option < & dyn :: widgem \
-             :: declarative :: style :: WidgetWithStyle > { \
+             :: style :: WidgetWithStyle > { \
              :: core :: option :: Option :: Some ( self ) }"
         ),
         "{code}"
@@ -911,7 +910,7 @@ fn style_computer_attribute() {
     assert!(
         code.contains(
             "fn style_computer ( & self ) -> :: core :: option :: Option < :: widgem :: \
-             declarative :: style :: StyleComputer > { \
+             style :: StyleComputer > { \
              :: core :: option :: Option :: Some ( style :: TextStyle :: compute ) }"
         ),
         "{code}"
@@ -975,7 +974,7 @@ fn provide_extensions_attribute() {
     assert!(
         code.contains(
             "fn as_widget_with_size_hint ( & self ) -> :: core :: option :: Option < \
-             & dyn :: widgem :: declarative :: layout :: WidgetWithSizeHint > { \
+             & dyn :: widgem :: layout :: WidgetWithSizeHint > { \
              :: core :: option :: Option :: Some ( self ) }"
         ),
         "{code}"
@@ -1001,7 +1000,7 @@ fn provide_extensions_with_many_traits() {
     assert!(
         code.contains(
             "fn as_widget_with_draw ( & self ) -> :: core :: option :: Option < \
-             & dyn :: widgem :: declarative :: draw :: WidgetWithDraw > { \
+             & dyn :: widgem :: draw :: WidgetWithDraw > { \
              :: core :: option :: Option :: Some ( self ) }"
         ),
         "{code}"
@@ -1025,7 +1024,7 @@ fn provide_scroll_requests_extension() {
     assert!(
         code.contains(
             "fn as_widget_with_scroll_requests_mut ( & mut self ) -> \
-             :: core :: option :: Option < & mut dyn :: widgem :: declarative :: layout :: \
+             :: core :: option :: Option < & mut dyn :: widgem :: layout :: \
              WidgetWithScrollRequests > { :: core :: option :: Option :: Some ( self ) }"
         ),
         "{code}"
@@ -1048,7 +1047,7 @@ fn provide_layout_extension() {
     assert!(
         code.contains(
             "fn as_widget_with_layout ( & self ) -> :: core :: option :: Option < \
-             & dyn :: widgem :: declarative :: layout :: WidgetWithLayout > { \
+             & dyn :: widgem :: layout :: WidgetWithLayout > { \
              :: core :: option :: Option :: Some ( self ) }"
         ),
         "{code}"
@@ -1062,15 +1061,13 @@ fn provide_layout_extension() {
 #[track_caller]
 fn check_mouse_events(input: TokenStream, has_accessors: bool, has_trait: bool) {
     let code = text(expand(input).unwrap());
-    let state = ":: widgem :: declarative :: input :: MouseEvents";
+    let state = ":: widgem :: input :: MouseEvents";
     for accessor in ["AsRef", "AsMut"] {
         let accessor_impl = format!("impl :: core :: convert :: {accessor} < {state} > for Sample");
         assert_eq!(code.contains(&accessor_impl), has_accessors, "{code}");
     }
     assert_eq!(
-        code.contains(
-            "impl :: widgem :: declarative :: input :: WidgetWithMouseEvents for Sample { }"
-        ),
+        code.contains("impl :: widgem :: input :: WidgetWithMouseEvents for Sample { }"),
         has_trait,
         "{code}"
     );
@@ -1078,7 +1075,7 @@ fn check_mouse_events(input: TokenStream, has_accessors: bool, has_trait: bool) 
     assert!(
         code.contains(
             "fn as_widget_with_mouse_events ( & self ) -> :: core :: option :: Option < \
-             & dyn :: widgem :: declarative :: input :: WidgetWithMouseEvents > { \
+             & dyn :: widgem :: input :: WidgetWithMouseEvents > { \
              :: core :: option :: Option :: Some ( self ) }"
         ),
         "{code}"
@@ -1086,7 +1083,7 @@ fn check_mouse_events(input: TokenStream, has_accessors: bool, has_trait: bool) 
     assert!(
         code.contains(
             "fn as_widget_with_mouse_events_mut ( & mut self ) -> :: core :: option :: Option < \
-             & mut dyn :: widgem :: declarative :: input :: WidgetWithMouseEvents > { \
+             & mut dyn :: widgem :: input :: WidgetWithMouseEvents > { \
              :: core :: option :: Option :: Some ( self ) }"
         ),
         "{code}"
@@ -1189,8 +1186,7 @@ fn builder_only_traits() {
         .unwrap(),
     );
     for name in names {
-        let trait_impl =
-            format!("impl :: widgem :: declarative :: style :: {name} for Sample {{ }}");
+        let trait_impl = format!("impl :: widgem :: style :: {name} for Sample {{ }}");
         assert!(code.contains(&trait_impl), "{code}");
     }
     assert!(!code.contains("as_widget_with"), "{code}");
@@ -1305,9 +1301,9 @@ fn extension_impls_are_generic() {
         .unwrap(),
     );
     for trait_name in [
-        ":: core :: convert :: AsRef < :: widgem :: declarative :: style :: Style >",
-        ":: core :: convert :: AsMut < :: widgem :: declarative :: style :: Style >",
-        ":: widgem :: declarative :: style :: WidgetWithStyle",
+        ":: core :: convert :: AsRef < :: widgem :: style :: Style >",
+        ":: core :: convert :: AsMut < :: widgem :: style :: Style >",
+        ":: widgem :: style :: WidgetWithStyle",
     ] {
         let header = format!("impl < T : Item > {trait_name} for Sample < T > where T : Clone {{");
         assert!(code.contains(&header), "{code}");
@@ -1581,14 +1577,14 @@ fn update_returns_flags() {
     );
     assert!(
         code.contains(
-            "-> :: core :: result :: Result < :: widgem :: declarative :: widget :: UpdateFlags , \
-             :: widgem :: declarative :: widget :: TypeMismatch"
+            "-> :: core :: result :: Result < :: widgem :: widget :: UpdateFlags , \
+             :: widgem :: widget :: TypeMismatch"
         ),
         "{code}"
     );
     assert!(
         code.contains(
-            "let mut flags = :: widgem :: declarative :: widget :: UpdateFlags :: empty ( ) ; \
+            "let mut flags = :: widgem :: widget :: UpdateFlags :: empty ( ) ; \
              flags |= self . title . update ( __new_title ) ; \
              flags |= self . size . update ( __new_size ) ; \
              flags |= self . mouse . update ( __new_mouse ) ; \

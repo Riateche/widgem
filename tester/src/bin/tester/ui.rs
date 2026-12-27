@@ -15,19 +15,15 @@ use {
     tracing::{info, warn},
     widgem::{
         Pixmap,
-        declarative::{
-            build_context::BuildContext,
-            build_output::BuildOutput,
-            event::{Event, EventEmitter, Handler},
-            input::{MouseLeaveEvent, MouseMoveEvent, WidgetWithMouseEvents},
-            property::Property,
-            style::{
-                WidgetWithItemStyle, WidgetWithLayoutStyle, WidgetWithStyle, values::SizePolicy,
-            },
-            widget::{Build, Widget, WidgetArc, WidgetCommon},
-            widgets::{Block, Button, Image, Label, ScrollArea, Window},
-        },
+        build_context::BuildContext,
+        build_output::BuildOutput,
+        event::{Event, EventEmitter, Handler},
+        input::{MouseLeaveEvent, MouseMoveEvent, WidgetWithMouseEvents},
+        property::Property,
+        style::{WidgetWithItemStyle, WidgetWithLayoutStyle, WidgetWithStyle, values::SizePolicy},
         types::LpxSuffix,
+        widget::{Build, Widget, WidgetArc, WidgetCommon},
+        widgets::{Block, Button, Image, Label, ScrollArea, Window},
     },
 };
 

@@ -22,7 +22,7 @@ const PRIMITIVES: &[&str] = &[
 struct ExtensionTrait {
     /// Name of the trait.
     trait_name: &'static str,
-    /// Module of `::widgem::declarative` that contains the trait and its state.
+    /// Module of `::widgem` that contains the trait and its state.
     module: &'static str,
     /// Name of the type of the state required for the trait. The trait accesses the state
     /// with `AsRef` and `AsMut`. `None` if the trait has no required state.
@@ -296,7 +296,7 @@ pub fn expand(input: TokenStream) -> Result<TokenStream> {
     let custom_update = parse_path_attribute(&input.attrs, "custom_update")?;
     let skip_new = parse_skip_new(&input.attrs)?;
     let mut extensions = parse_extensions(&input.attrs)?;
-    let root = quote! { ::widgem::declarative };
+    let root = quote! { ::widgem };
     let name = &input.ident;
     let (impl_generics, type_generics, where_clause) = input.generics.split_for_impl();
 

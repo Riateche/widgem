@@ -2,15 +2,13 @@ use {
     crate::common::TestWindow,
     std::{thread::sleep, time::Duration},
     widgem::{
-        declarative::{
-            build_context::BuildContext,
-            build_output::BuildOutput,
-            event::Event,
-            style::{WidgetWithItemStyle, WidgetWithLayoutStyle, values::SizePolicy},
-            widget::{Build, Widget, WidgetCommon},
-            widgets::{Block, Label, ScrollArea, Window},
-        },
+        build_context::BuildContext,
+        build_output::BuildOutput,
+        event::Event,
         shortcut::KeyCombinations,
+        style::{WidgetWithItemStyle, WidgetWithLayoutStyle, values::SizePolicy},
+        widget::{Build, Widget, WidgetCommon},
+        widgets::{Block, Label, ScrollArea, Window},
     },
     widgem_tester::{Context, Key},
 };

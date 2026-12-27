@@ -2,16 +2,14 @@ use {
     crate::common::TestWindow,
     anyhow::{Context as _, ensure},
     widgem::{
-        declarative::{
-            build_context::BuildContext,
-            build_output::BuildOutput,
-            event::Event,
-            menu::MenuItem,
-            style::WidgetWithLayoutStyle,
-            widget::{Build, Widget, WidgetCommon},
-            widgets::{Button, Menu, MenuAction, Window},
-        },
+        build_context::BuildContext,
+        build_output::BuildOutput,
+        event::Event,
+        menu::MenuItem,
+        style::WidgetWithLayoutStyle,
         types::Point,
+        widget::{Build, Widget, WidgetCommon},
+        widgets::{Button, Menu, MenuAction, Window},
     },
     widgem_tester::Context,
 };

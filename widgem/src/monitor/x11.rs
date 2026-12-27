@@ -1,6 +1,6 @@
 use {
     crate::{
-        declarative::event_loop::with_active_event_loop,
+        event_loop::with_active_event_loop,
         types::{PpxSuffix, Rect},
     },
     anyhow::{Context as _, bail},

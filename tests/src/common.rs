@@ -1,6 +1,6 @@
 //! Widgets shared by the tests.
 
-use widgem::declarative::{
+use widgem::{
     build_context::BuildContext,
     build_output::BuildOutput,
     event::Event,

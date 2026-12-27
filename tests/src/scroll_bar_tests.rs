@@ -1,18 +1,16 @@
 use {
     std::ops::RangeInclusive,
     widgem::{
-        declarative::{
-            bind::bind,
-            build_context::BuildContext,
-            build_output::BuildOutput,
-            event::Event,
-            input::WidgetWithKeyEvents,
-            style::{WidgetWithLayoutStyle, WidgetWithStyle},
-            widget::{Build, Widget, WidgetCommon},
-            widgets::{Block, Label, ScrollBar, Window},
-        },
+        bind::bind,
+        build_context::BuildContext,
+        build_output::BuildOutput,
+        event::Event,
+        input::WidgetWithKeyEvents,
         shortcut::KeyCombinations,
+        style::{WidgetWithLayoutStyle, WidgetWithStyle},
         types::Axis,
+        widget::{Build, Widget, WidgetCommon},
+        widgets::{Block, Label, ScrollBar, Window},
     },
     widgem_tester::{Context, Key},
 };

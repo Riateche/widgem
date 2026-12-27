@@ -1,15 +1,13 @@
 use {
     widgem::{
-        declarative::{
-            accessibility::WidgetWithAccessibility,
-            build_context::BuildContext,
-            build_output::BuildOutput,
-            event::Event,
-            style::{WidgetWithItemStyle, WidgetWithLayoutStyle},
-            widget::{Build, Widget, WidgetCommon},
-            widgets::{Button, Label, LabelSlot, ScrollBar, TextArea, TextInput, Window},
-        },
+        accessibility::WidgetWithAccessibility,
+        build_context::BuildContext,
+        build_output::BuildOutput,
+        event::Event,
+        style::{WidgetWithItemStyle, WidgetWithLayoutStyle},
         types::Axis,
+        widget::{Build, Widget, WidgetCommon},
+        widgets::{Button, Label, LabelSlot, ScrollBar, TextArea, TextInput, Window},
     },
     widgem_tester::Context,
 };
