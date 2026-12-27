@@ -4,6 +4,7 @@ use {
         declarative::{
             app::App,
             event::event_queue,
+            input::FocusReason,
             key::{Key, KeyPath},
             style::{PseudoClasses, ResourceOrigin, StyleSheet, Theme, WidgetWithStyle},
             system::{DEFAULT_AUTO_REPEAT_DELAY, DEFAULT_AUTO_REPEAT_INTERVAL},
@@ -24,7 +25,7 @@ use {
         time::Duration,
     },
     tracing_test::traced_test,
-    winit::event::DeviceId,
+    winit::{event::DeviceId, keyboard},
 };
 
 /// Path of the button built by `Host`.
@@ -435,7 +436,7 @@ fn tree_shape() {
                 "icon: Specified(Some(Pixmap(Pixmap { data: \"...\", width: 1, height: 1 }))), ",
                 "auto_repeat: Unspecified(false), trigger_on_press: Unspecified(false), ",
                 "mouse_leave_sensitive: Unspecified(true), ",
-                "is_active: false, is_pressed_by_mouse: false, was_pressed_but_moved_out: false, ",
+                "is_active: false, is_pressed: false, is_pressed_by_key: false, was_pressed_but_moved_out: false, ",
                 "repeat_timer: None, .. }",
             ),
             ".0.button.icon Image { pixmap: Specified(Some(Pixmap(Pixmap { data: \"...\", width: 1, height: 1 }))), .. }",
@@ -548,11 +549,122 @@ fn mouse_leave_insensitive_button_stays_pressed_outside() {
 }
 
 #[test]
-fn space_key_press_triggers() {
+fn space_key_release_triggers() {
     let mut app = test_app(Host::default()).unwrap();
     app.keyboard_input(&path(BUTTON), key(KeyCode::Space, ElementState::Pressed))
         .unwrap();
+    assert_eq!(triggered_count(&app), 0);
+    // The events repeated by the OS while the key is held down are ignored.
+    let repeat = key(KeyCode::Space, ElementState::Pressed).with_repeat(true);
+    assert!(app.keyboard_input(&path(BUTTON), repeat).unwrap());
+    assert_eq!(triggered_count(&app), 0);
+    app.keyboard_input(&path(BUTTON), key(KeyCode::Space, ElementState::Released))
+        .unwrap();
     assert_eq!(triggered_count(&app), 1);
+}
+
+#[test]
+fn space_key_is_recognized_by_physical_key() {
+    let mut app = test_app(Host::default()).unwrap();
+    for state in [ElementState::Pressed, ElementState::Released] {
+        let input = key(KeyCode::Char('x'), state).with_physical_key(keyboard::KeyCode::Space);
+        assert!(app.keyboard_input(&path(BUTTON), input).unwrap());
+    }
+    assert_eq!(triggered_count(&app), 1);
+}
+
+#[test]
+fn trigger_on_press_triggers_when_space_key_is_pressed() {
+    let host = Host {
+        trigger_on_press: true,
+        ..Host::default()
+    };
+    let mut app = test_app(host).unwrap();
+    app.keyboard_input(&path(BUTTON), key(KeyCode::Space, ElementState::Pressed))
+        .unwrap();
+    assert_eq!(triggered_count(&app), 1);
+    app.keyboard_input(&path(BUTTON), key(KeyCode::Space, ElementState::Released))
+        .unwrap();
+    assert_eq!(triggered_count(&app), 1);
+}
+
+#[test]
+fn enter_key_press_triggers() {
+    let mut app = test_app(Host::default()).unwrap();
+    let press = key(KeyCode::Enter, ElementState::Pressed);
+    assert!(app.keyboard_input(&path(BUTTON), press.clone()).unwrap());
+    assert_eq!(triggered_count(&app), 1);
+    assert!(!is_button_active(&app));
+    // Neither the repeated events nor the release trigger, but the button consumes them.
+    assert!(
+        app.keyboard_input(&path(BUTTON), press.with_repeat(true))
+            .unwrap()
+    );
+    assert!(
+        app.keyboard_input(&path(BUTTON), key(KeyCode::Enter, ElementState::Released))
+            .unwrap()
+    );
+    assert_eq!(triggered_count(&app), 1);
+
+    let numpad = KeyboardInput::named(NamedKey::Enter, ElementState::Pressed)
+        .with_physical_key(keyboard::KeyCode::NumpadEnter);
+    app.keyboard_input(&path(BUTTON), numpad).unwrap();
+    assert_eq!(triggered_count(&app), 2);
+}
+
+#[test]
+fn space_key_and_mouse_do_not_trigger_twice() {
+    let mut app = test_app(Host::default()).unwrap();
+    move_to_button(&mut app);
+    // The key is ignored while the mouse holds the button.
+    press(&mut app);
+    for state in [ElementState::Pressed, ElementState::Released] {
+        app.keyboard_input(&path(BUTTON), key(KeyCode::Space, state))
+            .unwrap();
+    }
+    assert!(is_button_active(&app));
+    assert_eq!(triggered_count(&app), 0);
+    release(&mut app);
+    assert_eq!(triggered_count(&app), 1);
+
+    // The mouse takes over the button that the key holds.
+    app.keyboard_input(&path(BUTTON), key(KeyCode::Space, ElementState::Pressed))
+        .unwrap();
+    press(&mut app);
+    app.keyboard_input(&path(BUTTON), key(KeyCode::Space, ElementState::Released))
+        .unwrap();
+    assert!(is_button_active(&app));
+    assert_eq!(triggered_count(&app), 1);
+    release(&mut app);
+    assert_eq!(triggered_count(&app), 2);
+
+    // A release of the mouse button that the button hasn't seen pressed
+    // doesn't release the key.
+    app.keyboard_input(&path(BUTTON), key(KeyCode::Space, ElementState::Pressed))
+        .unwrap();
+    mouse(&mut app, ElementState::Pressed, MouseButton::Right);
+    release(&mut app);
+    mouse(&mut app, ElementState::Released, MouseButton::Right);
+    assert!(is_button_active(&app));
+    assert_eq!(triggered_count(&app), 2);
+}
+
+#[test]
+fn losing_focus_releases_button_held_with_space_key() {
+    let mut app = auto_repeat_app(Host::default());
+    let (button, window) = (id(&app, BUTTON), window_of(&app, &path(BUTTON)));
+    app.window_focus_changed(window, true).unwrap();
+    app.set_focus(button, FocusReason::Tab).unwrap();
+    app.keyboard_input(&path(BUTTON), key(KeyCode::Space, ElementState::Pressed))
+        .unwrap();
+    assert!(is_button_active(&app));
+    app.window_focus_changed(window, false).unwrap();
+    assert!(!is_button_active(&app));
+    assert_eq!(app.next_timer_deadline(), None);
+    // The release doesn't trigger any more.
+    app.keyboard_input(&path(BUTTON), key(KeyCode::Space, ElementState::Released))
+        .unwrap();
+    assert_eq!(triggered_count(&app), 0);
 }
 
 #[test]
@@ -578,7 +690,6 @@ fn other_keyboard_input_does_not_trigger() {
     let mut app = test_app(Host::default()).unwrap();
     for input in [
         key(KeyCode::Space, ElementState::Released),
-        key(KeyCode::Enter, ElementState::Pressed),
         key(KeyCode::Char(' '), ElementState::Pressed),
         key(KeyCode::Char('a'), ElementState::Pressed),
         key(KeyCode::Backspace, ElementState::Pressed),
@@ -665,7 +776,7 @@ fn wrapper_forwards_triggered() {
 
     app.keyboard_input(
         &path(".0.button.0"),
-        key(KeyCode::Space, ElementState::Pressed),
+        key(KeyCode::Enter, ElementState::Pressed),
     )
     .unwrap();
     assert_eq!(events.take(), [wrapper, host]);
@@ -711,6 +822,25 @@ fn auto_repeat_triggers_repeatedly_while_held() {
     assert_eq!(triggered_count(&app), 7);
     advance_time(&mut app, DEFAULT_AUTO_REPEAT_DELAY * 4);
     assert_eq!(triggered_count(&app), 7);
+    assert_eq!(app.next_timer_deadline(), None);
+}
+
+#[test]
+fn auto_repeat_triggers_repeatedly_while_space_key_is_held() {
+    let mut app = test_app(Host {
+        auto_repeat: true,
+        ..Host::default()
+    })
+    .unwrap();
+    app.keyboard_input(&path(BUTTON), key(KeyCode::Space, ElementState::Pressed))
+        .unwrap();
+    advance_time(&mut app, DEFAULT_AUTO_REPEAT_DELAY);
+    assert_eq!(triggered_count(&app), 1);
+    advance_time(&mut app, DEFAULT_AUTO_REPEAT_INTERVAL);
+    assert_eq!(triggered_count(&app), 2);
+    app.keyboard_input(&path(BUTTON), key(KeyCode::Space, ElementState::Released))
+        .unwrap();
+    assert_eq!(triggered_count(&app), 3);
     assert_eq!(app.next_timer_deadline(), None);
 }
 

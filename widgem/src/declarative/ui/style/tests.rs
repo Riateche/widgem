@@ -1058,6 +1058,14 @@ fn restyled(app: &App, log: &IdLog) -> Vec<String> {
     paths.iter().map(KeyPath::to_string).collect()
 }
 
+/// Returns the paths of the widgets at `at` and in it whose styles were calculated
+/// since the previous call.
+fn restyled_in(app: &App, log: &IdLog, at: &str) -> Vec<String> {
+    let mut paths = restyled(app, log);
+    paths.retain(|path| path.starts_with(at));
+    paths
+}
+
 /// A layout with a class that contains a text and a nested layout with a text.
 fn nested(class: &'static str) -> Block {
     layout(vec![
@@ -1247,8 +1255,9 @@ fn pseudoclass_change_without_dependent_rules_restyles_one_widget() {
     );
     space_key(&mut app, SUBMIT, ElementState::Pressed);
     let log = log_styles(app.ui_mut());
+    // The release triggers the button, which adds another button to the form.
     space_key(&mut app, SUBMIT, ElementState::Released);
-    assert_eq!(restyled(&app, &log), [SUBMIT]);
+    assert_eq!(restyled_in(&app, &log, SUBMIT), [SUBMIT]);
 }
 
 #[test]
@@ -1258,7 +1267,10 @@ fn pseudoclass_used_for_ancestors_restyles_descendants() {
     assert_eq!(width(&app, SUBMIT_TEXT), Some(2));
     let log = log_styles(app.ui_mut());
     space_key(&mut app, SUBMIT, ElementState::Released);
-    assert_eq!(restyled(&app, &log), [SUBMIT, SUBMIT_ICON, SUBMIT_TEXT]);
+    assert_eq!(
+        restyled_in(&app, &log, SUBMIT),
+        [SUBMIT, SUBMIT_ICON, SUBMIT_TEXT]
+    );
     assert_eq!(width(&app, SUBMIT_TEXT), None);
 }
 
@@ -1269,7 +1281,10 @@ fn pseudoclass_changing_inherited_style_restyles_descendants() {
     assert_eq!(color(&app, SUBMIT_TEXT), red());
     let log = log_styles(app.ui_mut());
     space_key(&mut app, SUBMIT, ElementState::Released);
-    assert_eq!(restyled(&app, &log), [SUBMIT, SUBMIT_ICON, SUBMIT_TEXT]);
+    assert_eq!(
+        restyled_in(&app, &log, SUBMIT),
+        [SUBMIT, SUBMIT_ICON, SUBMIT_TEXT]
+    );
     assert_eq!(color(&app, SUBMIT_TEXT), Color::BLACK);
 }
 

@@ -8,7 +8,9 @@
     --selection-background: #308cc6;
 
     font-size: 13px;
-    line-height: 18px;
+    /* 18px for the default font size. It's relative, so that a text
+       with a larger font has taller lines. */
+    line-height: 1.385;
     color: var(--foreground);
 }
 ::selection {

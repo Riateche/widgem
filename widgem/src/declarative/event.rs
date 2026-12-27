@@ -611,6 +611,12 @@ impl<E> EventEmitter<E> {
         UpdateFlags::empty()
     }
 
+    /// Whether a handler is registered for this event. For the system only:
+    /// widgets must not depend on their receivers.
+    pub(crate) fn has_receivers(&self) -> bool {
+        !self.receivers.is_empty()
+    }
+
     /// For tests only: widgets must not depend on their receivers.
     #[cfg(test)]
     pub(crate) fn receiver_count(&self) -> usize {

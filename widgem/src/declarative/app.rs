@@ -59,6 +59,7 @@ pub struct App {
     /// Whether the tree has ever contained a `Window`.
     had_windows: bool,
     exit_after_last_window_closes: bool,
+    quit_on_window_close: bool,
 }
 
 /// Options of a new application. Created by `App::builder`.
@@ -73,6 +74,7 @@ pub struct AppBuilder {
     auto_repeat_delay: Duration,
     auto_repeat_interval: Duration,
     exit_after_last_window_closes: bool,
+    quit_on_window_close: bool,
 }
 
 impl AppBuilder {
@@ -164,6 +166,21 @@ impl AppBuilder {
         self
     }
 
+    /// Sets whether the application quits (with the status 0, see `System::exit`)
+    /// when the user asks to close a `Window` that has no handler of `close_requested`
+    /// (see `Window::on_close_requested`), e.g. with the close button of the window.
+    /// Default is `true`.
+    ///
+    /// A window that has a handler only emits the event. The application doesn't quit
+    /// because of this setting when a window is hidden or removed from the tree
+    /// (see `with_exit_after_last_window_closes` for that).
+    ///
+    /// If it's `false`, a request to close a window without a handler has no effect.
+    pub fn with_quit_on_window_close(mut self, enable: bool) -> Self {
+        self.quit_on_window_close = enable;
+        self
+    }
+
     /// Creates the application, loads the fonts, expands the widget tree,
     /// calculates the styles and the layout.
     ///
@@ -212,6 +229,7 @@ impl AppBuilder {
             event_receiver,
             had_windows: false,
             exit_after_last_window_closes: self.exit_after_last_window_closes,
+            quit_on_window_close: self.quit_on_window_close,
         };
         let root = app.ui.root();
         app.ui.expand(&mut app.system, root)?;
@@ -248,6 +266,7 @@ impl App {
             auto_repeat_delay: DEFAULT_AUTO_REPEAT_DELAY,
             auto_repeat_interval: DEFAULT_AUTO_REPEAT_INTERVAL,
             exit_after_last_window_closes: true,
+            quit_on_window_close: true,
         }
     }
 
@@ -314,6 +333,46 @@ impl App {
         }
     }
 
+    /// Returns whether the OS window of a `Window` should be on the screen:
+    /// the widget exists and neither it nor its ancestors are hidden by the style
+    /// (`display: none`).
+    fn is_window_shown(&self, id: WidgetId) -> bool {
+        let style = self.ui.inherited_style(id);
+        self.window(id).is_ok() && style.is_ok_and(|style| !style.is_hidden)
+    }
+
+    /// Shows the OS window of a `Window` if the widget is shown and hides it
+    /// if the widget is hidden by the style (`display: none`). A window that is hidden
+    /// keeps its OS window, so it's shown again at the same place.
+    ///
+    /// The event loop calls it for each window after `process_events`. A new OS window
+    /// is hidden, and it must not be shown before its accessibility adapter is created,
+    /// so this is not a part of `process_events`.
+    pub(crate) fn sync_native_visibility(&mut self, id: WidgetId) {
+        let is_shown = self.is_window_shown(id);
+        let window = self.ui.widget_mut(id).ok();
+        if let Some(window) = window.and_then(|widget| widget.downcast_mut::<Window>()) {
+            window.sync_native_visible(is_shown);
+        }
+    }
+
+    /// Gives the mouse pointer the shape that the widgets ask for in each OS window
+    /// (see `Ui::cursor_icon`). Nothing is done if the application is not running
+    /// in an event loop.
+    fn sync_native_cursors(&mut self) {
+        if !self.system.has_event_loop() {
+            return;
+        }
+        let windows: Vec<WidgetId> = self.ui.windows().collect();
+        for id in windows {
+            let icon = self.ui.cursor_icon(id);
+            let window = self.ui.widget_mut(id).ok();
+            if let Some(window) = window.and_then(|widget| widget.downcast_mut::<Window>()) {
+                window.sync_native_cursor(icon);
+            }
+        }
+    }
+
     /// Sets the scale of a `Window` (see `Window::scale`) and updates the styles
     /// and the layout. Nothing is changed if the scale of all windows is set
     /// with `AppBuilder::with_scale`.
@@ -331,12 +390,20 @@ impl App {
         self.update_layout_and_rebuild()
     }
 
-    /// Emits the `close_requested` event of a `Window` and processes all events:
-    /// this is what the close button of the window does.
+    /// Handles a request of the user to close a `Window` (this is what the close button
+    /// of the window does) and processes all events. If the window has a handler
+    /// of `close_requested`, the event is emitted. Otherwise, the application is asked
+    /// to quit with the status 0, unless `AppBuilder::with_quit_on_window_close`
+    /// has turned that off.
     ///
     /// Returns an error if there is no such widget or if it's not a `Window`.
     pub fn close_requested(&mut self, id: WidgetId) -> anyhow::Result<()> {
-        self.window(id)?.close_requested().emit(());
+        let close_requested = self.window(id)?.close_requested();
+        if close_requested.has_receivers() {
+            close_requested.emit(());
+        } else if self.quit_on_window_close {
+            self.system.exit(0);
+        }
         self.process_events()
     }
 
@@ -669,6 +736,7 @@ impl App {
         self.update_windows();
         self.sync_native_sizes();
         self.sync_native_ime();
+        self.sync_native_cursors();
         if self.ui.windows().next().is_some() {
             self.had_windows = true;
         }

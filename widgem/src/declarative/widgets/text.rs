@@ -28,6 +28,7 @@ use {
         },
         shortcut::standard_shortcuts,
         text::{
+            Metadata,
             action::Action,
             edit::Edit,
             editor::{Editor, EditorDrawStyle},
@@ -42,6 +43,7 @@ use {
     derive_more::Debug,
     std::{
         borrow::Cow,
+        cmp::{max, min},
         sync::{Mutex, MutexGuard, PoisonError},
         time::Duration,
     },
@@ -50,6 +52,7 @@ use {
     winit::{
         event::{ElementState, Ime, MouseButton},
         keyboard::{Key, ModifiersState, NamedKey},
+        window::CursorIcon,
     },
 };
 
@@ -212,6 +215,62 @@ impl TextColors {
             selected_text_color: to_cosmic_color(self.selected_text),
         }
     }
+}
+
+/// A line under a part of the text that an input method is composing,
+/// in the coordinates of the text.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct PreeditUnderline {
+    x: i32,
+    y: i32,
+    width: u32,
+    height: u32,
+    color: cosmic_text::Color,
+}
+
+/// Returns the lines that mark the text that an input method is composing:
+/// one line for each run of its glyphs that follow each other in a line of the text.
+///
+/// A line is drawn in the middle of the space between the baseline of the text
+/// and the bottom of its line, with the color of the glyphs (`text_color`
+/// if they don't have their own). The text must be shaped.
+fn preedit_underlines(buffer: &Buffer, text_color: cosmic_text::Color) -> Vec<PreeditUnderline> {
+    let mut underlines: Vec<PreeditUnderline> = Vec::new();
+    for run in buffer.layout_runs() {
+        let height = (run.line_height / 16.0).round().max(1.0);
+        let space_below_baseline = run.line_top + run.line_height - run.line_y;
+        let y = (run.line_y + (space_below_baseline - height) / 2.0).round() as i32;
+        // The underline of the previous glyph of this line, if it's composed text as well.
+        let mut current: Option<usize> = None;
+        for glyph in run.glyphs {
+            if !Metadata(glyph.metadata).is_preedit() {
+                current = None;
+                continue;
+            }
+            let color = glyph.color_opt.unwrap_or(text_color);
+            let start = glyph.x.floor() as i32;
+            let end = (glyph.x + glyph.w).ceil() as i32;
+            let extended = current
+                .map(|index| &mut underlines[index])
+                .filter(|underline| underline.color == color);
+            if let Some(underline) = extended {
+                let old_end = underline.x + underline.width as i32;
+                let new_start = min(underline.x, start);
+                underline.width = (max(old_end, end) - new_start).max(0) as u32;
+                underline.x = new_start;
+            } else {
+                current = Some(underlines.len());
+                underlines.push(PreeditUnderline {
+                    x: start,
+                    y,
+                    width: (end - start).max(0) as u32,
+                    height: height as u32,
+                    color,
+                });
+            }
+        }
+    }
+    underlines
 }
 
 fn to_cosmic_color(color: Color) -> cosmic_text::Color {
@@ -1083,6 +1142,11 @@ impl WidgetWithMouseEvents for Text {
         Ok(true)
     }
 
+    /// The mouse pointer has the shape of a text cursor over an editable text.
+    fn cursor_icon(&self) -> Option<CursorIcon> {
+        self.editable.get().then_some(CursorIcon::Text)
+    }
+
     /// Selects the text of an editable text from the place where the left button
     /// was pressed to the pointer, while the button is held. After a double
     /// or a triple click, whole words or lines are selected. The end of the selection
@@ -1619,11 +1683,9 @@ impl WidgetWithDraw for Text {
             shape(editor, font_system);
             let mut pixmap =
                 Pixmap::new(pixmap_width, pixmap_height).context("failed to create pixmap")?;
-            editor.draw(
-                font_system,
-                swash_cache,
-                &colors.editor_style(),
-                |x, y, width, height, color| {
+            let editor_style = colors.editor_style();
+            let mut fill_rect =
+                |x: i32, y: i32, width: u32, height: u32, color: cosmic_text::Color| {
                     let Some(rect) =
                         tiny_skia::Rect::from_xywh(x as f32, y as f32, width as f32, height as f32)
                     else {
@@ -1636,8 +1698,20 @@ impl WidgetWithDraw for Text {
                         ..Paint::default()
                     };
                     pixmap.fill_rect(rect, &paint, Transform::default(), None);
-                },
-            );
+                };
+            editor.draw(font_system, swash_cache, &editor_style, &mut fill_rect);
+            let underlines =
+                editor.with_buffer(|buffer| preedit_underlines(buffer, editor_style.text_color));
+            for underline in underlines {
+                let PreeditUnderline {
+                    x,
+                    y,
+                    width,
+                    height,
+                    color,
+                } = underline;
+                fill_rect(x, y, width, height, color);
+            }
             editor.set_redraw(false);
             *image = Some(TextImage { pixmap, colors });
         }

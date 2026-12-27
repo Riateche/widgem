@@ -87,6 +87,12 @@ fn press_in_button(app: &mut App, button: &str, key: KeyCode) {
         .unwrap();
 }
 
+/// Releases a key in the button at the path.
+fn release_in_button(app: &mut App, button: &str, key: KeyCode) {
+    app.keyboard_input(&path(button), key_input(key, ElementState::Released))
+        .unwrap();
+}
+
 fn type_text(app: &mut App, input: &str, text: &str) {
     for char in text.chars() {
         press(app, input, KeyCode::Char(char));
@@ -241,17 +247,26 @@ fn click_on_submit_calls_handlers_once() {
 }
 
 #[test]
-fn space_key_on_submit_submits() {
+fn space_and_enter_keys_on_submit_submit() {
     let mut app = new_app();
+    // The Space key triggers the button when it's released.
     press_in_button(&mut app, SUBMIT, KeyCode::Space);
+    assert_eq!(form(&app).submit_count(), 0);
+    release_in_button(&mut app, SUBMIT, KeyCode::Space);
     assert_eq!(form(&app).submit_count(), 1);
     assert_eq!(title(&app), "My app: ");
 
+    // The Enter key triggers it when it's pressed.
     press_in_button(&mut app, SUBMIT, KeyCode::Enter);
+    assert_eq!(form(&app).submit_count(), 2);
+    release_in_button(&mut app, SUBMIT, KeyCode::Enter);
+    assert_eq!(form(&app).submit_count(), 2);
+
+    // A release of the mouse button without a press does nothing.
     move_mouse_to(&mut app, &path(SUBMIT));
     let release = ElementState::Released;
     mouse_button(&mut app, &path(SUBMIT), release, MouseButton::Left);
-    assert_eq!(form(&app).submit_count(), 1);
+    assert_eq!(form(&app).submit_count(), 2);
 }
 
 #[test]
@@ -345,6 +360,7 @@ fn styles_come_from_theme_added_css_and_handlers() {
         .with_css(
             "MyForm > Block { padding: 5px }
              Text { color: #0000ff }
+             Button { font-size: 26px }
              Button Text { color: #008000 }
              Button:active Text { color: #ff0000 }",
         )
@@ -359,7 +375,10 @@ fn styles_come_from_theme_added_css_and_handlers() {
     assert_eq!(window_background(&app), Some(Background::Color(white)));
     assert_eq!(inherited(&app, FORM).color, black);
     assert_eq!(inherited(&app, FORM).font_size, 13.0.lpx());
-    assert_eq!(inherited(&app, STATUS).line_height(), 18.0.lpx());
+    let line_height = |at: &str| inherited(&app, at).line_height().to_physical(1.0);
+    assert_eq!(line_height(STATUS), 18.ppx());
+    // The line height follows the font size.
+    assert_eq!(line_height(submit_text), 36.ppx());
     let button = common_style(&app, SUBMIT);
     assert_eq!(button.padding.top, 4.ppx());
     assert_eq!(button.min_padding.top, 0.ppx());
@@ -439,6 +458,7 @@ fn tab() -> KeyboardInput {
 fn form_can_be_used_with_keyboard_only() {
     let mut app = new_app();
     let key = |key| key_input(key, ElementState::Pressed);
+    let space_release = || key_input(KeyCode::Space, ElementState::Released);
     // The first input is focused at start: the children of the form are ordered by key.
     assert_eq!(focused(&app).as_deref(), Some(COMMENT));
     press_in_window(&mut app, key(KeyCode::Char('h')));
@@ -456,6 +476,7 @@ fn form_can_be_used_with_keyboard_only() {
     press_in_window(&mut app, tab());
     assert_eq!(focused(&app).as_deref(), Some(SUBMIT));
     press_in_window(&mut app, key(KeyCode::Space));
+    press_in_window(&mut app, space_release());
     assert_eq!(form(&app).submit_count(), 1);
     assert_eq!(title(&app), "My app: A");
     // The reset button that has appeared doesn't take the focus.
@@ -472,6 +493,7 @@ fn form_can_be_used_with_keyboard_only() {
 
     // The reset button disappears when it's triggered, so the first widget is focused.
     press_in_window(&mut app, key(KeyCode::Space));
+    press_in_window(&mut app, space_release());
     assert!(!exists(&app, RESET));
     assert_eq!(form(&app).name(), "");
     assert_eq!(focused(&app).as_deref(), Some(COMMENT));

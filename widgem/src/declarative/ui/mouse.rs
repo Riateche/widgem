@@ -44,6 +44,7 @@ use {
     winit::{
         event::{DeviceId, ElementState, MouseButton, MouseScrollDelta, TouchPhase},
         keyboard::ModifiersState,
+        window::CursorIcon,
     },
 };
 
@@ -70,6 +71,9 @@ struct MouseState {
     pressed_buttons: HashSet<MouseButton>,
     /// The widget that receives all mouse events while mouse buttons are pressed.
     grabber: Option<WidgetId>,
+    /// The widget that chooses the shape of the pointer
+    /// (see `WidgetWithMouseEvents::cursor_icon`). Can be a widget that no longer exists.
+    cursor_owner: Option<WidgetId>,
     /// Widgets that the pointer has entered and not left, in the order of entering,
     /// with the rects they had in the window at that moment.
     /// Can contain widgets that no longer exist.
@@ -178,6 +182,8 @@ impl MouseState {
         };
         // The work is driven by an explicit stack instead of recursion,
         // so the depth of the tree is not limited by the size of the call stack.
+        let is_move = matches!(event, Propagating::Move { .. });
+        let mut cursor_owner = None;
         let mut stack = Vec::from_iter(mouse_frame(cx.tree, cx.styles, cx.layout, target, pos));
         while let Some(frame) = stack.last_mut() {
             if let Some((child, child_pos)) = frame.children.pop() {
@@ -186,11 +192,17 @@ impl MouseState {
             }
             let (id, pos) = (frame.id, frame.pos);
             propagation.first.get_or_insert(id);
+            if is_move && cursor_owner.is_none() && cursor_icon(cx.tree, id).is_some() {
+                cursor_owner = Some(id);
+            }
             if self.dispatch_propagating(cx, id, pos, pos_in_window, event) {
                 propagation.consumer = Some(id);
                 break;
             }
             stack.pop();
+        }
+        if is_move {
+            self.cursor_owner = cursor_owner;
         }
         propagation
     }
@@ -372,6 +384,7 @@ impl Mouse {
     ) -> anyhow::Result<()> {
         let state = self.state_mut(cx.tree, window)?;
         state.cursor_position = None;
+        state.cursor_owner = None;
         state.dispatch_leaves(cx);
         Ok(())
     }
@@ -482,6 +495,24 @@ impl Mouse {
     pub(super) fn grabber(&self, window: WidgetId) -> Option<WidgetId> {
         self.windows.get(&window)?.grabber
     }
+
+    /// See `Ui::cursor_icon`.
+    pub(super) fn cursor_icon(&self, tree: &Tree, window: WidgetId) -> CursorIcon {
+        self.windows
+            .get(&window)
+            .and_then(|state| state.cursor_owner)
+            .and_then(|owner| cursor_icon(tree, owner))
+            .unwrap_or_default()
+    }
+}
+
+/// Returns the shape of the mouse pointer that the widget asks for, if any
+/// (see `WidgetWithMouseEvents::cursor_icon`).
+fn cursor_icon(tree: &Tree, id: WidgetId) -> Option<CursorIcon> {
+    tree.get(id)?
+        .widget()
+        .as_widget_with_mouse_events()?
+        .cursor_icon()
 }
 
 /// Returns the state of the propagation of an event that has reached a widget.

@@ -32,7 +32,7 @@ use {
     tracing::{info, trace},
     winit::{
         dpi::{PhysicalPosition, PhysicalSize},
-        window::{WindowAttributes, WindowId, WindowLevel},
+        window::{CursorIcon, WindowAttributes, WindowId, WindowLevel},
     },
 };
 
@@ -166,6 +166,11 @@ struct NativeWindow {
     size_request: Option<SizeRequest>,
     /// Whether creating the window has failed. It's not attempted again.
     creation_failed: bool,
+    /// Whether the OS window is shown. A new OS window is hidden.
+    is_visible: bool,
+    /// The shape of the mouse pointer that the OS window was told to show last.
+    /// A new OS window shows the default one.
+    cursor_icon: CursorIcon,
 }
 
 impl Clone for NativeWindow {
@@ -239,7 +244,9 @@ struct Shortcut {
 /// (see `Ui::set_window_size`). The window is closed when the widget
 /// is removed from the tree. The close button of the window only emits
 /// the `close_requested` event: to close the window, the widget that builds
-/// it must handle the event and stop building it.
+/// it must handle the event and stop building it. If the window has no handler
+/// of the event, the application quits instead
+/// (see `AppBuilder::with_quit_on_window_close`).
 ///
 /// The widget has the `:active` pseudo-class while its OS window is the active window
 /// of the OS: the one that receives the keyboard input.
@@ -407,6 +414,8 @@ impl Window {
     /// to close the window (e.g. with its close button).
     ///
     /// The window is not closed by this: it's closed when it's no longer built.
+    /// A window without a handler makes the application quit when the user asks
+    /// to close it, unless that's turned off with `AppBuilder::with_quit_on_window_close`.
     pub fn on_close_requested<W: Widget>(
         mut self,
         ctx: &BuildContext<'_>,
@@ -601,6 +610,31 @@ impl Window {
         if let Some(window) = &self.native.window {
             // The new size is reported with an event if it's applied later.
             let _ = window.request_inner_size(PhysicalSize::<u32>::from(size));
+        }
+    }
+
+    /// Shows or hides the OS window, if it exists and it's not in that state already.
+    ///
+    /// A new OS window is hidden. The event loop shows it for the first time
+    /// with this function after it creates its accessibility adapter.
+    pub(crate) fn sync_native_visible(&mut self, is_visible: bool) {
+        if let Some(window) = &self.native.window {
+            if self.native.is_visible != is_visible {
+                window.set_visible(is_visible);
+                self.native.is_visible = is_visible;
+            }
+        }
+    }
+
+    /// Tells the OS window, if it exists, to show the mouse pointer with this shape
+    /// while the pointer is in the window. Nothing is done if it's the shape
+    /// that the window already shows.
+    pub(crate) fn sync_native_cursor(&mut self, icon: CursorIcon) {
+        if let Some(window) = &self.native.window {
+            if self.native.cursor_icon != icon {
+                window.set_cursor(icon);
+                self.native.cursor_icon = icon;
+            }
         }
     }
 

@@ -51,6 +51,8 @@ struct Probe {
     consumed: Vec<&'static str>,
     /// Whether `mouse_input` fails.
     fail: bool,
+    /// The shape of the mouse pointer that the widget asks for.
+    cursor_icon: Option<CursorIcon>,
     children: Children,
     #[debug(skip)]
     mouse_events: MouseEvents,
@@ -73,6 +75,11 @@ impl Probe {
                 .map(|(_, event)| *event)
                 .collect(),
             fail: scene.failing == Some(name),
+            cursor_icon: scene
+                .cursor_icons
+                .iter()
+                .find(|(probe, _)| *probe == name)
+                .map(|(_, icon)| *icon),
             children: Children::default(),
             mouse_events: MouseEvents::default(),
             key_events: KeyEvents::default(),
@@ -120,6 +127,7 @@ impl Widget for Probe {
             log,
             consumed,
             fail,
+            cursor_icon,
             children,
             mouse_events,
             key_events,
@@ -130,6 +138,7 @@ impl Widget for Probe {
         self.log = log.clone();
         self.consumed = consumed.clone();
         self.fail = *fail;
+        self.cursor_icon = *cursor_icon;
         let mut flags = UpdateFlags::default();
         flags |= self.children.update(children);
         flags |= self.mouse_events.update(mouse_events);
@@ -271,6 +280,10 @@ impl WidgetWithMouseEvents for Probe {
         self.report("grab lost".into());
         Ok(())
     }
+
+    fn cursor_icon(&self) -> Option<CursorIcon> {
+        self.cursor_icon
+    }
 }
 
 /// Sizes and positions of the widgets of a `Scene`.
@@ -311,6 +324,8 @@ struct Scene {
     failing: Option<&'static str>,
     /// Probes that can receive the keyboard focus.
     focusable: Vec<&'static str>,
+    /// Probes and the shapes of the mouse pointer they ask for.
+    cursor_icons: Vec<(&'static str, CursorIcon)>,
     without_c: bool,
     a_disabled: bool,
     /// Whether before handlers are registered for the events of `a`
@@ -325,6 +340,11 @@ struct Scene {
 impl Scene {
     fn consuming(mut self, probe: &'static str, event: &'static str) -> Self {
         self.consumed.push((probe, event));
+        self
+    }
+
+    fn with_cursor_icon(mut self, probe: &'static str, icon: CursorIcon) -> Self {
+        self.cursor_icons.push((probe, icon));
         self
     }
 
@@ -1419,4 +1439,107 @@ fn input_has_modifiers_of_window() {
         fixture.release(),
         ["c input Released Left 10,10 inside clicks=1"]
     );
+}
+
+// Shape of the mouse pointer.
+
+#[test]
+fn cursor_icon_is_default_without_widgets_that_ask_for_one() {
+    let mut fixture = Fixture::new(Scene::default());
+    let cursor_icon = |fixture: &Fixture| fixture.app.ui().cursor_icon(fixture.window);
+    assert_eq!(cursor_icon(&fixture), CursorIcon::Default);
+    fixture.move_to(5, 5);
+    assert_eq!(cursor_icon(&fixture), CursorIcon::Default);
+}
+
+#[test]
+fn cursor_icon_is_taken_from_first_widget_that_is_offered_the_move() {
+    let scene = Scene::default()
+        .with_cursor_icon("a", CursorIcon::Pointer)
+        .with_cursor_icon("x", CursorIcon::Text);
+    let mut fixture = Fixture::new(scene);
+    let cursor_icon = |fixture: &Fixture| fixture.app.ui().cursor_icon(fixture.window);
+    // `x` is in `a` and it's offered the event first.
+    fixture.move_to(5, 5);
+    assert_eq!(cursor_icon(&fixture), CursorIcon::Text);
+    // Only `a` is here.
+    fixture.move_to(60, 5);
+    assert_eq!(cursor_icon(&fixture), CursorIcon::Pointer);
+    // `b` is over `a` and `x`. It doesn't ask for a shape, so `x` under it does.
+    fixture.move_to(25, 15);
+    assert_eq!(cursor_icon(&fixture), CursorIcon::Text);
+    // `c` doesn't ask for a shape.
+    fixture.move_to(5, 60);
+    assert_eq!(cursor_icon(&fixture), CursorIcon::Default);
+
+    fixture.move_to(5, 5);
+    fixture.leave_window();
+    assert_eq!(cursor_icon(&fixture), CursorIcon::Default);
+}
+
+#[test]
+fn widget_that_consumes_move_hides_cursor_icons_under_it() {
+    let scene = Scene::default()
+        .with_cursor_icon("a", CursorIcon::Pointer)
+        .consuming("b", "move");
+    let mut fixture = Fixture::new(scene);
+    fixture.move_to(60, 5);
+    assert_eq!(
+        fixture.app.ui().cursor_icon(fixture.window),
+        CursorIcon::Pointer
+    );
+    fixture.move_to(25, 15);
+    assert_eq!(
+        fixture.app.ui().cursor_icon(fixture.window),
+        CursorIcon::Default
+    );
+}
+
+#[test]
+fn grabber_keeps_cursor_icon_while_pointer_is_outside() {
+    let scene = Scene::default()
+        .with_cursor_icon("a", CursorIcon::Pointer)
+        .with_cursor_icon("c", CursorIcon::Text)
+        .consuming("a", "input");
+    let mut fixture = Fixture::new(scene);
+    let cursor_icon = |fixture: &Fixture| fixture.app.ui().cursor_icon(fixture.window);
+    fixture.move_to(60, 5);
+    fixture.press();
+    fixture.move_to(5, 60);
+    assert_eq!(cursor_icon(&fixture), CursorIcon::Pointer);
+    // The shape is brought up to date by the next movement after the grab ends.
+    fixture.input(ElementState::Released, MouseButton::Left);
+    fixture.move_to(6, 60);
+    assert_eq!(cursor_icon(&fixture), CursorIcon::Text);
+}
+
+#[test]
+fn cursor_icon_follows_widget_and_is_default_when_it_is_removed() {
+    let scene = Scene::default().with_cursor_icon("c", CursorIcon::Text);
+    let mut fixture = Fixture::new(scene.clone());
+    let cursor_icon = |fixture: &Fixture| fixture.app.ui().cursor_icon(fixture.window);
+    fixture.move_to(5, 60);
+    assert_eq!(cursor_icon(&fixture), CursorIcon::Text);
+
+    // The widget asks for another shape: no movement is needed.
+    let set_scene = |fixture: &mut Fixture, scene: Scene| {
+        let (tree, system) = fixture.app.ui_and_system_mut();
+        let root = tree.root();
+        *tree
+            .widget_mut(root)
+            .unwrap()
+            .downcast_mut::<Scene>()
+            .unwrap() = scene;
+        tree.expand(system, root).unwrap();
+        fixture.app.process_events().unwrap();
+    };
+    let mut changed = scene.clone();
+    changed.cursor_icons = vec![("c", CursorIcon::Wait)];
+    set_scene(&mut fixture, changed);
+    assert_eq!(cursor_icon(&fixture), CursorIcon::Wait);
+
+    let mut without_c = scene;
+    without_c.without_c = true;
+    set_scene(&mut fixture, without_c);
+    assert_eq!(cursor_icon(&fixture), CursorIcon::Default);
 }

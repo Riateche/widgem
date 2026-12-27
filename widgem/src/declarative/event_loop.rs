@@ -327,7 +327,8 @@ impl ApplicationHandler<UserEvent> for Handler {
 
 /// Connects the OS windows to the assistive technologies: creates the accessibility
 /// adapters of the new windows and shows these windows, then passes the changes
-/// of the accessibility trees to the adapters.
+/// of the accessibility trees to the adapters. The windows whose widgets are hidden
+/// by the style are hidden as well (see `App::sync_native_visibility`).
 ///
 /// A window is created hidden (see `Window::init_native`), because its adapter
 /// must be created before the window is shown for the first time.
@@ -347,10 +348,12 @@ fn sync_accessibility(
             hash_map::Entry::Vacant(entry) => {
                 let adapter =
                     Adapter::with_event_loop_proxy(event_loop, &native_window, proxy.clone());
-                native_window.set_visible(true);
                 entry.insert(Some(adapter))
             }
         };
+        // The adapter exists, so the window can be shown. A window whose widget
+        // is hidden by the style is hidden, and shown again when the widget is.
+        app.sync_native_visibility(window);
         let Some(active_adapter) = adapter else {
             continue;
         };

@@ -1866,6 +1866,62 @@ fn selecting_with_mouse_stops_when_focus_is_lost() {
 }
 
 #[test]
+fn composed_text_is_underlined() {
+    let mut editing = Editing::new(Host::new("ab\ncd"));
+    let underlines = |editing: &mut Editing| {
+        editing.draw();
+        let editor = editing.widget().editor.as_ref().unwrap().lock();
+        editor.with_buffer(|buffer| preedit_underlines(buffer, cosmic_text::Color::rgb(0, 0, 0)))
+    };
+    assert_eq!(underlines(&mut editing), []);
+
+    // The cursor is at the end of the second line.
+    editing.ime(Ime::Preedit("ka".into(), Some((2, 2))));
+    let found = underlines(&mut editing);
+    let [underline] = found[..] else {
+        panic!("unexpected underlines: {found:?}");
+    };
+    let editor = editing.widget().editor.as_ref().unwrap().lock();
+    let (baseline, bottom, start, end) = editor.with_buffer(|buffer| {
+        let run = buffer.layout_runs().nth(1).unwrap();
+        (
+            run.line_y,
+            run.line_top + run.line_height,
+            run.glyphs[2].x,
+            run.glyphs[3].x + run.glyphs[3].w,
+        )
+    });
+    drop(editor);
+    // One line under both glyphs of the composed text, between the baseline
+    // and the bottom of the second line.
+    assert_eq!(underline.x, start.floor() as i32);
+    assert_eq!(underline.x + underline.width as i32, end.ceil() as i32);
+    assert!(underline.y as f32 >= baseline, "{underline:?} {baseline}");
+    assert!(
+        (underline.y + underline.height as i32) as f32 <= bottom,
+        "{underline:?} {bottom}"
+    );
+    assert_eq!(underline.height, 1);
+
+    // It's drawn with the color of the composed text.
+    let pixmap = editing.draw();
+    let id = editing.app.ui().find(&key_path(EDITED)).unwrap();
+    let rect = editing.app.ui().rect_in_window(id).unwrap().unwrap();
+    let container = editing.app.ui().common_style(id).unwrap();
+    let origin = rect.top_left() + content_rect(container, rect.size()).top_left();
+    let x = (origin.x().to_i32() + underline.x) as u32;
+    let y = (origin.y().to_i32() + underline.y) as u32;
+    let color = underline.color;
+    assert_eq!(
+        pixel(&pixmap, x + 1, y),
+        [color.r(), color.g(), color.b(), color.a()]
+    );
+
+    editing.ime(Ime::Preedit(String::new(), None));
+    assert_eq!(underlines(&mut editing), []);
+}
+
+#[test]
 fn press_outside_of_composed_text_commits_it() {
     let mut editing = Editing::new(Host::new("ab"));
     editing.ime(Ime::Preedit("ka".into(), Some((2, 2))));
@@ -1903,6 +1959,27 @@ fn press_on_composed_text_does_nothing() {
 }
 
 #[traced_test]
+#[test]
+fn pointer_has_text_shape_over_editable_text_only() {
+    let mut editing = Editing::new(Host::new("ab"));
+    assert_eq!(editing.widget().cursor_icon(), Some(CursorIcon::Text));
+    editing.move_mouse_to(0, 1);
+    assert_eq!(
+        editing.app.ui().cursor_icon(editing.window),
+        CursorIcon::Text
+    );
+
+    let mut host = Host::new("ab");
+    host.is_editable = false;
+    let mut editing = Editing::new(host);
+    assert_eq!(editing.widget().cursor_icon(), None);
+    editing.move_mouse_to(0, 1);
+    assert_eq!(
+        editing.app.ui().cursor_icon(editing.window),
+        CursorIcon::Default
+    );
+}
+
 #[test]
 fn mouse_cannot_be_used_without_fonts() {
     let mut editing = Editing::with_fonts(Host::new("ab"), false);

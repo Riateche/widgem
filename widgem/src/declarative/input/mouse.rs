@@ -13,6 +13,7 @@ use {
     winit::{
         event::{DeviceId, ElementState, MouseButton, MouseScrollDelta, TouchPhase},
         keyboard::ModifiersState,
+        window::CursorIcon,
     },
 };
 
@@ -359,6 +360,22 @@ pub trait WidgetWithMouseEvents: Widget + AsRef<MouseEvents> + AsMut<MouseEvents
     /// when all mouse buttons are released.
     fn mouse_leave(&mut self, _event: Event<'_, MouseLeaveEvent>) -> anyhow::Result<()> {
         Ok(())
+    }
+
+    /// The shape that the mouse pointer has over this widget, or `None`
+    /// if the widget doesn't change it.
+    ///
+    /// The shape is chosen when the pointer moves: it's the shape of the first widget
+    /// that returns one among the widgets that `mouse_move` is offered to, in the order
+    /// they are offered it, up to the widget that consumes the event. So a widget
+    /// that consumes `mouse_move` hides the shapes of the widgets under it,
+    /// and a mouse grabber keeps its shape while the pointer is outside of it.
+    /// The pointer has the default shape if there is no such widget.
+    ///
+    /// The widget can return another shape later (e.g. when its properties change):
+    /// it's applied without a movement of the pointer.
+    fn cursor_icon(&self) -> Option<CursorIcon> {
+        None
     }
 
     /// Called when the widget stops being the mouse grabber (see `mouse_input`)

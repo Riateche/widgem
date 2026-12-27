@@ -674,10 +674,64 @@ fn no_exit_while_another_window_exists() {
 }
 
 #[test]
-fn unhandled_close_request_does_nothing() {
+fn close_request_without_handler_quits() {
     let mut app = test_app(Closable::new(true, None)).unwrap();
     request_close(&mut app, ".0.extra");
+    // The windows are not removed: the application is going to quit.
     assert_eq!(window_count(&app), 2);
+    assert_eq!(app.exit_status(), Some(0));
+    assert_eq!(app.system().exit_status(), Some(0));
+}
+
+#[test]
+fn quit_on_window_close_can_be_turned_off() {
+    let mut app = test_app_builder(Closable::new(true, None))
+        .with_quit_on_window_close(false)
+        .build()
+        .unwrap();
+    request_close(&mut app, ".0.extra");
+    assert_eq!(window_count(&app), 2);
+    assert_eq!(app.exit_status(), None);
+
+    // A window that has a handler works in the same way with either setting.
+    request_close(&mut app, ".0.main");
+    assert_eq!(window_count(&app), 1);
+    assert_eq!(app.exit_status(), None);
+}
+
+#[test]
+fn removing_window_does_not_quit_because_of_quit_on_window_close() {
+    let mut app = test_app(Closable::new(true, None)).unwrap();
+    // The handler of the window removes it.
+    request_close(&mut app, ".0.main");
+    assert_eq!(window_count(&app), 1);
+    assert_eq!(app.exit_status(), None);
+}
+
+#[test]
+fn hidden_window_is_not_shown() {
+    let mut app = test_app_builder(Closable::new(true, None))
+        .with_css(".hidden { display: none }")
+        .unwrap()
+        .build()
+        .unwrap();
+    let [main, extra, layout] = ids(&app, [".0.main", ".0.extra", ".0"]);
+    assert!(app.is_window_shown(main));
+    assert!(app.is_window_shown(extra));
+    // Only a `Window` has an OS window.
+    assert!(!app.is_window_shown(layout));
+
+    // A window is hidden together with the widget that contains it.
+    let mut hidden = app.ui().widget(layout).unwrap().clone_box();
+    let block = hidden.downcast_mut::<Block>().unwrap();
+    *block = block.clone().with_class("hidden");
+    app.ui_mut().widget_mut(layout).unwrap().clone_from(&hidden);
+    let (ui, system) = app.ui_and_system_mut();
+    ui.expand(system, layout).unwrap();
+    app.process_events().unwrap();
+    assert!(!app.is_window_shown(main));
+    assert!(!app.is_window_shown(extra));
+    // Hiding a window is not a request to close it.
     assert_eq!(app.exit_status(), None);
 }
 

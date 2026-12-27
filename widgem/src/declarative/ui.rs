@@ -697,6 +697,14 @@ impl Ui {
         touched
     }
 
+    /// Returns the shape that the mouse pointer should have in a `Window`:
+    /// the shape requested by a widget under the pointer or by the mouse grabber
+    /// when the pointer moved last (see `WidgetWithMouseEvents::cursor_icon`),
+    /// or the default one if there is no such widget.
+    pub fn cursor_icon(&self, window: WidgetId) -> winit::window::CursorIcon {
+        self.mouse.cursor_icon(&self.tree, window)
+    }
+
     /// Returns the widget that receives all mouse events of a `Window`
     /// until all mouse buttons are released, if there is one.
     pub fn mouse_grabber(&self, window: WidgetId) -> Option<WidgetId> {
