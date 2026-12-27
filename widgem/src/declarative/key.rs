@@ -33,6 +33,7 @@ const KEY_QUOTE_ESCAPE: char = '\\';
 // - Tuple: representations of the items, then `TERMINATOR`.
 // - Array: representations of the items, then `TERMINATOR`.
 // - Byte array: `TAG_ARRAY`, `TAG_BYTES`, then the bytes, escaped and terminated.
+// - Option: `OPTION_NONE`, or `OPTION_SOME` and the representation of the value.
 
 /// Ends strings, tuples and arrays. Less than any tag and any string byte.
 const TERMINATOR: u8 = 0x00;
@@ -46,6 +47,12 @@ const TAG_CHAR: u8 = 0x30;
 const TAG_STRING: u8 = 0x40;
 const TAG_TUPLE: u8 = 0x50;
 const TAG_ARRAY: u8 = 0x60;
+const TAG_OPTION: u8 = 0x70;
+
+/// Follows `TAG_OPTION` in `None`.
+const OPTION_NONE: u8 = 0x00;
+/// Follows `TAG_OPTION` in `Some`. Greater than `OPTION_NONE`.
+const OPTION_SOME: u8 = 0x01;
 
 /// Integer header of zero.
 const INT_ZERO: u8 = 0x80;
@@ -56,6 +63,11 @@ const FLOAT_NAN: u64 = u64::MAX;
 
 /// Begins the text form of a byte array.
 const BYTES_PREFIX: &str = "0x";
+/// Text form of `None`.
+const NONE_TEXT: &str = "None";
+/// Begins the text form of `Some`.
+const SOME_PREFIX: &str = "Some(";
+const SOME_SUFFIX: char = ')';
 
 /// Identifies a child among the children of its parent widget.
 ///
@@ -65,7 +77,8 @@ const BYTES_PREFIX: &str = "0x";
 /// - `char`;
 /// - strings (`&str`, `String`, etc.);
 /// - tuples of up to 12 items, all items of supported types;
-/// - arrays, slices and `Vec`s of a supported type.
+/// - arrays, slices and `Vec`s of a supported type;
+/// - `Option` of a supported type.
 ///
 /// Keys are ordered by type first, in the order of the list above, then by value:
 /// - Integers are ordered by value. The integer type doesn't matter: `1u8` and `1i64`
@@ -80,14 +93,18 @@ const BYTES_PREFIX: &str = "0x";
 ///   they are different from arrays of other integer types and go before them.
 ///   Empty arrays (except for arrays of bytes) are the same key regardless
 ///   of the type of the item, and it goes before all other arrays.
+/// - Options are ordered like `Option` values: `None` goes first, then `Some` keys
+///   ordered by the value inside (compared as a key). `None` is the same key
+///   regardless of the type of the value. An option is never the same key as
+///   the value inside it or as a tuple: `Some(1)`, `1` and `(1,)` are three keys.
 ///
 /// The text form (`Display` and `FromStr`) looks like the `Debug` output of
 /// the original value: `42`, `1.5`, `'a'`, `"some text"`, `(1, "a b")`, `[1, 2]`,
-/// with two exceptions:
+/// `None`, `Some(1)`, with two exceptions:
 /// - Arrays of bytes are displayed in hex: `0x01AB`.
 /// - Strings are displayed without quotes if they contain only ASCII letters,
-///   digits, `-` and `_` and cannot be confused with a number or an array of bytes:
-///   `title`, `(1, name)`, but `"5"`, `"-5"`, `"inf"`, `"0x01"`.
+///   digits, `-` and `_` and cannot be confused with a number, an array of bytes
+///   or `None`: `title`, `(1, name)`, but `"5"`, `"-5"`, `"inf"`, `"0x01"`, `"None"`.
 ///
 /// Parsing the text form gives the same key, with one exception:
 /// a float key created from `f32` may be displayed with fewer digits than
@@ -347,6 +364,19 @@ impl_to_key_for_tuple!(A B C D E F G H I J);
 impl_to_key_for_tuple!(A B C D E F G H I J K);
 impl_to_key_for_tuple!(A B C D E F G H I J K L);
 
+impl<T: ToKey> ToKey for Option<T> {
+    fn encode(&self, out: &mut Encoder) {
+        out.0.push(TAG_OPTION);
+        match self {
+            None => out.0.push(OPTION_NONE),
+            Some(value) => {
+                out.0.push(OPTION_SOME);
+                value.encode(out);
+            }
+        }
+    }
+}
+
 macro_rules! impl_to_key_for_pointer {
     ($($ty:ty),*) => {
         $(
@@ -488,19 +518,29 @@ fn fmt_key(bytes: &mut &[u8], f: &mut fmt::Formatter<'_>) -> fmt::Result {
                 f.write_str("]")
             }
         }
+        TAG_OPTION => match take_byte(bytes)? {
+            OPTION_NONE => f.write_str(NONE_TEXT),
+            OPTION_SOME => {
+                f.write_str(SOME_PREFIX)?;
+                fmt_key(bytes, f)?;
+                write!(f, "{SOME_SUFFIX}")
+            }
+            _ => Err(fmt::Error),
+        },
         _ => Err(fmt::Error),
     }
 }
 
 /// Whether the text form of a string key is the string itself, without quotes:
 /// the string is not empty, contains only ASCII letters, digits, `-` and `_`,
-/// and is not the text form of a number or a byte array.
+/// and is not the text form of a number, a byte array or `None`.
 fn is_plain_string(text: &str) -> bool {
     !text.is_empty()
         && text
             .bytes()
             .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
         && !text.starts_with(BYTES_PREFIX)
+        && text != NONE_TEXT
         && text.parse::<f64>().is_err()
 }
 
@@ -526,6 +566,21 @@ impl Parser<'_> {
     }
 
     fn key(&mut self, out: &mut Encoder) -> anyhow::Result<()> {
+        // A string without quotes cannot contain `(`, so this can only be an option.
+        if let Some(rest) = self.rest.strip_prefix(SOME_PREFIX) {
+            self.rest = rest;
+            out.0.push(TAG_OPTION);
+            out.0.push(OPTION_SOME);
+            self.skip_spaces();
+            self.key(out)?;
+            self.skip_spaces();
+            let char = self.next()?;
+            ensure!(
+                char == SOME_SUFFIX,
+                "expected {SOME_SUFFIX:?}, got {char:?}"
+            );
+            return Ok(());
+        }
         match self.peek().context("unexpected end")? {
             '"' => self.quoted('"')?.encode(out),
             '\'' => {
@@ -617,7 +672,7 @@ impl Parser<'_> {
         }
     }
 
-    /// Parses an integer, a float, a byte array or a string without quotes.
+    /// Parses an integer, a float, a byte array, `None` or a string without quotes.
     fn unquoted(&mut self, out: &mut Encoder) -> anyhow::Result<()> {
         let end = self
             .rest
@@ -635,6 +690,8 @@ impl Parser<'_> {
                 .map(|index| u8::from_str_radix(&hex[index..index + 2], 16))
                 .collect::<Result<Vec<_>, _>>()?;
             bytes.encode(out);
+        } else if token == NONE_TEXT {
+            None::<()>.encode(out);
         } else if let Ok(value) = token.parse::<u128>() {
             value.encode(out);
         } else if let Ok(value) = token.parse::<i128>() {

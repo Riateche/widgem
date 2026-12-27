@@ -692,3 +692,136 @@ fn parse_errors() {
         r#"invalid key path ".`1.5`2": expected '.' before "2""#
     );
 }
+
+#[test]
+fn option_bytes() {
+    assert_eq!(key(None::<i32>).as_bytes(), [0x70, 0x00]);
+    assert_eq!(key(Some(1)).as_bytes(), [0x70, 0x01, 0x10, 0x81, 0x01]);
+    assert_eq!(key(Some(())).as_bytes(), [0x70, 0x01, 0x50, 0x00]);
+    assert_eq!(key(Some(None::<i32>)).as_bytes(), [0x70, 0x01, 0x70, 0x00]);
+    assert_eq!(
+        key((None::<i32>, Some("a"))).as_bytes(),
+        [0x50, 0x70, 0x00, 0x70, 0x01, 0x40, 0x61, 0x00, 0x00]
+    );
+}
+
+#[test]
+fn option_ordering() {
+    let values = [
+        None,
+        Some(None),
+        Some(Some(i64::MIN)),
+        Some(Some(-1)),
+        Some(Some(0)),
+        Some(Some(5)),
+        Some(Some(i64::MAX)),
+    ];
+    for (index1, value1) in values.iter().enumerate() {
+        for (index2, value2) in values.iter().enumerate() {
+            assert_eq!(
+                key(value1).cmp(&key(value2)),
+                index1.cmp(&index2),
+                "{value1:?} and {value2:?}"
+            );
+            assert_eq!(value1.cmp(value2), index1.cmp(&index2));
+        }
+    }
+    let texts = [
+        None,
+        Some(""),
+        Some("a"),
+        Some("a\0"),
+        Some("ab"),
+        Some("b"),
+    ];
+    for pair in texts.windows(2) {
+        assert!(key(pair[0]) < key(pair[1]), "{pair:?}");
+    }
+    // Options inside tuples and arrays.
+    assert!(key((None::<i32>, 5)) < key((Some(0), 0)));
+    assert!(key((Some(1),)) < key((Some(1), 0)));
+    assert!(key([None, Some(1)]) < key([Some(0)]));
+    assert!(key([Some(1)]) < key([Some(1), None]));
+    // Options go after all other types.
+    assert!(key([[1]]) < key(None::<i32>));
+}
+
+#[test]
+fn option_is_different_from_other_keys() {
+    assert_ne!(key(None::<i32>), key(()));
+    assert_ne!(key(None::<()>), key(Some(())));
+    assert_ne!(key(None::<&str>), key(Some("")));
+    assert_ne!(key(None::<&str>), key("None"));
+    assert_ne!(key(None::<i32>), key(Some(None::<i32>)));
+    assert_ne!(key(Some(1)), key(1));
+    assert_ne!(key(Some(1)), key((1,)));
+    assert_ne!(key(Some(1)), key(Some(Some(1))));
+    assert_ne!(key(Some(1)), key(Some(1.0)));
+}
+
+#[test]
+fn none_type_does_not_matter() {
+    assert_eq!(key(None::<i32>), key(None::<&str>));
+    assert_eq!(key(None::<()>), key(None::<Option<Vec<u8>>>));
+    assert_eq!(key(Some(1u8)), key(Some(1i64)));
+    assert_eq!(key(Some("a")), key(Some(String::from("a"))));
+    assert_eq!(key(&Some(1)), key(Some(&1)));
+}
+
+#[test]
+fn option_text() {
+    check_text(None::<i32>);
+    check_text(Some(3));
+    check_text(Some(-1.5));
+    check_text(Some('a'));
+    check_text(Some("a b"));
+    check_text(Some(()));
+    check_text(Some((1, 'a')));
+    check_text(Some(None::<i32>));
+    check_text(Some(Some(3)));
+    check_text((None::<i32>, Some(2)));
+    check_text([Some(1), None]);
+    check_text(Some([Some(1), None]));
+
+    assert_eq!(key(Some("title")).to_string(), "Some(title)");
+    assert_eq!(parse_key("Some(title)"), key(Some("title")));
+    assert_eq!(parse_key("Some( 1 )"), key(Some(1)));
+    assert_eq!(parse_key("(Some(1),None)"), key((Some(1), None::<i32>)));
+
+    // Strings that look like options.
+    assert_eq!(key("None").to_string(), r#""None""#);
+    assert_eq!(parse_key(r#""None""#), key("None"));
+    assert_eq!(key(Some("None")).to_string(), r#"Some("None")"#);
+    assert_eq!(key("Some").to_string(), "Some");
+    assert_eq!(parse_key("Some"), key("Some"));
+    assert_eq!(key("Some(1)").to_string(), r#""Some(1)""#);
+    assert_eq!(key("none").to_string(), "none");
+
+    assert_eq!(
+        KeyPath::root()
+            .child(None::<i32>)
+            .child(Some(1.5))
+            .to_string(),
+        ".None.`Some(1.5)`"
+    );
+    assert_eq!(
+        parse(".None.`Some(1.5)`"),
+        KeyPath::root().child(None::<i32>).child(Some(1.5))
+    );
+}
+
+#[test]
+fn option_parse_errors() {
+    assert_eq!(
+        parse_key_error("Some(1"),
+        r#"invalid key "Some(1": unexpected end"#
+    );
+    assert_eq!(
+        parse_key_error("Some()"),
+        r#"invalid key "Some()": unknown value """#
+    );
+    assert_eq!(
+        parse_key_error("Some(1, 2)"),
+        r#"invalid key "Some(1, 2)": expected ')', got ','"#
+    );
+}
