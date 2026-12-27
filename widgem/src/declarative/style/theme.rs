@@ -18,7 +18,7 @@ pub struct Theme {
 }
 
 static BUILT_IN: LazyLock<Arc<StyleSheet>> = LazyLock::new(|| {
-    let css = include_str!("../../../themes/declarative/theme.css");
+    let css = include_str!("../../../themes/default/theme.css");
     let sheet = StyleSheet::parse(css).expect("built-in theme must be valid");
     Arc::new(sheet.with_origin(built_in_resources()))
 });

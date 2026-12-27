@@ -1,7 +1,6 @@
 pub mod action;
 pub mod edit;
 pub mod editor;
-pub mod text_handler;
 
 use {
     crate::types::{PhysicalPixels, PpxSuffix, Size},
@@ -10,8 +9,6 @@ use {
     itertools::Itertools,
     std::{borrow::Cow, cmp::max, ops::Range},
 };
-
-pub use self::text_handler::{TextHandler, TextStyle};
 
 pub fn text_without_preedit(buffer: &Buffer) -> String {
     buffer

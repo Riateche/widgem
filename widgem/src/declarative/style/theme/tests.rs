@@ -57,7 +57,7 @@ fn built_in_theme_has_valid_icons() {
 #[traced_test]
 #[test]
 fn built_in_theme_has_no_unsupported_content() {
-    let css = include_str!("../../../../themes/declarative/theme.css");
+    let css = include_str!("../../../../themes/default/theme.css");
     let mut sheets = StyleSheets::new();
     sheets.add(Arc::new(StyleSheet::parse(css).unwrap()));
     assert!(sheets.rules().len() > 10);

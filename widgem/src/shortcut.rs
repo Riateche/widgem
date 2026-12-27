@@ -3,12 +3,7 @@ mod parse;
 mod tests;
 
 use {
-    crate::{
-        RawWidgetId,
-        callback::Callback,
-        event::KeyboardInputEvent,
-        shortcut::parse::{parse_key, parse_keycode},
-    },
+    crate::shortcut::parse::{parse_key, parse_keycode},
     anyhow::{anyhow, bail},
     bitflags::bitflags,
     derive_more::From,
@@ -31,10 +26,6 @@ impl KeyCombinations {
     pub fn or(mut self, modifiers: Modifiers, key: impl Into<ShortcutKey>) -> Self {
         self.0.push(KeyCombination::new(modifiers, key));
         self
-    }
-
-    pub fn matches(&self, event: &KeyboardInputEvent) -> bool {
-        self.0.iter().any(|s| s.matches(event))
     }
 
     /// Returns whether a key event with these properties matches any of the combinations.
@@ -122,15 +113,6 @@ impl KeyCombination {
             bail!("unknown key");
         };
         Ok(Self { key, modifiers })
-    }
-
-    pub fn matches(&self, event: &KeyboardInputEvent) -> bool {
-        self.matches_key(
-            event.info.state.is_pressed(),
-            event.modifiers,
-            &event.info.logical_key,
-            &event.info.physical_key,
-        )
     }
 
     /// Returns whether a key event with these properties matches the combination:
@@ -426,47 +408,6 @@ impl Default for StandardShortcuts {
 pub fn standard_shortcuts() -> &'static StandardShortcuts {
     static CELL: OnceCell<StandardShortcuts> = OnceCell::new();
     CELL.get_or_init(StandardShortcuts::new)
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum ShortcutScope {
-    Widget,
-    Window,
-    Application,
-    // TODO: support global shortcuts?
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct ShortcutId(RawWidgetId);
-
-impl ShortcutId {
-    #[allow(clippy::new_without_default)]
-    pub fn new() -> Self {
-        Self(RawWidgetId::new_unique())
-    }
-}
-
-#[derive(Debug, Clone)]
-pub struct Shortcut {
-    pub id: ShortcutId,
-    pub key_combinations: KeyCombinations,
-    pub scope: ShortcutScope,
-    pub callback: Callback<()>,
-}
-
-impl Shortcut {
-    pub fn new(
-        key_combinations: KeyCombinations,
-        scope: ShortcutScope,
-        callback: Callback<()>,
-    ) -> Self {
-        Self {
-            id: ShortcutId::new(),
-            key_combinations,
-            scope,
-            callback,
-        }
-    }
 }
 
 #[test]
