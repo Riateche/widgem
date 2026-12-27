@@ -36,6 +36,8 @@ mod tests;
 #[derive(Debug, Clone)]
 pub struct Image {
     pixmap: Property<Option<Pixmap>>,
+    /// See `with_prescaled`.
+    prescaled: Property<bool>,
     #[debug(skip)]
     mouse_events: MouseEvents,
     #[debug(skip)]
@@ -57,10 +59,28 @@ impl Image {
     pub fn from_style() -> Self {
         Self {
             pixmap: Property::unspecified(None),
+            prescaled: Property::unspecified(false),
             mouse_events: MouseEvents::default(),
             style: Style::default(),
             common: WidgetCommon::default(),
         }
+    }
+
+    /// Sets whether the image specified by the widget is already in physical pixels:
+    /// it's displayed as it is, without being scaled by the zoom and the scale
+    /// of the window. It's not by default.
+    ///
+    /// This is for an image that the application renders itself for the scale
+    /// of the widget. The image specified by the stylesheet is not affected.
+    pub fn with_prescaled(mut self, prescaled: bool) -> Self {
+        self.prescaled.specify(prescaled);
+        self
+    }
+
+    /// Whether the image specified by the widget is displayed without scaling
+    /// (see `with_prescaled`).
+    pub fn is_prescaled(&self) -> bool {
+        *self.prescaled.get()
     }
 
     /// The image specified by the widget. The stylesheet can replace it with another one.
@@ -82,6 +102,7 @@ impl Image {
             // It's rendered with the right scale already.
             return Some((pixmap, 1.0));
         }
+        let scale = if self.is_prescaled() { 1.0 } else { scale };
         Some((self.pixmap()?.clone(), scale))
     }
 }
@@ -96,12 +117,14 @@ impl Widget for Image {
     ) -> Result<UpdateFlags, TypeMismatch> {
         let Self {
             pixmap,
+            prescaled,
             mouse_events,
             style,
             common,
         } = new.downcast_ref::<Self>().ok_or(TypeMismatch)?;
         let mut flags = UpdateFlags::default();
         flags |= self.pixmap.update(pixmap);
+        flags |= self.prescaled.update(prescaled);
         flags |= self.mouse_events.update(mouse_events);
         flags |= self.style.update(style);
         flags |= self.common.update(common);
@@ -183,8 +206,8 @@ impl Build for Image {
 }
 
 impl WidgetWithSizeHint for Image {
-    /// Returns the size of the image scaled by the zoom and the window scale of `style`,
-    /// rounded up. The image is not scaled to fit into the requested width.
+    /// Returns the size of the image scaled by the zoom and the window scale of `style`
+    /// (unless it's prescaled, see `Image::with_prescaled`), rounded up. The image is not scaled to fit into the requested width.
     fn size_hint(&self, request: &mut SizeHintRequest<'_>) -> anyhow::Result<SizeHint> {
         let style = request.style();
         let Some((pixmap, scale)) = self.displayed(request.system(), style) else {
@@ -199,8 +222,8 @@ impl WidgetWithSizeHint for Image {
 }
 
 impl WidgetWithDraw for Image {
-    /// Draws the image scaled by the zoom and the window scale of the style,
-    /// so it takes the size returned by `size_hint`. It's inside the paddings
+    /// Draws the image scaled by the zoom and the window scale of the style
+    /// (unless it's prescaled, see `Image::with_prescaled`), so it takes the size returned by `size_hint`. It's inside the paddings
     /// and the border of the widget.
     fn draw(&self, ctx: &mut DrawContext<'_>) -> anyhow::Result<()> {
         let style = ctx.style();

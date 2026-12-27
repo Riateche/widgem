@@ -117,7 +117,7 @@ impl WidgetWithKeyEvents for MenuAction {
                 let is_from_user = match reason {
                     FocusReason::Mouse | FocusReason::Tab | FocusReason::Accessibility => true,
                     // The menu has chosen the item, or it's where the focus starts.
-                    FocusReason::Current | FocusReason::Auto => false,
+                    FocusReason::Current | FocusReason::Auto | FocusReason::Request => false,
                 };
                 if is_from_user && !self.common.is_current() {
                     events.current_requested.emit(());
@@ -131,15 +131,25 @@ impl WidgetWithKeyEvents for MenuAction {
 }
 
 impl WidgetWithMouseEvents for MenuAction {
-    /// Consumes the presses and the releases of the left mouse button. The item
-    /// is triggered when the button is released over it, wherever it was pressed
-    /// in the item.
-    fn mouse_input(&mut self, event: Event<'_, MouseInputEvent>) -> anyhow::Result<bool> {
-        let input = event.data();
+    /// The item is triggered when the left mouse button is released over it,
+    /// wherever it was pressed: the user can press the button over one item,
+    /// move the pointer to another one and release the button there.
+    ///
+    /// The release is consumed. The press is not, so the item doesn't grab the mouse:
+    /// the menu does (see `MenuContent`), and it keeps offering the events to the items
+    /// under the pointer. The item asks for the keyboard focus when it's pressed.
+    fn mouse_input(&mut self, mut event: Event<'_, MouseInputEvent>) -> anyhow::Result<bool> {
+        let input = event.data().clone();
         if input.button() != MouseButton::Left {
             return Ok(false);
         }
-        if input.state() == ElementState::Released && input.is_inside() {
+        if input.state() == ElementState::Pressed {
+            // The press gives the focus to the widget that consumes it, which is the menu.
+            // The item that is pressed takes it back.
+            event.system().request_focus();
+            return Ok(false);
+        }
+        if input.is_inside() {
             self.menu_item_events.triggered.emit(());
         }
         Ok(true)

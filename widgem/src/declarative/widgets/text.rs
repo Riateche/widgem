@@ -9,7 +9,7 @@ use {
             build_context::BuildContext,
             build_output::BuildOutput,
             draw::{DrawContext, WidgetWithDraw},
-            event::{Event, Handler},
+            event::{Event, EventEmitter, Handler},
             input::{
                 FocusEvent, FocusReason, InputMethodEvent, KeyEvents, KeyboardInput, MouseEvents,
                 MouseInputEvent, MouseMoveEvent, WidgetWithKeyEvents, WidgetWithMouseEvents,
@@ -103,6 +103,11 @@ pub struct Text {
     text: ObservableProperty<String>,
     editable: Property<bool>,
     multiline: Property<bool>,
+    wrap: Property<Wrap>,
+    /// Emitted with the selected part of the text when it changes
+    /// (see `on_selected_text_changed`).
+    #[debug(skip)]
+    selected_text_changed: EventEmitter<String>,
     #[debug(skip)]
     mouse_events: MouseEvents,
     #[debug(skip)]
@@ -123,6 +128,9 @@ pub struct Text {
     /// The selected text as it was when the primary selection was updated last.
     #[debug(skip)]
     published_selection: String,
+    /// The selected text that `selected_text_changed` was emitted with last.
+    #[debug(skip)]
+    reported_selection: String,
     /// Shaped text. It exists only in a persistent widget: it's created by `added`.
     ///
     /// The text, the cursor and the selection are the state of the widget:
@@ -145,6 +153,11 @@ pub struct Text {
     /// `None` if they have to be asked again, wherever the cursor is.
     #[debug(skip)]
     requested_cursor_rect: Locked<Option<Rect>>,
+    /// Whether the widget that builds this widget has replaced the text
+    /// and the closest widget that scrolls the text has not been asked to show
+    /// the cursor since then (see `WidgetWithLayout::arrange`).
+    #[debug(skip)]
+    is_replaced_text_unshown: Locked<bool>,
 }
 
 /// A value that can be changed through a shared reference to the widget: by what
@@ -183,6 +196,16 @@ const CURSOR_BLINK_INTERVAL: Duration = Duration::from_millis(500);
 /// Width of the cursor of an edited text that the editor draws, in physical pixels.
 const CURSOR_WIDTH: i32 = 1;
 
+/// Color of the selected text when the stylesheet doesn't describe the selection.
+fn default_selected_text() -> Color {
+    Color::WHITE
+}
+
+/// Background of the selected text when the stylesheet doesn't describe the selection.
+fn default_selection_background() -> Color {
+    Color::from_rgba8(100, 100, 150, 255)
+}
+
 /// Image of a text and what it depends on, apart from the content of the buffer.
 #[derive(Clone)]
 struct TextImage {
@@ -199,11 +222,24 @@ struct TextColors {
 }
 
 impl TextColors {
+    /// Returns the colors of a text with this style.
+    ///
+    /// If the stylesheet has no `::selection` rule for the widget, the selected text
+    /// is white on a blue-gray background, so the selection can be seen without a theme.
+    /// If the rule only has a background, the selected text keeps the color of the text.
     fn new(style: &InheritedStyle) -> Self {
+        let (selected_text, selection_background) =
+            match (style.selection_color, style.selection_background) {
+                (None, None) => (default_selected_text(), default_selection_background()),
+                (color, background) => (
+                    color.unwrap_or(style.color),
+                    background.unwrap_or(Color::TRANSPARENT),
+                ),
+            };
         Self {
             text: style.color,
-            selected_text: style.selection_color.unwrap_or(style.color),
-            selection_background: style.selection_background.unwrap_or(Color::TRANSPARENT),
+            selected_text,
+            selection_background,
         }
     }
 
@@ -285,6 +321,8 @@ impl Default for Text {
             text: ObservableProperty::default(),
             editable: Property::unspecified(false),
             multiline: Property::unspecified(true),
+            wrap: Property::unspecified(Wrap::WordOrGlyph),
+            selected_text_changed: EventEmitter::new(),
             mouse_events: MouseEvents::default(),
             key_events: KeyEvents::default(),
             style: Style::default(),
@@ -293,11 +331,13 @@ impl Default for Text {
             is_focused: false,
             is_selecting_with_mouse: false,
             published_selection: String::new(),
+            reported_selection: String::new(),
             editor: None,
             image: Locked::new(None),
             blink_timer: None,
             is_cursor_blinked_out: false,
             requested_cursor_rect: Locked::new(None),
+            is_replaced_text_unshown: Locked::new(false),
         }
     }
 }
@@ -337,6 +377,17 @@ impl Text {
         self
     }
 
+    /// Sets how the lines that are wider than the widget are wrapped.
+    /// Default is `Wrap::WordOrGlyph`: between words, and inside a word that is
+    /// wider than the widget. With `Wrap::None`, a line of the text is a line
+    /// on the screen, and the part of it that doesn't fit into the widget is cut off.
+    ///
+    /// A text of a single line (see `with_multiline`) is never wrapped.
+    pub fn with_wrap(mut self, wrap: Wrap) -> Self {
+        self.wrap.specify(wrap);
+        self
+    }
+
     /// Registers a handler of the event emitted when the user wants to change `text`
     /// while it's specified. It receives the new text.
     pub fn on_text_change_requested<W: Widget>(
@@ -359,6 +410,21 @@ impl Text {
         self
     }
 
+    /// Registers a handler of the event emitted when the selected part of the text
+    /// changes, whatever the reason. It receives the selected text, which is empty
+    /// if nothing is selected (see `selected_text`).
+    ///
+    /// This is how a widget that builds the text learns about its selection:
+    /// it cannot read the state of its children.
+    pub fn on_selected_text_changed<W: Widget>(
+        mut self,
+        ctx: &BuildContext<'_>,
+        handler: impl Handler<W, String>,
+    ) -> Self {
+        self.selected_text_changed.add_handler(ctx, handler);
+        self
+    }
+
     /// The text. If it's specified, the changes made by the user are not a part of it until
     /// the widget is built with the changed text (see `on_text_change_requested`).
     pub fn text(&self) -> &str {
@@ -371,6 +437,21 @@ impl Text {
 
     pub fn is_multiline(&self) -> bool {
         *self.multiline.get()
+    }
+
+    /// How the lines of the text are wrapped if it can have more than one line
+    /// (see `with_wrap`).
+    pub fn wrap(&self) -> Wrap {
+        *self.wrap.get()
+    }
+
+    /// How the lines of the text are wrapped: a text of a single line is not.
+    fn effective_wrap(&self) -> Wrap {
+        if *self.multiline.get() {
+            *self.wrap.get()
+        } else {
+            Wrap::None
+        }
     }
 
     /// Returns the selected part of the text. Returns `None` if nothing is selected
@@ -446,6 +527,8 @@ impl Text {
         if text != old_text {
             self.text.set_or_emit(text);
         }
+        // An edit replaces the selected text.
+        self.report_selection();
     }
 
     /// Makes the text that an input method is composing a part of the text
@@ -471,12 +554,25 @@ impl Text {
         self.report_edit(&old_text);
     }
 
+    /// Emits `selected_text_changed` if the selected text is not the one
+    /// that it was emitted with last. It's called after everything that can change
+    /// the selection.
+    fn report_selection(&mut self) {
+        let selection = self.selected_text().unwrap_or_default();
+        if selection != self.reported_selection {
+            self.reported_selection.clone_from(&selection);
+            self.selected_text_changed.emit(selection);
+        }
+    }
+
     /// Makes the text selected by the user the primary selection, if the platform
-    /// has it and the selected text has changed.
+    /// has it and the selected text has changed. Also reports the selected text
+    /// (see `report_selection`).
     ///
     /// Removing the selection keeps the primary selection, so a text can be pasted
     /// with the middle mouse button after the cursor is moved.
     fn publish_selection(&mut self, system: &mut System) {
+        self.report_selection();
         if !system.supports_primary_selection() {
             return;
         }
@@ -686,14 +782,6 @@ fn sanitize(text: &str, is_multiline: bool) -> Cow<'_, str> {
         text.into()
     } else {
         text.replace('\n', " ").into()
-    }
-}
-
-fn wrap(is_multiline: bool) -> Wrap {
-    if is_multiline {
-        Wrap::WordOrGlyph
-    } else {
-        Wrap::None
     }
 }
 
@@ -962,6 +1050,8 @@ impl Widget for Text {
             text,
             editable,
             multiline,
+            wrap,
+            selected_text_changed,
             mouse_events,
             key_events,
             style,
@@ -970,19 +1060,22 @@ impl Widget for Text {
             is_focused: _,
             is_selecting_with_mouse: _,
             published_selection: _,
+            reported_selection: _,
             editor: _,
             image: _,
             blink_timer: _,
             is_cursor_blinked_out: _,
             requested_cursor_rect: _,
+            is_replaced_text_unshown: _,
         } = new.downcast_ref::<Self>().ok_or(TypeMismatch)?;
         let mut flags = UpdateFlags::default();
         let editable_flags = self.editable.update(editable);
         let multiline_flags = self.multiline.update(multiline);
+        let wrap_flags = self.wrap.update(wrap);
         let mut text_flags = self.text.update(text);
+        let wrap = self.effective_wrap();
         if let Some(editor) = self.editor.as_mut().map(Locked::get_mut) {
-            if !multiline_flags.is_empty() {
-                let wrap = wrap(*self.multiline.get());
+            if !multiline_flags.is_empty() || !wrap_flags.is_empty() {
                 editor.with_buffer_mut(|buffer| buffer.set_wrap(wrap));
             }
             // The editor can have another text even if the specified text is the same:
@@ -993,12 +1086,16 @@ impl Widget for Text {
                 // The text is shaped when it's measured.
                 set_editor_text(editor, &text, *self.editable.get());
                 text_flags |= UpdateFlags::data_modified;
+                *self.is_replaced_text_unshown.get_mut() = true;
             }
         }
+        flags |= self.selected_text_changed.update(selected_text_changed);
+        // A text that is replaced loses its selection.
+        self.report_selection();
         if !editable_flags.is_empty() {
             self.restart_blink(event.system());
         }
-        flags |= editable_flags | multiline_flags | text_flags;
+        flags |= editable_flags | multiline_flags | wrap_flags | text_flags;
         flags |= self.mouse_events.update(mouse_events);
         flags |= self.key_events.update(key_events);
         flags |= self.style.update(style);
@@ -1010,7 +1107,7 @@ impl Widget for Text {
     fn added(&mut self, _event: Event<'_, ()>) -> anyhow::Result<()> {
         // The metrics are replaced when the style is available (see `apply_metrics`).
         let mut buffer = Buffer::new_empty(metrics(&InheritedStyle::default()));
-        buffer.set_wrap(wrap(*self.multiline.get()));
+        buffer.set_wrap(self.effective_wrap());
         let mut editor = Editor::new(buffer);
         let text = sanitize(self.text.get(), *self.multiline.get());
         set_editor_text(&mut editor, &text, false);
@@ -1176,6 +1273,7 @@ impl WidgetWithMouseEvents for Text {
         editor.action(font_system, action);
         // The pointer can be outside of the part of the text that is shown.
         self.scroll_to_cursor();
+        self.report_selection();
         Ok(true)
     }
 }
@@ -1354,6 +1452,7 @@ impl WidgetWithKeyEvents for Text {
                 }
             }
         }
+        self.report_selection();
         self.restart_blink(event.system());
         Ok(())
     }
@@ -1598,9 +1697,19 @@ impl WidgetWithLayout for Text {
     /// chosen by the layout. If nothing has happened to the cursor, the part
     /// of the text that is shown stays as the user has chosen it.
     ///
+    /// An editable text that doesn't have the focus asks for its cursor to be shown
+    /// after its text is replaced by the widget that builds it, which puts
+    /// the cursor at the end of the text. Only the closest widget that scrolls
+    /// the text is asked (see `ArrangeContext::scroll_to_rect_in_closest`),
+    /// e.g. the `TextInput` of the text.
+    ///
     /// Nothing is done if the application has no fonts or this is not a persistent widget.
     fn arrange(&self, ctx: &mut ArrangeContext<'_>) -> anyhow::Result<()> {
-        if !*self.editable.get() || !self.is_focused {
+        if !*self.editable.get() {
+            return Ok(());
+        }
+        let is_replaced_text_unshown = *self.is_replaced_text_unshown.lock();
+        if !self.is_focused && !is_replaced_text_unshown {
             return Ok(());
         }
         let Some(editor) = &self.editor else {
@@ -1630,6 +1739,11 @@ impl WidgetWithLayout for Text {
             CURSOR_WIDTH.ppx(),
             (line_height.ceil() as i32).ppx(),
         );
+        *self.is_replaced_text_unshown.lock() = false;
+        if !self.is_focused {
+            ctx.scroll_to_rect_in_closest(rect);
+            return Ok(());
+        }
         let mut requested = self.requested_cursor_rect.lock();
         if *requested != Some(rect) {
             ctx.scroll_to_rect(rect);

@@ -316,7 +316,8 @@ fn click_triggers_item() {
     let mut app = current_app();
     move_to_item(&mut app);
     mouse(&mut app, ElementState::Pressed, MouseButton::Left);
-    assert_eq!(grabber(&app), Some(id(&app, ITEM)));
+    // The item leaves the press to the menu, which grabs the mouse.
+    assert_eq!(grabber(&app), None);
     assert!(reports(&mut app).is_empty());
     mouse(&mut app, ElementState::Released, MouseButton::Left);
     assert_eq!(reports(&mut app), ["triggered"]);

@@ -102,6 +102,7 @@ impl Ui {
                 Change::Removed { id, .. } => {
                     // Including the timers created by the `removed` handler.
                     system.timers_mut().remove_widget(*id);
+                    system.remove_shortcuts_of_widget(*id);
                 }
             }
         }
@@ -817,6 +818,8 @@ impl Ui {
     /// Brings the focus of all windows up to date with the tree and the styles,
     /// which should be up to date:
     ///
+    /// - The widgets that have asked for the focus (see `SystemContext::request_focus`)
+    ///   receive it if they can.
     /// - If the focused widget of a window can no longer receive the focus
     ///   (it's removed, disabled, hidden or made not focusable), it loses the focus.
     /// - If a window has no focused widget, its first focusable widget
@@ -996,7 +999,8 @@ impl Ui {
     ///
     /// The event is dispatched to the focused widget of the window (see
     /// `keyboard_input`). Then the shortcuts of the window that the event matches
-    /// are triggered (see `Window::on_shortcut`), whether the event was consumed or not.
+    /// are triggered (see `Window::on_shortcut`), then the shortcuts of the application
+    /// (see `SystemContext::on_shortcut`), whether the event was consumed or not.
     /// If nobody has consumed it and it's a press of the Tab key,
     /// the focus moves to the next focusable widget of the window, or to the previous one
     /// if Shift is held down. The first widget follows the last one.

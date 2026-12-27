@@ -1296,20 +1296,22 @@ impl Build for Beacon {
     }
 }
 
+/// The space that is shown around a part that the content is scrolled to.
+const MARGIN: i32 = 3;
+
 #[test]
 fn widget_asks_to_show_its_part() {
     let mut app = content_app(Beacon::new((250, 350, 20, 20)).arc(), 200, 200);
     let viewport = 200 - BAR;
     click(&mut app, 50, 50);
-    assert_eq!(scroll(&app), (270 - viewport, 370 - viewport));
-    assert_eq!(
-        rect(&app, &CONTENT),
-        (viewport - 270, viewport - 370, 300, 400)
-    );
+    // The part is shown with the margin after it.
+    let (x, y) = (270 + MARGIN - viewport, 370 + MARGIN - viewport);
+    assert_eq!(scroll(&app), (x, y));
+    assert_eq!(rect(&app, &CONTENT), (-x, -y, 300, 400));
 
     // The part is shown now.
     click(&mut app, 50, 50);
-    assert_eq!(scroll(&app), (270 - viewport, 370 - viewport));
+    assert_eq!(scroll(&app), (x, y));
 }
 
 #[test]
@@ -1320,7 +1322,19 @@ fn part_before_shown_part_is_moved_to_its_start() {
     assert_eq!(scroll(&app), scroll_limits_of(&app));
 
     click(&mut app, 50, 50);
-    assert_eq!(scroll(&app), (10, 20));
+    // The margin is before the part.
+    assert_eq!(scroll(&app), (10 - MARGIN, 20 - MARGIN));
+}
+
+#[test]
+fn margin_gives_way_to_part_that_fills_shown_part() {
+    // The shown part is 186 wide and high: a margin of 1 fits at each side
+    // horizontally, and no margin fits vertically.
+    let viewport = 200 - BAR;
+    let part = (50, 60, viewport - 2, viewport);
+    let mut app = content_app(Beacon::new(part).arc(), 200, 200);
+    click(&mut app, 50, 50);
+    assert_eq!(scroll(&app), (49, 60));
 }
 
 #[test]
@@ -1344,10 +1358,14 @@ fn request_to_show_is_a_change_request_when_position_is_specified() {
     app.system_mut().request_scroll(ScrollRequest {
         widget: content,
         rect: Some(Rect::from_xywh(250.ppx(), 0.ppx(), 20.ppx(), 20.ppx())),
+        only_closest: false,
     });
     app.process_events().unwrap();
     let viewport = 200 - BAR;
-    assert_eq!(take_log(&mut app), [format!("x?{}", 270 - viewport)]);
+    assert_eq!(
+        take_log(&mut app),
+        [format!("x?{}", 270 + MARGIN - viewport)]
+    );
     assert_eq!(scroll(&app), (0, 0));
 }
 
@@ -1356,8 +1374,11 @@ fn request_for_widget_outside_of_layout_is_ignored() {
     let mut app = app(host(), 200, 200);
     let root = app.ui().root();
     for widget in [root, WidgetId::for_tests(1000)] {
-        app.system_mut()
-            .request_scroll(ScrollRequest { widget, rect: None });
+        app.system_mut().request_scroll(ScrollRequest {
+            widget,
+            rect: None,
+            only_closest: false,
+        });
         app.process_events().unwrap();
         assert_eq!(scroll(&app), (0, 0));
     }

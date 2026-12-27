@@ -79,6 +79,7 @@ fn desugar_shorthands(name: &str) -> Option<&'static [Property]> {
         "color" => &[Property::Color],
         "font-size" => &[Property::FontSize],
         "line-height" => &[Property::LineHeight],
+        "font" => &[Property::FontSize, Property::LineHeight],
         "display" => &[Property::Display],
         "background" | "background-color" => &[Property::Background],
         "padding" => &[
@@ -465,6 +466,18 @@ fn typed_values(property: &CssProperty<'_>) -> Result<Vec<(Property, Value)>> {
             Property::LineHeight,
             Value::LineHeight(convert::line_height(value)?),
         )],
+        // The size and the line height are the only parts of a font that are supported.
+        // A shorthand without a line height sets it to `normal`, as in CSS.
+        CssProperty::Font(font) => vec![
+            (
+                Property::FontSize,
+                Value::Length(convert::font_size(&font.size)?),
+            ),
+            (
+                Property::LineHeight,
+                Value::LineHeight(convert::line_height(&font.line_height)?),
+            ),
+        ],
         CssProperty::Display(value) => {
             if let Display::Keyword(DisplayKeyword::None) = value {
                 vec![(Property::Display, Value::DisplayNone)]

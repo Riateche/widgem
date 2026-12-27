@@ -26,8 +26,10 @@ use {
         mem,
         ops::Bound,
     },
+    tracing::debug,
     winit::{
         dpi::{PhysicalPosition, PhysicalSize},
+        event::Ime,
         keyboard::{Key, ModifiersState, NamedKey},
     },
 };
@@ -163,7 +165,10 @@ impl FocusState {
         // A widget that has received the focus from the keyboard should be shown.
         // A mouse user scrolls with the mouse.
         let is_shown_on_focus = match reason {
-            FocusReason::Tab | FocusReason::Accessibility | FocusReason::Current => true,
+            FocusReason::Tab
+            | FocusReason::Accessibility
+            | FocusReason::Current
+            | FocusReason::Request => true,
             FocusReason::Mouse | FocusReason::Auto => false,
         };
         if let Some(focused) = self.focused {
@@ -171,6 +176,7 @@ impl FocusState {
                 cx.system.request_scroll(ScrollRequest {
                     widget: focused,
                     rect: None,
+                    only_closest: false,
                 });
             }
         }
@@ -386,6 +392,13 @@ impl Focus {
 
     /// See `Ui::update_focus`.
     pub(super) fn update(&mut self, cx: &mut InputContext<'_>) {
+        // The widgets that have asked for the focus receive it first, in the order
+        // of the requests. A widget that has become current since then takes it from them.
+        for id in cx.system.take_focus_requests() {
+            if let Err(error) = self.set_focus(cx, id, FocusReason::Request) {
+                debug!("request for the focus is ignored: {error:#}");
+            }
+        }
         for (window, state) in &mut self.windows {
             let can_receive_focus =
                 |id: WidgetId| cx.tree.contains(id) && self.registered.contains(&id);
@@ -591,6 +604,7 @@ impl Focus {
         {
             window_widget.trigger_shortcuts(&input);
         }
+        cx.system.trigger_shortcuts(&input);
         if is_consumed {
             return Ok(());
         }
@@ -609,7 +623,14 @@ impl Focus {
         window: WidgetId,
         event: InputMethodEvent,
     ) -> anyhow::Result<()> {
-        let Some(focused) = self.state_mut(cx.tree, window)?.focused else {
+        let state = self.state_mut(cx.tree, window)?;
+        if *event.ime() == Ime::Enabled {
+            // The OS has created the context of the input method. The area that was set
+            // before that may not have been applied, so it's passed again
+            // (see `sync_native_ime`).
+            state.native_ime.cursor_area = None;
+        }
+        let Some(focused) = state.focused else {
             return Ok(());
         };
         input_method_event(cx, focused, event)?;

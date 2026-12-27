@@ -50,6 +50,9 @@ static TEXT: LazyLock<Key> = LazyLock::new(|| Key::from(0));
 pub struct TextInput {
     /// The edited text.
     value: ObservableProperty<String>,
+    /// The selected part of the text as its `Text` has reported it last.
+    #[debug(skip)]
+    selected_text: String,
     /// Horizontal position of the shown part of the text in the text,
     /// in physical pixels. A value that is too large for the current text
     /// and size of the widget is treated as the largest one that fits.
@@ -69,6 +72,17 @@ pub struct TextInput {
 }
 
 impl TextInput {
+    /// Returns the selected part of the text. Returns `None` if nothing is selected.
+    pub fn selected_text(&self) -> Option<&str> {
+        (!self.selected_text.is_empty()).then_some(self.selected_text.as_str())
+    }
+
+    /// Remembers the selected text reported by the `Text`.
+    fn selected_text_changed(&mut self, event: Event<'_, String>) -> anyhow::Result<()> {
+        self.selected_text = event.into_data();
+        Ok(())
+    }
+
     /// Handles the text changed by the user in the `Text`.
     fn text_change_requested(&mut self, event: Event<'_, String>) -> anyhow::Result<()> {
         self.value.set_or_emit(event.into_data());
@@ -168,7 +182,8 @@ impl Build for TextInput {
             .with_text(self.value())
             .with_editable(true)
             .with_multiline(false)
-            .on_text_change_requested(ctx, Self::text_change_requested);
+            .on_text_change_requested(ctx, Self::text_change_requested)
+            .on_selected_text_changed(ctx, Self::selected_text_changed);
         Ok(text.arc().into())
     }
 }

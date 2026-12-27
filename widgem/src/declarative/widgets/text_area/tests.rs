@@ -32,6 +32,10 @@ use {
 struct Host {
     notes: String,
     edits: Vec<String>,
+    /// Whether the lines of `notes` are not wrapped.
+    no_wrap: bool,
+    /// Whether `notes` grows to fit its text horizontally and vertically.
+    grow: (bool, bool),
     #[debug(skip)]
     common: WidgetCommon,
 }
@@ -47,9 +51,14 @@ impl Host {
 
 impl Build for Host {
     fn build(&self, ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
-        let notes = TextArea::new()
+        let mut notes = TextArea::new()
             .with_value(&self.notes)
+            .with_grow_to_fit_x(self.grow.0)
+            .with_grow_to_fit_y(self.grow.1)
             .on_value_change_requested(ctx, Self::notes_edited);
+        if self.no_wrap {
+            notes = notes.with_wrap(Wrap::None);
+        }
         Ok(Window::new("window")
             .with_child("notes", notes.arc())?
             .with_child("other", TextArea::new().arc())?
@@ -306,10 +315,10 @@ fn text_takes_the_whole_scroll_area() {
     let app = test_app_with_font(Host::new());
     let scroll = app.ui().find(&path(&format!("{NOTES}.0"))).unwrap();
     let geometry = app.ui().geometry(scroll).unwrap().unwrap();
-    // The area is 130 wide, with a padding of 3 and a border of 1.
-    assert_eq!(geometry.origin, Point::new(4.ppx(), 4.ppx()));
+    // The area is 130 wide, with a border of 1. The paddings are inside the text.
+    assert_eq!(geometry.origin, Point::new(1.ppx(), 1.ppx()));
     let size = geometry.size;
-    assert_eq!(size.x(), 122.ppx());
+    assert_eq!(size.x(), 128.ppx());
     assert!(size.y() > 50.ppx(), "{size:?}");
     // A press below the last line reaches the text.
     let whole = Rect::from_pos_size(Point::default(), size);
@@ -352,11 +361,11 @@ fn cursor_is_shown_when_scroll_bar_makes_text_narrower() {
         assert_eq!(shown.bottom(), text.bottom(), "{count}");
         widths.insert(text.size_x().to_i32());
     }
-    // The area is 130 wide, with a padding of 3 and a border of 1 that stay as they are.
+    // The area is 130 wide, with a border of 1 that stays as it is.
     // The text is wrapped at a smaller width when the scroll bar is shown.
     let widths: Vec<i32> = widths.into_iter().collect();
     assert_eq!(widths.len(), 2, "{widths:?}");
-    assert_eq!(widths[1], 122);
+    assert_eq!(widths[1], 128);
     assert!(scroll_y(&app, NOTES) > 0);
 }
 
@@ -413,4 +422,165 @@ fn area_in_scroll_area_is_scrolled_to_cursor_by_both() {
     assert!(scroll_y(&app, INNER) > 0);
     assert!(outer_scroll(&app) > 0);
     assert!(is_cursor_shown(&app));
+}
+
+/// Returns the size of the text area at the path.
+fn size_of(app: &App, at: &str) -> Size {
+    let area = app.ui().find(&path(at)).unwrap();
+    app.ui().geometry(area).unwrap().unwrap().size
+}
+
+fn scroll_x(app: &App, at: &str) -> i32 {
+    let scroll = app.ui().widget_at::<ScrollArea>(&path(&format!("{at}.0")));
+    scroll.unwrap().scroll_x()
+}
+
+#[test]
+fn wrap_is_passed_to_text() {
+    assert_eq!(TextArea::new().wrap(), Wrap::WordOrGlyph);
+    let area = TextArea::new().with_wrap(Wrap::None);
+    assert_eq!(area.wrap(), Wrap::None);
+    let children = built_children(&area);
+    let scroll = children.get(&Key::from(0)).unwrap();
+    let scroll = scroll.downcast_ref::<ScrollArea>().unwrap();
+    // The text can be wider than the scroll area.
+    assert!(scroll.allow_expand_x());
+    let text = scroll.content().downcast_ref::<Text>().unwrap();
+    assert_eq!(text.wrap(), Wrap::None);
+}
+
+#[test]
+fn text_that_is_not_wrapped_is_scrolled_horizontally_to_cursor() {
+    let host = Host {
+        no_wrap: true,
+        ..Host::new()
+    };
+    let mut app = test_app_with_font(host);
+    let one_line = text_rects(&app, NOTES).0.size_y();
+    for _ in 0..10 {
+        type_text(&mut app, NOTES, "word");
+        let space = key_input(KeyCode::Space, ElementState::Pressed);
+        assert!(press(&mut app, NOTES, space));
+    }
+    let (text, shown) = text_rects(&app, NOTES);
+    // The text is still one line, which is wider than the area.
+    assert!(text.size_x() > size_of(&app, NOTES).x(), "{text:?}");
+    let scroll = scroll_x(&app, NOTES);
+    assert!(scroll > 0);
+    assert_eq!(text.left().to_i32(), -scroll);
+    // The end of the line, where the cursor is, is shown. The position of the cursor
+    // is rounded down and the width of the text is rounded up, so a pixel
+    // of the padding after the cursor can be cut off.
+    assert!(
+        text.right() - shown.right() <= 1.ppx(),
+        "{text:?} {shown:?}"
+    );
+    assert_eq!(scroll_y(&app, NOTES), 0);
+    // The horizontal scroll bar takes a part of the height of the area.
+    assert!(shown.size_y() < one_line, "{shown:?}");
+
+    // The same text is wrapped in an area that wraps.
+    let mut app = test_app_with_font(Host::new());
+    for _ in 0..10 {
+        type_text(&mut app, NOTES, "word");
+        let space = key_input(KeyCode::Space, ElementState::Pressed);
+        assert!(press(&mut app, NOTES, space));
+    }
+    assert_eq!(scroll_x(&app, NOTES), 0);
+    assert!(text_rects(&app, NOTES).0.size_x() <= size_of(&app, NOTES).x());
+}
+
+#[test]
+fn area_does_not_grow_with_its_text_by_default() {
+    let mut app = test_app_with_font(Host::new());
+    let size = size_of(&app, NOTES);
+    type_lines(&mut app, NOTES, 10);
+    type_text(
+        &mut app,
+        NOTES,
+        "a long line that does not fit into the area",
+    );
+    assert_eq!(size_of(&app, NOTES), size);
+}
+
+#[test]
+fn area_that_grows_vertically_is_as_high_as_its_text() {
+    let host = Host {
+        grow: (false, true),
+        ..Host::new()
+    };
+    let mut app = test_app_with_font(host);
+    let size = size_of(&app, NOTES);
+    let other = size_of(&app, OTHER);
+    // An empty text has one line.
+    assert!(size.y() < other.y(), "{size:?}");
+    assert_eq!(size.x(), other.x());
+
+    type_lines(&mut app, NOTES, 10);
+    let grown = size_of(&app, NOTES);
+    assert!(grown.y() > other.y(), "{grown:?}");
+    assert_eq!(grown.x(), size.x());
+    // The whole text is shown.
+    assert_eq!(scroll_y(&app, NOTES), 0);
+    let (text, shown) = text_rects(&app, NOTES);
+    assert_eq!(text, shown);
+    // The area is the text with its borders.
+    assert_eq!(grown.y(), text.size_y() + 2.ppx());
+}
+
+#[test]
+fn area_that_grows_horizontally_is_as_wide_as_its_text() {
+    let host = Host {
+        grow: (true, false),
+        ..Host::new()
+    };
+    let mut app = test_app_with_font(host);
+    let size = size_of(&app, NOTES);
+    let other = size_of(&app, OTHER);
+    assert_eq!(size.y(), other.y());
+
+    type_text(
+        &mut app,
+        NOTES,
+        "a long line that does not fit into the area",
+    );
+    let grown = size_of(&app, NOTES);
+    assert!(grown.x() > 200.ppx(), "{grown:?}");
+    assert_eq!(grown.y(), size.y());
+    // The text is one line that is shown entirely.
+    assert_eq!(scroll_x(&app, NOTES), 0);
+    let (text, shown) = text_rects(&app, NOTES);
+    assert_eq!(text.size_x(), shown.size_x());
+    assert_eq!(grown.x(), text.size_x() + 2.ppx());
+}
+
+#[test]
+fn growing_is_a_class_that_can_be_turned_off() {
+    let area = TextArea::new().with_grow_to_fit(true);
+    assert_eq!(
+        AsRef::<Style>::as_ref(&area).classes(),
+        ["grow-x", "grow-y"]
+    );
+    let area = area.with_grow_to_fit_x(false);
+    assert_eq!(AsRef::<Style>::as_ref(&area).classes(), ["grow-y"]);
+}
+
+#[test]
+fn selected_text_follows_text() {
+    let mut app = test_app_with_font(Host::new());
+    let selected = |app: &App| {
+        let area = app.ui().widget_at::<TextArea>(&path(OTHER)).unwrap();
+        area.selected_text().map(str::to_owned)
+    };
+    assert_eq!(selected(&app), None);
+    type_text(&mut app, OTHER, "a");
+    assert!(press(&mut app, OTHER, enter()));
+    type_text(&mut app, OTHER, "b");
+    assert_eq!(selected(&app), None);
+    let select_all = shortcut_press(&standard_shortcuts().select_all);
+    assert!(press(&mut app, OTHER, select_all));
+    assert_eq!(selected(&app).as_deref(), Some("a\nb"));
+    let start = shortcut_press(&standard_shortcuts().move_to_start_of_document);
+    assert!(press(&mut app, OTHER, start));
+    assert_eq!(selected(&app), None);
 }

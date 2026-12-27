@@ -322,6 +322,15 @@ pub trait WidgetWithScrollRequests {
     fn scroll_to_rect(&mut self, event: Event<'_, Rect>) -> anyhow::Result<()>;
 }
 
+/// A request made by `WidgetWithLayout::arrange` to show a part of the widget.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct ArrangeScrollRequest {
+    /// The part of the widget, in its coordinates.
+    pub rect: Rect,
+    /// See `ArrangeContext::scroll_to_rect_in_closest`.
+    pub only_closest: bool,
+}
+
 /// What `WidgetWithLayout::arrange` has chosen for a child.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct ArrangedRect {
@@ -352,7 +361,7 @@ pub struct ArrangeContext<'a> {
     #[debug(skip)]
     height_hint: Box<HeightHintFn<'a>>,
     /// See `scroll_to_rect`.
-    scroll_requests: Vec<Rect>,
+    scroll_requests: Vec<ArrangeScrollRequest>,
 }
 
 impl<'a> ArrangeContext<'a> {
@@ -389,7 +398,22 @@ impl<'a> ArrangeContext<'a> {
     /// should only ask for it when it's needed: otherwise the user cannot choose
     /// what is shown.
     pub fn scroll_to_rect(&mut self, rect: Rect) {
-        self.scroll_requests.push(rect);
+        self.scroll_requests.push(ArrangeScrollRequest {
+            rect,
+            only_closest: false,
+        });
+    }
+
+    /// Does the same as `scroll_to_rect`, but only the closest widget that handles
+    /// such requests (see `WidgetWithScrollRequests`) is asked to show `rect`:
+    /// the widgets that contain it stay as they are. This is for a change
+    /// that the user has not made, which should not move the content that the user
+    /// is looking at.
+    pub fn scroll_to_rect_in_closest(&mut self, rect: Rect) {
+        self.scroll_requests.push(ArrangeScrollRequest {
+            rect,
+            only_closest: true,
+        });
     }
 
     /// Size of the widget.
@@ -489,8 +513,13 @@ impl<'a> ArrangeContext<'a> {
     }
 
     /// Returns what `WidgetWithLayout::arrange` has chosen for each child
-    /// and the rects passed to `scroll_to_rect`.
-    pub(crate) fn into_parts(self) -> (impl Iterator<Item = ArrangedRect>, Vec<Rect>) {
+    /// and the requests made with `scroll_to_rect` and `scroll_to_rect_in_closest`.
+    pub(crate) fn into_parts(
+        self,
+    ) -> (
+        impl Iterator<Item = ArrangedRect>,
+        Vec<ArrangeScrollRequest>,
+    ) {
         let rects = self.children.into_iter().map(|child| ArrangedRect {
             rect: child.rect,
             clip: child.clip,

@@ -15,7 +15,7 @@ use {
             widget::{Build, TypeMismatch, UpdateFlags, Widget, WidgetArc, WidgetCommon},
             widgets::ScrollBar,
         },
-        types::{Axis, PhysicalPixels, Rect, Size},
+        types::{Axis, LpxSuffix, PhysicalPixels, Rect, Size},
     },
     derive_more::Debug,
     std::{
@@ -159,6 +159,25 @@ pub(super) fn scroll_delta(start: i32, end: i32, view_start: i32, view_end: i32)
     } else {
         min(after, 0)
     }
+}
+
+/// Space that is shown around a rect that the content is scrolled to, in logical pixels,
+/// so that the rect is not at the very edge of the shown part.
+const SCROLL_TO_RECT_MARGIN: f32 = 3.0;
+
+/// Does the same as `scroll_delta` for a range that has `margin` added
+/// at both ends. The margin is reduced if the range doesn't fit into what is shown
+/// with it: showing the range itself is more important.
+fn scroll_delta_with_margin(
+    start: i32,
+    end: i32,
+    view_start: i32,
+    view_end: i32,
+    margin: i32,
+) -> i32 {
+    let spare = (view_end - view_start) - (end - start);
+    let margin = margin.min(spare / 2).max(0);
+    scroll_delta(start - margin, end + margin, view_start, view_end)
 }
 
 /// What `plan` arranges.
@@ -468,24 +487,31 @@ impl Build for ScrollArea {
 }
 
 impl WidgetWithScrollRequests for ScrollArea {
-    /// Moves the content so that the rect is shown (see `SystemContext::scroll_to_rect`).
+    /// Moves the content so that the rect is shown (see `SystemContext::scroll_to_rect`),
+    /// with 3 logical pixels around it where the shown part has a place for them.
     fn scroll_to_rect(&mut self, event: Event<'_, Rect>) -> anyhow::Result<()> {
         let Some(geometry) = event.geometry() else {
             return Ok(());
         };
+        let scale = event
+            .style()
+            .map_or(1.0, |style| style.inherited().total_scale());
+        let margin = SCROLL_TO_RECT_MARGIN.lpx().to_physical(scale).to_i32();
         let (limit_x, limit_y) = scroll_limits(Some(geometry));
         let (rect, viewport) = (*event.data(), viewport(geometry));
-        let delta_x = scroll_delta(
+        let delta_x = scroll_delta_with_margin(
             rect.left().to_i32(),
             rect.right().to_i32(),
             viewport.left().to_i32(),
             viewport.right().to_i32(),
+            margin,
         );
-        let delta_y = scroll_delta(
+        let delta_y = scroll_delta_with_margin(
             rect.top().to_i32(),
             rect.bottom().to_i32(),
             viewport.top().to_i32(),
             viewport.bottom().to_i32(),
+            margin,
         );
         // A position outside of the range is shown as the closest one in the range.
         // It's kept if the shown position doesn't change.

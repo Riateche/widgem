@@ -11,11 +11,13 @@ use {
         },
         key::{Key, KeyPath},
         style::{Style, Theme, WidgetWithStyle},
+        system::SystemContext,
         test_widgets::{KeyCode, key_input, test_app_builder},
         tree::WidgetId,
         widget::{Build, TypeMismatch, UpdateFlags, Widget, WidgetArc, WidgetBox, WidgetCommon},
         widgets::{Block, Text, Window},
     },
+    crate::types::{PpxSuffix, Rect},
     derive_more::Debug,
     std::{
         mem,
@@ -905,6 +907,41 @@ fn set_focus_rejects_widgets_that_cannot_be_focused() {
 
 // The pseudo-class.
 
+/// Makes the widget ask for the focus like it does in an event handler,
+/// then processes the events.
+fn request_focus(fixture: &mut Fixture, id: WidgetId) {
+    SystemContext::new(fixture.app.system_mut(), id).request_focus();
+    fixture.app.process_events().unwrap();
+}
+
+#[test]
+fn widget_that_asks_for_focus_receives_it() {
+    let mut fixture = Fixture::started(Scene::default());
+    let [a, z] = [A, Z].map(|at| fixture.id(at));
+    request_focus(&mut fixture, z);
+    assert_eq!(fixture.log.take(), ["a focus Out", "z focus In(Request)"]);
+    assert_eq!(fixture.focused().as_deref(), Some(Z));
+
+    // The last request wins.
+    SystemContext::new(fixture.app.system_mut(), a).request_focus();
+    request_focus(&mut fixture, z);
+    assert_eq!(fixture.focused().as_deref(), Some(Z));
+}
+
+#[test]
+fn request_of_widget_that_cannot_be_focused_is_ignored() {
+    let mut scene = Scene::default();
+    scene.disabled.push("c");
+    let mut fixture = Fixture::started(scene);
+    for at in [INNER, C, LABEL, WINDOW, "root"] {
+        let id = fixture.id(at);
+        request_focus(&mut fixture, id);
+    }
+    request_focus(&mut fixture, WidgetId::for_tests(1000));
+    assert_eq!(fixture.log.take(), [""; 0]);
+    assert_eq!(fixture.focused().as_deref(), Some(A));
+}
+
 #[test]
 fn focus_pseudoclass_is_applied_to_focused_widget_and_its_delegates() {
     let mut fixture = Fixture::started(Scene::default());
@@ -961,6 +998,33 @@ fn window_focus_change_is_reported_to_focused_widget_which_keeps_focus() {
     assert_eq!(fixture.with_focus_pseudoclass(), [B, INNER, P]);
     // The other window is not affected.
     assert!(!fixture.app.ui().is_window_focused(fixture.id(POPUP)));
+}
+
+#[test]
+fn enabled_input_method_gets_cursor_area_again() {
+    let mut fixture = Fixture::started(Scene::default());
+    let window = fixture.window;
+    let area = Rect::from_xywh(1.ppx(), 2.ppx(), 3.ppx(), 4.ppx());
+    fn native_ime(fixture: &mut Fixture) -> &mut super::NativeIme {
+        let window = fixture.window;
+        let focus = &mut fixture.app.ui_mut().focus;
+        &mut focus.windows.get_mut(&window).unwrap().native_ime
+    }
+    native_ime(&mut fixture).cursor_area = Some(area);
+    // Other events keep what the OS window was told.
+    let commit = InputMethodEvent::new(Ime::Commit("text".into()));
+    fixture
+        .app
+        .window_input_method_event(window, commit)
+        .unwrap();
+    assert_eq!(native_ime(&mut fixture).cursor_area, Some(area));
+
+    let enabled = InputMethodEvent::new(Ime::Enabled);
+    fixture
+        .app
+        .window_input_method_event(window, enabled)
+        .unwrap();
+    assert_eq!(native_ime(&mut fixture).cursor_area, None);
 }
 
 // Modifiers.

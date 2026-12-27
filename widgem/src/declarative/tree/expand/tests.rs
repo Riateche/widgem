@@ -140,11 +140,11 @@ fn persistent_containers_keep_their_children() {
     // The persistent `Block` still contains the children it was built with,
     // and each of them also has a separate persistent widget.
     let expected = [
-        r#"root Proxy { content: Block { children: { a: Text { text: Specified("A"), editable: Unspecified(false), multiline: Unspecified(true), .. }, b: Caption { text: Specified("B"), highlighted: Unspecified(false), clicks: 0, .. } }, .. }, .. }"#,
-        r#".0 Block { children: { a: Text { text: Specified("A"), editable: Unspecified(false), multiline: Unspecified(true), .. }, b: Caption { text: Specified("B"), highlighted: Unspecified(false), clicks: 0, .. } }, .. }"#,
-        r#".0.a Text { text: Specified("A"), editable: Unspecified(false), multiline: Unspecified(true), .. }"#,
+        r#"root Proxy { content: Block { children: { a: Text { text: Specified("A"), editable: Unspecified(false), multiline: Unspecified(true), wrap: Unspecified(WordOrGlyph), .. }, b: Caption { text: Specified("B"), highlighted: Unspecified(false), clicks: 0, .. } }, .. }, .. }"#,
+        r#".0 Block { children: { a: Text { text: Specified("A"), editable: Unspecified(false), multiline: Unspecified(true), wrap: Unspecified(WordOrGlyph), .. }, b: Caption { text: Specified("B"), highlighted: Unspecified(false), clicks: 0, .. } }, .. }"#,
+        r#".0.a Text { text: Specified("A"), editable: Unspecified(false), multiline: Unspecified(true), wrap: Unspecified(WordOrGlyph), .. }"#,
         r#".0.b Caption { text: Specified("B"), highlighted: Unspecified(false), clicks: 0, .. }"#,
-        r#".0.b.0 Text { text: Specified("B clicks=0 highlighted=false"), editable: Unspecified(false), multiline: Unspecified(true), .. }"#,
+        r#".0.b.0 Text { text: Specified("B clicks=0 highlighted=false"), editable: Unspecified(false), multiline: Unspecified(true), wrap: Unspecified(WordOrGlyph), .. }"#,
     ];
     assert_eq!(tree.dump().lines().collect::<Vec<_>>(), expected);
 }

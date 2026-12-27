@@ -195,6 +195,8 @@ struct Scene {
     before_handlers: bool,
     /// Names of the probes whose events are consumed by the before handlers.
     consuming_before: Vec<&'static str>,
+    /// Name of the probe that is disabled.
+    disabled: Option<&'static str>,
     #[debug(skip)]
     common: WidgetCommon,
 }
@@ -280,6 +282,9 @@ impl Build for Scene {
             inner = inner.before_keyboard_input(ctx, Self::before_inner_key);
             host = host.before_keyboard_input(ctx, Self::before_host_key);
         }
+        let leaf = leaf.with_enabled(self.disabled != Some("leaf"));
+        let inner = inner.with_enabled(self.disabled != Some("inner"));
+        let host = host.with_enabled(self.disabled != Some("host"));
         let inner = inner.with_child("leaf", leaf.arc());
         let host = host
             .with_child("inner", inner.arc())
@@ -646,4 +651,30 @@ fn event_consumed_by_before_handler_goes_no_further() {
     assert!(is_consumed);
     assert_eq!(touched, [root]);
     assert_eq!(fixture.log.take(), ["before inner key Released"]);
+}
+
+#[test]
+fn disabled_widgets_do_not_receive_events() {
+    // The widget the event is dispatched to is disabled.
+    let mut scene = Scene::chain();
+    scene.disabled = Some("host");
+    let mut fixture = Fixture::new(scene);
+    assert_eq!(fixture.press(HOST), (false, vec![]));
+    // Its descendants are disabled with it.
+    assert_eq!(fixture.press(LEAF), (false, vec![]));
+
+    // The dispatch stops at a disabled delegate.
+    let mut scene = Scene::chain();
+    scene.disabled = Some("inner");
+    let mut fixture = Fixture::new(scene);
+    assert_eq!(
+        fixture.press(HOST),
+        (
+            false,
+            vec![
+                "host key Pressed".to_string(),
+                "after host key Pressed".to_string(),
+            ]
+        )
+    );
 }

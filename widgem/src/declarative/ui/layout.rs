@@ -41,8 +41,8 @@ use {
         declarative::{
             key::{Key, KeyPath},
             layout::{
-                ArrangeContext, ArrangedChild, ArrangedRect, SizeHint, SizeHintRequest,
-                WidgetWithLayout,
+                ArrangeContext, ArrangeScrollRequest, ArrangedChild, ArrangedRect, SizeHint,
+                SizeHintRequest, WidgetWithLayout,
                 align::{absolute_rect, clip_rect, rects},
                 container::{Grid, axis_options, content_rect, item_hint},
                 grid::{Placement, place_items},
@@ -380,10 +380,11 @@ impl Layout {
             item.clip = arranged.clip;
             item.mouse_area = arranged.mouse_area;
         }
-        for rect in scroll_requests {
+        for request in scroll_requests {
             cx.system.request_scroll(ScrollRequest {
                 widget: id,
-                rect: Some(rect),
+                rect: Some(request.rect),
+                only_closest: request.only_closest,
             });
         }
     }
@@ -402,7 +403,7 @@ impl Layout {
         size: Size,
         items: &[ArrangedItem],
         action: impl FnOnce(&dyn WidgetWithLayout, &mut ArrangeContext<'_>) -> R,
-    ) -> Option<(R, Vec<ArrangedRect>, Vec<Rect>)> {
+    ) -> Option<(R, Vec<ArrangedRect>, Vec<ArrangeScrollRequest>)> {
         let (tree, styles) = (cx.tree, cx.styles);
         let system = &mut *cx.system;
         let style = styles.widget_style(id)?;

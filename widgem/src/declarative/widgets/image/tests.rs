@@ -158,7 +158,11 @@ fn pixmaps_with_same_content_are_different() {
 /// Returns the size hint of an image with a pixmap of the specified size.
 fn size_hint(pixmap_size: (u32, u32), zoom: f32, width: Option<i32>) -> (i32, i32) {
     let pixmap = tiny_skia::Pixmap::new(pixmap_size.0, pixmap_size.1).unwrap();
-    let image = Image::new(pixmap.into());
+    size_hint_of(&Image::new(pixmap.into()), zoom, width)
+}
+
+/// Returns the size hint of the image.
+fn size_hint_of(image: &Image, zoom: f32, width: Option<i32>) -> (i32, i32) {
     let style = InheritedStyle {
         zoom,
         ..InheritedStyle::default()
@@ -201,9 +205,19 @@ fn size_hint_does_not_depend_on_width() {
 /// Draws an image with a 2x2 red pixmap at 1,1 in a white pixmap of 8x8.
 /// Returns whether each pixel of the result is red.
 fn draw(zoom: f32) -> Vec<bool> {
+    draw_image(&red_image(), zoom)
+}
+
+/// An image with a 2x2 red pixmap.
+fn red_image() -> Image {
     let mut source = tiny_skia::Pixmap::new(2, 2).unwrap();
     source.fill(tiny_skia::Color::from_rgba8(255, 0, 0, 255));
-    let image = Image::new(source.into());
+    Image::new(source.into())
+}
+
+/// Draws the image at 1,1 in a white pixmap of 8x8.
+/// Returns whether each pixel of the result is red.
+fn draw_image(image: &Image, zoom: f32) -> Vec<bool> {
     let mut pixmap = tiny_skia::Pixmap::new(8, 8).unwrap();
     pixmap.fill(tiny_skia::Color::WHITE);
     let style = InheritedStyle {
@@ -245,6 +259,21 @@ fn pixmap_is_drawn_at_position_of_widget() {
 fn drawn_pixmap_is_scaled_by_zoom() {
     assert_eq!(draw(2.0), square(4));
     assert_eq!(draw(3.0), square(6));
+}
+
+#[test]
+fn prescaled_pixmap_is_not_scaled() {
+    assert!(!red_image().is_prescaled());
+    let image = red_image().with_prescaled(true);
+    assert!(image.is_prescaled());
+    assert_eq!(size_hint_of(&image, 3.0, None), (2, 2));
+    assert_eq!(draw_image(&image, 3.0), square(2));
+
+    let mut image = red_image();
+    let new = Image::new(image.pixmap().unwrap().clone()).with_prescaled(true);
+    let flags = image.update_for_tests(&new).unwrap();
+    assert!(flags.contains(UpdateFlags::data_modified));
+    assert!(image.is_prescaled());
 }
 
 // Images specified by a stylesheet.

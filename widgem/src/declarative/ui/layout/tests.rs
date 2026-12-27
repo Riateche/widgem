@@ -1895,6 +1895,7 @@ fn widget_asks_to_show_its_part_when_it_is_arranged() {
     let request = ScrollRequest {
         widget: id(&app, ".p.0"),
         rect: Some(rect(5, 2, 1, 8)),
+        only_closest: false,
     };
     assert_eq!(app.system_mut().take_scroll_requests(), [request]);
 

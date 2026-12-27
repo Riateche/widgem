@@ -70,6 +70,8 @@ fn check_target(tree: &Tree, id: WidgetId) -> anyhow::Result<()> {
 /// `handlers` returns the handlers registered for the event.
 /// `name` is the name of the event for the log.
 ///
+/// A disabled widget doesn't receive the event, and the dispatch stops at it.
+///
 /// Returns whether the event was consumed.
 fn dispatch_to_delegates<E: Clone + 'static>(
     cx: &mut InputContext<'_>,
@@ -81,6 +83,12 @@ fn dispatch_to_delegates<E: Clone + 'static>(
 ) -> bool {
     let mut target = Some(id);
     while let Some(id) = target {
+        // A disabled widget doesn't receive keyboard events, and neither do its delegates:
+        // they are in it, so they are disabled as well. A widget whose style
+        // is not calculated yet is not known to be disabled.
+        if cx.styles.is_enabled(id).is_ok_and(|is_enabled| !is_enabled) {
+            return false;
+        }
         let is_consumed = deliver(
             cx,
             id,

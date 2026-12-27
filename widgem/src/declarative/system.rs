@@ -3,8 +3,9 @@
 use {
     crate::{
         declarative::{
-            event::{EventQueueSender, Handler, erase_handler},
+            event::{EventEmitter, EventQueueSender, Handler, erase_handler},
             event_loop::with_active_event_loop,
+            input::KeyboardInput,
             style::{
                 StyleUrl,
                 sheet::{StyleSheet, StyleSheets},
@@ -15,6 +16,7 @@ use {
         },
         monitor::MonitorExt,
         pixmap::Pixmap,
+        shortcut::KeyCombinations,
         types::{Point, Rect},
     },
     anyhow::{Context, bail},
@@ -58,6 +60,8 @@ pub struct System {
     ime_preedit_cancelled: bool,
     /// See `request_scroll`.
     scroll_requests: Vec<ScrollRequest>,
+    /// See `SystemContext::request_focus`.
+    focus_requests: Vec<WidgetId>,
     /// See `cursor_pos_on_desktop`.
     cursor_pos_on_desktop: Option<Point>,
     clock: Clock,
@@ -65,6 +69,33 @@ pub struct System {
     style_images: StyleImages,
     /// See `set_event_sender`.
     event_sender: Option<EventQueueSender>,
+    /// See `SystemContext::on_shortcut`.
+    shortcuts: Vec<ShortcutEntry>,
+    next_shortcut_id: u64,
+}
+
+/// A handle of a shortcut of the application (see `SystemContext::on_shortcut`).
+/// It's only needed to remove the shortcut with `System::remove_shortcut`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Shortcut(u64);
+
+/// A shortcut of the application.
+struct ShortcutEntry {
+    id: Shortcut,
+    /// The widget that has registered the shortcut.
+    widget: WidgetId,
+    combinations: KeyCombinations,
+    triggered: EventEmitter<()>,
+}
+
+impl Debug for ShortcutEntry {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ShortcutEntry")
+            .field("id", &self.id)
+            .field("widget", &self.widget)
+            .field("combinations", &self.combinations)
+            .finish_non_exhaustive()
+    }
 }
 
 /// An image referenced from a stylesheet or an inline style that has been loaded.
@@ -189,11 +220,14 @@ impl Default for System {
             clipboard: Clipboard::default(),
             ime_preedit_cancelled: false,
             scroll_requests: Vec::new(),
+            focus_requests: Vec::new(),
             cursor_pos_on_desktop: None,
             clock: Clock::default(),
             timers: Timers::new(),
             style_images: StyleImages::default(),
             event_sender: None,
+            shortcuts: Vec::new(),
+            next_shortcut_id: 0,
         }
     }
 }
@@ -318,6 +352,42 @@ impl System {
         } else {
             self.exit_status = Some(status);
         }
+    }
+
+    /// Removes a shortcut of the application (see `SystemContext::on_shortcut`).
+    /// Nothing is done if it's already removed.
+    pub fn remove_shortcut(&mut self, shortcut: Shortcut) {
+        self.shortcuts.retain(|entry| entry.id != shortcut);
+    }
+
+    /// Number of the shortcuts of the application.
+    #[cfg(test)]
+    pub(crate) fn shortcut_count(&self) -> usize {
+        self.shortcuts.len()
+    }
+
+    /// Removes the shortcuts of the application registered by the widget.
+    pub(crate) fn remove_shortcuts_of_widget(&mut self, widget: WidgetId) {
+        self.shortcuts.retain(|entry| entry.widget != widget);
+    }
+
+    /// Calls the handlers of the shortcuts of the application that the key event matches
+    /// (see `SystemContext::on_shortcut`). Returns whether there is such a shortcut.
+    pub(crate) fn trigger_shortcuts(&self, input: &KeyboardInput) -> bool {
+        let mut is_triggered = false;
+        for entry in &self.shortcuts {
+            if input.matches(&entry.combinations) {
+                entry.triggered.emit(());
+                is_triggered = true;
+            }
+        }
+        is_triggered
+    }
+
+    /// The monitor that the OS considers the main one, if there is one and the OS
+    /// tells which it is. `None` if the application is not running in an event loop.
+    pub fn primary_monitor(&self) -> Option<MonitorHandle> {
+        with_active_event_loop(|event_loop| event_loop.primary_monitor()).flatten()
     }
 
     /// Position of the mouse pointer on the desktop, in physical pixels, as of its
@@ -451,6 +521,12 @@ impl System {
     /// in the order they were made.
     pub(crate) fn take_scroll_requests(&mut self) -> Vec<ScrollRequest> {
         mem::take(&mut self.scroll_requests)
+    }
+
+    /// Returns the widgets that have asked for the keyboard focus since the previous call
+    /// (see `SystemContext::request_focus`), in the order of the requests.
+    pub(crate) fn take_focus_requests(&mut self) -> Vec<WidgetId> {
+        mem::take(&mut self.focus_requests)
     }
 
     /// Returns whether `cancel_ime_preedit` has been called since the previous call.
@@ -631,6 +707,10 @@ pub(crate) struct ScrollRequest {
     /// The part of the widget that should be shown, in the coordinates of the widget.
     /// `None` if it's the whole widget.
     pub rect: Option<Rect>,
+    /// Whether only the closest widget that handles such requests gets the request,
+    /// instead of every widget that contains `widget`
+    /// (see `ArrangeContext::scroll_to_rect_in_closest`).
+    pub only_closest: bool,
 }
 
 /// Global state of an application as it's available to a widget that handles an event
@@ -673,7 +753,53 @@ impl<'a> SystemContext<'a> {
         self.system.request_scroll(ScrollRequest {
             widget: self.widget_id,
             rect: Some(rect),
+            only_closest: false,
         });
+    }
+
+    /// Asks for the keyboard focus for the widget that handles the event.
+    ///
+    /// The focus moves after the handlers have returned and the styles are calculated:
+    /// the widget receives `FocusEvent::In` with `FocusReason::Request`, and the widgets
+    /// that contain it are asked to show it. Nothing is done if the widget cannot receive
+    /// the focus then (it's not focusable, it's not in a window, or it's disabled or hidden).
+    ///
+    /// A parent that wants one of its children to have the focus uses
+    /// `Widget::with_current` instead.
+    pub fn request_focus(&mut self) {
+        self.system.focus_requests.push(self.widget_id);
+    }
+
+    /// Registers a shortcut of the application: `handler` is called on the widget
+    /// that handles the event when one of the key combinations is pressed in any
+    /// window of the application. `handler` is normally a method of the widget
+    /// (`Self::handler`, taking `Event<'_, ()>` and returning `anyhow::Result<()>`).
+    ///
+    /// Like a shortcut of a window (see `Window::on_shortcut`), it works whichever
+    /// widget has the focus, even if that widget consumes the key press itself,
+    /// and it's triggered each time the key press is repeated. The shortcuts
+    /// of the window are triggered before the shortcuts of the application.
+    ///
+    /// Unlike the handlers registered in `Build::build`, the shortcut is not replaced
+    /// when the widget is built again, so it should be registered once
+    /// (e.g. in `Widget::added`). It belongs to the widget and is removed together
+    /// with it. The returned handle is only needed to remove it earlier
+    /// (see `System::remove_shortcut`).
+    pub fn on_shortcut<W: Widget>(
+        &mut self,
+        combinations: KeyCombinations,
+        handler: impl Handler<W, ()>,
+    ) -> Shortcut {
+        let triggered = EventEmitter::new().with_handler(self, handler);
+        let id = Shortcut(self.system.next_shortcut_id);
+        self.system.next_shortcut_id += 1;
+        self.system.shortcuts.push(ShortcutEntry {
+            id,
+            widget: self.widget_id,
+            combinations,
+            triggered,
+        });
+        id
     }
 
     /// Creates a timer that ticks once after `duration`: `callback` is called

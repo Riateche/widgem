@@ -631,6 +631,34 @@ fn disabled_widget_has_a_disabled_node() {
 }
 
 #[test]
+fn widget_that_is_entirely_cut_off_has_a_hidden_node() {
+    let mut app = app(two_items(), "");
+    tree(&mut app, ROOT);
+    // Only the first item fits into the window, and a part of the second one.
+    let root = id(&app, ROOT);
+    app.resized(root, Some(Size::new(50.ppx(), 15.ppx())))
+        .unwrap();
+    assert_eq!(changes(&mut app, ROOT), "");
+
+    // The second item is not shown at all.
+    app.resized(root, Some(Size::new(50.ppx(), 10.ppx())))
+        .unwrap();
+    assert_eq!(
+        changes(&mut app, ROOT),
+        ".g.b: Group label=\"B\" bounds=0,10 50x20 hidden actions=[Click]\n\
+         focus=root\n"
+    );
+
+    app.resized(root, Some(Size::new(50.ppx(), 30.ppx())))
+        .unwrap();
+    assert_eq!(
+        changes(&mut app, ROOT),
+        ".g.b: Group label=\"B\" bounds=0,10 50x20 actions=[Click]\n\
+         focus=root\n"
+    );
+}
+
+#[test]
 fn hidden_widget_has_no_node() {
     let mut app = app(two_items(), "");
     tree(&mut app, ROOT);

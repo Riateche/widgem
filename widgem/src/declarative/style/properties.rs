@@ -56,6 +56,21 @@ impl Style {
         }
     }
 
+    /// Removes a CSS class. Nothing happens if the widget doesn't have it.
+    pub fn remove_class(&mut self, class: &str) {
+        self.classes.retain(|existing| existing != class);
+    }
+
+    /// Adds the CSS class if `is_set` is `true` and removes it otherwise.
+    pub fn set_class(&mut self, class: impl Into<Cow<'static, str>>, is_set: bool) {
+        let class = class.into();
+        if is_set {
+            self.add_class(class);
+        } else {
+            self.remove_class(&class);
+        }
+    }
+
     /// Sets the value of a property of this widget, replacing the value that was set
     /// by a previous call. The value takes priority over stylesheets (except for
     /// `!important` declarations), but not over the declarations added with `add_style`.

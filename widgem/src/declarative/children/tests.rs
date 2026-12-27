@@ -142,7 +142,7 @@ fn debug() {
         .unwrap();
     assert_eq!(
         format!("{children:?}"),
-        r#"{ a: Text { text: Specified("second"), editable: Unspecified(false), multiline: Unspecified(true), .. }, b: Text { text: Specified("first"), editable: Unspecified(false), multiline: Unspecified(true), .. } }"#
+        r#"{ a: Text { text: Specified("second"), editable: Unspecified(false), multiline: Unspecified(true), wrap: Unspecified(WordOrGlyph), .. }, b: Text { text: Specified("first"), editable: Unspecified(false), multiline: Unspecified(true), wrap: Unspecified(WordOrGlyph), .. } }"#
     );
 }
 

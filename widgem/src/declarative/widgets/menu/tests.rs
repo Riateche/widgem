@@ -528,6 +528,38 @@ fn click_triggers_item_then_menu() {
 }
 
 #[test]
+fn release_over_another_item_triggers_it() {
+    let mut app = menu_app();
+    hover(&mut app, "a");
+    let at = path(&item("a"));
+    mouse_button(&mut app, &at, ElementState::Pressed, MouseButton::Left);
+    // The menu grabs the mouse and keeps offering the events to the items.
+    assert_eq!(
+        app.ui().mouse_grabber(id(&app, WINDOW)),
+        Some(id(&app, CONTENT))
+    );
+    assert_current(&app, "a");
+    assert!(reports(&mut app).is_empty());
+
+    hover(&mut app, "b");
+    assert_current(&app, "b");
+    mouse_button(&mut app, &at, ElementState::Released, MouseButton::Left);
+    assert_eq!(reports(&mut app), ["b triggered", "item b", "close"]);
+}
+
+#[test]
+fn release_outside_of_items_triggers_nothing() {
+    let mut app = menu_app();
+    hover(&mut app, "a");
+    let at = path(&item("a"));
+    mouse_button(&mut app, &at, ElementState::Pressed, MouseButton::Left);
+    move_out(&mut app);
+    mouse_button(&mut app, &at, ElementState::Released, MouseButton::Left);
+    assert!(reports(&mut app).is_empty());
+    assert_eq!(app.ui().mouse_grabber(id(&app, WINDOW)), None);
+}
+
+#[test]
 fn enter_triggers_current_item() {
     let mut app = menu_app();
     // No item is current.

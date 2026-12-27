@@ -212,7 +212,7 @@ fn debug_shows_editing_properties() {
     let debug = format!("{text:?}");
     assert_eq!(
         debug,
-        "Text { text: Specified(\"a\"), editable: Specified(true), multiline: Specified(false), .. }"
+        "Text { text: Specified(\"a\"), editable: Specified(true), multiline: Specified(false), wrap: Unspecified(WordOrGlyph), .. }"
     );
 }
 
@@ -2489,4 +2489,45 @@ fn end_of_selection_that_follows_pointer_is_shown() {
     // The pointer is moved along the line of the text: the cursor stays at the start.
     move_to(&mut app, rect.left() - 20.ppx());
     assert_eq!(take_requests(&app), [start]);
+}
+
+#[test]
+fn wrap_is_a_property_that_only_matters_for_many_lines() {
+    assert_eq!(Text::new().wrap(), Wrap::WordOrGlyph);
+    assert_eq!(Text::new().effective_wrap(), Wrap::WordOrGlyph);
+    let single = Text::new().with_multiline(false);
+    assert_eq!(single.effective_wrap(), Wrap::None);
+    assert_eq!(single.with_wrap(Wrap::Word).effective_wrap(), Wrap::None);
+
+    let mut text = Text::new();
+    let new = Text::new().with_wrap(Wrap::None);
+    let flags = text.update_for_tests(&new).unwrap();
+    assert!(flags.contains(UpdateFlags::data_modified));
+    assert_eq!(text.wrap(), Wrap::None);
+    assert_eq!(text.effective_wrap(), Wrap::None);
+}
+
+#[test]
+fn selection_has_default_colors_without_selection_rule() {
+    let mut style = InheritedStyle::default();
+    let custom = Color::from_rgba8(1, 2, 3, 255);
+    let colors = TextColors::new(&style);
+    assert_eq!(colors.text, style.color);
+    assert_eq!(colors.selected_text, Color::WHITE);
+    assert_eq!(
+        colors.selection_background,
+        Color::from_rgba8(100, 100, 150, 255)
+    );
+
+    // A rule that only has a background keeps the color of the text.
+    style.selection_background = Some(custom);
+    let colors = TextColors::new(&style);
+    assert_eq!(colors.selected_text, style.color);
+    assert_eq!(colors.selection_background, custom);
+
+    style.selection_background = None;
+    style.selection_color = Some(custom);
+    let colors = TextColors::new(&style);
+    assert_eq!(colors.selected_text, custom);
+    assert_eq!(colors.selection_background, Color::TRANSPARENT);
 }

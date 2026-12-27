@@ -10,8 +10,8 @@ use {
             children::Children,
             event::{Event, EventEmitter},
             input::{
-                FocusEvent, KeyEvents, KeyboardInput, MouseEvents, MouseLeaveEvent, MouseMoveEvent,
-                WidgetWithKeyEvents, WidgetWithMouseEvents,
+                FocusEvent, KeyEvents, KeyboardInput, MouseEvents, MouseInputEvent,
+                MouseLeaveEvent, MouseMoveEvent, WidgetWithKeyEvents, WidgetWithMouseEvents,
             },
             key::Key,
             menu::{MenuItemEvents, MenuKey},
@@ -24,6 +24,7 @@ use {
     },
     anyhow::bail,
     derive_more::Debug,
+    winit::event::MouseButton,
 };
 
 #[cfg(test)]
@@ -347,6 +348,15 @@ impl WidgetWithKeyEvents for MenuContent {
 }
 
 impl WidgetWithMouseEvents for MenuContent {
+    /// Consumes the presses and the releases of the left mouse button that the items
+    /// don't, so the menu grabs the mouse while the button is held down:
+    /// the items under the pointer keep receiving the events, and the item
+    /// that the button is released over handles the release, wherever the button
+    /// was pressed in the menu.
+    fn mouse_input(&mut self, event: Event<'_, MouseInputEvent>) -> anyhow::Result<bool> {
+        Ok(event.data().button() == MouseButton::Left)
+    }
+
     /// Consumes the event: the items don't, so that `mouse_leave` is called
     /// when the pointer leaves the menu.
     fn mouse_move(&mut self, _event: Event<'_, MouseMoveEvent>) -> anyhow::Result<bool> {

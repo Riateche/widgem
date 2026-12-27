@@ -7,18 +7,18 @@ use {
             input::KeyboardInput,
             key::{Key, KeyPath},
             property::Property,
-            style::Theme,
+            style::{Theme, WidgetWithStyle},
             test_widgets::{
-                KeyCode, UpdateForTests, accessibility_tree, built_children, click_at,
+                KeyCode, Proxy, UpdateForTests, accessibility_tree, built_children, click_at,
                 deliver_mouse_input, key_input, log_builds, log_events, mouse_input_event,
                 shortcut_press, test_app_builder, test_app_with_font, test_font_path,
             },
             tree::WidgetId,
-            widget::{TypeMismatch, UpdateFlags, WidgetBox, WidgetCommon, update_field},
-            widgets::Window,
+            widget::{TypeMismatch, UpdateFlags, WidgetArc, WidgetBox, WidgetCommon, update_field},
+            widgets::{Block, Button, ScrollArea, Window},
         },
         shortcut::standard_shortcuts,
-        types::Point,
+        types::{Point, PpxSuffix, Size},
     },
     derive_more::Debug,
     winit::{
@@ -818,4 +818,82 @@ fn press_in_padding_is_handled_by_text() {
     type_in(&mut app, "x");
     let input = app.ui().widget_at::<TextInput>(&path(".input")).unwrap();
     assert_eq!(input.value(), "xabc");
+}
+
+#[test]
+fn selected_text_follows_text() {
+    let mut app = scrolled_app();
+    let selected = |app: &App| {
+        let input = app.ui().widget_at::<TextInput>(&path(".input")).unwrap();
+        input.selected_text().map(str::to_owned)
+    };
+    assert_eq!(selected(&app), None);
+    type_in(&mut app, "abc");
+    assert_eq!(selected(&app), None);
+    press_in(&mut app, shortcut_press(&standard_shortcuts().select_all));
+    assert_eq!(selected(&app).as_deref(), Some("abc"));
+    // The edit replaces the selected text.
+    type_in(&mut app, "x");
+    assert_eq!(selected(&app), None);
+}
+
+/// A window with a button that takes the focus and with a text input that has
+/// the specified value, below the shown part of a scroll area.
+fn page(value: &str) -> WidgetArc {
+    let content = Block::vertical()
+        .with_child("above", Block::new().with_style("height: 300px").arc())
+        .unwrap()
+        .with_child("input", TextInput::new().with_value(value).arc())
+        .unwrap();
+    let outer = ScrollArea::new(content.arc())
+        .with_style("size-policy-x: expanding; size-policy-y: expanding");
+    Window::new("window")
+        .with_child("first", Button::new("first").arc())
+        .unwrap()
+        .with_child("outer", outer.arc())
+        .unwrap()
+        .arc()
+}
+
+#[test]
+fn value_set_by_owner_is_scrolled_to_its_end_in_input_without_focus() {
+    const INPUT: &str = ".0.outer.0.input";
+    let mut app = test_app_with_font(Proxy::new(page("")));
+    let window = id(&app, ".0");
+    app.resized(window, Some(Size::new(200.ppx(), 150.ppx())))
+        .unwrap();
+    app.process_events().unwrap();
+    assert_eq!(app.ui().focused_widget(window), Some(id(&app, ".0.first")));
+    let scroll_x = |app: &App| {
+        let input = app.ui().widget_at::<TextInput>(&path(INPUT)).unwrap();
+        input.scroll_x
+    };
+    let outer_scroll = |app: &App| {
+        let outer = app.ui().widget_at::<ScrollArea>(&path(".0.outer"));
+        outer.unwrap().scroll_y()
+    };
+    assert_eq!((scroll_x(&app), outer_scroll(&app)), (0, 0));
+
+    let root = app.ui().root();
+    let proxy = app.ui_mut().widget_mut(root).unwrap();
+    proxy.downcast_mut::<Proxy>().unwrap().content = page(LONG);
+    let (ui, system) = app.ui_and_system_mut();
+    ui.expand(system, root).unwrap();
+    app.process_events().unwrap();
+    // The cursor is at the end of the new value, and the input shows it.
+    assert!(scroll_x(&app) > 0);
+    let text = app.ui().geometry(id(&app, &format!("{INPUT}.0")));
+    let text = text.unwrap().unwrap().rect();
+    let input = app.ui().geometry(id(&app, INPUT)).unwrap().unwrap().size;
+    // The text ends at the padding and the border of the input. The position
+    // of the cursor is rounded down and the width of the text is rounded up,
+    // so the text can be a pixel longer.
+    let end = input.x() - 4.ppx();
+    assert!(
+        text.right() >= end && text.right() <= end + 1.ppx(),
+        "{text:?}"
+    );
+    // The scroll area doesn't move to the input: the user has not done anything with it.
+    assert_eq!(outer_scroll(&app), 0);
+    assert_eq!(app.ui().focused_widget(window), Some(id(&app, ".0.first")));
 }

@@ -119,7 +119,9 @@ impl Handler {
         self.accesskit_adapters
             .retain(|id, _| app.window_by_winit_id(*id).is_some());
         sync_accessibility(app, &mut self.accesskit_adapters, &self.proxy, event_loop);
-        // Anything could have changed.
+        // Anything could have changed. The request must stay after `sync_accessibility`:
+        // on Windows, a new window is not drawn unless a redraw is requested again
+        // after its accessibility adapter is created.
         app.request_redraw();
         if self.exit_status.is_none() {
             if let Some(status) = app.exit_status() {

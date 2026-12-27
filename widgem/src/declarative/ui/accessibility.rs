@@ -521,6 +521,14 @@ fn build_nodes(
                     primary.set_bounds(rect.into());
                 }
             }
+            // A widget that is entirely cut off (e.g. it's scrolled out of view)
+            // is not shown to the user.
+            let geometry = cx.layout.geometry(bounds_owner);
+            let is_cut_off = geometry
+                .is_some_and(|geometry| !geometry.rect().is_empty() && geometry.clip.is_empty());
+            if id != window && is_cut_off {
+                primary.set_hidden();
+            }
             if !cx.styles.is_enabled(id).unwrap_or(true) {
                 primary.set_disabled();
             }

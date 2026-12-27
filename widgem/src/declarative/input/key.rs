@@ -129,6 +129,8 @@ pub enum FocusReason {
     /// An assistive technology has requested the focus for the widget
     /// (see `WidgetWithAccessibility`).
     Accessibility,
+    /// The widget has asked for the focus itself (see `SystemContext::request_focus`).
+    Request,
     /// The parent of the widget has made it current (see `Widget::with_current`),
     /// or the widget is the closest one that can receive the focus above
     /// the focused widget that has stopped being current.

@@ -61,7 +61,7 @@ fn new_with_text_root() {
     let app = test_app(Text::new().with_text("only")).unwrap();
     assert_eq!(
         app.ui().dump(),
-        "root Text { text: Specified(\"only\"), editable: Unspecified(false), multiline: Unspecified(true), .. }\n"
+        "root Text { text: Specified(\"only\"), editable: Unspecified(false), multiline: Unspecified(true), wrap: Unspecified(WordOrGlyph), .. }\n"
     );
 }
 

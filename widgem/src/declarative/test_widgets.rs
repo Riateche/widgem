@@ -414,7 +414,7 @@ pub fn accessibility_changes(app: &mut App, path: &KeyPath) -> String {
 /// Contains one line for each node of the update: its name, its role,
 /// and the properties it has, in this order: the label, the nodes that label it,
 /// the value, the bounds
-/// (the position and the size), whether it's disabled, whether it's selected
+/// (the position and the size), whether it's hidden, whether it's disabled, whether it's selected
 /// (`selected`) or can be selected (`selectable`),
 /// the actions (only `Focus`,
 /// `Click`, `SetValue` and `SetTextSelection` are shown), the text selection
@@ -464,6 +464,9 @@ pub fn accessibility_dump(ui: &Ui, update: &accesskit::TreeUpdate) -> String {
                 bounds.x1 - bounds.x0,
                 bounds.y1 - bounds.y0
             );
+        }
+        if node.is_hidden() {
+            let _ = write!(output, " hidden");
         }
         if node.is_disabled() {
             let _ = write!(output, " disabled");

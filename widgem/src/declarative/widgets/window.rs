@@ -37,9 +37,9 @@ use {
 };
 
 #[cfg(target_os = "macos")]
-use winit::platform::macos::WindowAttributesExtMacOS;
+use winit::platform::macos::{WindowAttributesExtMacOS, WindowExtMacOS};
 #[cfg(windows)]
-use winit::platform::windows::WindowAttributesExtWindows;
+use winit::platform::windows::{WindowAttributesExtWindows, WindowExtWindows};
 #[cfg(all(unix, not(target_vendor = "apple")))]
 use winit::platform::x11::WindowAttributesExtX11;
 
@@ -375,7 +375,7 @@ impl Window {
     }
 
     /// Sets whether the window is left out of the taskbar. It's shown there by default.
-    /// It only has an effect on Windows and only when the OS window is created.
+    /// It only has an effect on Windows.
     pub fn with_skip_taskbar(mut self, skip_taskbar: bool) -> Self {
         self.skip_taskbar.specify(skip_taskbar);
         self
@@ -386,7 +386,7 @@ impl Window {
     }
 
     /// Sets whether the OS draws a shadow around the window. It does by default.
-    /// It only has an effect on macOS and only when the OS window is created.
+    /// It only has an effect on macOS.
     pub fn with_shadow(mut self, shadow: bool) -> Self {
         self.shadow.specify(shadow);
         self
@@ -528,11 +528,7 @@ impl Window {
         work_area: Option<Rect>,
     ) -> WindowAttributes {
         let size = hints.initial_size(work_area);
-        let level = if self.always_on_top() {
-            WindowLevel::AlwaysOnTop
-        } else {
-            WindowLevel::Normal
-        };
+        let level = self.window_level();
         let mut attributes = WindowAttributes::default()
             .with_title(self.title())
             .with_inner_size(PhysicalSize::<u32>::from(size))
@@ -563,6 +559,15 @@ impl Window {
             attributes = attributes.with_skip_taskbar(self.skip_taskbar());
         }
         attributes
+    }
+
+    /// The level of the OS window that follows from `always_on_top`.
+    fn window_level(&self) -> WindowLevel {
+        if self.always_on_top() {
+            WindowLevel::AlwaysOnTop
+        } else {
+            WindowLevel::Normal
+        }
     }
 
     /// Creates the OS window, if it doesn't exist.
@@ -744,12 +749,38 @@ impl Widget for Window {
             }
         }
         flags |= resizable_flags;
-        // These are only used when the OS window is created.
-        flags |= self.decorations.update(decorations);
-        flags |= self.always_on_top.update(always_on_top);
+        let decorations_flags = self.decorations.update(decorations);
+        if decorations_flags.contains(UpdateFlags::data_modified) {
+            if let Some(window) = &self.native.window {
+                window.set_decorations(self.decorations());
+            }
+        }
+        flags |= decorations_flags;
+        let always_on_top_flags = self.always_on_top.update(always_on_top);
+        if always_on_top_flags.contains(UpdateFlags::data_modified) {
+            if let Some(window) = &self.native.window {
+                window.set_window_level(self.window_level());
+            }
+        }
+        flags |= always_on_top_flags;
+        let skip_taskbar_flags = self.skip_taskbar.update(skip_taskbar);
+        #[cfg(windows)]
+        if skip_taskbar_flags.contains(UpdateFlags::data_modified) {
+            if let Some(window) = &self.native.window {
+                window.set_skip_taskbar(self.skip_taskbar());
+            }
+        }
+        flags |= skip_taskbar_flags;
+        let shadow_flags = self.shadow.update(shadow);
+        #[cfg(target_os = "macos")]
+        if shadow_flags.contains(UpdateFlags::data_modified) {
+            if let Some(window) = &self.native.window {
+                window.set_has_shadow(self.shadow());
+            }
+        }
+        flags |= shadow_flags;
+        // This is only used when the OS window is created.
         flags |= self.x11_window_type.update(x11_window_type);
-        flags |= self.skip_taskbar.update(skip_taskbar);
-        flags |= self.shadow.update(shadow);
         flags |= self.children.update(children);
         // Like the receivers of an event, they don't affect the widget.
         self.shortcuts.clone_from(shortcuts);

@@ -180,6 +180,7 @@ fn scroll_requests_are_taken_in_order() {
     system.request_scroll(ScrollRequest {
         widget: second,
         rect: None,
+        only_closest: false,
     });
     assert!(system.has_scroll_requests());
     assert_eq!(
@@ -188,10 +189,12 @@ fn scroll_requests_are_taken_in_order() {
             ScrollRequest {
                 widget: first,
                 rect: Some(rect),
+                only_closest: false,
             },
             ScrollRequest {
                 widget: second,
                 rect: None,
+                only_closest: false,
             },
         ]
     );

@@ -167,18 +167,31 @@ TextInput:disabled,
 TextArea:disabled {
     color: var(--disabled-foreground);
 }
+TextInput {
+    padding: 3px;
+}
+TextInput:min {
+    padding: 0px 1px;
+}
 TextInput,
 TextArea {
     border: 1px solid #c8c8c8;
     border-radius: 2px;
-    padding: 3px;
     gap: 0;
     width: 10em;
 }
 TextInput:min,
 TextArea:min {
-    padding: 0px 1px;
     width: 2em;
+}
+/* The paddings of a text area are inside its scroll area: they belong to the text,
+   so they are scrolled with it and the scroll bars are at the border. */
+TextArea,
+TextArea:min {
+    padding: 0;
+}
+TextArea Text {
+    padding: 3px;
 }
 TextInput,
 TextArea {
@@ -203,6 +216,15 @@ TextArea ScrollArea {
     width: 0px;
     height: 0px;
 }
+/* A text area that grows to fit its text (see `TextArea::with_grow_to_fit_x`). */
+TextArea.grow-x,
+TextArea.grow-x ScrollArea {
+    width: auto;
+}
+TextArea.grow-y,
+TextArea.grow-y ScrollArea {
+    height: auto;
+}
 Window:active TextInput:focus,
 Window:active TextArea:focus {
     border-color: #6464ff;
@@ -218,10 +240,13 @@ MenuContent {
     grid-auto-flow: row;
     gap: 0;
 }
+/* The window of a menu can be slightly larger than requested: the items take
+   all the space. */
 MenuAction {
     padding: 4px 7px;
     border: 1px solid transparent;
     size-policy-x: expanding;
+    size-policy-y: expanding;
 }
 MenuAction:current {
     border-color: var(--focus-border);

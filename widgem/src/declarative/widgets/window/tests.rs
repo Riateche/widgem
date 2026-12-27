@@ -8,6 +8,7 @@ use {
             input::{FocusReason, MouseInputEvent},
             key::KeyPath,
             style::computed::Padding,
+            system::Shortcut,
             test_widgets::{
                 KeyCode, Proxy, UpdateForTests, accessibility_changes, accessibility_tree,
                 built_children, key_input, log_builds, test_app_with_font,
@@ -864,6 +865,131 @@ fn shortcuts_of_another_window_are_not_triggered() {
         .ui()
         .widget_at::<ShortcutHost>(&".0.host".parse().unwrap());
     assert_eq!(host.unwrap().a_count, 1);
+}
+
+/// Registers the shortcut "A" of the application when it's added to the tree
+/// and counts how many times it was triggered.
+#[derive(Debug, Clone, Default)]
+struct Registrar {
+    count: usize,
+    shortcut: Option<Shortcut>,
+    #[debug(skip)]
+    common: WidgetCommon,
+}
+
+impl Registrar {
+    fn triggered(&mut self, _event: Event<'_, ()>) -> anyhow::Result<()> {
+        self.count += 1;
+        Ok(())
+    }
+}
+
+impl Build for Registrar {
+    fn build(&self, _ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
+        Ok(BuildOutput::new())
+    }
+}
+
+impl Widget for Registrar {
+    fn update(
+        &mut self,
+        new: &dyn Widget,
+        _event: Event<'_, ()>,
+    ) -> Result<UpdateFlags, TypeMismatch> {
+        new.downcast_ref::<Self>().ok_or(TypeMismatch)?;
+        Ok(UpdateFlags::empty())
+    }
+
+    fn added(&mut self, mut event: Event<'_, ()>) -> anyhow::Result<()> {
+        let combinations = KeyCombinations::from_str_portable("A").unwrap();
+        let shortcut = event.system().on_shortcut(combinations, Self::triggered);
+        self.shortcut = Some(shortcut);
+        Ok(())
+    }
+
+    fn clone_box(&self) -> WidgetBox {
+        self.clone().boxed()
+    }
+
+    fn common(&self) -> &WidgetCommon {
+        &self.common
+    }
+
+    fn common_mut(&mut self) -> &mut WidgetCommon {
+        &mut self.common
+    }
+}
+
+/// An application with two windows (`.0.a` and `.0.b`) and, if `with_registrar` is set,
+/// a `Registrar` at `.0.r`.
+fn app_shortcut_app(with_registrar: bool) -> App {
+    let mut content = Block::new()
+        .with_child("a", Window::new("a").arc())
+        .unwrap()
+        .with_child("b", Window::new("b").arc())
+        .unwrap();
+    if with_registrar {
+        content = content.with_child("r", Registrar::default().arc()).unwrap();
+    }
+    test_app_with_font(Proxy::new(content.arc()))
+}
+
+fn registrar_count(app: &App) -> usize {
+    let registrar = app.ui().widget_at::<Registrar>(&".0.r".parse().unwrap());
+    registrar.unwrap().count
+}
+
+#[test]
+fn shortcut_of_application_is_triggered_in_any_window() {
+    let mut app = app_shortcut_app(true);
+    assert_eq!(app.system().shortcut_count(), 1);
+    let press = |char| key_input(KeyCode::Char(char), ElementState::Pressed);
+    for (window, expected) in [(".0.a", 1), (".0.b", 2)] {
+        let window = id(&app, window);
+        app.window_keyboard_input(window, press('a')).unwrap();
+        assert_eq!(registrar_count(&app), expected);
+        // Neither another key nor a release triggers it.
+        app.window_keyboard_input(window, press('x')).unwrap();
+        let release = key_input(KeyCode::Char('a'), ElementState::Released);
+        app.window_keyboard_input(window, release).unwrap();
+        assert_eq!(registrar_count(&app), expected);
+    }
+}
+
+#[test]
+fn shortcut_of_application_can_be_removed() {
+    let mut app = app_shortcut_app(true);
+    let registrar = app.ui().widget_at::<Registrar>(&".0.r".parse().unwrap());
+    let shortcut = registrar.unwrap().shortcut.unwrap();
+    app.system_mut().remove_shortcut(shortcut);
+    assert_eq!(app.system().shortcut_count(), 0);
+    // Removing it again does nothing.
+    app.system_mut().remove_shortcut(shortcut);
+
+    let window = id(&app, ".0.a");
+    let press = key_input(KeyCode::Char('a'), ElementState::Pressed);
+    app.window_keyboard_input(window, press).unwrap();
+    assert_eq!(registrar_count(&app), 0);
+}
+
+#[test]
+fn shortcut_of_application_is_removed_with_its_widget() {
+    let mut app = app_shortcut_app(true);
+    assert_eq!(app.system().shortcut_count(), 1);
+    let without_registrar = app_shortcut_app(false);
+    let root = without_registrar.ui().root();
+    let new_root = without_registrar.ui().widget(root).unwrap().clone_box();
+    let (ui, system) = app.ui_and_system_mut();
+    let root = ui.root();
+    ui.widget_mut(root).unwrap().clone_from(&new_root);
+    ui.expand(system, root).unwrap();
+    app.process_events().unwrap();
+    assert!(app.ui().find(&".0.r".parse().unwrap()).is_none());
+    assert_eq!(app.system().shortcut_count(), 0);
+
+    let window = id(&app, ".0.a");
+    let press = key_input(KeyCode::Char('a'), ElementState::Pressed);
+    app.window_keyboard_input(window, press).unwrap();
 }
 
 #[test]

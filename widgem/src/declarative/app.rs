@@ -786,6 +786,9 @@ impl App {
                     below = scrolled;
                     keep(self.handle_events_and_expand_changed(touched));
                     keep(self.settle_styles_and_layout());
+                    if request.only_closest {
+                        break;
+                    }
                 }
             }
         }

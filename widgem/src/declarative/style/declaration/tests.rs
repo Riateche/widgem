@@ -123,6 +123,27 @@ fn font_size_and_line_height() {
 }
 
 #[test]
+fn font_sets_font_size_and_line_height() {
+    assert_eq!(
+        values("font: 20px sans-serif"),
+        [
+            (Property::FontSize, px(20.0)),
+            (Property::LineHeight, Value::LineHeight(LineHeight::Normal)),
+        ]
+    );
+    assert_eq!(
+        values("font: bold 15px/2 'Some Font', serif"),
+        [
+            (Property::FontSize, px(15.0)),
+            (
+                Property::LineHeight,
+                Value::LineHeight(LineHeight::Number(2.0))
+            ),
+        ]
+    );
+}
+
+#[test]
 fn display() {
     assert_eq!(
         value("display: none"),

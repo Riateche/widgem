@@ -439,8 +439,8 @@ fn tree_shape() {
                 "is_active: false, is_pressed: false, is_pressed_by_key: false, was_pressed_but_moved_out: false, ",
                 "repeat_timer: None, .. }",
             ),
-            ".0.button.icon Image { pixmap: Specified(Some(Pixmap(Pixmap { data: \"...\", width: 1, height: 1 }))), .. }",
-            ".0.button.text Text { text: Specified(\"OK\"), editable: Unspecified(false), multiline: Unspecified(true), .. }",
+            ".0.button.icon Image { pixmap: Specified(Some(Pixmap(Pixmap { data: \"...\", width: 1, height: 1 }))), prescaled: Unspecified(false), .. }",
+            ".0.button.text Text { text: Specified(\"OK\"), editable: Unspecified(false), multiline: Unspecified(true), wrap: Unspecified(WordOrGlyph), .. }",
         ]
     );
 }
