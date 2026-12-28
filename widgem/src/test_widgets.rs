@@ -790,7 +790,7 @@ impl Widget for Group {
 pub(crate) struct Caption {
     #[property(required)]
     pub text: Property<String>,
-    pub highlighted: ObservableProperty<bool>,
+    pub is_highlighted: ObservableProperty<bool>,
     /// Internal state: not controlled by the creator of the widget.
     pub clicks: u32,
     #[debug(skip)]
@@ -803,7 +803,7 @@ impl Build for Caption {
             "{} clicks={} highlighted={}",
             self.text(),
             self.clicks,
-            self.highlighted()
+            self.is_highlighted()
         );
         Ok(Text::new().with_text(text).arc().into())
     }

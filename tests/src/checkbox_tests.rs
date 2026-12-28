@@ -43,11 +43,11 @@ impl Build for RootWidget {
         if self.closed {
             return Ok(output);
         }
-        let first = Checkbox::new("First option").bind_is_checked(ctx, bind!(self.first));
-        let second = Checkbox::new("Second option").bind_is_checked(ctx, bind!(self.second));
+        let first = Checkbox::new("First option").bind_checked(ctx, bind!(self.first));
+        let second = Checkbox::new("Second option").bind_checked(ctx, bind!(self.second));
         let disabled = Checkbox::new("Disabled option").with_enabled(false);
         let disabled_checked = Checkbox::new("Disabled checked option")
-            .with_is_checked(true)
+            .with_checked(true)
             .with_enabled(false);
         let window = Window::new(module_path!())
             .with_default_padding()

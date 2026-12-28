@@ -210,7 +210,7 @@ fn debug_shows_editing_properties() {
     let debug = format!("{text:?}");
     assert_eq!(
         debug,
-        "Text { text: Specified(\"a\"), editable: Specified(true), multiline: Specified(false), wrap: Unspecified(WordOrGlyph), .. }"
+        "Text { text: Specified(\"a\"), is_editable: Specified(true), is_multiline: Specified(false), wrap: Unspecified(WordOrGlyph), .. }"
     );
 }
 
@@ -242,7 +242,7 @@ fn debug_omits_editor() {
     let root = tree.root();
     let persistent = format!("{:?}", tree.widget(root).unwrap());
     assert_eq!(persistent, format!("{:?}", Text::new().with_text("a")));
-    assert!(persistent.starts_with("Text { text: Specified(\"a\"), editable: "));
+    assert!(persistent.starts_with("Text { text: Specified(\"a\"), is_editable: "));
     tree.update_styles();
     assert_eq!(format!("{:?}", tree.widget(root).unwrap()), persistent);
 }
@@ -810,7 +810,7 @@ impl Editing {
         let app = builder.build().unwrap();
         let window = app.ui().find(&key_path(".0")).unwrap();
         let mut editing = Self { app, edits, window };
-        if *editing.widget().editable.get() {
+        if *editing.widget().is_editable.get() {
             editing.move_cursor_to_end();
         }
         editing
@@ -2261,7 +2261,7 @@ fn text_is_bound() {
 #[provide_extensions(WidgetWithScrollRequests)]
 struct Viewer {
     /// Makes the text not editable.
-    read_only: Property<bool>,
+    is_read_only: Property<bool>,
     requests: Arc<Mutex<Vec<Rect>>>,
     #[debug(skip)]
     common: WidgetCommon,
@@ -2270,7 +2270,7 @@ struct Viewer {
 impl Build for Viewer {
     fn build(&self, _ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
         let text = Text::new()
-            .with_editable(!self.read_only())
+            .with_editable(!self.is_read_only())
             .with_focusable(true);
         BuildOutput::new().with_child("text", text.arc())
     }

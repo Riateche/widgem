@@ -242,8 +242,8 @@ fn menu_is_popup_window_with_scrolled_items() {
     let window = app.ui().widget_at::<Window>(&path(WINDOW)).unwrap();
     assert_eq!(window.position(), Some(point(10, 20)));
     assert!(!window.decorations());
-    assert!(!window.resizable());
-    assert!(window.always_on_top());
+    assert!(!window.is_resizable());
+    assert!(window.is_always_on_top());
     assert_eq!(window.x11_window_type(), Some(X11WindowType::PopupMenu));
     assert!(window.skip_taskbar());
     assert!(!window.shadow());

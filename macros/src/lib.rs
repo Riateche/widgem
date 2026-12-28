@@ -127,6 +127,10 @@ pub fn test(_attr: TokenStream, item: TokenStream) -> TokenStream {
 ///   `ObservableProperty` is for the properties that can be changed by the user.
 ///   A property has a getter. `update` updates it (see `Property::update`
 ///   and `ObservableProperty::update`); `T` must implement `Clone` and `PartialEq`.
+///   - The getter has the name of the field. `<name>` in the names of the other methods
+///     of the property is the name of the field without the `is_` prefix: a field named
+///     `is_checked` has `is_checked`, `with_checked`, `bind_checked`, `on_checked_changed`
+///     and `on_checked_change_requested` methods. Name a `bool` property with the `is_` prefix.
 ///   - A **required** property is marked with `#[property(required)]`.
 ///     It is an argument of `new` (in the order of the fields).
 ///     An `ObservableProperty` cannot be required.
@@ -199,9 +203,9 @@ pub fn test(_attr: TokenStream, item: TokenStream) -> TokenStream {
 ///     text: Property<String>,
 ///     icon: Property<Option<String>>,
 ///     #[pseudoclass(checked)]
-///     checked: ObservableProperty<bool>,
+///     is_checked: ObservableProperty<bool>,
 ///     #[property(default = true)]
-///     visible: Property<bool>,
+///     is_visible: Property<bool>,
 ///     #[debug(skip)]
 ///     triggered: EventEmitter<()>,
 ///     #[pseudoclass(active)]

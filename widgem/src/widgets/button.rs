@@ -53,7 +53,7 @@ pub struct Button {
     /// Regardless of this setting, the text is still used as the label of the button
     /// for assistive technologies.
     #[property(default = true)]
-    text_visible: Property<bool>,
+    is_text_visible: Property<bool>,
     /// The image displayed before the text.
     ///
     /// The stylesheet can also specify it: `Button Image { content: url('icon.svg') }`.
@@ -66,7 +66,7 @@ pub struct Button {
     ///
     /// This is in addition to the events emitted when the button is pressed or released.
     /// The repeating stops while the button is not pressed because the pointer has left it
-    /// (see `mouse_leave_sensitive`), and starts with the delay again when it returns.
+    /// (see `is_mouse_leave_sensitive`), and starts with the delay again when it returns.
     auto_repeat: Property<bool>,
     /// Whether `triggered` is emitted when the mouse button or the Space key is pressed
     /// instead of when it's released. Default is `false`.
@@ -76,7 +76,7 @@ pub struct Button {
     /// outside of the button doesn't emit `triggered`. The button is pressed again
     /// when the pointer returns. Default is `true`.
     #[property(default = true)]
-    mouse_leave_sensitive: Property<bool>,
+    is_mouse_leave_sensitive: Property<bool>,
     /// Emitted when the button is triggered.
     #[debug(skip)]
     triggered: EventEmitter<()>,
@@ -152,7 +152,7 @@ impl Build for Button {
             None => Image::from_style(),
         };
         let mut output = BuildOutput::new().with_child("icon", icon.arc())?;
-        if self.text_visible() {
+        if self.is_text_visible() {
             // The button reports the text itself.
             let text = Text::new()
                 .with_text(self.text())
@@ -206,7 +206,7 @@ impl WidgetWithMouseEvents for Button {
     fn mouse_move(&mut self, mut event: Event<'_, MouseMoveEvent>) -> anyhow::Result<bool> {
         let change = self
             .press
-            .mouse_move(event.data().is_inside(), self.mouse_leave_sensitive());
+            .mouse_move(event.data().is_inside(), self.is_mouse_leave_sensitive());
         self.pressed_changed(change, event.system());
         Ok(true)
     }

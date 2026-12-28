@@ -73,7 +73,7 @@ fn generates_functions_for_each_field_kind() {
             text: Property<String>,
             value: property::ObservableProperty<String>,
             icon: Property<Option<String>>,
-            checked: ObservableProperty<bool>,
+            is_checked: ObservableProperty<bool>,
             triggered: EventEmitter<()>,
             pressed: bool,
             common: WidgetCommon,
@@ -91,13 +91,51 @@ fn generates_functions_for_each_field_kind() {
             "on_value_change_requested",
             "icon",
             "with_icon",
-            "checked",
+            "is_checked",
             "with_checked",
             "bind_checked",
             "on_checked_changed",
             "on_checked_change_requested",
             "on_triggered",
             "forward_triggered",
+            "update",
+            "clone_box",
+            "common",
+            "common_mut",
+        ]
+    );
+}
+
+#[test]
+fn is_prefix_is_only_kept_in_getter() {
+    let signatures = signatures(quote! {
+        struct Sample {
+            is_open: ObservableProperty<bool>,
+            #[property(required)]
+            is_modal: Property<bool>,
+            // Not a prefix.
+            island: Property<String>,
+            is_: Property<u32>,
+            is_done: EventEmitter<()>,
+            common: WidgetCommon,
+        }
+    });
+    assert_eq!(
+        names(&signatures),
+        [
+            "new",
+            "is_open",
+            "with_open",
+            "bind_open",
+            "on_open_changed",
+            "on_open_change_requested",
+            "is_modal",
+            "island",
+            "with_island",
+            "is_",
+            "with_is_",
+            "on_is_done",
+            "forward_is_done",
             "update",
             "clone_box",
             "common",
@@ -150,7 +188,7 @@ fn getter_types() {
             font: Property<Option<Font>>,
             #[property(copy)]
             color: Property<Option<Color>>,
-            visible: Property<bool>,
+            is_visible: Property<bool>,
             value: Property<std::string::String>,
             #[property(copy)]
             direction: Property<Direction>,
@@ -167,7 +205,7 @@ fn getter_types() {
     assert_eq!(output("size"), "Option < u32 >");
     assert_eq!(output("font"), ":: core :: option :: Option < & Font >");
     assert_eq!(output("color"), "Option < Color >");
-    assert_eq!(output("visible"), "bool");
+    assert_eq!(output("is_visible"), "bool");
     assert_eq!(output("value"), "& str");
     assert_eq!(output("direction"), "Direction");
     assert_eq!(output("children"), "& Vec < String >");
@@ -179,7 +217,7 @@ fn setter_types() {
         struct Sample {
             icon: Property<Option<String>>,
             size: Property<Option<u32>>,
-            visible: Property<bool>,
+            is_visible: Property<bool>,
             value: Property<String>,
             children: Property<Vec<String>>,
             common: WidgetCommon,
@@ -387,11 +425,11 @@ fn pseudoclass_of_property() {
     let names = names(&signatures);
     for name in [
         "is_checked",
-        "with_is_checked",
-        "bind_is_checked",
-        "on_is_checked_changed",
+        "with_checked",
+        "bind_checked",
+        "on_checked_changed",
         "is_down",
-        "with_is_down",
+        "with_down",
         "pseudoclasses",
     ] {
         assert!(names.contains(&name), "{name}: {names:?}");

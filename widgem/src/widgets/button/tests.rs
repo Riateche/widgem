@@ -205,11 +205,11 @@ fn key(key: KeyCode, action: ElementState) -> KeyboardInput {
 fn new_uses_defaults() {
     let button = Button::new("OK");
     assert_eq!(button.text(), "OK");
-    assert!(button.text_visible());
+    assert!(button.is_text_visible());
     assert_eq!(button.icon(), None);
     assert!(!button.auto_repeat());
     assert!(!button.trigger_on_press());
-    assert!(button.mouse_leave_sensitive());
+    assert!(button.is_mouse_leave_sensitive());
 }
 
 #[test]
@@ -222,7 +222,7 @@ fn builders() {
     assert_eq!(button.icon(), Some(&ok_icon()));
     assert!(button.auto_repeat());
     assert!(button.trigger_on_press());
-    assert!(!button.mouse_leave_sensitive());
+    assert!(!button.is_mouse_leave_sensitive());
 }
 
 #[test]
@@ -433,16 +433,16 @@ fn tree_shape() {
         button_lines,
         [
             concat!(
-                ".0.button Button { text: Specified(\"OK\"), text_visible: Unspecified(true), ",
+                ".0.button Button { text: Specified(\"OK\"), is_text_visible: Unspecified(true), ",
                 "icon: Specified(Some(Pixmap(Pixmap { data: \"...\", width: 1, height: 1 }))), ",
                 "auto_repeat: Unspecified(false), trigger_on_press: Unspecified(false), ",
-                "mouse_leave_sensitive: Unspecified(true), ",
+                "is_mouse_leave_sensitive: Unspecified(true), ",
                 "is_active: false, press: PressState { is_pressed: false, is_pressed_by_key: false, ",
                 "was_pressed_but_moved_out: false }, ",
                 "repeat_timer: None, .. }",
             ),
-            ".0.button.icon Image { pixmap: Specified(Some(Pixmap(Pixmap { data: \"...\", width: 1, height: 1 }))), prescaled: Unspecified(false), .. }",
-            ".0.button.text Text { text: Specified(\"OK\"), editable: Unspecified(false), multiline: Unspecified(true), wrap: Unspecified(WordOrGlyph), .. }",
+            ".0.button.icon Image { pixmap: Specified(Some(Pixmap(Pixmap { data: \"...\", width: 1, height: 1 }))), is_prescaled: Unspecified(false), .. }",
+            ".0.button.text Text { text: Specified(\"OK\"), is_editable: Unspecified(false), is_multiline: Unspecified(true), wrap: Unspecified(WordOrGlyph), .. }",
         ]
     );
 }

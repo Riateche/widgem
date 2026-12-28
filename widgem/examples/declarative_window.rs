@@ -203,7 +203,7 @@ impl Build for Root {
                     } else {
                         "Checkbox"
                     })
-                    .bind_is_checked(ctx, bind!(self.is_checked))
+                    .bind_checked(ctx, bind!(self.is_checked))
                     .arc(),
                 )?
                 .with_child(

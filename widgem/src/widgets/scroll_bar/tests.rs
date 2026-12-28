@@ -238,7 +238,7 @@ fn parts_are_buttons() {
         for ((_, child), (text, classes)) in children.iter().zip(expected) {
             let button = child.downcast_ref::<Button>().unwrap();
             assert_eq!(button.text(), text);
-            assert!(!button.text_visible());
+            assert!(!button.is_text_visible());
             assert!(!button.is_focusable());
             let style: &Style = button.as_ref();
             for class in classes {

@@ -180,7 +180,7 @@ fn widget_at() {
     let error = s.tree.widget_at::<Image>(&path(".0.title")).unwrap_err();
     assert_eq!(
         error.to_string(),
-        r#"widget at .0.title is not widgem::widgets::image::Image: Text { text: Specified("title"), editable: Unspecified(false), multiline: Unspecified(true), wrap: Unspecified(WordOrGlyph), .. }"#
+        r#"widget at .0.title is not widgem::widgets::image::Image: Text { text: Specified("title"), is_editable: Unspecified(false), is_multiline: Unspecified(true), wrap: Unspecified(WordOrGlyph), .. }"#
     );
 }
 
@@ -230,8 +230,8 @@ fn dump_shows_widget_debug() {
         .unwrap();
     assert_eq!(
         tree.dump(),
-        "root Caption { text: Specified(\"root\"), highlighted: Unspecified(false), clicks: 0, .. }\n\
-         .0 Image { pixmap: Specified(Some(Pixmap(Pixmap { data: \"...\", width: 1, height: 1 }))), prescaled: Unspecified(false), .. }\n"
+        "root Caption { text: Specified(\"root\"), is_highlighted: Unspecified(false), clicks: 0, .. }\n\
+         .0 Image { pixmap: Specified(Some(Pixmap(Pixmap { data: \"...\", width: 1, height: 1 }))), is_prescaled: Unspecified(false), .. }\n"
     );
 }
 

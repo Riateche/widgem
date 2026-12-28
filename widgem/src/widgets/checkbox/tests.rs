@@ -99,16 +99,16 @@ impl Build for Host {
         let name = if self.unnamed { "" } else { "Option" };
         let mut checkbox = Checkbox::new(name)
             .with_enabled(!self.disabled)
-            .on_is_checked_changed(ctx, Self::checked_changed)
+            .on_checked_changed(ctx, Self::checked_changed)
             .on_held_down_changed(ctx, Self::held_down_changed);
         match self.mode {
             Mode::Unspecified => {}
             Mode::Specified => {
                 checkbox = checkbox
-                    .with_is_checked(self.value)
-                    .on_is_checked_change_requested(ctx, Self::change_requested);
+                    .with_checked(self.value)
+                    .on_checked_change_requested(ctx, Self::change_requested);
             }
-            Mode::Bound => checkbox = checkbox.bind_is_checked(ctx, bind!(self.value)),
+            Mode::Bound => checkbox = checkbox.bind_checked(ctx, bind!(self.value)),
         }
         let window = Window::new("test").with_child("checkbox", checkbox.arc())?;
         Ok(window.arc().into())
@@ -216,10 +216,10 @@ fn new_uses_defaults() {
 
 #[test]
 fn builders() {
-    let checkbox = Checkbox::new("Option").with_is_checked(true);
+    let checkbox = Checkbox::new("Option").with_checked(true);
     assert!(checkbox.is_checked());
     assert_eq!(checkbox.pseudoclasses(), PseudoClasses::CHECKED);
-    assert!(!Checkbox::new("Option").with_is_checked(false).is_checked());
+    assert!(!Checkbox::new("Option").with_checked(false).is_checked());
 }
 
 #[test]
@@ -236,7 +236,7 @@ fn update_overwrites_name() {
 #[test]
 fn update_takes_specified_value_and_resets_it_later() {
     let mut checkbox = Checkbox::new("Option");
-    let new = Checkbox::new("Option").with_is_checked(true);
+    let new = Checkbox::new("Option").with_checked(true);
     // The style depends on the value.
     let flags = checkbox.update_for_tests(&new).unwrap();
     assert!(flags.contains(UpdateFlags::data_modified | UpdateFlags::style_modified));
@@ -252,7 +252,7 @@ fn update_takes_specified_value_and_resets_it_later() {
 #[test]
 fn update_that_only_specifies_the_same_value_does_not_change_style() {
     let mut checkbox = Checkbox::new("Option");
-    let new = Checkbox::new("Option").with_is_checked(false);
+    let new = Checkbox::new("Option").with_checked(false);
     let flags = checkbox.update_for_tests(&new).unwrap();
     assert!(flags.contains(UpdateFlags::data_modified));
     assert!(!flags.contains(UpdateFlags::style_modified));
@@ -287,7 +287,7 @@ fn update_replaces_handlers_without_modification() {
 
 #[test]
 fn clone_box() {
-    let copy = Checkbox::new("Option").with_is_checked(true).clone_box();
+    let copy = Checkbox::new("Option").with_checked(true).clone_box();
     let copy = copy.downcast_ref::<Checkbox>().unwrap();
     assert_eq!(copy.name(), "Option");
     assert!(copy.is_checked());
@@ -316,7 +316,7 @@ fn builds_indicator_before_text() {
 
 #[test]
 fn builds_the_same_widgets_when_checked() {
-    let children = built_children(&Checkbox::new("Option").with_is_checked(true));
+    let children = built_children(&Checkbox::new("Option").with_checked(true));
     assert_eq!(
         children.keys().collect::<Vec<_>>(),
         [&Key::from("indicator"), &Key::from("text")]
@@ -348,8 +348,8 @@ fn tree_shape() {
                 "is_active: false, press: PressState { is_pressed: false, is_pressed_by_key: false, ",
                 "was_pressed_but_moved_out: false }, .. }",
             ),
-            ".0.checkbox.indicator Image { pixmap: Unspecified(None), prescaled: Unspecified(false), .. }",
-            ".0.checkbox.text Text { text: Specified(\"Option\"), editable: Unspecified(false), multiline: Unspecified(true), wrap: Unspecified(WordOrGlyph), .. }",
+            ".0.checkbox.indicator Image { pixmap: Unspecified(None), is_prescaled: Unspecified(false), .. }",
+            ".0.checkbox.text Text { text: Specified(\"Option\"), is_editable: Unspecified(false), is_multiline: Unspecified(true), wrap: Unspecified(WordOrGlyph), .. }",
         ]
     );
 }

@@ -258,8 +258,8 @@ pub struct Window {
     title: Property<String>,
     position: Property<Option<Point>>,
     decorations: Property<bool>,
-    resizable: Property<bool>,
-    always_on_top: Property<bool>,
+    is_resizable: Property<bool>,
+    is_always_on_top: Property<bool>,
     x11_window_type: Property<Option<X11WindowType>>,
     skip_taskbar: Property<bool>,
     shadow: Property<bool>,
@@ -291,8 +291,8 @@ impl Window {
             title: Property::specified(title.into()),
             position: Property::unspecified(None),
             decorations: Property::unspecified(true),
-            resizable: Property::unspecified(true),
-            always_on_top: Property::unspecified(false),
+            is_resizable: Property::unspecified(true),
+            is_always_on_top: Property::unspecified(false),
             x11_window_type: Property::unspecified(None),
             skip_taskbar: Property::unspecified(false),
             shadow: Property::unspecified(true),
@@ -341,22 +341,22 @@ impl Window {
     /// Sets whether the user can resize the OS window. They can by default.
     /// The OS window is changed when the setting changes.
     pub fn with_resizable(mut self, resizable: bool) -> Self {
-        self.resizable.specify(resizable);
+        self.is_resizable.specify(resizable);
         self
     }
 
-    pub fn resizable(&self) -> bool {
-        *self.resizable.get()
+    pub fn is_resizable(&self) -> bool {
+        *self.is_resizable.get()
     }
 
     /// Sets whether the OS window stays above the other windows. It doesn't by default.
     pub fn with_always_on_top(mut self, always_on_top: bool) -> Self {
-        self.always_on_top.specify(always_on_top);
+        self.is_always_on_top.specify(always_on_top);
         self
     }
 
-    pub fn always_on_top(&self) -> bool {
-        *self.always_on_top.get()
+    pub fn is_always_on_top(&self) -> bool {
+        *self.is_always_on_top.get()
     }
 
     /// Tells the X11 window manager what the window is for. It only has an effect
@@ -530,7 +530,7 @@ impl Window {
             .with_inner_size(PhysicalSize::<u32>::from(size))
             .with_min_inner_size(PhysicalSize::<u32>::from(hints.min))
             .with_decorations(self.decorations())
-            .with_resizable(self.resizable())
+            .with_resizable(self.is_resizable())
             .with_window_level(level)
             .with_visible(false);
         if let Some(position) = self.position() {
@@ -557,9 +557,9 @@ impl Window {
         attributes
     }
 
-    /// The level of the OS window that follows from `always_on_top`.
+    /// The level of the OS window that follows from `is_always_on_top`.
     fn window_level(&self) -> WindowLevel {
-        if self.always_on_top() {
+        if self.is_always_on_top() {
             WindowLevel::AlwaysOnTop
         } else {
             WindowLevel::Normal
@@ -706,8 +706,8 @@ impl Widget for Window {
             title,
             position,
             decorations,
-            resizable,
-            always_on_top,
+            is_resizable: resizable,
+            is_always_on_top: always_on_top,
             x11_window_type,
             skip_taskbar,
             shadow,
@@ -738,10 +738,10 @@ impl Widget for Window {
             }
         }
         flags |= position_flags;
-        let resizable_flags = self.resizable.update(resizable);
+        let resizable_flags = self.is_resizable.update(resizable);
         if resizable_flags.contains(UpdateFlags::data_modified) {
             if let Some(window) = &self.native.window {
-                window.set_resizable(self.resizable());
+                window.set_resizable(self.is_resizable());
             }
         }
         flags |= resizable_flags;
@@ -752,7 +752,7 @@ impl Widget for Window {
             }
         }
         flags |= decorations_flags;
-        let always_on_top_flags = self.always_on_top.update(always_on_top);
+        let always_on_top_flags = self.is_always_on_top.update(always_on_top);
         if always_on_top_flags.contains(UpdateFlags::data_modified) {
             if let Some(window) = &self.native.window {
                 window.set_window_level(self.window_level());

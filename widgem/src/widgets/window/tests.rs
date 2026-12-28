@@ -580,8 +580,8 @@ fn new_window_is_ordinary_window() {
     let window = Window::new("title");
     assert_eq!(window.position(), None);
     assert!(window.decorations());
-    assert!(window.resizable());
-    assert!(!window.always_on_top());
+    assert!(window.is_resizable());
+    assert!(!window.is_always_on_top());
     assert_eq!(window.x11_window_type(), None);
     assert!(!window.skip_taskbar());
     assert!(window.shadow());
@@ -593,8 +593,8 @@ fn builders_set_settings_of_os_window() {
     let window = popup();
     assert_eq!(window.position(), Some(point(30, -40)));
     assert!(!window.decorations());
-    assert!(!window.resizable());
-    assert!(window.always_on_top());
+    assert!(!window.is_resizable());
+    assert!(window.is_always_on_top());
     assert_eq!(window.x11_window_type(), Some(X11WindowType::PopupMenu));
     assert!(window.skip_taskbar());
     assert!(!window.shadow());
@@ -671,8 +671,8 @@ fn update_overwrites_settings_of_os_window() {
     window.update_for_tests(&popup()).unwrap();
     assert_eq!(window.position(), Some(point(30, -40)));
     assert!(!window.decorations());
-    assert!(!window.resizable());
-    assert!(window.always_on_top());
+    assert!(!window.is_resizable());
+    assert!(window.is_always_on_top());
     assert_eq!(window.x11_window_type(), Some(X11WindowType::PopupMenu));
     assert!(window.skip_taskbar());
     assert!(!window.shadow());
@@ -681,8 +681,8 @@ fn update_overwrites_settings_of_os_window() {
     window.update_for_tests(&Window::new("title")).unwrap();
     assert_eq!(window.position(), None);
     assert!(window.decorations());
-    assert!(window.resizable());
-    assert!(!window.always_on_top());
+    assert!(window.is_resizable());
+    assert!(!window.is_always_on_top());
     assert_eq!(window.x11_window_type(), None);
     assert!(!window.skip_taskbar());
     assert!(window.shadow());
@@ -711,7 +711,7 @@ const SHORTCUT_INPUT: &str = ".0.input";
 /// an odd number of times.
 #[derive(Debug, Clone, Default, Widget)]
 struct ShortcutHost {
-    empty: Property<bool>,
+    is_empty: Property<bool>,
     a_count: usize,
     b_count: usize,
     #[debug(skip)]
@@ -732,7 +732,7 @@ impl Build for ShortcutHost {
                 Ok(())
             });
         }
-        if !self.empty() {
+        if !self.is_empty() {
             window = window.with_child("input", TextInput::new().arc())?;
         }
         Ok(window.arc().into())

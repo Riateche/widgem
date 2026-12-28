@@ -35,7 +35,7 @@ mod tests;
 pub struct Image {
     pixmap: Property<Option<Pixmap>>,
     /// See `with_prescaled`.
-    prescaled: Property<bool>,
+    is_prescaled: Property<bool>,
     #[debug(skip)]
     mouse_events: MouseEvents,
     #[debug(skip)]
@@ -57,7 +57,7 @@ impl Image {
     pub fn from_style() -> Self {
         Self {
             pixmap: Property::unspecified(None),
-            prescaled: Property::unspecified(false),
+            is_prescaled: Property::unspecified(false),
             mouse_events: MouseEvents::default(),
             style: Style::default(),
             common: WidgetCommon::default(),
@@ -71,14 +71,14 @@ impl Image {
     /// This is for an image that the application renders itself for the scale
     /// of the widget. The image specified by the stylesheet is not affected.
     pub fn with_prescaled(mut self, prescaled: bool) -> Self {
-        self.prescaled.specify(prescaled);
+        self.is_prescaled.specify(prescaled);
         self
     }
 
     /// Whether the image specified by the widget is displayed without scaling
     /// (see `with_prescaled`).
     pub fn is_prescaled(&self) -> bool {
-        *self.prescaled.get()
+        *self.is_prescaled.get()
     }
 
     /// The image specified by the widget. The stylesheet can replace it with another one.
@@ -115,14 +115,14 @@ impl Widget for Image {
     ) -> Result<UpdateFlags, TypeMismatch> {
         let Self {
             pixmap,
-            prescaled,
+            is_prescaled: prescaled,
             mouse_events,
             style,
             common,
         } = new.downcast_ref::<Self>().ok_or(TypeMismatch)?;
         let mut flags = UpdateFlags::default();
         flags |= self.pixmap.update(pixmap);
-        flags |= self.prescaled.update(prescaled);
+        flags |= self.is_prescaled.update(prescaled);
         flags |= self.mouse_events.update(mouse_events);
         flags |= self.style.update(style);
         flags |= self.common.update(common);

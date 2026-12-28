@@ -140,11 +140,11 @@ fn persistent_containers_keep_their_children() {
     // The persistent `Block` still contains the children it was built with,
     // and each of them also has a separate persistent widget.
     let expected = [
-        r#"root Proxy { content: Block { children: { a: Text { text: Specified("A"), editable: Unspecified(false), multiline: Unspecified(true), wrap: Unspecified(WordOrGlyph), .. }, b: Caption { text: Specified("B"), highlighted: Unspecified(false), clicks: 0, .. } }, .. }, .. }"#,
-        r#".0 Block { children: { a: Text { text: Specified("A"), editable: Unspecified(false), multiline: Unspecified(true), wrap: Unspecified(WordOrGlyph), .. }, b: Caption { text: Specified("B"), highlighted: Unspecified(false), clicks: 0, .. } }, .. }"#,
-        r#".0.a Text { text: Specified("A"), editable: Unspecified(false), multiline: Unspecified(true), wrap: Unspecified(WordOrGlyph), .. }"#,
-        r#".0.b Caption { text: Specified("B"), highlighted: Unspecified(false), clicks: 0, .. }"#,
-        r#".0.b.0 Text { text: Specified("B clicks=0 highlighted=false"), editable: Unspecified(false), multiline: Unspecified(true), wrap: Unspecified(WordOrGlyph), .. }"#,
+        r#"root Proxy { content: Block { children: { a: Text { text: Specified("A"), is_editable: Unspecified(false), is_multiline: Unspecified(true), wrap: Unspecified(WordOrGlyph), .. }, b: Caption { text: Specified("B"), is_highlighted: Unspecified(false), clicks: 0, .. } }, .. }, .. }"#,
+        r#".0 Block { children: { a: Text { text: Specified("A"), is_editable: Unspecified(false), is_multiline: Unspecified(true), wrap: Unspecified(WordOrGlyph), .. }, b: Caption { text: Specified("B"), is_highlighted: Unspecified(false), clicks: 0, .. } }, .. }"#,
+        r#".0.a Text { text: Specified("A"), is_editable: Unspecified(false), is_multiline: Unspecified(true), wrap: Unspecified(WordOrGlyph), .. }"#,
+        r#".0.b Caption { text: Specified("B"), is_highlighted: Unspecified(false), clicks: 0, .. }"#,
+        r#".0.b.0 Text { text: Specified("B clicks=0 highlighted=false"), is_editable: Unspecified(false), is_multiline: Unspecified(true), wrap: Unspecified(WordOrGlyph), .. }"#,
     ];
     assert_eq!(tree.dump().lines().collect::<Vec<_>>(), expected);
 }
@@ -431,10 +431,12 @@ fn internal_state_is_lost_when_key_changes() {
 #[test]
 fn unspecified_property_keeps_value_set_by_widget() {
     let mut tree = build(Proxy::new(Caption::new("label").arc()));
-    caption_mut(&mut tree, ".0").highlighted.set_or_emit(true);
+    caption_mut(&mut tree, ".0")
+        .is_highlighted
+        .set_or_emit(true);
 
     rebuild_root(&mut tree, Caption::new("label").arc());
-    assert!(caption_mut(&mut tree, ".0").highlighted());
+    assert!(caption_mut(&mut tree, ".0").is_highlighted());
 
     // The change is built when the label itself is expanded.
     let label = id(&tree, ".0");
@@ -445,7 +447,9 @@ fn unspecified_property_keeps_value_set_by_widget() {
 #[test]
 fn specified_property_is_locked_and_reset_when_no_longer_specified() {
     let mut tree = build(Proxy::new(Caption::new("label").arc()));
-    caption_mut(&mut tree, ".0").highlighted.set_or_emit(true);
+    caption_mut(&mut tree, ".0")
+        .is_highlighted
+        .set_or_emit(true);
 
     // Specified: overrides the value set by the widget and locks it.
     rebuild_root(
@@ -453,8 +457,10 @@ fn specified_property_is_locked_and_reset_when_no_longer_specified() {
         Caption::new("label").with_highlighted(false).arc(),
     );
     assert_eq!(text_at(&tree, ".0.0"), "label clicks=0 highlighted=false");
-    caption_mut(&mut tree, ".0").highlighted.set_or_emit(true);
-    assert!(!caption_mut(&mut tree, ".0").highlighted());
+    caption_mut(&mut tree, ".0")
+        .is_highlighted
+        .set_or_emit(true);
+    assert!(!caption_mut(&mut tree, ".0").is_highlighted());
 
     rebuild_root(
         &mut tree,
@@ -465,8 +471,10 @@ fn specified_property_is_locked_and_reset_when_no_longer_specified() {
     // No longer specified: reset to default and unlocked.
     rebuild_root(&mut tree, Caption::new("label").arc());
     assert_eq!(text_at(&tree, ".0.0"), "label clicks=0 highlighted=false");
-    caption_mut(&mut tree, ".0").highlighted.set_or_emit(true);
-    assert!(caption_mut(&mut tree, ".0").highlighted());
+    caption_mut(&mut tree, ".0")
+        .is_highlighted
+        .set_or_emit(true);
+    assert!(caption_mut(&mut tree, ".0").is_highlighted());
 }
 
 #[test]

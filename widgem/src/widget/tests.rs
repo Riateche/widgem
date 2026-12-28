@@ -70,7 +70,7 @@ impl Build for Sample {
 #[derive(Debug, Clone, Widget)]
 struct Optional {
     #[property(default = true)]
-    visible: Property<bool>,
+    is_visible: Property<bool>,
     #[debug(skip)]
     common: WidgetCommon,
 }
@@ -144,9 +144,9 @@ fn derived_new_and_getters() {
 #[test]
 fn derived_new_without_required_properties() {
     let optional = Optional::new();
-    assert!(optional.visible());
-    assert!(!optional.visible.is_specified());
-    assert!(!optional.with_visible(false).visible());
+    assert!(optional.is_visible());
+    assert!(!optional.is_visible.is_specified());
+    assert!(!optional.with_visible(false).is_visible());
 }
 
 #[test]

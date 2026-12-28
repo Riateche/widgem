@@ -320,6 +320,7 @@ pub(crate) fn expand(input: TokenStream) -> Result<TokenStream> {
             pseudoclass,
         } = field;
         let new_value = format_ident!("__new_{}", ident);
+        let method_name = method_name(ident);
         match kind {
             FieldKind::Property {
                 value_type,
@@ -391,7 +392,7 @@ pub(crate) fn expand(input: TokenStream) -> Result<TokenStream> {
                             (quote! { #value_type }, quote! { #ident })
                         }
                     };
-                    let setter = format_ident!("with_{}", ident);
+                    let setter = format_ident!("with_{}", method_name);
                     methods.push(quote! {
                         #(#docs)*
                         pub fn #setter(mut self, #ident: #arg_type) -> Self {
@@ -401,7 +402,7 @@ pub(crate) fn expand(input: TokenStream) -> Result<TokenStream> {
                     });
                 }
                 if *is_observable && !args.skip_builder {
-                    let bind = format_ident!("bind_{}", ident);
+                    let bind = format_ident!("bind_{}", method_name);
                     let bind_doc = format!(
                         "Binds `{ident}` to a place in the widget being built (see `bind!`): \
                          sets the widget's property to the current value of the place \
@@ -433,7 +434,7 @@ pub(crate) fn expand(input: TokenStream) -> Result<TokenStream> {
                         ("changed", changed_doc),
                         ("change_requested", change_requested_doc),
                     ] {
-                        let on = format_ident!("on_{}_{}", ident, event);
+                        let on = format_ident!("on_{}_{}", method_name, event);
                         let add_handler = format_ident!("add_{}_handler", event);
                         methods.push(quote! {
                             #[doc = #doc]
@@ -1064,6 +1065,22 @@ fn last_segment(ty: &Type) -> Option<&syn::PathSegment> {
 }
 
 /// Checks if `ty` is a path ending with `name` without generic arguments.
+/// Returns the name of a property as it is used in the names of the generated methods
+/// other than the getter: the name of the field without the `is_` prefix.
+fn method_name(ident: &Ident) -> Ident {
+    let name = ident.to_string();
+    match name.strip_prefix("is_") {
+        Some(rest) => {
+            if rest.is_empty() {
+                ident.clone()
+            } else {
+                Ident::new(rest, ident.span())
+            }
+        }
+        None => ident.clone(),
+    }
+}
+
 fn is_named(ty: &Type, name: &str) -> bool {
     last_segment(ty).is_some_and(|segment| segment.ident == name && segment.arguments.is_none())
 }

@@ -96,8 +96,8 @@ mod tests;
 #[derive(Debug, Clone)]
 pub struct Text {
     text: ObservableProperty<String>,
-    editable: Property<bool>,
-    multiline: Property<bool>,
+    is_editable: Property<bool>,
+    is_multiline: Property<bool>,
     wrap: Property<Wrap>,
     /// Emitted with the selected part of the text when it changes
     /// (see `on_selected_text_changed`).
@@ -314,8 +314,8 @@ impl Default for Text {
     fn default() -> Self {
         Self {
             text: ObservableProperty::default(),
-            editable: Property::unspecified(false),
-            multiline: Property::unspecified(true),
+            is_editable: Property::unspecified(false),
+            is_multiline: Property::unspecified(true),
             wrap: Property::unspecified(Wrap::WordOrGlyph),
             selected_text_changed: EventEmitter::new(),
             mouse_events: MouseEvents::default(),
@@ -358,7 +358,7 @@ impl Text {
 
     /// Sets whether the user can edit the text. A text is not editable by default.
     pub fn with_editable(mut self, editable: bool) -> Self {
-        self.editable.specify(editable);
+        self.is_editable.specify(editable);
         self
     }
 
@@ -368,7 +368,7 @@ impl Text {
     /// with spaces, and the keys that work with lines of a text are not handled:
     /// Enter, Up, Down and others.
     pub fn with_multiline(mut self, multiline: bool) -> Self {
-        self.multiline.specify(multiline);
+        self.is_multiline.specify(multiline);
         self
     }
 
@@ -427,11 +427,11 @@ impl Text {
     }
 
     pub fn is_editable(&self) -> bool {
-        *self.editable.get()
+        *self.is_editable.get()
     }
 
     pub fn is_multiline(&self) -> bool {
-        *self.multiline.get()
+        *self.is_multiline.get()
     }
 
     /// How the lines of the text are wrapped if it can have more than one line
@@ -442,7 +442,7 @@ impl Text {
 
     /// How the lines of the text are wrapped: a text of a single line is not.
     fn effective_wrap(&self) -> Wrap {
-        if *self.multiline.get() {
+        if *self.is_multiline.get() {
             *self.wrap.get()
         } else {
             Wrap::None
@@ -470,7 +470,7 @@ impl Text {
     fn update_cursor_visibility(&mut self) {
         if let Some(editor) = self.editor.as_mut().map(Locked::get_mut) {
             editor.set_cursor_hidden(
-                !*self.editable.get() || !self.is_focused || self.is_cursor_blinked_out,
+                !*self.is_editable.get() || !self.is_focused || self.is_cursor_blinked_out,
             );
         }
     }
@@ -484,7 +484,7 @@ impl Text {
     fn restart_blink(&mut self, system: &mut SystemContext<'_>) {
         self.scroll_to_cursor();
         self.is_cursor_blinked_out = false;
-        if *self.editable.get() && self.is_focused {
+        if *self.is_editable.get() && self.is_focused {
             match &self.blink_timer {
                 Some(timer) => system.reset_timer(timer),
                 None => {
@@ -592,7 +592,7 @@ impl Text {
         match system.primary_selection_text() {
             Ok(text) => {
                 if !text.is_empty() {
-                    editor.insert_string(&sanitize(&text, *self.multiline.get()), None);
+                    editor.insert_string(&sanitize(&text, *self.is_multiline.get()), None);
                 }
             }
             Err(error) => warn!("failed to paste the primary selection: {error:#}"),
@@ -1043,8 +1043,8 @@ impl Widget for Text {
     ) -> Result<UpdateFlags, TypeMismatch> {
         let Self {
             text,
-            editable,
-            multiline,
+            is_editable: editable,
+            is_multiline: multiline,
             wrap,
             selected_text_changed,
             mouse_events,
@@ -1064,8 +1064,8 @@ impl Widget for Text {
             is_replaced_text_unshown: _,
         } = new.downcast_ref::<Self>().ok_or(TypeMismatch)?;
         let mut flags = UpdateFlags::default();
-        let editable_flags = self.editable.update(editable);
-        let multiline_flags = self.multiline.update(multiline);
+        let editable_flags = self.is_editable.update(editable);
+        let multiline_flags = self.is_multiline.update(multiline);
         let wrap_flags = self.wrap.update(wrap);
         let mut text_flags = self.text.update(text);
         let wrap = self.effective_wrap();
@@ -1076,10 +1076,10 @@ impl Widget for Text {
             // The editor can have another text even if the specified text is the same:
             // the text edited by the user. And if it already has the new text,
             // its cursor and selection are kept.
-            let text = sanitize(self.text.get(), *self.multiline.get());
+            let text = sanitize(self.text.get(), *self.is_multiline.get());
             if editor.with_buffer(text_without_preedit) != *text {
                 // The text is shaped when it's measured.
-                set_editor_text(editor, &text, *self.editable.get());
+                set_editor_text(editor, &text, *self.is_editable.get());
                 text_flags |= UpdateFlags::data_modified;
                 *self.is_replaced_text_unshown.get_mut() = true;
             }
@@ -1104,7 +1104,7 @@ impl Widget for Text {
         let mut buffer = Buffer::new_empty(metrics(&InheritedStyle::default()));
         buffer.set_wrap(self.effective_wrap());
         let mut editor = Editor::new(buffer);
-        let text = sanitize(self.text.get(), *self.multiline.get());
+        let text = sanitize(self.text.get(), *self.is_multiline.get());
         set_editor_text(&mut editor, &text, false);
         // The widget doesn't have the focus yet.
         editor.set_cursor_hidden(true);
@@ -1202,7 +1202,7 @@ impl WidgetWithMouseEvents for Text {
     /// if the application has no fonts.
     fn mouse_input(&mut self, mut event: Event<'_, MouseInputEvent>) -> anyhow::Result<bool> {
         self.apply_style(&event);
-        if !*self.editable.get() {
+        if !*self.is_editable.get() {
             return Ok(false);
         }
         let input = event.data().clone();
@@ -1236,7 +1236,7 @@ impl WidgetWithMouseEvents for Text {
 
     /// The mouse pointer has the shape of a text cursor over an editable text.
     fn cursor_icon(&self) -> Option<CursorIcon> {
-        self.editable.get().then_some(CursorIcon::Text)
+        self.is_editable.get().then_some(CursorIcon::Text)
     }
 
     /// Selects the text of an editable text from the place where the left button
@@ -1247,7 +1247,7 @@ impl WidgetWithMouseEvents for Text {
     /// The event is consumed only while the text is being selected.
     fn mouse_move(&mut self, mut event: Event<'_, MouseMoveEvent>) -> anyhow::Result<bool> {
         self.apply_style(&event);
-        if !*self.editable.get() || !self.is_selecting_with_mouse {
+        if !*self.is_editable.get() || !self.is_selecting_with_mouse {
             return Ok(false);
         }
         let editor = self
@@ -1300,7 +1300,7 @@ impl WidgetWithKeyEvents for Text {
     /// if the application has no fonts: a text cannot be edited without them.
     fn keyboard_input(&mut self, mut event: Event<'_, KeyboardInput>) -> anyhow::Result<bool> {
         self.apply_style(&event);
-        if !*self.editable.get() {
+        if !*self.is_editable.get() {
             return Ok(false);
         }
         let editor = self
@@ -1317,7 +1317,7 @@ impl WidgetWithKeyEvents for Text {
         }
         let old_text = editor.with_buffer(text_without_preedit);
         let system = event.system();
-        match edit_command(&input, *self.multiline.get()) {
+        match edit_command(&input, *self.is_multiline.get()) {
             Some(EditCommand::Action(action)) => {
                 if action == Action::ClearSelection && !editor.has_selection() {
                     return Ok(false);
@@ -1346,7 +1346,7 @@ impl WidgetWithKeyEvents for Text {
             Some(EditCommand::Paste) => match system.clipboard_text() {
                 Ok(text) => {
                     if !text.is_empty() {
-                        editor.insert_string(&sanitize(&text, *self.multiline.get()), None);
+                        editor.insert_string(&sanitize(&text, *self.is_multiline.get()), None);
                     }
                 }
                 Err(error) => warn!("failed to paste: {error:#}"),
@@ -1356,7 +1356,7 @@ impl WidgetWithKeyEvents for Text {
                 let Some(text) = typed_text(&input) else {
                     return Ok(false);
                 };
-                editor.insert_string(&sanitize(text, *self.multiline.get()), None);
+                editor.insert_string(&sanitize(text, *self.is_multiline.get()), None);
             }
         }
         self.report_edit(&old_text);
@@ -1375,7 +1375,7 @@ impl WidgetWithKeyEvents for Text {
         mut event: Event<'_, InputMethodEvent>,
     ) -> anyhow::Result<bool> {
         self.apply_style(&event);
-        if !*self.editable.get() {
+        if !*self.is_editable.get() {
             return Ok(false);
         }
         let editor = self
@@ -1391,7 +1391,7 @@ impl WidgetWithKeyEvents for Text {
             Ime::Enabled | Ime::Disabled => {}
             Ime::Preedit(preedit, cursor) => {
                 let action = Action::SetPreedit {
-                    preedit: sanitize(&preedit, *self.multiline.get()).into_owned(),
+                    preedit: sanitize(&preedit, *self.is_multiline.get()).into_owned(),
                     cursor,
                     attrs: None,
                 };
@@ -1399,7 +1399,7 @@ impl WidgetWithKeyEvents for Text {
             }
             Ime::Commit(text) => {
                 if !text.is_empty() {
-                    editor.insert_string(&sanitize(&text, *self.multiline.get()), None);
+                    editor.insert_string(&sanitize(&text, *self.is_multiline.get()), None);
                 }
             }
         }
@@ -1421,7 +1421,7 @@ impl WidgetWithKeyEvents for Text {
         match *event.data() {
             FocusEvent::In(reason) => {
                 self.is_focused = true;
-                if reason == FocusReason::Tab && *self.editable.get() {
+                if reason == FocusReason::Tab && *self.is_editable.get() {
                     if let Some(editor) = self.editor.as_mut().map(Locked::get_mut) {
                         editor.action(event.system().font_system_mut(), Action::SelectAll);
                         if !editor.has_selection() {
@@ -1457,7 +1457,7 @@ impl WidgetWithKeyEvents for Text {
     }
 
     fn accepts_input_method(&self) -> bool {
-        *self.editable.get()
+        *self.is_editable.get()
     }
 }
 
@@ -1513,16 +1513,16 @@ impl WidgetWithAccessibility for Text {
         if let Some(style) = event.style() {
             apply_metrics(editor, style.inherited());
         }
-        let role = if !*self.editable.get() {
+        let role = if !*self.is_editable.get() {
             accesskit::Role::Label
-        } else if *self.multiline.get() {
+        } else if *self.is_multiline.get() {
             accesskit::Role::MultilineTextInput
         } else {
             accesskit::Role::TextInput
         };
         let mut node = accesskit::Node::new(role);
         node.set_value(editor.with_buffer(text_without_preedit));
-        if *self.editable.get() {
+        if *self.is_editable.get() {
             node.add_action(accesskit::Action::SetValue);
             node.add_action(accesskit::Action::SetTextSelection);
         }
@@ -1544,7 +1544,7 @@ impl WidgetWithAccessibility for Text {
             content.top().to_i32() as f32,
         );
         let runs = editor.with_buffer(|buffer| accessibility::text_runs(buffer, width, origin));
-        if *self.editable.get() {
+        if *self.is_editable.get() {
             let cursor = editor.cursor();
             let anchor = match editor.selection() {
                 Selection::None => cursor,
@@ -1588,7 +1588,7 @@ impl WidgetWithAccessibility for Text {
     /// or if the application has no fonts.
     fn action_request(&mut self, mut event: Event<'_, ActionRequest>) -> anyhow::Result<()> {
         self.apply_style(&event);
-        if !*self.editable.get() {
+        if !*self.is_editable.get() {
             bail!(
                 "unsupported action of a text that is not editable: {:?}",
                 event.data().action
@@ -1612,7 +1612,7 @@ impl WidgetWithAccessibility for Text {
                     _ => bail!("unexpected data of SetValue: {data:?}"),
                 };
                 let old_text = editor.with_buffer(text_without_preedit);
-                let text = sanitize(&text, *self.multiline.get());
+                let text = sanitize(&text, *self.is_multiline.get());
                 if old_text != *text {
                     // The cursor stays in the same place if possible.
                     let cursor = editor.cursor();
@@ -1667,7 +1667,7 @@ fn content_origin<E>(event: &Event<'_, E>) -> Point {
 
 impl WidgetWithSizeHint for Text {
     fn size_hint(&self, request: &mut SizeHintRequest<'_>) -> anyhow::Result<SizeHint> {
-        let cursor_width = if *self.editable.get() {
+        let cursor_width = if *self.is_editable.get() {
             CURSOR_WIDTH.ppx()
         } else {
             0.ppx()
@@ -1700,7 +1700,7 @@ impl WidgetWithLayout for Text {
     ///
     /// Nothing is done if the application has no fonts or this is not a persistent widget.
     fn arrange(&self, ctx: &mut ArrangeContext<'_>) -> anyhow::Result<()> {
-        if !*self.editable.get() {
+        if !*self.is_editable.get() {
             return Ok(());
         }
         let is_replaced_text_unshown = *self.is_replaced_text_unshown.lock();
@@ -1831,7 +1831,7 @@ impl WidgetWithDraw for Text {
                 Transform::default(),
             );
         }
-        if *self.editable.get() && self.is_focused {
+        if *self.is_editable.get() && self.is_focused {
             if let Some((x, y)) = editor.cursor_position() {
                 // The area is below the line of the cursor: on Windows, the window
                 // of the input method covers the specified area.
