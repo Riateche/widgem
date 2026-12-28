@@ -74,6 +74,18 @@ impl<W: Widget, T: Clone + 'static> Bind<W, T> {
             Ok(())
         }
     }
+
+    /// Returns a handler of events with optional data that stores the data
+    /// in the widget if there is any, and does nothing otherwise. It's for a property
+    /// of type `Option<T>` bound to a place of type `T` (see `RadioGroup::bind_some_value`).
+    pub fn into_some_handler(self) -> impl Handler<W, Option<T>> {
+        move |widget: &mut W, event: Event<'_, Option<T>>| {
+            if let Some(value) = event.into_data() {
+                *(self.place)(widget) = value;
+            }
+            Ok(())
+        }
+    }
 }
 
 impl<W, T: Debug> Debug for Bind<W, T> {

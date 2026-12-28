@@ -9,6 +9,7 @@ use {
         key::KeyPath,
         shortcut::KeyCombinations,
         widget::{UpdateFlags, Widget},
+        widget_ref::{DynWidgetRef, WidgetRefId},
     },
     derive_more::Debug,
     winit::{
@@ -127,8 +128,11 @@ impl InputMethodEvent {
 pub enum FocusReason {
     /// The user has pressed a mouse button on the widget.
     Mouse,
-    /// The user has moved the focus with the Tab key.
-    Tab,
+    /// The user has moved the focus to the widget with the Tab key.
+    Keyboard,
+    /// The user has moved the focus to the widget from another widget of its focus group
+    /// with an arrow key (see `WidgetWithKeyEvents::with_focus_group`).
+    GroupNavigation,
     /// The system has chosen the widget because no widget of the window had the focus.
     Auto,
     /// An assistive technology has requested the focus for the widget
@@ -170,6 +174,8 @@ pub struct KeyEvents {
     pub focus_event: DeliveredEvent<FocusEvent>,
     /// Set by `WidgetWithKeyEvents::with_focusable`.
     is_focusable: Option<bool>,
+    /// Set by `WidgetWithKeyEvents::with_focus_group`.
+    focus_group: Option<WidgetRefId>,
 }
 
 impl KeyEvents {
@@ -184,8 +190,19 @@ impl KeyEvents {
         self.is_focusable = Some(focusable);
     }
 
+    /// The focus group of the widget, if it's in one
+    /// (see `WidgetWithKeyEvents::with_focus_group`).
+    pub(crate) fn focus_group(&self) -> Option<WidgetRefId> {
+        self.focus_group
+    }
+
+    /// Puts the widget in a focus group. See `WidgetWithKeyEvents::with_focus_group`.
+    pub fn set_focus_group(&mut self, group: DynWidgetRef) {
+        self.focus_group = Some(group.id());
+    }
+
     /// Replaces the handlers of all events with the handlers from `new`
-    /// and takes its focusable setting.
+    /// and takes its focusable setting and its focus group.
     ///
     /// To be called from `Widget::update`. Returns no flags.
     pub fn update(&mut self, new: &Self) -> UpdateFlags {
@@ -194,8 +211,10 @@ impl KeyEvents {
             input_method_event,
             focus_event,
             is_focusable,
+            focus_group,
         } = new;
         self.is_focusable = *is_focusable;
+        self.focus_group = *focus_group;
         self.keyboard_input.update(keyboard_input)
             | self.input_method_event.update(input_method_event)
             | self.focus_event.update(focus_event)
@@ -299,6 +318,27 @@ pub trait WidgetWithKeyEvents: Widget + AsRef<KeyEvents> + AsMut<KeyEvents> {
         Self: Sized,
     {
         self.as_mut().set_focusable(focusable);
+        self
+    }
+
+    /// Puts the widget in a focus group: the widgets that have the same reference
+    /// are one stop of the Tab key, and the arrow keys move the focus between them.
+    /// The reference only identifies the group: it doesn't matter
+    /// what it's attached to, if anything. `RadioButton` uses it.
+    ///
+    /// - The Tab key skips a widget of the group that doesn't have the `:checked`
+    ///   pseudo-class if another widget of the group that can receive the focus has it.
+    ///   If none has it, every widget of the group is a stop.
+    /// - If the focused widget is in a group and doesn't consume a press of an arrow key
+    ///   without modifiers, the focus moves to the previous (Up, Left) or the next
+    ///   (Down, Right) widget of the group that can receive the focus, in the order
+    ///   of the tree. It goes from the last one to the first one and back.
+    ///   The widget receives `FocusEvent::In` with `FocusReason::GroupNavigation`.
+    fn with_focus_group(mut self, group: impl Into<DynWidgetRef>) -> Self
+    where
+        Self: Sized,
+    {
+        self.as_mut().set_focus_group(group.into());
         self
     }
 

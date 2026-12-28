@@ -747,7 +747,7 @@ fn each_window_has_its_own_focus() {
     fixture.app.window_keyboard_input(popup, tab()).unwrap();
     assert_eq!(
         fixture.log.take(),
-        ["p key Pressed", "p focus Out", "q focus In(Tab)"]
+        ["p key Pressed", "p focus Out", "q focus In(Keyboard)"]
     );
     assert_eq!(fixture.focused_in(POPUP).as_deref(), Some(Q));
     assert_eq!(fixture.focused().as_deref(), Some(A));
@@ -765,8 +765,8 @@ fn tab_moves_focus_to_next_widget_and_wraps() {
             // The focused widget gets the key first.
             "a key Pressed",
             "a focus Out",
-            "b focus In(Tab)",
-            "inner focus In(Tab)",
+            "b focus In(Keyboard)",
+            "inner focus In(Keyboard)",
         ]
     );
     assert_eq!(fixture.focused().as_deref(), Some(B));
@@ -777,17 +777,17 @@ fn tab_moves_focus_to_next_widget_and_wraps() {
             "inner key Pressed",
             "b focus Out",
             "inner focus Out",
-            "c focus In(Tab)",
+            "c focus In(Keyboard)",
         ]
     );
     assert_eq!(
         fixture.send(tab()),
-        ["c key Pressed", "c focus Out", "z focus In(Tab)"]
+        ["c key Pressed", "c focus Out", "z focus In(Keyboard)"]
     );
     // The first widget follows the last one.
     assert_eq!(
         fixture.send(tab()),
-        ["z key Pressed", "z focus Out", "a focus In(Tab)"]
+        ["z key Pressed", "z focus Out", "a focus In(Keyboard)"]
     );
     assert_eq!(fixture.focused().as_deref(), Some(A));
     assert_eq!(fixture.with_focus_pseudoclass(), [A, P]);
@@ -799,11 +799,11 @@ fn shift_tab_moves_focus_to_previous_widget_and_wraps() {
     // The last widget precedes the first one.
     assert_eq!(
         fixture.send(shift_tab()),
-        ["a key Pressed", "a focus Out", "z focus In(Tab)"]
+        ["a key Pressed", "a focus Out", "z focus In(Keyboard)"]
     );
     assert_eq!(
         fixture.send(shift_tab()),
-        ["z key Pressed", "z focus Out", "c focus In(Tab)"]
+        ["z key Pressed", "z focus Out", "c focus In(Keyboard)"]
     );
     fixture.send(shift_tab());
     assert_eq!(fixture.focused().as_deref(), Some(B));
@@ -878,11 +878,11 @@ fn set_focus_moves_focus_with_reason() {
     assert_eq!(fixture.focused().as_deref(), Some(Z));
 
     // Focusing the focused widget does nothing.
-    fixture.app.set_focus(z, FocusReason::Tab).unwrap();
+    fixture.app.set_focus(z, FocusReason::Keyboard).unwrap();
     assert_eq!(fixture.log.take(), [""; 0]);
 
-    fixture.app.set_focus(a, FocusReason::Tab).unwrap();
-    assert_eq!(fixture.log.take(), ["z focus Out", "a focus In(Tab)"]);
+    fixture.app.set_focus(a, FocusReason::Keyboard).unwrap();
+    assert_eq!(fixture.log.take(), ["z focus Out", "a focus In(Keyboard)"]);
 }
 
 #[test]

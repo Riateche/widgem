@@ -103,6 +103,13 @@ impl<T: ?Sized> WidgetRef<T> {
         }
     }
 
+    /// Creates a reference that is never attached to a widget: whatever uses it does nothing.
+    /// All such references are equal.
+    pub(crate) fn dangling() -> Self {
+        // `WidgetRefId::unique` never returns this id.
+        Self::from_id(WidgetRefId::Unique(0))
+    }
+
     #[cfg(test)]
     pub(crate) fn id(&self) -> WidgetRefId {
         self.id

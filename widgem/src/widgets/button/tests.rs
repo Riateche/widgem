@@ -656,7 +656,7 @@ fn losing_focus_releases_button_held_with_space_key() {
     let mut app = auto_repeat_app(Host::default());
     let (button, window) = (id(&app, BUTTON), window_of(&app, &path(BUTTON)));
     app.window_focus_changed(window, true).unwrap();
-    app.set_focus(button, FocusReason::Tab).unwrap();
+    app.set_focus(button, FocusReason::Keyboard).unwrap();
     app.keyboard_input(&path(BUTTON), key(KeyCode::Space, ElementState::Pressed))
         .unwrap();
     assert!(is_button_active(&app));

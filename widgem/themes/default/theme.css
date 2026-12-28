@@ -122,6 +122,58 @@ Checkbox:checked:disabled Image {
     content: url('checkbox_checked_disabled.svg');
 }
 
+RadioButton:disabled {
+    color: var(--disabled-foreground);
+}
+RadioButton {
+    grid-auto-flow: column;
+    vertical-align: middle;
+    gap: 2px;
+}
+/* The keyboard focus is shown with a frame around the text. The frame always
+   takes space, so the radio button doesn't change its size. */
+RadioButton Text {
+    padding: 0 2px;
+    border: 1px solid transparent;
+    border-radius: 1px;
+}
+Window:active RadioButton:focus Text {
+    border-color: rgba(21, 94, 139, 0.33);
+    background: linear-gradient(rgba(61, 179, 253, 0.118) 0%, rgba(38, 112, 158, 0.118) 100%);
+}
+/* The image is next to the middle of the text. */
+RadioButton Image {
+    align-self: center;
+    content: url('radio_button.svg');
+}
+RadioButton:checked Image {
+    content: url('radio_button_checked.svg');
+}
+RadioButton:active Image {
+    content: url('radio_button_active.svg');
+}
+RadioButton:checked:active Image {
+    content: url('radio_button_checked_active.svg');
+}
+Window:active RadioButton:focus Image {
+    content: url('radio_button_focus.svg');
+}
+Window:active RadioButton:checked:focus Image {
+    content: url('radio_button_checked_focus.svg');
+}
+Window:active RadioButton:focus:active Image {
+    content: url('radio_button_focus_active.svg');
+}
+Window:active RadioButton:checked:focus:active Image {
+    content: url('radio_button_checked_focus_active.svg');
+}
+RadioButton:disabled Image {
+    content: url('radio_button_disabled.svg');
+}
+RadioButton:checked:disabled Image {
+    content: url('radio_button_checked_disabled.svg');
+}
+
 ScrollBar {
     border-collapse: collapse;
 }

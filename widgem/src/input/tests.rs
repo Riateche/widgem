@@ -8,6 +8,7 @@ use {
         tree::WidgetId,
         types::{Point, PpxSuffix},
         widget::{UpdateFlags, Widget},
+        widget_ref::DynWidgetRef,
         widgets::{Block, Button},
     },
     winit::{
@@ -270,7 +271,7 @@ fn events_debug_skips_handlers() {
         .add_after_handler(&ctx, |_: &mut Block, _: Event<'_, KeyboardInput>| Ok(()));
     assert_eq!(
         format!("{key_events:?}"),
-        "KeyEvents { is_focusable: None, .. }"
+        "KeyEvents { is_focusable: None, focus_group: None, .. }"
     );
 }
 
@@ -361,7 +362,7 @@ fn key_events_focusable_setting() {
     assert_eq!(events.is_focusable(), Some(false));
     assert_eq!(
         format!("{events:?}"),
-        "KeyEvents { is_focusable: Some(false), .. }"
+        "KeyEvents { is_focusable: Some(false), focus_group: None, .. }"
     );
 
     // `update` takes the setting and reports no modification.
@@ -373,7 +374,7 @@ fn key_events_focusable_setting() {
     assert_eq!(persistent.is_focusable(), Some(true));
     assert_eq!(
         format!("{persistent:?}"),
-        "KeyEvents { is_focusable: Some(true), .. }"
+        "KeyEvents { is_focusable: Some(true), focus_group: None, .. }"
     );
     // The setting is no longer specified.
     assert_eq!(
@@ -465,4 +466,25 @@ fn methods_macros_define_builders() {
         "[before_keyboard_input, after_keyboard_input, before_input_method_event, \
          after_input_method_event]"
     );
+}
+
+#[test]
+fn key_events_focus_group_setting() {
+    let (first, second) = (DynWidgetRef::new(), DynWidgetRef::new());
+    let mut events = KeyEvents::default();
+    assert_eq!(events.focus_group(), None);
+    events.set_focus_group(first);
+    assert_eq!(events.focus_group(), Some(first.id()));
+    events.set_focus_group(second);
+    assert_eq!(events.focus_group(), Some(second.id()));
+
+    // `update` takes the group and reports no modification.
+    let mut persistent = KeyEvents::default();
+    assert_eq!(persistent.update(&events), UpdateFlags::default());
+    assert_eq!(persistent.focus_group(), Some(second.id()));
+    assert_eq!(
+        persistent.update(&KeyEvents::default()),
+        UpdateFlags::default()
+    );
+    assert_eq!(persistent.focus_group(), None);
 }

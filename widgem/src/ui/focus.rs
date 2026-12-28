@@ -5,8 +5,9 @@
 
 use {
     crate::{
-        input::{FocusEvent, FocusReason, InputMethodEvent, KeyboardInput},
+        input::{FocusEvent, FocusReason, InputMethodEvent, KeyEvents, KeyboardInput},
         key::KeyPath,
+        style::PseudoClasses,
         system::ScrollRequest,
         tree::{Change, Tree, WidgetId},
         types::Rect,
@@ -16,6 +17,7 @@ use {
             labels::LabelLinks,
             style::Styles,
         },
+        widget_ref::WidgetRefId,
         widgets::Window,
     },
     anyhow::bail,
@@ -163,7 +165,8 @@ impl FocusState {
         // A widget that has received the focus from the keyboard should be shown.
         // A mouse user scrolls with the mouse.
         let is_shown_on_focus = match reason {
-            FocusReason::Tab
+            FocusReason::Keyboard
+            | FocusReason::GroupNavigation
             | FocusReason::Accessibility
             | FocusReason::Current
             | FocusReason::Request => true,
@@ -611,11 +614,17 @@ impl Focus {
         if is_consumed {
             return Ok(());
         }
-        let Some(next) = next_focus_target(state, cx.tree, &input) else {
+        let next = next_focus_target(state, cx.tree, &input)
+            .map(|next| (next, FocusReason::Keyboard))
+            .or_else(|| {
+                let next = next_in_focus_group(state, cx.tree, &input)?;
+                Some((next, FocusReason::GroupNavigation))
+            });
+        let Some((next, reason)) = next else {
             return Ok(());
         };
         state.focused = Some(next);
-        state.apply_focus(cx, FocusReason::Tab);
+        state.apply_focus(cx, reason);
         Ok(())
     }
 
@@ -656,20 +665,79 @@ fn next_focus_target(state: &FocusState, tree: &Tree, input: &KeyboardInput) -> 
         // It's a shortcut of something else.
         return None;
     };
-    // A focused widget is in the list, so its path is stored.
-    let current = state.focused.and_then(|focused| tree.path(focused).ok());
-    let list = &state.focusable;
-    let target = if is_backward {
-        let previous = current.and_then(|path| list.range(..path).next_back());
-        previous.or_else(|| list.iter().next_back())
-    } else {
-        let after =
-            current.and_then(|path| list.range((Bound::Excluded(path), Bound::Unbounded)).next());
-        after.or_else(|| list.iter().next())
-    };
-    let (_, target) = target?;
-    if Some(*target) == state.focused {
+    other_focusable(state, tree, is_backward).find(|id| is_tab_stop(state, tree, *id))
+}
+
+/// Returns the widget that receives the focus when the input is not consumed
+/// and the focused widget is in a focus group (see `WidgetWithKeyEvents::with_focus_group`):
+/// the previous or the next widget of the group if it's a press of an arrow key
+/// without modifiers. Returns `None` if the focus doesn't move.
+fn next_in_focus_group(state: &FocusState, tree: &Tree, input: &KeyboardInput) -> Option<WidgetId> {
+    if !input.is_pressed() || !input.modifiers.is_empty() {
         return None;
     }
-    Some(*target)
+    let is_backward = match input.logical_key {
+        Key::Named(NamedKey::ArrowUp | NamedKey::ArrowLeft) => true,
+        Key::Named(NamedKey::ArrowDown | NamedKey::ArrowRight) => false,
+        _ => return None,
+    };
+    let group = focus_group(tree, state.focused?)?;
+    other_focusable(state, tree, is_backward).find(|id| focus_group(tree, *id) == Some(group))
+}
+
+/// Returns the widgets of the window that can receive the focus, except the focused one,
+/// in the order in which the focus goes through them: starting with the one after
+/// the focused widget (before it if `is_backward`) and continuing from the other end
+/// of the list. If no widget has the focus, it's the whole list.
+fn other_focusable<'a>(
+    state: &'a FocusState,
+    tree: &Tree,
+    is_backward: bool,
+) -> Box<dyn Iterator<Item = WidgetId> + 'a> {
+    let list = &state.focusable;
+    // A focused widget is in the list, so its path is stored.
+    let current = state.focused.and_then(|focused| tree.path(focused).ok());
+    let Some(path) = current else {
+        return if is_backward {
+            Box::new(list.values().rev().copied())
+        } else {
+            Box::new(list.values().copied())
+        };
+    };
+    let before = list.range(..path);
+    let after = list.range((Bound::Excluded(path), Bound::Unbounded));
+    if is_backward {
+        Box::new(before.rev().chain(after.rev()).map(|(_, id)| *id))
+    } else {
+        Box::new(after.chain(before).map(|(_, id)| *id))
+    }
+}
+
+/// Returns the focus group of the widget (see `WidgetWithKeyEvents::with_focus_group`).
+fn focus_group(tree: &Tree, id: WidgetId) -> Option<WidgetRefId> {
+    let widget = tree.get(id)?.widget().as_widget_with_key_events()?;
+    AsRef::<KeyEvents>::as_ref(widget).focus_group()
+}
+
+/// Returns whether the Tab key stops at the widget: it's not in a focus group,
+/// it has the `:checked` pseudo-class, or no other widget of its group
+/// that can receive the focus has it.
+fn is_tab_stop(state: &FocusState, tree: &Tree, id: WidgetId) -> bool {
+    let Some(group) = focus_group(tree, id) else {
+        return true;
+    };
+    let is_checked = |id: WidgetId| {
+        tree.get(id).is_some_and(|node| {
+            node.widget()
+                .pseudoclasses()
+                .contains(PseudoClasses::CHECKED)
+        })
+    };
+    if is_checked(id) {
+        return true;
+    }
+    !state
+        .focusable
+        .values()
+        .any(|other| *other != id && focus_group(tree, *other) == Some(group) && is_checked(*other))
 }

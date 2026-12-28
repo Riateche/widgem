@@ -25,12 +25,15 @@ mod tests;
 /// and implement `WidgetWithAccessibility`.
 ///
 /// It also stores the references to the labels of the widget
-/// (see `WidgetWithAccessibility::with_labelled_by`).
+/// (see `WidgetWithAccessibility::with_labelled_by`) and the radio group
+/// of the widget (see `set_radio_group`).
 #[derive(Debug, Clone)]
 pub struct Accessibility {
     is_enabled: bool,
     /// The references to the widgets that describe this widget.
     labelled_by: Vec<WidgetRefId>,
+    /// The reference that identifies the radio group of this widget.
+    radio_group: Option<WidgetRefId>,
     /// Handlers of the action requests registered by the parent of the widget
     /// (see `WidgetWithAccessibility::before_action_request`).
     #[debug(skip)]
@@ -63,6 +66,31 @@ impl Accessibility {
         &self.labelled_by
     }
 
+    /// Makes the widget a part of a radio group: the widgets that have the same reference
+    /// are the radio buttons of one group. The reference only identifies the group:
+    /// it doesn't matter what it's attached to, if anything. `RadioButton` uses it.
+    ///
+    /// The system tells assistive technologies which radio buttons are in the group
+    /// of each of them, and its number among them:
+    /// `radio_group`, `position_in_set` and `size_of_set` of the primary nodes
+    /// of the widgets are set. The widgets are ordered as they are in the tree;
+    /// a widget without a node is left out.
+    ///
+    /// The system also adds a node with `accesskit::Role::RadioGroup` for the group.
+    /// It is inserted into the closest node that contains all radio buttons of the group,
+    /// around the nodes directly inside that node that are or contain these radio buttons,
+    /// and the nodes between them. The other nodes stay next to it.
+    /// It's not added if one of the nodes that it would be around is or contains
+    /// a node with `accesskit::Role::RadioButton` that is not in the group.
+    pub fn set_radio_group(&mut self, group: DynWidgetRef) {
+        self.radio_group = Some(group.id());
+    }
+
+    /// The reference that identifies the radio group of the widget, if it's in one.
+    pub(crate) fn radio_group(&self) -> Option<WidgetRefId> {
+        self.radio_group
+    }
+
     /// Replaces the content with the content of `new`.
     /// Returns `UpdateFlags::accessibility_modified` if the content was modified.
     /// Replacing the handlers of the action requests doesn't count as a modification.
@@ -72,14 +100,19 @@ impl Accessibility {
         let Self {
             is_enabled,
             labelled_by,
+            radio_group,
             action_request,
         } = new;
         let _ = self.action_request.update(action_request);
-        if self.is_enabled == *is_enabled && self.labelled_by == *labelled_by {
+        if self.is_enabled == *is_enabled
+            && self.labelled_by == *labelled_by
+            && self.radio_group == *radio_group
+        {
             return UpdateFlags::empty();
         }
         self.is_enabled = *is_enabled;
         self.labelled_by.clone_from(labelled_by);
+        self.radio_group = *radio_group;
         UpdateFlags::accessibility_modified
     }
 }
@@ -90,6 +123,7 @@ impl Default for Accessibility {
         Self {
             is_enabled: true,
             labelled_by: Vec::new(),
+            radio_group: None,
             action_request: DeliveredEvent::new(),
         }
     }

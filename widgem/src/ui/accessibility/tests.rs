@@ -1263,3 +1263,100 @@ fn action_request_consumed_by_before_handler_is_not_delivered_to_the_widget() {
     assert_eq!(click_watched_item(&mut app), ["before Click"]);
     assert_eq!(item(&app, ".0.a").requests, []);
 }
+
+// Radio groups. The nodes of the groups in a window are tested with `RadioButton`.
+
+/// Returns the parents of the nodes of a tree: 1 contains 2 and 3, 2 contains 4 and 5,
+/// 3 contains 6, and 4 contains 7.
+fn node_parents() -> HashMap<NodeId, NodeId> {
+    let pairs = [(2, 1), (3, 1), (4, 2), (5, 2), (6, 3), (7, 4)];
+    let pairs = pairs.map(|(child, parent)| (NodeId(child), NodeId(parent)));
+    pairs.into_iter().collect()
+}
+
+#[test]
+fn common_ancestor_is_the_closest_node_above_all_members() {
+    let parents = node_parents();
+    let ancestor = |members: &[u64]| {
+        let members: Vec<NodeId> = members.iter().map(|id| NodeId(*id)).collect();
+        common_ancestor(&parents, &members).map(|id| id.0)
+    };
+    assert_eq!(ancestor(&[4, 5]), Some(2));
+    assert_eq!(ancestor(&[7, 5]), Some(2));
+    assert_eq!(ancestor(&[7, 6]), Some(1));
+    assert_eq!(ancestor(&[4, 5, 6]), Some(1));
+    // A node is not its own ancestor.
+    assert_eq!(ancestor(&[7]), Some(4));
+    assert_eq!(ancestor(&[4, 7]), Some(2));
+    assert_eq!(ancestor(&[2, 3]), Some(1));
+    // The root has no ancestor.
+    assert_eq!(ancestor(&[1]), None);
+    assert_eq!(ancestor(&[1, 2]), None);
+    assert_eq!(ancestor(&[]), None);
+}
+
+#[test]
+fn other_radio_button_is_found_on_any_level() {
+    let mut children: HashMap<NodeId, Vec<NodeId>> = HashMap::new();
+    for (child, parent) in node_parents() {
+        children.entry(parent).or_default().push(child);
+    }
+    let radio_buttons = [5, 6, 7];
+    let nodes: HashMap<NodeId, Node> = (1..=7)
+        .map(|id| {
+            let is_radio_button = radio_buttons.contains(&id);
+            let role = if is_radio_button {
+                Role::RadioButton
+            } else {
+                Role::Group
+            };
+            (NodeId(id), Node::new(role))
+        })
+        .collect();
+    let has_other = |roots: &[u64], members: &[u64]| {
+        let ids = |ids: &[u64]| ids.iter().map(|id| NodeId(*id)).collect::<Vec<NodeId>>();
+        has_other_radio_button(&nodes, &children, &ids(roots), &ids(members))
+    };
+    assert!(!has_other(&[2], &[5, 7]));
+    assert!(has_other(&[2], &[5]));
+    assert!(has_other(&[2], &[7]));
+    assert!(!has_other(&[4], &[7]));
+    assert!(!has_other(&[3], &[6]));
+    assert!(has_other(&[2, 3], &[5, 7]));
+    assert!(!has_other(&[2, 3], &[5, 6, 7]));
+    assert!(has_other(&[1], &[5, 7]));
+    // The nodes themselves are checked too.
+    assert!(has_other(&[5], &[]));
+    assert!(!has_other(&[5], &[5]));
+    assert!(has_other(&[4, 5], &[7]));
+    assert!(!has_other(&[], &[]));
+}
+
+#[test]
+fn group_range_covers_children_with_members_and_everything_between() {
+    let parents = node_parents();
+    let ids = |ids: &[u64]| ids.iter().map(|id| NodeId(*id)).collect::<Vec<NodeId>>();
+    let mut children: HashMap<NodeId, Vec<NodeId>> = HashMap::new();
+    children.insert(NodeId(1), ids(&[2, 3]));
+    children.insert(NodeId(2), ids(&[4, 5]));
+    children.insert(NodeId(3), ids(&[6]));
+    children.insert(NodeId(4), ids(&[7]));
+    let range = |container: u64, members: &[u64]| {
+        group_range(&parents, &children, NodeId(container), &ids(members))
+    };
+    assert_eq!(range(2, &[4]), Some(0..1));
+    assert_eq!(range(2, &[5]), Some(1..2));
+    assert_eq!(range(2, &[5, 4]), Some(0..2));
+    // A member can be deep inside a child.
+    assert_eq!(range(1, &[7]), Some(0..1));
+    assert_eq!(range(1, &[6]), Some(1..2));
+    assert_eq!(range(1, &[6, 7]), Some(0..2));
+    assert_eq!(range(2, &[7, 5]), Some(0..2));
+    // A member is not inside the container.
+    assert_eq!(range(2, &[6]), None);
+    assert_eq!(range(2, &[2]), None);
+    assert_eq!(range(2, &[4, 6]), None);
+    // The container has no children, or there are no members.
+    assert_eq!(range(7, &[7]), None);
+    assert_eq!(range(1, &[]), None);
+}

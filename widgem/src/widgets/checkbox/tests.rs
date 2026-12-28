@@ -201,7 +201,7 @@ fn space(app: &mut App, state: ElementState) {
 fn focus(app: &mut App) {
     let (checkbox, window) = (id(app, CHECKBOX), window_of(app, &path(CHECKBOX)));
     app.window_focus_changed(window, true).unwrap();
-    app.set_focus(checkbox, FocusReason::Tab).unwrap();
+    app.set_focus(checkbox, FocusReason::Keyboard).unwrap();
 }
 
 // Properties.

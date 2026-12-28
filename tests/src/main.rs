@@ -3,6 +3,7 @@ mod checkbox_tests;
 mod common;
 mod label_tests;
 mod menu_tests;
+mod radio_button_tests;
 mod scroll_area_tests;
 mod scroll_bar_tests;
 mod simple_form;

@@ -23,9 +23,13 @@ use {
             style::Styles,
         },
         widget::UpdateFlags,
+        widget_ref::WidgetRefId,
     },
     accesskit::{Action, Node, NodeId, Role, TreeId, TreeInfo, TreeUpdate},
-    std::collections::{HashMap, HashSet},
+    std::{
+        collections::{HashMap, HashSet},
+        ops::Range,
+    },
     tracing::warn,
 };
 
@@ -35,6 +39,10 @@ mod tests;
 /// The bit that the ids of the additional nodes of the widgets have and the ids
 /// of the primary nodes (the ids of the widgets) don't.
 const ADDITIONAL_NODE_BIT: u64 = 1 << 63;
+
+/// The bit that the ids of the nodes of the radio groups have and the other ids don't
+/// (see `Accessibility::set_radio_group`).
+const GROUP_NODE_BIT: u64 = 1 << 62;
 
 /// Returns the id of the primary accessibility node of a widget.
 pub(super) fn primary_node_id(id: WidgetId) -> NodeId {
@@ -49,7 +57,8 @@ pub(super) fn primary_node_id(id: WidgetId) -> NodeId {
 pub(super) struct AccessibilityTrees {
     /// The windows whose accessibility trees are requested.
     windows: HashMap<WidgetId, WindowState>,
-    /// Number of the ids given to the additional nodes of the widgets.
+    /// Number of the ids given to the additional nodes of the widgets
+    /// and to the nodes of the radio groups.
     additional_node_count: u64,
 }
 
@@ -61,6 +70,9 @@ struct WindowState {
     entries: HashMap<WidgetId, Entry>,
     /// The widgets that the additional nodes belong to.
     additional_owners: HashMap<NodeId, (WidgetId, NodeKey)>,
+    /// Ids of the nodes of the radio groups that have a node
+    /// (see `Accessibility::set_radio_group`). A group keeps the id while it has a node.
+    group_node_ids: HashMap<WidgetRefId, NodeId>,
     /// The widgets that must be asked for their nodes again.
     requery: HashSet<WidgetId>,
     /// Whether something that the nodes depend on could have changed
@@ -83,6 +95,7 @@ impl WindowState {
         Self {
             entries: HashMap::new(),
             additional_owners: HashMap::new(),
+            group_node_ids: HashMap::new(),
             requery: HashSet::new(),
             is_changed: true,
             sent: HashMap::new(),
@@ -452,6 +465,74 @@ fn describing_widget(tree: &Tree, id: WidgetId) -> WidgetId {
     describing
 }
 
+/// Returns the closest node that all `members` are inside of, or `None` if there is none.
+fn common_ancestor(parents: &HashMap<NodeId, NodeId>, members: &[NodeId]) -> Option<NodeId> {
+    let ancestors = |id: &NodeId| {
+        let mut ancestors = Vec::new();
+        let mut next = parents.get(id);
+        while let Some(parent) = next {
+            ancestors.push(*parent);
+            next = parents.get(parent);
+        }
+        ancestors
+    };
+    let (first, others) = members.split_first()?;
+    let others: Vec<Vec<NodeId>> = others.iter().map(ancestors).collect();
+    ancestors(first)
+        .into_iter()
+        .find(|ancestor| others.iter().all(|other| other.contains(ancestor)))
+}
+
+/// Returns the smallest range of the children of the node `container` that has
+/// all `members` inside, or `None` if a member is not inside `container`.
+fn group_range(
+    parents: &HashMap<NodeId, NodeId>,
+    children: &HashMap<NodeId, Vec<NodeId>>,
+    container: NodeId,
+    members: &[NodeId],
+) -> Option<Range<usize>> {
+    let content = children.get(&container)?;
+    let mut range: Option<Range<usize>> = None;
+    for member in members {
+        // The child of the container that the member is inside of.
+        let mut child = *member;
+        loop {
+            let parent = *parents.get(&child)?;
+            if parent == container {
+                break;
+            }
+            child = parent;
+        }
+        let index = content.iter().position(|id| *id == child)?;
+        range = Some(match range {
+            Some(range) => range.start.min(index)..range.end.max(index + 1),
+            None => index..index + 1,
+        });
+    }
+    range
+}
+
+/// Returns whether one of the nodes `roots` or a node inside one of them
+/// has `Role::RadioButton` and is not one of `members`.
+fn has_other_radio_button(
+    nodes: &HashMap<NodeId, Node>,
+    children: &HashMap<NodeId, Vec<NodeId>>,
+    roots: &[NodeId],
+    members: &[NodeId],
+) -> bool {
+    let mut stack = roots.to_vec();
+    while let Some(id) = stack.pop() {
+        let is_radio_button = nodes
+            .get(&id)
+            .is_some_and(|node| node.role() == Role::RadioButton);
+        if is_radio_button && !members.contains(&id) {
+            return true;
+        }
+        stack.extend(children.get(&id).into_iter().flatten());
+    }
+    false
+}
+
 /// Builds the nodes of a window as an assistive technology should see them:
 /// the nodes that the widgets report with everything that the system adds to them.
 /// See `WidgetWithAccessibility::accessibility_nodes`.
@@ -459,6 +540,8 @@ fn describing_widget(tree: &Tree, id: WidgetId) -> WidgetId {
 /// The root is the node of the `Window`. If the window reports no node,
 /// the root is an empty node with the role of a window. The widgets
 /// of a nested `Window` inside the window are not included: they are in its own tree.
+///
+/// The nodes of the radio groups are added (see `Accessibility::set_radio_group`).
 ///
 /// Returns the nodes and their ids in the order of the tree:
 /// a node precedes its children.
@@ -471,8 +554,12 @@ fn build_nodes(
     let mut order = Vec::new();
     let mut nodes = HashMap::new();
     let mut children: HashMap<NodeId, Vec<NodeId>> = HashMap::new();
+    // The node that each node is a child of.
+    let mut parents: HashMap<NodeId, NodeId> = HashMap::new();
     // The nodes that describe labelled widgets with the nodes that describe their labels.
     let mut labelled_by: HashMap<NodeId, Vec<NodeId>> = HashMap::new();
+    // The radio groups with the primary nodes of their widgets, in the order of the tree.
+    let mut radio_groups: Vec<(WidgetRefId, Vec<NodeId>)> = Vec::new();
     state.focus_owners.clear();
     state.bounds_owners.clear();
     // Contains widgets with the closest nodes above them. The tree is walked
@@ -508,9 +595,18 @@ fn build_nodes(
             let node_id = primary_node_id(id);
             if let Some(parent) = parent {
                 children.entry(parent).or_default().push(node_id);
+                parents.insert(node_id, parent);
             }
             parent = Some(node_id);
             order.push(node_id);
+            let widget = cx.tree.get(id);
+            let widget = widget.and_then(|node| node.widget().as_widget_with_accessibility());
+            if let Some(group) = widget.and_then(|widget| widget.as_ref().radio_group()) {
+                match radio_groups.iter_mut().find(|(other, _)| *other == group) {
+                    Some((_, members)) => members.push(node_id),
+                    None => radio_groups.push((group, vec![node_id])),
+                }
+            }
             let rect = cx.layout.rect_in_window(cx.tree, id);
             let mut primary = reported.primary().clone();
             // The node of a window has no bounds: the OS knows where the window is,
@@ -576,6 +672,7 @@ fn build_nodes(
                     });
                 }
                 children.entry(node_id).or_default().push(additional_id);
+                parents.insert(additional_id, node_id);
                 order.push(additional_id);
                 nodes.insert(additional_id, node);
             }
@@ -604,6 +701,52 @@ fn build_nodes(
             node.set_labelled_by(labels);
         }
     }
+    let mut groups_with_nodes = HashSet::new();
+    for (group, members) in &radio_groups {
+        for (index, member) in members.iter().enumerate() {
+            if let Some(node) = nodes.get_mut(member) {
+                node.set_radio_group(members.clone());
+                node.set_position_in_set(index + 1);
+                node.set_size_of_set(members.len());
+            }
+        }
+        // The node of the group is put around the children of the closest common
+        // ancestor that have the members inside, with everything between them.
+        let Some(container) = common_ancestor(&parents, members) else {
+            continue;
+        };
+        let Some(range) = group_range(&parents, &children, container, members) else {
+            continue;
+        };
+        let wrapped = children
+            .get(&container)
+            .map(|content| content[range.clone()].to_vec())
+            .unwrap_or_default();
+        if has_other_radio_button(&nodes, &children, &wrapped, members) {
+            continue;
+        }
+        let group_node = *state.group_node_ids.entry(*group).or_insert_with(|| {
+            *additional_node_count += 1;
+            NodeId(GROUP_NODE_BIT | *additional_node_count)
+        });
+        groups_with_nodes.insert(*group);
+        if let Some(content) = children.get_mut(&container) {
+            content.splice(range, [group_node]);
+        }
+        let content = wrapped;
+        for child in &content {
+            parents.insert(*child, group_node);
+        }
+        parents.insert(group_node, container);
+        children.insert(group_node, content);
+        nodes.insert(group_node, Node::new(Role::RadioGroup));
+        // A node precedes its children.
+        let position = order.iter().position(|id| *id == container);
+        order.insert(position.map_or(0, |position| position + 1), group_node);
+    }
+    state
+        .group_node_ids
+        .retain(|group, _| groups_with_nodes.contains(group));
     for (id, node) in &mut nodes {
         match children.remove(id) {
             Some(children) => node.set_children(children),

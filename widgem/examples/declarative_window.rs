@@ -21,8 +21,8 @@ use {
         types::{Axis, Point, PpxSuffix},
         widget::{Build, Widget, WidgetCommon},
         widgets::{
-            Block, Button, Checkbox, Image, Label, Menu, MenuAction, ScrollArea, ScrollBar, Text,
-            TextArea, TextInput, Window,
+            Block, Button, Checkbox, Image, Label, Menu, MenuAction, RadioButton, RadioGroup,
+            ScrollArea, ScrollBar, Text, TextArea, TextInput, Window,
         },
     },
 };
@@ -125,6 +125,7 @@ struct Root {
     name: String,
     notes: String,
     is_checked: bool,
+    color: u32,
     scroll_value: i32,
     common: WidgetCommon,
 }
@@ -148,6 +149,9 @@ impl Build for Root {
                     Text::new().with_text("Close the window to quit").arc(),
                 )?;
             let name_label = ctx.new_ref();
+            let color_group = RadioGroup::<u32>::new()
+                .with_ref(ctx.new_ref())
+                .bind_some_value(ctx, bind!(self.color));
             let notes_label = ctx.new_ref();
             let notes_text = format!(
                 "Notes ({} lines, {} characters):",
@@ -213,6 +217,19 @@ impl Build for Root {
                     .bind_checked(ctx, bind!(self.is_checked))
                     .arc(),
                 )?
+                .with_child(
+                    "7d red",
+                    RadioButton::new(&color_group, 0xFF0000, "Red").arc(),
+                )?
+                .with_child(
+                    "7e green",
+                    RadioButton::new(&color_group, 0x00FF00, "Green").arc(),
+                )?
+                .with_child(
+                    "7f blue",
+                    RadioButton::new(&color_group, 0x0000FF, "Blue").arc(),
+                )?
+                .with_child("7g color", color_group.arc())?
                 .with_child(
                     "8 scroll bar",
                     ScrollBar::new(Axis::X, 0..=1000)?

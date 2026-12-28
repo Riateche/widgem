@@ -1421,7 +1421,7 @@ impl WidgetWithKeyEvents for Text {
         match *event.data() {
             FocusEvent::In(reason) => {
                 self.is_focused = true;
-                if reason == FocusReason::Tab && *self.is_editable.get() {
+                if reason == FocusReason::Keyboard && *self.is_editable.get() {
                     if let Some(editor) = self.editor.as_mut().map(Locked::get_mut) {
                         editor.action(event.system().font_system_mut(), Action::SelectAll);
                         if !editor.has_selection() {

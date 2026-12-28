@@ -418,19 +418,23 @@ pub(crate) fn accessibility_changes(app: &mut App, path: &KeyPath) -> String {
 /// the value, the bounds
 /// (the position and the size), whether it's hidden, whether it's disabled, whether it's selected
 /// (`selected`) or can be selected (`selectable`), whether it's toggled,
-/// the actions (only `Focus`,
+/// the radio buttons of its group and its position among them, the actions (only `Focus`,
 /// `Click`, `SetValue` and `SetTextSelection` are shown), the text selection
 /// (the anchor and the focus) and the children. The name of the primary node
 /// of a widget is the path of the widget. The name of an additional node
-/// is `+` and its number. The first line names the root if the update
+/// is `+` and its number. The name of the node of a radio group is `group+` and its number. The first line names the root if the update
 /// is the whole tree, and the last line names the focused node.
 fn accessibility_dump(ui: &Ui, update: &accesskit::TreeUpdate) -> String {
     use std::fmt::Write;
 
     const ADDITIONAL_NODE_BIT: u64 = 1 << 63;
+    const GROUP_NODE_BIT: u64 = 1 << 62;
     let name = |id: accesskit::NodeId| {
         if id.0 & ADDITIONAL_NODE_BIT != 0 {
             return format!("+{}", id.0 & !ADDITIONAL_NODE_BIT);
+        }
+        if id.0 & GROUP_NODE_BIT != 0 {
+            return format!("group+{}", id.0 & !GROUP_NODE_BIT);
         }
         match ui.path_of(WidgetId::from_u64(id.0)) {
             Ok(path) => path.to_string(),
@@ -484,6 +488,12 @@ fn accessibility_dump(ui: &Ui, update: &accesskit::TreeUpdate) -> String {
         }
         if let Some(toggled) = node.toggled() {
             let _ = write!(output, " toggled={toggled:?}");
+        }
+        if !node.radio_group().is_empty() {
+            let _ = write!(output, " radio_group=[{}]", names(node.radio_group()));
+        }
+        if let (Some(position), Some(size)) = (node.position_in_set(), node.size_of_set()) {
+            let _ = write!(output, " position={position}/{size}");
         }
         let actions = [
             accesskit::Action::Focus,

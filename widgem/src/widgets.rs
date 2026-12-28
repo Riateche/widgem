@@ -8,6 +8,8 @@ mod layout;
 mod menu;
 mod menu_action;
 mod press;
+mod radio_button;
+mod radio_group;
 mod scroll_area;
 mod scroll_bar;
 mod text;
@@ -24,6 +26,8 @@ pub use self::{
     layout::Block,
     menu::Menu,
     menu_action::MenuAction,
+    radio_button::RadioButton,
+    radio_group::{RadioGroup, RadioValue},
     scroll_area::{ScrollArea, ScrollBarPolicy},
     scroll_bar::ScrollBar,
     text::Text,

@@ -257,7 +257,8 @@ fn label_of_two_inputs_focuses_first_focusable() {
 
     // A widget that cannot receive the focus is skipped.
     set_content(&mut app, form(false));
-    app.set_focus(id(&app, ".0.a"), FocusReason::Tab).unwrap();
+    app.set_focus(id(&app, ".0.a"), FocusReason::Keyboard)
+        .unwrap();
     click_at(&mut app, &path(".0.label"));
     assert_eq!(app.ui().focused_widget(window), Some(id(&app, ".0.second")));
 }

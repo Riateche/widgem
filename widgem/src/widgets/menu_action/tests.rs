@@ -226,7 +226,7 @@ fn item_focused_by_user_requests_current() {
     };
     for reason in [
         FocusReason::Mouse,
-        FocusReason::Tab,
+        FocusReason::Keyboard,
         FocusReason::Accessibility,
     ] {
         let mut app = test_app(host(false)).unwrap();

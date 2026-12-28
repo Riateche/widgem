@@ -115,7 +115,10 @@ impl WidgetWithKeyEvents for MenuAction {
         match *event.data() {
             FocusEvent::In(reason) => {
                 let is_from_user = match reason {
-                    FocusReason::Mouse | FocusReason::Tab | FocusReason::Accessibility => true,
+                    FocusReason::Mouse
+                    | FocusReason::Keyboard
+                    | FocusReason::GroupNavigation
+                    | FocusReason::Accessibility => true,
                     // The menu has chosen the item, or it's where the focus starts.
                     FocusReason::Current | FocusReason::Auto | FocusReason::Request => false,
                 };

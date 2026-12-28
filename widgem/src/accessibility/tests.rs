@@ -9,7 +9,7 @@ fn accessibility_is_enabled_by_default() {
     assert!(Accessibility::default().is_enabled());
     assert_eq!(
         format!("{:?}", Accessibility::default()),
-        "Accessibility { is_enabled: true, labelled_by: [], .. }"
+        "Accessibility { is_enabled: true, labelled_by: [], radio_group: None, .. }"
     );
 }
 
@@ -93,7 +93,7 @@ fn update_reports_label_changes_as_accessibility_modified() {
     assert_eq!(
         format!("{current:?}"),
         format!(
-            "Accessibility {{ is_enabled: false, labelled_by: [{:?}], .. }}",
+            "Accessibility {{ is_enabled: false, labelled_by: [{:?}], radio_group: None, .. }}",
             a.id()
         )
     );
@@ -141,4 +141,32 @@ fn action_request_handlers_are_replaced_without_modification() {
         UpdateFlags::empty()
     );
     assert_eq!(current.action_request.handler_counts(), (0, 0));
+}
+
+#[test]
+fn update_reports_radio_group_changes_as_accessibility_modified() {
+    let (first, second) = (DynWidgetRef::new(), DynWidgetRef::new());
+    let mut current = Accessibility::default();
+    assert_eq!(current.radio_group(), None);
+
+    let mut grouped = Accessibility::default();
+    grouped.set_radio_group(first);
+    assert_eq!(
+        current.update(&grouped),
+        UpdateFlags::accessibility_modified
+    );
+    assert_eq!(current.radio_group(), Some(first.id()));
+    assert_eq!(current.update(&grouped), UpdateFlags::empty());
+
+    grouped.set_radio_group(second);
+    assert_eq!(
+        current.update(&grouped),
+        UpdateFlags::accessibility_modified
+    );
+    assert_eq!(current.radio_group(), Some(second.id()));
+    assert_eq!(
+        current.update(&Accessibility::default()),
+        UpdateFlags::accessibility_modified
+    );
+    assert_eq!(current.radio_group(), None);
 }

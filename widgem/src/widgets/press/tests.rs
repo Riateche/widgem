@@ -232,7 +232,7 @@ fn other_focus_events_do_not_release() {
     let mut state = PressState::default();
     state.space_key_input(&space_press());
     for event in [
-        FocusEvent::In(FocusReason::Tab),
+        FocusEvent::In(FocusReason::Keyboard),
         FocusEvent::WindowFocusChanged(true),
     ] {
         assert_eq!(state.focus_event(&event), None);

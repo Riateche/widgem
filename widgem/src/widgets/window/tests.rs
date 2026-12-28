@@ -376,7 +376,7 @@ fn theme_marks_focused_text_input_only_in_active_window() {
 
     // The same applies to a text area.
     let area = id(&app, ".0.first.notes");
-    app.set_focus(area, FocusReason::Tab).unwrap();
+    app.set_focus(area, FocusReason::Keyboard).unwrap();
     assert_eq!(border_color(&app, ".0.first.notes"), normal);
     app.window_focus_changed(second, false).unwrap();
     app.window_focus_changed(first, true).unwrap();

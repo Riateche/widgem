@@ -1,9 +1,10 @@
 use {
     crate::{
         app::App,
-        bind::bind,
+        bind::{Bind, bind},
         build_context::BuildContext,
         build_output::BuildOutput,
+        event::Event,
         key::KeyPath,
         test_widgets::{KeyCode, key_input, test_app_with_font},
         widget::{Build, Widget, WidgetCommon},
@@ -97,4 +98,19 @@ fn place_can_be_nested() {
     assert_eq!(form.address.city, "a");
     assert_eq!(form.items, ["x", "by"]);
     assert_eq!(form.name, "");
+}
+
+#[test]
+fn some_handler_stores_value_and_ignores_none() {
+    let mut app = test_app_with_font(Form::default());
+    let root = app.ui().root();
+    let mut form = Form::default();
+    let handler =
+        || Bind::new(&String::new(), |form: &mut Form| &mut form.name).into_some_handler();
+    let event = Event::new(Some("a".to_owned()), app.system_mut(), root);
+    handler()(&mut form, event).unwrap();
+    assert_eq!(form.name, "a");
+    let event = Event::new(None, app.system_mut(), root);
+    handler()(&mut form, event).unwrap();
+    assert_eq!(form.name, "a");
 }

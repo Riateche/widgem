@@ -1149,7 +1149,7 @@ fn widget_that_receives_focus_is_shown() {
     assert!(is_fully_shown(&app, &row(0)));
     assert!(!is_fully_shown(&app, &row(9)));
 
-    for reason in [FocusReason::Tab, FocusReason::Accessibility] {
+    for reason in [FocusReason::Keyboard, FocusReason::Accessibility] {
         focus(&mut app, &row(9), reason);
         assert!(is_fully_shown(&app, &row(9)), "{reason:?}");
         assert!(!is_fully_shown(&app, &row(0)), "{reason:?}");
@@ -1203,18 +1203,18 @@ fn widget_that_receives_focus_automatically_is_not_shown() {
 #[test]
 fn content_is_moved_as_little_as_possible() {
     let mut app = content_app(rows(10), 200, 150);
-    focus(&mut app, &row(5), FocusReason::Tab);
+    focus(&mut app, &row(5), FocusReason::Keyboard);
     // The button is at the bottom of the shown part.
     let (_, y) = scroll(&app);
     assert!(is_fully_shown(&app, &row(5)));
     assert!(!is_fully_shown(&app, &row(6)));
 
     // A widget that is shown doesn't move the content.
-    focus(&mut app, &row(4), FocusReason::Tab);
+    focus(&mut app, &row(4), FocusReason::Keyboard);
     assert_eq!(scroll(&app), (0, y));
 
     // The button is at the top of the shown part.
-    focus(&mut app, &row(2), FocusReason::Tab);
+    focus(&mut app, &row(2), FocusReason::Keyboard);
     assert!(scroll(&app).1 < y);
     assert!(is_fully_shown(&app, &row(2)));
     assert!(!is_fully_shown(&app, &row(1)));
@@ -1251,7 +1251,7 @@ fn widget_in_nested_scroll_areas_is_shown() {
     let row = |index: i32| inner.clone().child(CONTENT.clone()).child(index);
     assert!(!is_fully_shown(&app, &row(0)));
 
-    focus(&mut app, &row(9), FocusReason::Tab);
+    focus(&mut app, &row(9), FocusReason::Keyboard);
     assert!(is_fully_shown(&app, &row(9)));
     let inner_area = app.ui().widget_at::<ScrollArea>(&inner).unwrap();
     assert!(inner_area.scroll_y() > 0);
@@ -1259,7 +1259,7 @@ fn widget_in_nested_scroll_areas_is_shown() {
 
     // Only the inner scroll area has to move its content.
     let outer_scroll = scroll(&app);
-    focus(&mut app, &row(0), FocusReason::Tab);
+    focus(&mut app, &row(0), FocusReason::Keyboard);
     assert!(is_fully_shown(&app, &row(0)));
     let inner_area = app.ui().widget_at::<ScrollArea>(&inner).unwrap();
     assert_eq!(inner_area.scroll_y(), 0);
@@ -1385,13 +1385,13 @@ fn request_for_widget_outside_of_layout_is_ignored() {
 #[test]
 fn content_stays_when_focus_does_not_move() {
     let mut app = content_app(rows(10), 200, 150);
-    focus(&mut app, &row(9), FocusReason::Tab);
+    focus(&mut app, &row(9), FocusReason::Keyboard);
     move_to(&mut app, 50, 50);
     wheel_pixels(&mut app, 0.0, 10000.0);
     assert_eq!(scroll(&app), (0, 0));
 
     // The widget has the focus already.
-    focus(&mut app, &row(9), FocusReason::Tab);
+    focus(&mut app, &row(9), FocusReason::Keyboard);
     assert_eq!(scroll(&app), (0, 0));
 
     let window = window(&app);
