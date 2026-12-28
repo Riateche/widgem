@@ -149,9 +149,7 @@ impl Build for Root {
                     Text::new().with_text("Close the window to quit").arc(),
                 )?;
             let name_label = ctx.new_ref();
-            let color_group = RadioGroup::<u32>::new()
-                .with_ref(ctx.new_ref())
-                .bind_some_value(ctx, bind!(self.color));
+            let color_group = RadioGroup::new(ctx, bind!(self.color)).with_ref(ctx.new_ref());
             let notes_label = ctx.new_ref();
             let notes_text = format!(
                 "Notes ({} lines, {} characters):",

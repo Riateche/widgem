@@ -16,6 +16,8 @@ use {
 #[skip(new)]
 struct RootWidget {
     choice: u32,
+    /// The value of the group of disabled radio buttons.
+    disabled_choice: u32,
     closed: bool,
     common: WidgetCommon,
 }
@@ -24,6 +26,7 @@ impl RootWidget {
     fn new() -> Self {
         Self {
             choice: 1,
+            disabled_choice: 2,
             closed: false,
             common: WidgetCommon::default(),
         }
@@ -41,12 +44,8 @@ impl Build for RootWidget {
         if self.closed {
             return Ok(output);
         }
-        let choice = RadioGroup::<u32>::new()
-            .with_ref(ctx.new_ref())
-            .bind_some_value(ctx, bind!(self.choice));
-        let disabled = RadioGroup::<u32>::new()
-            .with_ref(ctx.new_ref())
-            .with_value(2);
+        let choice = RadioGroup::new(ctx, bind!(self.choice)).with_ref(ctx.new_ref());
+        let disabled = RadioGroup::new(ctx, bind!(self.disabled_choice)).with_ref(ctx.new_ref());
         let window = Window::new(module_path!())
             .with_default_padding()
             .on_close_requested(ctx, Self::close_requested)

@@ -172,6 +172,56 @@ fn new_takes_required_properties_in_field_order() {
 }
 
 #[test]
+fn new_binds_required_observable_properties() {
+    let input = quote! {
+        struct Sample {
+            #[property(required)]
+            title: Property<String>,
+            #[property(required)]
+            value: ObservableProperty<String>,
+            #[property(required)]
+            is_checked: ObservableProperty<bool>,
+            size: ObservableProperty<u32>,
+            common: WidgetCommon,
+        }
+    };
+    let signatures = signatures(input.clone());
+    assert_eq!(
+        signature(&signatures, "new").args,
+        [
+            "& :: widgem :: build_context :: BuildContext < '_ >",
+            "impl :: core :: convert :: Into < String >",
+            ":: widgem :: bind :: Bind < __W , String >",
+            ":: widgem :: bind :: Bind < __W , bool >",
+        ]
+    );
+    let names: Vec<&str> = signatures.iter().map(|s| s.name.as_str()).collect();
+    // A required property has neither `with_` nor `bind_`, but it has its events.
+    assert!(!names.contains(&"with_value"), "{names:?}");
+    assert!(!names.contains(&"bind_value"), "{names:?}");
+    assert!(!names.contains(&"bind_checked"), "{names:?}");
+    assert!(names.contains(&"on_value_changed"), "{names:?}");
+    assert!(names.contains(&"on_checked_change_requested"), "{names:?}");
+    assert!(names.contains(&"bind_size"), "{names:?}");
+
+    let code = expand(input).unwrap().to_string();
+    assert!(
+        code.contains("pub fn new < __W : :: widgem :: widget :: Widget > ("),
+        "{code}"
+    );
+    assert!(
+        code.contains("value : :: widgem :: property :: ObservableProperty :: bound (ctx , value)"),
+        "{code}"
+    );
+    assert!(
+        code.contains(
+            "is_checked : :: widgem :: property :: ObservableProperty :: bound (ctx , is_checked)"
+        ),
+        "{code}"
+    );
+}
+
+#[test]
 fn getter_types() {
     let signatures = signatures(quote! {
         struct Sample {
@@ -733,16 +783,6 @@ fn invalid_attribute_arguments() {
             }
         }),
         "a required property cannot have a default value"
-    );
-    assert_eq!(
-        error(quote! {
-            struct Sample {
-                #[property(required)]
-                size: ObservableProperty<u32>,
-                common: WidgetCommon,
-            }
-        }),
-        "an observable property cannot be required"
     );
     assert_eq!(
         error(quote! {

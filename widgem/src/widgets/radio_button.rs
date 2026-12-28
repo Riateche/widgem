@@ -120,7 +120,7 @@ impl<T: RadioValue> RadioButton<T> {
             warn!("radio group has no reference: attach one with `with_ref`");
         }
         let mut is_checked = ObservableProperty::unspecified(false);
-        is_checked.specify(group.value() == Some(&value));
+        is_checked.specify(*group.value() == value);
         let mut key_events = KeyEvents::default();
         let mut accessibility = Accessibility::default();
         if let Some(group_ref) = group_ref {

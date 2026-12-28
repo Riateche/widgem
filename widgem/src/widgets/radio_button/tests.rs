@@ -2,7 +2,8 @@ use {
     super::*,
     crate::{
         app::App,
-        bind::bind,
+        bind::{Bind, bind},
+        event::event_queue,
         key::KeyPath,
         style::{PseudoClasses, computed::ImageStyle},
         test_widgets::{
@@ -37,16 +38,12 @@ const BUTTONS: [&str; 3] = [ONE, TWO, THREE];
 /// How `Host` provides `value` of its radio group.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 enum Mode {
-    /// The host binds `color` with `bind_some_value`.
+    /// The host binds `color` with `bind!`.
     #[default]
-    BoundSome,
-    /// The host binds `value` with `bind_value`.
     Bound,
-    /// The host specifies `color` and handles the requests to change it.
-    Specified,
-    /// The group keeps the value.
-    Unspecified,
-    /// Like `BoundSome`, but the group has no reference.
+    /// The host binds `color` with its own handler of the requests to change it.
+    Custom,
+    /// Like `Bound`, but the group has no reference.
     NoRef,
 }
 
@@ -55,21 +52,18 @@ enum Mode {
 #[derive(Debug, Clone, Default, Widget)]
 struct Host {
     mode: Mode,
-    /// Whether the requests to change a specified value are ignored.
+    /// Whether the requests to change the value are ignored if the mode is `Custom`.
     read_only: bool,
     /// The value of the radio button that is disabled, if any.
     disabled: Option<u32>,
     /// Whether the radio buttons have no names.
     unnamed: bool,
-    /// The value of the group, unless the mode is `Bound` or `Unspecified`.
+    /// The value of the group.
     color: u32,
-    /// The value of the group if the mode is `Bound`.
-    value: Option<u32>,
     /// The values that `value_changed` of the group was emitted with.
-    changed: Vec<Option<u32>>,
-    /// The values that `value_change_requested` of the group was emitted with
-    /// if the mode is `Specified`.
-    requested: Vec<Option<u32>>,
+    changed: Vec<u32>,
+    /// The values that the group has requested if the mode is `Custom`.
+    requested: Vec<u32>,
     /// The values that `held_down_changed` of the first radio button was emitted with.
     held_down: Vec<bool>,
     /// The values that `is_checked_change_requested` of the first radio button
@@ -94,16 +88,16 @@ impl Host {
         }
     }
 
-    fn value_changed(&mut self, event: Event<'_, Option<u32>>) -> anyhow::Result<()> {
+    fn value_changed(&mut self, event: Event<'_, u32>) -> anyhow::Result<()> {
         self.changed.push(event.into_data());
         Ok(())
     }
 
-    fn change_requested(&mut self, event: Event<'_, Option<u32>>) -> anyhow::Result<()> {
+    fn change_requested(&mut self, event: Event<'_, u32>) -> anyhow::Result<()> {
         let value = event.into_data();
         self.requested.push(value);
         if !self.read_only {
-            self.color = value.unwrap_or_default();
+            self.color = value;
         }
         Ok(())
     }
@@ -121,18 +115,14 @@ impl Host {
 
 impl Build for Host {
     fn build(&self, ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
-        let mut group = RadioGroup::<u32>::new().on_value_changed(ctx, Self::value_changed);
+        let bind = match self.mode {
+            Mode::Bound | Mode::NoRef => bind!(self.color),
+            Mode::Custom => Bind::new(self.color, Self::change_requested),
+        };
+        let mut group = RadioGroup::new(ctx, bind).on_value_changed(ctx, Self::value_changed);
         if self.mode != Mode::NoRef {
             group = group.with_ref(ctx.new_ref());
         }
-        group = match self.mode {
-            Mode::BoundSome | Mode::NoRef => group.bind_some_value(ctx, bind!(self.color)),
-            Mode::Bound => group.bind_value(ctx, bind!(self.value)),
-            Mode::Specified => group
-                .with_value(self.color)
-                .on_value_change_requested(ctx, Self::change_requested),
-            Mode::Unspecified => group,
-        };
         let button = |value: u32, name: &str| {
             let name = if self.unnamed { "" } else { name };
             RadioButton::new(&group, value, name).with_enabled(self.disabled != Some(value))
@@ -185,9 +175,9 @@ fn checked(app: &App) -> Vec<u32> {
 }
 
 /// Returns the value of the persistent radio group.
-fn group_value(app: &App) -> Option<u32> {
+fn group_value(app: &App) -> u32 {
     let group = app.ui().widget_at::<RadioGroup<u32>>(&path(GROUP));
-    group.unwrap().value().copied()
+    *group.unwrap().value()
 }
 
 fn is_active(app: &App, at: &str) -> bool {
@@ -269,10 +259,15 @@ fn extent_y(app: &App, at: &str) -> (i32, i32) {
 
 // Properties.
 
-fn group_with_value(value: u32) -> RadioGroup<u32> {
-    RadioGroup::new()
-        .with_ref(WidgetRef::new())
-        .with_value(value)
+/// Creates a radio group with a value that is not built by any widget.
+fn group_without_ref<T: RadioValue>(value: T) -> RadioGroup<T> {
+    let (sender, _queue) = event_queue(10);
+    let ctx = BuildContext::new(WidgetId::for_tests(1), &sender);
+    RadioGroup::new(&ctx, Bind::new(value, |_: &mut Host, _| Ok(())))
+}
+
+fn group_with_value<T: RadioValue>(value: T) -> RadioGroup<T> {
+    group_without_ref(value).with_ref(WidgetRef::new())
 }
 
 #[test]
@@ -302,16 +297,8 @@ fn new_puts_button_in_groups_of_its_radio_group() {
 }
 
 #[test]
-fn button_of_group_without_value_is_not_checked() {
-    let group = RadioGroup::<u32>::new().with_ref(WidgetRef::new());
-    assert!(!RadioButton::new(&group, 0, "Zero").is_checked());
-}
-
-#[test]
 fn value_can_be_any_comparable_type() {
-    let group = RadioGroup::<String>::new()
-        .with_ref(WidgetRef::new())
-        .with_value("b".to_owned());
+    let group = group_with_value("b".to_owned());
     assert!(RadioButton::new(&group, "b".to_owned(), "B").is_checked());
     assert!(!RadioButton::new(&group, "a".to_owned(), "A").is_checked());
 }
@@ -319,7 +306,7 @@ fn value_can_be_any_comparable_type() {
 #[traced_test]
 #[test]
 fn button_of_group_without_reference_logs_warning() {
-    let group = RadioGroup::<u32>::new().with_value(1);
+    let group = group_without_ref(1);
     let button = RadioButton::new(&group, 1, "One");
     assert!(logs_contain("radio group has no reference"));
     // The state is still taken from the group.
@@ -361,7 +348,7 @@ fn update_rejects_other_type() {
         button.update_for_tests(&Button::new("One")),
         Err(TypeMismatch)
     );
-    let other = RadioGroup::<i8>::new().with_ref(WidgetRef::new());
+    let other = group_with_value(1i8);
     assert_eq!(
         button.update_for_tests(&RadioButton::new(&other, 1, "One")),
         Err(TypeMismatch)
@@ -371,7 +358,7 @@ fn update_rejects_other_type() {
 
 #[test]
 fn clone_box() {
-    let group = group_with_value(1);
+    let group = group_with_value(1u32);
     let copy = RadioButton::new(&group, 1, "One").clone_box();
     let copy = copy.downcast_ref::<RadioButton<u32>>().unwrap();
     assert_eq!(copy.name(), "One");
@@ -422,12 +409,12 @@ fn click_checks_button_and_updates_bound_place() {
     release(&mut app, TWO);
     assert_eq!(checked(&app), [2]);
     assert_eq!(host(&app).color, 2);
-    assert_eq!(group_value(&app), Some(2));
-    assert_eq!(host(&app).changed, [Some(2)]);
+    assert_eq!(group_value(&app), 2);
+    assert_eq!(host(&app).changed, [2]);
 
     click_at(&mut app, &path(THREE));
     assert_eq!(checked(&app), [3]);
-    assert_eq!(host(&app).changed, [Some(2), Some(3)]);
+    assert_eq!(host(&app).changed, [2, 3]);
 }
 
 #[test]
@@ -540,7 +527,7 @@ fn space_key_release_checks() {
         space(&mut app, ONE, state);
     }
     assert_eq!(checked(&app), [1]);
-    assert_eq!(host(&app).changed, [Some(1)]);
+    assert_eq!(host(&app).changed, [1]);
 }
 
 #[test]
@@ -615,7 +602,7 @@ fn tab_into_group_without_checked_button_only_moves_focus() {
     assert_eq!(focused(&app), AFTER);
     assert!(checked(&app).is_empty());
     // The value of the bound place, which is not the value of any button.
-    assert_eq!(group_value(&app), Some(0));
+    assert_eq!(group_value(&app), 0);
     assert!(host(&app).changed.is_empty());
 }
 
@@ -653,7 +640,7 @@ fn tab_skips_disabled_checked_button() {
     let initial = Host {
         disabled: Some(2),
         read_only: true,
-        ..Host::with_mode(Mode::Specified)
+        ..Host::with_mode(Mode::Custom)
     };
     let mut app = test_app(Host {
         color: 2,
@@ -686,10 +673,7 @@ fn arrow_keys_move_focus_and_check() {
     arrow(&mut app, NamedKey::ArrowLeft);
     assert_eq!((focused(&app).as_str(), checked(&app)), (TWO, vec![2]));
     assert_eq!(host(&app).color, 2);
-    assert_eq!(
-        host(&app).changed,
-        [Some(2), Some(3), Some(1), Some(3), Some(2)]
-    );
+    assert_eq!(host(&app).changed, [2, 3, 1, 3, 2]);
     // The buttons are not held down in the process.
     assert!(host(&app).held_down.is_empty());
 }
@@ -746,13 +730,13 @@ fn arrow_key_moves_focus_when_host_ignores_request() {
     let initial = Host {
         read_only: true,
         color: 1,
-        ..Host::with_mode(Mode::Specified)
+        ..Host::with_mode(Mode::Custom)
     };
     let mut app = test_app(initial).unwrap();
     focus(&mut app, ONE);
     arrow(&mut app, NamedKey::ArrowDown);
     assert_eq!((focused(&app).as_str(), checked(&app)), (TWO, vec![1]));
-    assert_eq!(host(&app).requested, [Some(2)]);
+    assert_eq!(host(&app).requested, [2]);
     // The focused button is not a stop of the Tab key, but the focus leaves it as usual.
     tab(&mut app);
     assert_eq!(focused(&app), AFTER);
@@ -763,23 +747,6 @@ fn arrow_key_moves_focus_when_host_ignores_request() {
 // Value of the group.
 
 #[test]
-fn bound_option_follows_buttons_and_host() {
-    let mut app = test_app(Host::with_mode(Mode::Bound)).unwrap();
-    assert!(checked(&app).is_empty());
-    click_at(&mut app, &path(TWO));
-    assert_eq!(host(&app).value, Some(2));
-    assert_eq!(checked(&app), [2]);
-    change_host(&mut app, |host| host.value = Some(3));
-    assert_eq!(checked(&app), [3]);
-    change_host(&mut app, |host| host.value = None);
-    assert!(checked(&app).is_empty());
-    // A value that no button has.
-    change_host(&mut app, |host| host.value = Some(7));
-    assert!(checked(&app).is_empty());
-    assert_eq!(host(&app).changed, [Some(2), Some(3), None, Some(7)]);
-}
-
-#[test]
 fn bound_place_follows_buttons_and_host() {
     let mut app = test_app(Host::with_color(3)).unwrap();
     assert_eq!(checked(&app), [3]);
@@ -787,52 +754,39 @@ fn bound_place_follows_buttons_and_host() {
     assert_eq!(host(&app).color, 1);
     change_host(&mut app, |host| host.color = 2);
     assert_eq!(checked(&app), [2]);
-    assert_eq!(group_value(&app), Some(2));
+    assert_eq!(group_value(&app), 2);
 }
 
 #[test]
-fn specified_value_changes_when_host_accepts_request() {
+fn value_changes_when_custom_handler_accepts_request() {
     let initial = Host {
         color: 1,
-        ..Host::with_mode(Mode::Specified)
+        ..Host::with_mode(Mode::Custom)
     };
     let mut app = test_app(initial).unwrap();
     click_at(&mut app, &path(TWO));
-    assert_eq!(host(&app).requested, [Some(2)]);
+    assert_eq!(host(&app).requested, [2]);
     assert_eq!(checked(&app), [2]);
-    assert_eq!(host(&app).changed, [Some(2)]);
+    assert_eq!(host(&app).changed, [2]);
 }
 
 #[test]
-fn specified_value_does_not_change_when_host_ignores_request() {
+fn value_does_not_change_when_custom_handler_ignores_request() {
     let initial = Host {
         read_only: true,
         color: 1,
-        ..Host::with_mode(Mode::Specified)
+        ..Host::with_mode(Mode::Custom)
     };
     let mut app = test_app(initial).unwrap();
     click_at(&mut app, &path(TWO));
     assert_eq!(checked(&app), [1]);
-    assert_eq!(group_value(&app), Some(1));
+    assert_eq!(group_value(&app), 1);
     assert!(host(&app).changed.is_empty());
-    assert_eq!(host(&app).requested, [Some(2)]);
+    assert_eq!(host(&app).requested, [2]);
     // The host was built again without accepting the request, so it can be repeated.
     click_at(&mut app, &path(TWO));
-    assert_eq!(host(&app).requested, [Some(2), Some(2)]);
+    assert_eq!(host(&app).requested, [2, 2]);
     assert_eq!(checked(&app), [1]);
-}
-
-#[test]
-fn buttons_do_not_follow_unspecified_value() {
-    let mut app = test_app(Host::with_mode(Mode::Unspecified)).unwrap();
-    click_at(&mut app, &path(TWO));
-    // The group keeps the value, but the buttons are only checked when they are built.
-    assert_eq!(group_value(&app), Some(2));
-    assert_eq!(host(&app).changed, [Some(2)]);
-    assert!(checked(&app).is_empty());
-    click_at(&mut app, &path(THREE));
-    assert_eq!(group_value(&app), Some(3));
-    assert_eq!(host(&app).changed, [Some(2), Some(3)]);
 }
 
 #[traced_test]
@@ -1025,7 +979,7 @@ fn group_node_keeps_its_id() {
          children=[.0.a_before, .0.b_one, .0.c_two, .0.d_three, .0.f_after]"
     );
     // The group has another node when it gets a node again.
-    change_host(&mut app, |host| host.mode = Mode::BoundSome);
+    change_host(&mut app, |host| host.mode = Mode::Bound);
     let changes = accessibility_changes(&mut app, &path(WINDOW));
     assert!(
         changes.contains("children=[.0.a_before, group+2, .0.f_after]"),
@@ -1060,7 +1014,7 @@ fn accessibility_click_checks() {
     let one = node_of(&app, ONE);
     accessibility_action(&mut app, one, accesskit::Action::Click, None);
     assert_eq!(checked(&app), [1]);
-    assert_eq!(host(&app).changed, [Some(2), Some(1)]);
+    assert_eq!(host(&app).changed, [2, 1]);
     // The radio button is not held down in the process.
     assert!(host(&app).held_down.is_empty());
 }
@@ -1199,14 +1153,16 @@ enum Arrangement {
 #[derive(Debug, Clone, Default, Widget)]
 struct Groups {
     arrangement: Arrangement,
+    a: u32,
+    b: u32,
     #[debug(skip)]
     common: WidgetCommon,
 }
 
 impl Build for Groups {
     fn build(&self, ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
-        let a = RadioGroup::<u32>::new().with_ref(ctx.new_ref());
-        let b = RadioGroup::<u32>::new().with_ref(ctx.new_ref());
+        let a = RadioGroup::new(ctx, bind!(self.a)).with_ref(ctx.new_ref());
+        let b = RadioGroup::new(ctx, bind!(self.b)).with_ref(ctx.new_ref());
         let a1 = RadioButton::new(&a, 1, "A1").arc();
         let a2 = RadioButton::new(&a, 2, "A2").arc();
         let b1 = RadioButton::new(&b, 1, "B1").arc();

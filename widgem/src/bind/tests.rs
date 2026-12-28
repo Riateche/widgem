@@ -101,16 +101,19 @@ fn place_can_be_nested() {
 }
 
 #[test]
-fn some_handler_stores_value_and_ignores_none() {
+fn new_keeps_value_and_calls_handler() {
     let mut app = test_app_with_font(Form::default());
     let root = app.ui().root();
     let mut form = Form::default();
-    let handler =
-        || Bind::new(&String::new(), |form: &mut Form| &mut form.name).into_some_handler();
-    let event = Event::new(Some("a".to_owned()), app.system_mut(), root);
-    handler()(&mut form, event).unwrap();
-    assert_eq!(form.name, "a");
-    let event = Event::new(None, app.system_mut(), root);
-    handler()(&mut form, event).unwrap();
-    assert_eq!(form.name, "a");
+    let bind = Bind::new(5, |form: &mut Form, event: Event<'_, i32>| {
+        form.name = format!("requested {}", event.data());
+        Ok(())
+    });
+    assert_eq!(*bind.value(), 5);
+    assert_eq!(format!("{bind:?}"), "Bind { value: 5, .. }");
+    let handler = bind.into_handler();
+    handler(&mut form, Event::new(7, app.system_mut(), root)).unwrap();
+    assert_eq!(form.name, "requested 7");
+    handler(&mut form, Event::new(8, app.system_mut(), root)).unwrap();
+    assert_eq!(form.name, "requested 8");
 }

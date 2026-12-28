@@ -1,6 +1,5 @@
 use {
     crate::{
-        bind::Bind,
         build_context::BuildContext,
         build_output::BuildOutput,
         event::Event,
@@ -32,43 +31,29 @@ impl<T: Clone + PartialEq + fmt::Debug + Send + Sync + 'static> RadioValue for T
 /// (see `Widget::with_ref`), so the group must have one:
 ///
 /// ```ignore
-/// let group = RadioGroup::<u32>::new()
-///     .with_ref(ctx.new_ref())
-///     .bind_some_value(ctx, bind!(self.color));
+/// let group = RadioGroup::new(ctx, bind!(self.color)).with_ref(ctx.new_ref());
 /// BuildOutput::new()
 ///     .with_child("red", RadioButton::new(&group, 0xFF0000, "Red").arc())?
 ///     .with_child("green", RadioButton::new(&group, 0x00FF00, "Green").arc())?
 ///     .with_child("color", group.arc())
 /// ```
 ///
+/// `value` is always bound to the widget that builds the group (see `Bind`).
 /// A radio button is checked if `value` of the group is the value of the button
 /// *when the button is created*: the buttons don't follow the group afterwards.
-/// So `value` must be specified (`with_value`) or bound (`bind_value`, `bind_some_value`),
-/// and the widget that builds the group must be built again when the value changes,
-/// which is what a bound value does. With an unspecified `value` the group still
-/// keeps the value and emits `value_changed`, but the buttons don't show it.
+/// When the user checks a radio button, the group requests the change of the value,
+/// and the widget that builds the group is built again with the new value.
+/// No radio button is checked while the value is not the value of any of them.
 #[derive(Debug, Clone, Widget)]
 pub struct RadioGroup<T: RadioValue> {
-    /// The value of the checked radio button. `None` (the default) if no button is checked.
-    value: ObservableProperty<Option<T>>,
+    /// The value of the checked radio button.
+    #[property(required)]
+    value: ObservableProperty<T>,
     #[debug(skip)]
     common: WidgetCommon,
 }
 
 impl<T: RadioValue> RadioGroup<T> {
-    /// Binds `value` to a place of type `T` in the widget being built (see `bind!`):
-    /// sets `value` to the current value of the place and updates the place
-    /// when the user checks a radio button. With such a place, a radio button
-    /// is always checked if one of them has the value of the place.
-    ///
-    /// Use `bind_value` for a place of type `Option<T>`.
-    pub fn bind_some_value<W: Widget>(mut self, ctx: &BuildContext<'_>, bind: Bind<W, T>) -> Self {
-        self.value.specify(Some(bind.value().clone()));
-        self.value
-            .add_change_requested_handler(ctx, bind.into_some_handler());
-        self
-    }
-
     /// The first reference attached to the group (see `Widget::with_ref`), if any.
     /// It's what the radio buttons of the group refer to it with.
     pub fn widget_ref(&self) -> Option<WidgetRef<Self>> {
@@ -77,10 +62,10 @@ impl<T: RadioValue> RadioGroup<T> {
     }
 
     /// Called by a radio button of the group when the user checks it, with the value
-    /// of the button (see `SystemContext::call_widget`). Changes `value` or,
-    /// if it's specified, emits `value_change_requested` (see `ObservableProperty`).
+    /// of the button (see `SystemContext::call_widget`). Emits `value_change_requested`
+    /// (see `ObservableProperty`), which the bound widget handles.
     pub fn radio_button_checked(&mut self, event: Event<'_, T>) -> anyhow::Result<()> {
-        self.value.set_or_emit(Some(event.into_data()));
+        self.value.set_or_emit(event.into_data());
         Ok(())
     }
 }

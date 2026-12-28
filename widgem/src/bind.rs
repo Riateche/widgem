@@ -18,12 +18,12 @@ mod tests;
 /// TextInput::new().bind_value(ctx, bind!(self.name))
 /// ```
 ///
-/// The place can be any expression that starts with `self.` and can be borrowed,
-/// also as mutable: `self.address.city`, `self.items[index]`. Local variables
-/// used in it are copied, so their types must implement `Copy`.
+/// The place can be any expression that starts with `self.` and can be assigned to:
+/// `self.address.city`, `self.items[index]`. Its type must implement `Clone`.
+/// Local variables used in it are copied, so their types must implement `Copy`.
 ///
-/// `bind!(self.name)` expands to
-/// `Bind::new(&self.name, |this: &mut Self| &mut this.name)`.
+/// `bind!(self.name)` expands to a `Bind::new` call with a copy of `self.name`
+/// and a handler that assigns the data of the event to the `name` of the widget.
 #[macro_export]
 macro_rules! bind {
     // Checks that the place starts with `self`.
@@ -31,60 +31,55 @@ macro_rules! bind {
     ($self:tt . $($place:tt)+) => {{
         $crate::bind!(@check $self);
         $crate::bind::Bind::new(
-            &$self.$($place)+,
-            move |this: &mut Self| &mut this.$($place)+,
+            ::core::clone::Clone::clone(&$self.$($place)+),
+            move |this: &mut Self, event| {
+                this.$($place)+ = $crate::event::Event::into_data(event);
+                ::core::result::Result::Ok(())
+            },
         )
     }};
 }
 pub use crate::bind;
 
-/// A place of type `T` in a widget of type `W`: the source of truth
-/// for an `ObservableProperty` of another widget that `W` builds.
+/// The source of truth for an `ObservableProperty` of type `T` of a widget
+/// that a widget of type `W` builds: the value that `W` has now, and what `W` does
+/// when the user wants to change it.
 ///
-/// It's normally created with `bind!` and passed to the `bind_<property>` method
-/// that `#[derive(Widget)]` generates for each observable property.
+/// It's normally a place in `W` created with `bind!`. It's passed to the `bind_<property>`
+/// method that `#[derive(Widget)]` generates for each optional observable property,
+/// or to `new` if the property is required.
 pub struct Bind<W, T> {
-    /// The value that the place has now.
+    /// The value that the property should have.
     value: T,
-    place: Box<PlaceFn<W, T>>,
+    handler: Box<HandlerFn<W, T>>,
 }
 
-/// Returns the place in a widget.
-type PlaceFn<W, T> = dyn Fn(&mut W) -> &mut T + Send + Sync;
+/// Handles a value requested by the user.
+type HandlerFn<W, T> = dyn Fn(&mut W, Event<'_, T>) -> anyhow::Result<()> + Send + Sync;
 
-impl<W: Widget, T: Clone + 'static> Bind<W, T> {
-    /// Creates a binding from the current value of a place and a function
-    /// that returns this place in the widget.
-    pub fn new(value: &T, place: impl Fn(&mut W) -> &mut T + Send + Sync + 'static) -> Self {
+impl<W: Widget, T: 'static> Bind<W, T> {
+    /// Creates a binding from the current value and a handler of the value requested
+    /// by the user, which is normally a method of `W` that stores the value
+    /// so that `W` is built with it:
+    ///
+    /// ```ignore
+    /// Bind::new(self.color, Self::color_change_requested)
+    /// ```
+    pub fn new(value: T, handler: impl Handler<W, T>) -> Self {
         Self {
-            value: value.clone(),
-            place: Box::new(place),
+            value,
+            handler: Box::new(handler),
         }
     }
 
-    /// The value that the place had when the binding was created.
+    /// The value that the property should have.
     pub fn value(&self) -> &T {
         &self.value
     }
 
-    /// Returns an event handler that stores the data of the event in the widget.
+    /// Returns the handler of the value requested by the user.
     pub fn into_handler(self) -> impl Handler<W, T> {
-        move |widget: &mut W, event: Event<'_, T>| {
-            *(self.place)(widget) = event.into_data();
-            Ok(())
-        }
-    }
-
-    /// Returns a handler of events with optional data that stores the data
-    /// in the widget if there is any, and does nothing otherwise. It's for a property
-    /// of type `Option<T>` bound to a place of type `T` (see `RadioGroup::bind_some_value`).
-    pub fn into_some_handler(self) -> impl Handler<W, Option<T>> {
-        move |widget: &mut W, event: Event<'_, Option<T>>| {
-            if let Some(value) = event.into_data() {
-                *(self.place)(widget) = value;
-            }
-            Ok(())
-        }
+        move |widget: &mut W, event: Event<'_, T>| (self.handler)(widget, event)
     }
 }
 

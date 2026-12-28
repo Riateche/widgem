@@ -133,15 +133,18 @@ pub fn test(_attr: TokenStream, item: TokenStream) -> TokenStream {
 ///     and `on_checked_change_requested` methods. Name a `bool` property with the `is_` prefix.
 ///   - A **required** property is marked with `#[property(required)]`.
 ///     It is an argument of `new` (in the order of the fields).
-///     An `ObservableProperty` cannot be required.
+///     A required `ObservableProperty` is always bound: its argument is a `Bind`
+///     (see `bind!`), and the first argument of `new` is the `BuildContext`
+///     of the widget being built. It has no `bind_<name>` method.
 ///   - Any other property is **optional**. It has a `with_<name>` builder method
 ///     that specifies the value. The initial value is `T::default()`, or `expr`
 ///     if the field is marked with `#[property(default = expr)]`.
 ///     `#[property(skip_builder)]` skips the generation of the `with_<name>` method,
 ///     so it can be written by hand, e.g. to validate the value.
 ///   - An `ObservableProperty` also has `on_<name>_changed` and `on_<name>_change_requested`
-///     builder methods that register handlers of its events, and a `bind_<name>` builder method
-///     that binds it to a place in the widget being built (see `bind!`).
+///     builder methods that register handlers of its events, and, if it's optional,
+///     a `bind_<name>` builder method that binds it to a place in the widget being built
+///     (see `bind!`).
 ///     `#[property(skip_builder)]` also skips the generation of `bind_<name>`.
 /// - **Event**: a field of type `EventEmitter<E>`.
 ///   It has an `on_<name>` builder method that registers a handler and

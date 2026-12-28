@@ -301,6 +301,8 @@ pub(crate) fn expand(input: TokenStream) -> Result<TokenStream> {
     let (impl_generics, type_generics, where_clause) = input.generics.split_for_impl();
 
     let mut new_args = Vec::new();
+    // Whether `new` binds a property, so it needs the build context.
+    let mut new_binds = false;
     let mut new_fields = Vec::new();
     let mut methods = Vec::new();
     let mut update_patterns = Vec::new();
@@ -346,7 +348,13 @@ pub(crate) fn expand(input: TokenStream) -> Result<TokenStream> {
                 } else {
                     quote! { #root::property::Property }
                 };
-                if args.required {
+                if args.required && *is_observable {
+                    new_binds = true;
+                    new_args.push(quote! { #ident: #root::bind::Bind<__W, #value_type> });
+                    new_fields.push(quote! {
+                        #ident: #root::property::ObservableProperty::bound(ctx, #ident)
+                    });
+                } else if args.required {
                     let (arg_type, value) = match shape {
                         Shape::String => (
                             quote! { impl ::core::convert::Into<#value_type> },
@@ -401,7 +409,7 @@ pub(crate) fn expand(input: TokenStream) -> Result<TokenStream> {
                         }
                     });
                 }
-                if *is_observable && !args.skip_builder {
+                if *is_observable && !args.required && !args.skip_builder {
                     let bind = format_ident!("bind_{}", method_name);
                     let bind_doc = format!(
                         "Binds `{ident}` to a place in the widget being built (see `bind!`): \
@@ -644,12 +652,28 @@ pub(crate) fn expand(input: TokenStream) -> Result<TokenStream> {
         None
     } else {
         let new_doc = format!("Creates a new `{name}`.");
-        Some(quote! {
-            #[doc = #new_doc]
-            pub fn new(#(#new_args),*) -> Self {
-                Self { #(#new_fields),* }
-            }
-        })
+        if new_binds {
+            let bind_doc = "Its observable properties are bound to the widget being built \
+                            (see `Bind` and `bind!`).";
+            Some(quote! {
+                #[doc = #new_doc]
+                #[doc = ""]
+                #[doc = #bind_doc]
+                pub fn new<__W: #root::widget::Widget>(
+                    ctx: &#root::build_context::BuildContext<'_>,
+                    #(#new_args),*
+                ) -> Self {
+                    Self { #(#new_fields),* }
+                }
+            })
+        } else {
+            Some(quote! {
+                #[doc = #new_doc]
+                pub fn new(#(#new_args),*) -> Self {
+                    Self { #(#new_fields),* }
+                }
+            })
+        }
     };
     Ok(quote! {
         #[allow(dead_code)]
@@ -928,12 +952,6 @@ fn parse_field(field: &Field) -> Result<WidgetField> {
     let kind = if let Some(value_type) = observable_type.or(plain_type) {
         let args = property.map(|(_, args)| args).unwrap_or_default();
         check_copy(value_type, args.copy)?;
-        if observable_type.is_some() && args.required {
-            return Err(Error::new_spanned(
-                &field.ty,
-                "an observable property cannot be required",
-            ));
-        }
         FieldKind::Property {
             value_type: value_type.clone(),
             is_observable: observable_type.is_some(),

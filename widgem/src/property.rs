@@ -191,6 +191,16 @@ impl<T> ObservableProperty<T> {
         self.change_requested.add_handler(ctx, handler);
     }
 
+    /// Creates a property bound to the widget being built (see `bind`).
+    pub fn bound<W: Widget>(ctx: &BuildContext<'_>, bind: Bind<W, T>) -> Self
+    where
+        T: Clone + 'static,
+    {
+        let mut property = Self::unspecified(bind.value().clone());
+        property.bind(ctx, bind);
+        property
+    }
+
     /// Specifies the value stored in the widget being built and registers a handler
     /// of `change_requested` that stores the requested value there.
     pub fn bind<W: Widget>(&mut self, ctx: &BuildContext<'_>, bind: Bind<W, T>)
