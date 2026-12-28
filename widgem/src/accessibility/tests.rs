@@ -1,6 +1,6 @@
 use {
     super::*,
-    crate::{event::event_queue, tree::WidgetId, widgets::Block},
+    crate::{event::event_queue, tree::WidgetId, widget_ref::WidgetRef, widgets::Block},
     accesskit::{Node, Role},
 };
 
@@ -9,7 +9,7 @@ fn accessibility_is_enabled_by_default() {
     assert!(Accessibility::default().is_enabled());
     assert_eq!(
         format!("{:?}", Accessibility::default()),
-        "Accessibility { is_enabled: true, label_for: None, labelled_by: None, .. }"
+        "Accessibility { is_enabled: true, labelled_by: [], .. }"
     );
 }
 
@@ -76,49 +76,50 @@ fn additional_node_with_duplicate_key_is_rejected() {
 }
 
 #[test]
-fn label_slot_ids_are_distinct() {
-    let (a, b) = (LabelSlotId::new(), LabelSlotId::new());
-    assert_ne!(a, b);
-    assert_eq!(a, a);
-}
-
-#[test]
-fn update_reports_slot_changes_as_accessibility_modified() {
-    let (a, b) = (LabelSlotId::new(), LabelSlotId::new());
+fn update_reports_label_changes_as_accessibility_modified() {
+    let (a, b) = (DynWidgetRef::new(), DynWidgetRef::new());
     let mut current = Accessibility::default();
-    assert_eq!(current.label_for(), None);
-    assert_eq!(current.labelled_by(), None);
-
-    let mut label = Accessibility::default();
-    label.set_label_for(Some(a));
-    assert_eq!(current.update(&label), UpdateFlags::accessibility_modified);
-    assert_eq!(current.label_for(), Some(a));
-    assert_eq!(current.update(&label), UpdateFlags::empty());
+    assert_eq!(current.labelled_by(), []);
 
     let mut labelled = Accessibility::default();
     labelled.set_enabled(false);
-    labelled.set_labelled_by(Some(a));
+    labelled.add_labelled_by(a);
     assert_eq!(
         current.update(&labelled),
         UpdateFlags::accessibility_modified
     );
-    assert_eq!(current.label_for(), None);
-    assert_eq!(current.labelled_by(), Some(a));
+    assert_eq!(current.labelled_by(), [a.id()]);
     assert!(!current.is_enabled());
     assert_eq!(
         format!("{current:?}"),
         format!(
-            "Accessibility {{ is_enabled: false, label_for: None, labelled_by: Some({a:?}), .. }}"
+            "Accessibility {{ is_enabled: false, labelled_by: [{:?}], .. }}",
+            a.id()
         )
     );
+    assert_eq!(current.update(&labelled), UpdateFlags::empty());
 
-    // A new slot is a change even though the rest is the same.
-    labelled.set_labelled_by(Some(b));
-    assert_eq!(
-        current.update(&labelled),
-        UpdateFlags::accessibility_modified
-    );
-    assert_eq!(current.labelled_by(), Some(b));
+    // A reference with another id is a change even though the rest is the same.
+    let mut other = Accessibility::default();
+    other.set_enabled(false);
+    other.add_labelled_by(b);
+    assert_eq!(current.update(&other), UpdateFlags::accessibility_modified);
+    assert_eq!(current.labelled_by(), [b.id()]);
+
+    // One more label is a change too.
+    other.add_labelled_by(a);
+    assert_eq!(current.update(&other), UpdateFlags::accessibility_modified);
+    assert_eq!(current.labelled_by(), [b.id(), a.id()]);
+}
+
+#[test]
+fn labels_are_kept_in_order_without_duplicates() {
+    let (a, b) = (DynWidgetRef::new(), WidgetRef::<Block>::new());
+    let mut accessibility = Accessibility::default();
+    accessibility.add_labelled_by(a);
+    accessibility.add_labelled_by(b.into());
+    accessibility.add_labelled_by(a);
+    assert_eq!(accessibility.labelled_by(), [a.id(), b.id()]);
 }
 
 #[test]

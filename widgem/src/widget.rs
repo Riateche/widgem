@@ -11,6 +11,7 @@ use {
         layout::{WidgetWithLayout, WidgetWithScrollRequests, WidgetWithSizeHint},
         menu::MenuItem,
         style::{PseudoClasses, StyleComputer, WidgetWithStyle},
+        widget_ref::{DynWidgetRef, WidgetRef, WidgetRefId},
     },
     bitflags::bitflags,
     std::{
@@ -43,6 +44,8 @@ pub use widgem_macros::Widget;
 pub struct WidgetCommon {
     is_enabled: bool,
     is_current: bool,
+    /// The references attached to the widget (see `add_ref`).
+    refs: Vec<WidgetRefId>,
 }
 
 impl WidgetCommon {
@@ -65,21 +68,45 @@ impl WidgetCommon {
         self.is_current
     }
 
+    /// Attaches a reference to the widget: whoever has a copy of the reference
+    /// can refer to this widget. See `Widget::with_ref` and `Widget::with_dyn_ref`.
+    ///
+    /// This is for a built widget of an unknown type (see `Widget::with_current`).
+    pub fn add_ref(&mut self, widget_ref: DynWidgetRef) {
+        let id = widget_ref.id();
+        if !self.refs.contains(&id) {
+            self.refs.push(id);
+        }
+    }
+
+    /// The references attached to the widget.
+    pub(crate) fn refs(&self) -> &[WidgetRefId] {
+        &self.refs
+    }
+
     /// Replaces the content with the content of `new`.
-    /// Returns `UpdateFlags::style_modified` if the content was modified.
+    /// Returns `UpdateFlags::style_modified` if whether the widget is enabled or current
+    /// was modified, and `UpdateFlags::refs_modified` if the references attached
+    /// to the widget were.
     ///
     /// To be called from `Widget::update`, which must include the result in its own result.
     pub fn update(&mut self, new: &Self) -> UpdateFlags {
         let Self {
             is_enabled,
             is_current,
+            refs,
         } = new;
-        if self.is_enabled == *is_enabled && self.is_current == *is_current {
-            return UpdateFlags::empty();
+        let mut flags = UpdateFlags::empty();
+        if self.is_enabled != *is_enabled || self.is_current != *is_current {
+            self.is_enabled = *is_enabled;
+            self.is_current = *is_current;
+            flags |= UpdateFlags::style_modified;
         }
-        self.is_enabled = *is_enabled;
-        self.is_current = *is_current;
-        UpdateFlags::style_modified
+        if self.refs != *refs {
+            self.refs.clone_from(refs);
+            flags |= UpdateFlags::refs_modified;
+        }
+        flags
     }
 
     /// Returns `false` if the widget has been explicitly disabled.
@@ -92,11 +119,12 @@ impl WidgetCommon {
 }
 
 impl Default for WidgetCommon {
-    /// The widget is enabled and not current.
+    /// The widget is enabled and not current, and no references are attached to it.
     fn default() -> Self {
         Self {
             is_enabled: true,
             is_current: false,
+            refs: Vec::new(),
         }
     }
 }
@@ -121,9 +149,13 @@ bitflags! {
         const style_modified = 1 << 1;
         /// Something that only affects how the widget is presented to assistive
         /// technologies (`Accessibility`) is not the same as before. It includes
-        /// the label slots of the widget (see `LabelSlot`), which also decide
+        /// the references to the labels of the widget
+        /// (see `WidgetWithAccessibility::with_labelled_by`), which also decide
         /// what receives the keyboard focus when a label is pressed.
         const accessibility_modified = 1 << 2;
+        /// The references attached to the widget (see `Widget::with_ref`)
+        /// are not the same as before.
+        const refs_modified = 1 << 3;
     }
 }
 
@@ -413,6 +445,29 @@ pub trait Widget: Build + Any + Debug + Send + Sync {
         Self: Sized,
     {
         self.common_mut().set_current(current);
+        self
+    }
+
+    /// Attaches a reference to the widget: whoever has a copy of the reference
+    /// can refer to this widget, e.g. send a call to it
+    /// (see `SystemContext::call_widget`). See `WidgetRef`.
+    ///
+    /// It can be used multiple times to attach multiple references.
+    fn with_ref(mut self, widget_ref: WidgetRef<Self>) -> Self
+    where
+        Self: Sized,
+    {
+        self.common_mut().add_ref(widget_ref.into());
+        self
+    }
+
+    /// Attaches a reference that doesn't know the type of the widget.
+    /// See `with_ref` and `DynWidgetRef`.
+    fn with_dyn_ref(mut self, widget_ref: DynWidgetRef) -> Self
+    where
+        Self: Sized,
+    {
+        self.common_mut().add_ref(widget_ref);
         self
     }
 

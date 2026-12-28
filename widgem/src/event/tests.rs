@@ -6,6 +6,7 @@ use {
         system::System,
         test_widgets::{TestTree, log_builds},
         widget::{Build, TypeMismatch, UpdateFlags, WidgetBox, WidgetCommon, update_field},
+        widget_ref::{DynWidgetRef, WidgetRef},
         widgets::Text,
     },
     anyhow::bail,
@@ -174,7 +175,7 @@ fn run_one(queue: &EventQueueReceiver, target: WidgetId, widget: &mut dyn Widget
 fn run(queue: &EventQueueReceiver, widget: &mut dyn Widget) -> Vec<WidgetId> {
     let mut targets = Vec::new();
     while let Some(call) = queue.pop() {
-        targets.push(call.target());
+        targets.push(call.widget_id());
         call.invoke(widget, &mut System::new());
     }
     targets
@@ -481,7 +482,7 @@ fn queue_debug() {
     let call = queue.pop().unwrap();
     assert_eq!(
         format!("{call:?}"),
-        "QueuedCall { target: WidgetId(1), .. }"
+        "QueuedCall { target: Widget(WidgetId(1)), .. }"
     );
 }
 
@@ -754,7 +755,7 @@ fn counter(tree: &mut TestTree) -> &mut Counter {
 fn process(tree: &mut TestTree, queue: &EventQueueReceiver) -> Vec<WidgetId> {
     let mut targets = Vec::new();
     while let Some(call) = queue.pop() {
-        let target = call.target();
+        let target = call.widget_id();
         targets.push(target);
         call.invoke(&mut **tree.widget_mut(target).unwrap(), &mut System::new());
     }
@@ -910,6 +911,46 @@ fn emitter_with_handler_can_be_used_from_another_thread() {
     run_one(&queue, id(7), &mut counter);
     assert_eq!(counter.total, 5);
     assert!(queue.is_empty());
+}
+
+#[test]
+fn widget_call_is_queued_for_the_ref() {
+    let (sender, queue) = event_queue(10);
+    let mut system = System::new();
+    system.set_event_sender(sender);
+    let context = SystemContext::new(&mut system, id(7));
+    let (typed, erased) = (WidgetRef::new(), DynWidgetRef::new());
+    context.call_widget(typed, Counter::add, 5);
+    context.call_dyn_widget(
+        erased,
+        |widget: &mut dyn Widget, event: Event<'_, u32>| {
+            widget.downcast_mut::<Counter>().unwrap().total += event.into_data();
+            Ok(())
+        },
+        20,
+    );
+    assert_eq!(queue.len(), 2);
+
+    // Whoever has the queue finds the widget of the reference.
+    let mut counter = Counter::new(0);
+    for expected in [typed.id(), erased.id()] {
+        let call = queue.pop().unwrap();
+        assert_eq!(call.target(), CallTarget::Ref(expected));
+        assert_ne!(call.target(), id(9));
+        assert_eq!(call.target().to_string(), format!("{expected:?}"));
+        let context = EventContext::without_view(&mut system);
+        call.invoke_in(&mut counter, context, id(9));
+    }
+    assert_eq!(counter.total, 25);
+}
+
+#[traced_test]
+#[test]
+fn widget_call_without_queue_is_discarded() {
+    let mut system = System::new();
+    let context = SystemContext::new(&mut system, id(7));
+    context.call_widget(WidgetRef::new(), Counter::add, 5);
+    assert!(logs_contain("no event queue, widget call is discarded"));
 }
 
 #[traced_test]

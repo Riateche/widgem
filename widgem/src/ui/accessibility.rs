@@ -17,7 +17,7 @@ use {
             dispatch::{UiView, ViewPosition},
             focus::Focus,
             keyboard::key_event_delegate,
-            labels::Labels,
+            labels::LabelLinks,
             layout::Layout,
             style::StyleUpdate,
             style::Styles,
@@ -127,7 +127,7 @@ pub(super) struct UpdateContext<'a> {
     pub styles: &'a Styles,
     pub layout: &'a Layout,
     pub focus: &'a Focus,
-    pub labels: &'a Labels,
+    pub labels: LabelLinks<'a>,
     pub system: &'a mut System,
 }
 

@@ -13,7 +13,7 @@ use {
         ui::{
             dispatch::{ImeResets, InputContext, deliver},
             keyboard::{input_method_event, key_event_delegate, keyboard_input},
-            labels::Labels,
+            labels::LabelLinks,
             style::Styles,
         },
         widgets::Window,
@@ -349,13 +349,14 @@ impl Focus {
     ///
     /// The widget and then its ancestors in the same window are checked, starting
     /// from the closest one. A widget that can receive the focus is the result.
-    /// A widget that is a label (see `LabelSlot`) passes the focus on: the result is
+    /// A widget that is a label (see `WidgetWithAccessibility::with_labelled_by`)
+    /// passes the focus on: the result is
     /// the first widget of the same window that it describes and that can receive
     /// the focus, if there is one.
     pub(super) fn focus_target_at_or_above(
         &self,
         tree: &Tree,
-        labels: &Labels,
+        labels: LabelLinks<'_>,
         id: WidgetId,
     ) -> Option<WidgetId> {
         let mut node = tree.get(id)?;

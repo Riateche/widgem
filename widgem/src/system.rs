@@ -2,7 +2,7 @@
 
 use {
     crate::{
-        event::{EventEmitter, EventQueueSender, Handler, erase_handler},
+        event::{Event, EventEmitter, EventQueueSender, Handler, erase_handler},
         event_loop::with_active_event_loop,
         input::KeyboardInput,
         monitor::MonitorExt,
@@ -16,10 +16,12 @@ use {
         tree::WidgetId,
         types::{Point, Rect},
         widget::Widget,
+        widget_ref::{DynWidgetRef, WidgetRef},
     },
     anyhow::{Context, bail},
     cosmic_text::{FontSystem, SwashCache, fontdb},
     std::{
+        any::type_name,
         collections::HashMap,
         fmt::{self, Debug},
         mem,
@@ -27,7 +29,7 @@ use {
         sync::Arc,
         time::{Duration, Instant},
     },
-    tracing::{debug, warn},
+    tracing::{debug, error, warn},
     winit::{monitor::MonitorHandle, window::WindowAttributes},
 };
 
@@ -850,6 +852,67 @@ impl<'a> SystemContext<'a> {
         callback: impl Handler<W, ()>,
     ) -> Timer {
         self.add(instant, duration, true, callback)
+    }
+
+    /// Sends a call to the widget that the reference is attached to
+    /// (see `Widget::with_ref`): `handler` is called on that widget with an event
+    /// that contains `payload`. The handler is normally a method of that widget,
+    /// taking `Event<'_, E>` and returning `anyhow::Result<()>`:
+    ///
+    /// ```ignore
+    /// event.system().call_widget(self.buddy_ref, Buddy::hello, payload);
+    /// // ...
+    /// impl Buddy {
+    ///     pub fn hello(&mut self, event: Event<'_, MyPayload>) -> anyhow::Result<()> { .. }
+    /// }
+    /// ```
+    ///
+    /// The call is not made immediately: it is scheduled like a call of a handler
+    /// of an emitted event (see `EventEmitter::emit`). The event gives the handler
+    /// access to the style and the geometry of the widget that it's called on.
+    /// If the handler returns an error, it is logged as a warning.
+    ///
+    /// The reference is looked up when the call is made. If it's not attached
+    /// to a widget, the call is discarded. If it's attached to multiple widgets,
+    /// a warning is logged and the handler is called on the first of them
+    /// (the one that was added first). If the type of the widget is not `W`,
+    /// an error is logged and the handler is not called.
+    pub fn call_widget<W: Widget, E: Send + 'static>(
+        &self,
+        target: WidgetRef<W>,
+        handler: impl FnOnce(&mut W, Event<'_, E>) -> anyhow::Result<()> + Send + 'static,
+        payload: E,
+    ) {
+        self.call_dyn_widget(
+            target,
+            move |widget: &mut dyn Widget, event: Event<'_, E>| {
+                let Some(widget) = widget.downcast_mut::<W>() else {
+                    error!(
+                        "widget reference expects a widget of type {}, got {widget:?}",
+                        type_name::<W>()
+                    );
+                    return Ok(());
+                };
+                handler(widget, event)
+            },
+            payload,
+        );
+    }
+
+    /// Sends a call to the widget that the reference is attached to,
+    /// whatever its type is. See `call_widget`.
+    pub fn call_dyn_widget<E: Send + 'static>(
+        &self,
+        target: impl Into<DynWidgetRef>,
+        handler: impl FnOnce(&mut dyn Widget, Event<'_, E>) -> anyhow::Result<()> + Send + 'static,
+        payload: E,
+    ) {
+        // If `system` is not used with a tree (which only happens in tests),
+        // a warning is logged and nothing is called.
+        match self.event_sender() {
+            Some(queue) => queue.push_ref_call(target.into().id(), payload, handler),
+            None => warn!(id = %self.widget_id, "no event queue, widget call is discarded"),
+        }
     }
 
     fn add<W: Widget>(

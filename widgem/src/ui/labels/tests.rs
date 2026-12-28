@@ -7,7 +7,8 @@ use {
         key::KeyPath,
         test_widgets::{Proxy, accessibility_tree, click_at, test_app_with_font},
         widget::{Widget, WidgetArc},
-        widgets::{Block, Label, LabelSlot, TextInput, Window},
+        widget_ref::DynWidgetRef,
+        widgets::{Block, Label, TextInput, Window},
     },
     std::cell::Cell,
     tracing_test::traced_test,
@@ -54,37 +55,46 @@ fn set_content(app: &mut App, content: impl Widget) {
 
 /// Paths of the labels that describe the widget at `at`.
 fn labels_of(app: &App, at: &str) -> Vec<String> {
-    let labels = app.ui().labels.labels_of(id(app, at));
-    labels
+    let links = app.ui().labels.links(&app.ui().refs);
+    links
+        .labels_of(id(app, at))
         .map(|label| app.ui().path_of(label).unwrap().to_string())
         .collect()
 }
 
 /// Paths of the widgets that the widget at `at` describes.
 fn targets_of(app: &App, at: &str) -> Vec<String> {
-    let targets = app.ui().labels.targets_of(id(app, at));
-    targets
+    let links = app.ui().labels.links(&app.ui().refs);
+    links
+        .targets_of(id(app, at))
         .map(|target| app.ui().path_of(target).unwrap().to_string())
         .collect()
 }
 
-/// Numbers of the widgets with slots, of the slots with labels and of the slots
-/// with labelled widgets that are remembered.
+/// Numbers of the widgets with references (attached to them or to their labels),
+/// of the references attached to widgets and of the references with labelled widgets
+/// that are remembered.
 fn sizes(app: &App) -> (usize, usize, usize) {
-    let labels = &app.ui().labels;
+    let (labels, refs) = (&app.ui().labels, &app.ui().refs);
+    let (widgets_with_refs, attached_refs) = refs.sizes();
     (
-        labels.slots.len(),
-        labels.labels.len(),
+        widgets_with_refs + labels.labelled_by.len(),
+        attached_refs,
         labels.targets.len(),
     )
 }
 
+/// A label that the reference is attached to.
+fn name_label(label: DynWidgetRef) -> WidgetArc {
+    Label::new("Name").with_dyn_ref(label).arc()
+}
+
 /// A window with a label at `.label` and the input that it describes at `.g.h.input`.
 fn nested_form() -> Window {
-    let slot = LabelSlot::new("Name");
-    let input = TextInput::new().with_label(&slot).arc();
+    let label_ref = DynWidgetRef::new();
+    let input = TextInput::new().with_labelled_by(label_ref).arc();
     let group = layout(vec![("h", layout(vec![("input", input)]).arc())]);
-    window(vec![("label", slot.label().arc()), ("g", group.arc())])
+    window(vec![("label", name_label(label_ref)), ("g", group.arc())])
 }
 
 #[test]
@@ -102,10 +112,10 @@ fn link_is_found_at_different_depths() {
 
 #[test]
 fn unmatched_label_and_input_are_not_linked() {
-    let (a, b) = (LabelSlot::new("A"), LabelSlot::new("B"));
+    let (a, b) = (DynWidgetRef::new(), DynWidgetRef::new());
     let app = app(window(vec![
-        ("label", a.label().arc()),
-        ("input", TextInput::new().with_label(b).arc()),
+        ("label", name_label(a)),
+        ("input", TextInput::new().with_labelled_by(b).arc()),
         ("plain_label", Label::new("C").arc()),
         ("plain_input", TextInput::new().arc()),
     ]));
@@ -113,15 +123,15 @@ fn unmatched_label_and_input_are_not_linked() {
         assert_eq!(labels_of(&app, at), [""; 0], "{at}");
         assert_eq!(targets_of(&app, at), [""; 0], "{at}");
     }
-    // Only the widgets with slots are remembered.
+    // Only the widgets with references are remembered.
     assert_eq!(sizes(&app), (2, 1, 1));
 }
 
 #[test]
 fn removing_either_side_removes_link() {
-    let slot = LabelSlot::new("Name");
-    let label = || ("label", slot.label().arc());
-    let input = || ("input", TextInput::new().with_label(&slot).arc());
+    let label_ref = DynWidgetRef::new();
+    let label = || ("label", name_label(label_ref));
+    let input = || ("input", TextInput::new().with_labelled_by(label_ref).arc());
     let mut app = app(window(vec![label(), input()]));
     assert_eq!(targets_of(&app, ".0.label"), [".0.input"]);
 
@@ -139,11 +149,11 @@ fn removing_either_side_removes_link() {
 }
 
 #[test]
-fn slots_of_removed_and_updated_widgets_are_forgotten() {
+fn refs_of_removed_and_updated_widgets_are_forgotten() {
     let mut app = app(nested_form());
     let (label, input) = (id(&app, ".0.label"), id(&app, ".0.g.h.input"));
     for _ in 0..3 {
-        // The slot has a new id each time, and the widgets stay the same.
+        // The reference has a new id each time, and the widgets stay the same.
         set_content(&mut app, nested_form());
         assert_eq!(sizes(&app), (2, 1, 1));
         assert_eq!(
@@ -153,7 +163,7 @@ fn slots_of_removed_and_updated_widgets_are_forgotten() {
         assert_eq!(targets_of(&app, ".0.label"), [".0.g.h.input"]);
     }
 
-    // A widget that no longer has a slot is forgotten.
+    // A widget that no longer has a reference is forgotten.
     let unlinked = window(vec![
         ("label", Label::new("Name").arc()),
         ("g", layout(vec![]).arc()),
@@ -170,11 +180,11 @@ fn slots_of_removed_and_updated_widgets_are_forgotten() {
 
 #[test]
 fn two_labels_label_one_input() {
-    let slot = LabelSlot::new("Name");
+    let label_ref = DynWidgetRef::new();
     let mut app = app(window(vec![
-        ("first", slot.label().arc()),
-        ("input", TextInput::new().with_label(&slot).arc()),
-        ("second", slot.label().arc()),
+        ("first", name_label(label_ref)),
+        ("input", TextInput::new().with_labelled_by(label_ref).arc()),
+        ("second", name_label(label_ref)),
     ]));
     assert_eq!(labels_of(&app, ".0.input"), [".0.first", ".0.second"]);
     assert_eq!(sizes(&app), (3, 1, 1));
@@ -183,17 +193,59 @@ fn two_labels_label_one_input() {
 }
 
 #[test]
+fn one_input_is_labelled_by_two_references() {
+    let (a, b) = (DynWidgetRef::new(), DynWidgetRef::new());
+    let input = TextInput::new().with_labelled_by(b).with_labelled_by(a);
+    let mut app = app(window(vec![
+        ("first", name_label(a)),
+        ("input", input.arc()),
+        ("second", name_label(b)),
+        // Both references are attached to it.
+        (
+            "third",
+            Label::new("Name").with_dyn_ref(a).with_dyn_ref(b).arc(),
+        ),
+    ]));
+    // The labels go in the order of the references, without duplicates.
+    assert_eq!(
+        labels_of(&app, ".0.input"),
+        [".0.second", ".0.third", ".0.first"]
+    );
+    for at in [".0.first", ".0.second", ".0.third"] {
+        assert_eq!(targets_of(&app, at), [".0.input"], "{at}");
+    }
+    assert_eq!(sizes(&app), (4, 2, 2));
+    let tree = accessibility_tree(&mut app, &path(".0"));
+    assert!(tree.contains(" labelled_by=[.0.second.text, .0.third.text, .0.first.text] "));
+}
+
+#[test]
+fn any_widget_can_be_a_label() {
+    let label_ref = DynWidgetRef::new();
+    let mut app = app(window(vec![
+        ("a", TextInput::new().arc()),
+        ("group", layout(vec![]).with_dyn_ref(label_ref).arc()),
+        ("input", TextInput::new().with_labelled_by(label_ref).arc()),
+    ]));
+    assert_eq!(labels_of(&app, ".0.input"), [".0.group"]);
+    assert_eq!(targets_of(&app, ".0.group"), [".0.input"]);
+    // A widget that is not visible to assistive technologies is not reported.
+    let tree = accessibility_tree(&mut app, &path(".0"));
+    assert!(!tree.contains("labelled_by"));
+}
+
+#[test]
 fn label_of_two_inputs_focuses_first_focusable() {
     let form = |is_first_enabled: bool| {
-        let slot = LabelSlot::new("Name");
+        let label_ref = DynWidgetRef::new();
         let first = TextInput::new()
-            .with_label(&slot)
+            .with_labelled_by(label_ref)
             .with_enabled(is_first_enabled);
         window(vec![
             ("a", TextInput::new().arc()),
             ("first", first.arc()),
-            ("label", slot.label().arc()),
-            ("second", TextInput::new().with_label(&slot).arc()),
+            ("label", name_label(label_ref)),
+            ("second", TextInput::new().with_labelled_by(label_ref).arc()),
         ])
     };
     let mut app = app(form(true));
@@ -213,14 +265,14 @@ fn label_of_two_inputs_focuses_first_focusable() {
 /// Two windows inside a layout: `inputs` with the inputs `a` and `input`,
 /// and `labels` with the input `b` and the label of `input`.
 fn two_windows() -> Block {
-    let slot = LabelSlot::new("Name");
+    let label_ref = DynWidgetRef::new();
     let inputs = window(vec![
         ("a", TextInput::new().arc()),
-        ("input", TextInput::new().with_label(&slot).arc()),
+        ("input", TextInput::new().with_labelled_by(label_ref).arc()),
     ]);
     let labels = window(vec![
         ("b", TextInput::new().arc()),
-        ("label", slot.label().arc()),
+        ("label", name_label(label_ref)),
     ]);
     layout(vec![("inputs", inputs.arc()), ("labels", labels.arc())])
 }
@@ -253,7 +305,7 @@ fn link_across_windows_is_warned_about_once() {
     let mut app = app(two_windows());
     assert_eq!(warnings(), 1);
     assert!(logs_contain("WARN"));
-    // The same widgets with a new slot id are not reported again.
+    // The same widgets with a new reference are not reported again.
     set_content(&mut app, two_windows());
     assert_eq!(warnings(), 1);
     assert_eq!(app.ui().labels.warned.len(), 1);

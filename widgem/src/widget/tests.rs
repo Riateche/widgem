@@ -494,6 +494,54 @@ fn common_is_enabled_and_not_current_by_default() {
 }
 
 #[test]
+fn refs_are_attached_in_order_without_duplicates() {
+    assert_eq!(Text::new().common().refs(), []);
+    let (a, b) = (WidgetRef::new(), DynWidgetRef::new());
+    let text = Text::new().with_ref(a).with_dyn_ref(b).with_ref(a);
+    assert_eq!(text.common().refs(), [a.id(), b.id()]);
+
+    // A built widget of an unknown type.
+    let mut copy = text.arc().clone_box();
+    let c = DynWidgetRef::new();
+    copy.common_mut().add_ref(c);
+    assert_eq!(copy.common().refs(), [a.id(), b.id(), c.id()]);
+}
+
+#[test]
+fn common_update_reports_refs_modification() {
+    let (a, b) = (DynWidgetRef::new(), DynWidgetRef::new());
+    let with_refs = |refs: &[DynWidgetRef]| {
+        let mut common = WidgetCommon::default();
+        for widget_ref in refs {
+            common.add_ref(*widget_ref);
+        }
+        common
+    };
+    let mut common = WidgetCommon::default();
+    for (refs, expected) in [
+        (vec![], UpdateFlags::empty()),
+        (vec![a], UpdateFlags::refs_modified),
+        (vec![a], UpdateFlags::empty()),
+        (vec![b], UpdateFlags::refs_modified),
+        (vec![b, a], UpdateFlags::refs_modified),
+        (vec![], UpdateFlags::refs_modified),
+    ] {
+        assert_eq!(common.update(&with_refs(&refs)), expected, "{refs:?}");
+        assert_eq!(common.refs(), with_refs(&refs).refs());
+    }
+
+    // Both kinds of changes are reported.
+    let mut current = with_refs(&[a]);
+    current.set_current(true);
+    assert_eq!(
+        common.update(&current),
+        UpdateFlags::style_modified | UpdateFlags::refs_modified
+    );
+    assert!(common.is_current());
+    assert_eq!(common.refs(), [a.id()]);
+}
+
+#[test]
 fn common_update_reports_style_modification() {
     let mut common = WidgetCommon::default();
     assert_eq!(

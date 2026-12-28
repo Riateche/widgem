@@ -7,7 +7,7 @@ use {
         style::{WidgetWithItemStyle, WidgetWithLayoutStyle},
         types::Axis,
         widget::{Build, Widget, WidgetCommon},
-        widgets::{Button, Label, LabelSlot, ScrollBar, TextArea, TextInput, Window},
+        widgets::{Button, Label, ScrollBar, TextArea, TextInput, Window},
     },
     widgem_tester::Context,
 };
@@ -39,9 +39,9 @@ impl Build for Form {
         if self.closed {
             return Ok(output);
         }
-        let user_name = LabelSlot::new("User name:");
-        let scroll_bar = LabelSlot::new("Scroll bar label:");
-        let long_text = LabelSlot::new("Long text:");
+        let user_name = ctx.new_ref();
+        let scroll_bar = ctx.new_ref();
+        let long_text = ctx.new_ref();
         let submit = Button::new(if self.submitted { "OK!" } else { "Submit" })
             .on_triggered(ctx, Self::submit_triggered);
 
@@ -49,35 +49,44 @@ impl Build for Form {
         let window = Window::new(module_path!())
             .with_default_padding()
             .on_close_requested(ctx, Self::close_requested)
-            .with_child(0, cell(user_name.label(), 1, 1).arc())?
+            .with_child(
+                0,
+                cell(Label::new("User name:").with_ref(user_name), 1, 1).arc(),
+            )?
             .with_child(
                 1,
                 TextInput::new()
                     .with_grid_column(2)
                     .with_grid_row(1)
-                    .with_label(&user_name)
+                    .with_labelled_by(user_name)
                     .arc(),
             )?
-            .with_child(2, cell(scroll_bar.label(), 1, 2).arc())?
+            .with_child(
+                2,
+                cell(Label::new("Scroll bar label:").with_ref(scroll_bar), 1, 2).arc(),
+            )?
             .with_child(
                 3,
                 ScrollBar::new(Axis::X, 0..=100)?
                     .with_grid_column(2)
                     .with_grid_row(2)
-                    .with_label(&scroll_bar)
+                    .with_labelled_by(scroll_bar)
                     .arc(),
             )?
             .with_child(
                 4,
                 cell(Label::new("Multiline label\nSecond line"), 2, 3).arc(),
             )?
-            .with_child(5, cell(long_text.label(), 1, 4).arc())?
+            .with_child(
+                5,
+                cell(Label::new("Long text:").with_ref(long_text), 1, 4).arc(),
+            )?
             .with_child(
                 6,
                 TextArea::new()
                     .with_grid_column(2)
                     .with_grid_row(4)
-                    .with_label(&long_text)
+                    .with_labelled_by(long_text)
                     .arc(),
             )?
             .with_child(7, submit.with_grid_column(2).with_grid_row(5).arc())?;

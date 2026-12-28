@@ -5,6 +5,7 @@ use {
         event::{Event, EventQueueReceiver, EventQueueSender, event_queue},
         system::System,
         tree::WidgetId,
+        widget_ref::{DynWidgetRef, WidgetRef},
         widgets::Block,
     },
     std::{
@@ -83,6 +84,29 @@ fn update_of_property() {
         assert_eq!(property.update(&new), expected, "{new:?}");
         assert_eq!(property, new);
     }
+}
+
+#[test]
+fn another_ref_is_a_modification() {
+    let (old, new) = (WidgetRef::<Block>::new(), WidgetRef::<Block>::new());
+    let mut property = Property::specified(old);
+    assert_eq!(
+        property.update(&Property::specified(old)),
+        UpdateFlags::empty()
+    );
+    assert_eq!(
+        property.update(&Property::specified(new)),
+        UpdateFlags::data_modified
+    );
+    assert_eq!(*property.get(), new);
+
+    let (old, new) = (DynWidgetRef::from(old), DynWidgetRef::from(new));
+    let mut property = Property::specified(vec![old]);
+    assert_eq!(
+        property.update(&Property::specified(vec![new])),
+        UpdateFlags::data_modified
+    );
+    assert_eq!(*property.get(), [new]);
 }
 
 /// Creates a specified observable property.

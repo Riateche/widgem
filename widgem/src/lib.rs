@@ -31,6 +31,7 @@ mod tree;
 pub mod types;
 mod ui;
 pub mod widget;
+pub mod widget_ref;
 pub mod widgets;
 
 #[cfg(test)]

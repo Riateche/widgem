@@ -1,7 +1,7 @@
 use {
     super::*,
     crate::{
-        accessibility::{Accessibility, LabelSlotId, WidgetWithAccessibility},
+        accessibility::{Accessibility, WidgetWithAccessibility},
         app::App,
         build_context::BuildContext,
         build_output::BuildOutput,
@@ -12,6 +12,7 @@ use {
         test_widgets::{accessibility_changes, accessibility_tree, test_app_builder},
         types::PpxSuffix,
         widget::{Build, TypeMismatch, Widget, WidgetArc, WidgetBox, WidgetCommon, update_field},
+        widget_ref::DynWidgetRef,
         widgets::{Block, Window},
     },
     derive_more::Debug,
@@ -1076,23 +1077,22 @@ fn action_that_cannot_be_fulfilled_is_ignored() {
 
 // Labels.
 
-/// A window with the items `a` and `g.b`, where `a` is a label of the slot.
-fn label_and_item(slot: LabelSlotId) -> Window {
-    let mut a = Item::new("A").with_class("a");
-    a.accessibility.set_label_for(Some(slot));
+/// A window with the items `a` and `g.b`, where the reference is attached to `a`.
+fn label_and_item(label: DynWidgetRef) -> Window {
+    let a = Item::new("A").with_class("a").with_dyn_ref(label);
     let b = Item::new("B").with_class("b").arc();
     window(vec![("a", a.arc()), ("g", layout(vec![("b", b)]).arc())])
 }
 
 #[test]
 fn link_change_updates_only_the_labelled_node() {
-    let slot = LabelSlotId::new();
-    let mut app = app(label_and_item(slot), "");
+    let label = DynWidgetRef::new();
+    let mut app = app(label_and_item(label), "");
     // A label that describes nothing is an ordinary node.
     assert_eq!(tree(&mut app, ROOT), TWO_ITEMS_TREE);
 
     change(&mut app, ".g.b", |item| {
-        item.accessibility.set_labelled_by(Some(slot));
+        item.accessibility.add_labelled_by(label);
     });
     assert_eq!(
         changes(&mut app, ROOT),
@@ -1103,7 +1103,8 @@ fn link_change_updates_only_the_labelled_node() {
 
     // The other side of the link changes the node too.
     change(&mut app, ".a", |item| {
-        item.accessibility.set_label_for(Some(LabelSlotId::new()));
+        item.common = WidgetCommon::default();
+        item.common.add_ref(DynWidgetRef::new());
     });
     assert_eq!(
         changes(&mut app, ROOT),
@@ -1114,14 +1115,10 @@ fn link_change_updates_only_the_labelled_node() {
 
 #[test]
 fn removed_label_clears_labelled_by() {
-    let slot = LabelSlotId::new();
-    let label = || {
-        let mut label = Item::new("L").with_class("a");
-        label.accessibility.set_label_for(Some(slot));
-        label.arc()
-    };
-    let p = Item::new("P").with_child("label", label());
-    let b = Item::new("B").with_class("b").with_label(slot);
+    let label_ref = DynWidgetRef::new();
+    let label = Item::new("L").with_class("a").with_dyn_ref(label_ref);
+    let p = Item::new("P").with_child("label", label.arc());
+    let b = Item::new("B").with_class("b").with_labelled_by(label_ref);
     let mut app = app(window(vec![("b", b.arc()), ("p", p.arc())]), "");
     let tree = tree(&mut app, ROOT);
     assert!(tree.contains(".b: Group label=\"B\" labelled_by=[.p.label] bounds="));
@@ -1133,19 +1130,42 @@ fn removed_label_clears_labelled_by() {
 }
 
 #[test]
+fn multiple_labels_are_reported_in_the_order_of_their_references() {
+    let (first, second) = (DynWidgetRef::new(), DynWidgetRef::new());
+    let b = Item::new("B")
+        .with_class("b")
+        .with_labelled_by(second)
+        .with_labelled_by(first);
+    let children = vec![
+        ("b", b.arc()),
+        (
+            "l1",
+            Item::new("L1").with_class("a").with_dyn_ref(first).arc(),
+        ),
+        (
+            "l2",
+            Item::new("L2").with_class("a").with_dyn_ref(second).arc(),
+        ),
+    ];
+    let mut app = app(window(children), "");
+    let tree = tree(&mut app, ROOT);
+    assert!(tree.contains(".b: Group label=\"B\" labelled_by=[.l2, .l1] bounds="));
+}
+
+#[test]
 fn label_of_owner_is_reported_by_its_delegate() {
-    let slot = LabelSlotId::new();
+    let label_ref = DynWidgetRef::new();
     // The label and the labelled widget have no nodes: their delegates describe them.
     let labelled = Item::new("P")
         .without_node()
         .with_accessibility_delegate(".c")
         .with_child("c", Item::new("C").with_class("a").arc())
-        .with_label(slot);
-    let mut label = Item::new("L")
+        .with_labelled_by(label_ref);
+    let label = Item::new("L")
         .without_node()
         .with_accessibility_delegate(".t")
-        .with_child("t", Item::new("T").with_class("b").arc());
-    label.accessibility.set_label_for(Some(slot));
+        .with_child("t", Item::new("T").with_class("b").arc())
+        .with_dyn_ref(label_ref);
     let mut app = app(window(vec![("l", label.arc()), ("p", labelled.arc())]), "");
     assert_eq!(
         tree(&mut app, ROOT),
@@ -1159,17 +1179,15 @@ fn label_of_owner_is_reported_by_its_delegate() {
 
 #[test]
 fn label_without_a_node_is_not_referenced() {
-    let slot = LabelSlotId::new();
-    let label = |label: Item| {
-        let mut label = label.with_class("a");
-        label.accessibility.set_label_for(Some(slot));
-        label.arc()
-    };
+    let label_ref = DynWidgetRef::new();
+    let label = |label: Item| label.with_class("a").with_dyn_ref(label_ref).arc();
     let mut off = Item::new("Off");
     off.accessibility.set_enabled(false);
-    let mut both = Item::new("B").with_class("b").with_label(slot);
     // A widget is not a label of itself.
-    both.accessibility.set_label_for(Some(slot));
+    let both = Item::new("B")
+        .with_class("b")
+        .with_labelled_by(label_ref)
+        .with_dyn_ref(label_ref);
     let children = vec![
         ("b", both.arc()),
         ("hidden", label(Item::new("Hidden").with_class("hidden"))),

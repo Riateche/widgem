@@ -20,7 +20,7 @@ pub use self::{
     button::Button,
     checkbox::Checkbox,
     image::Image,
-    label::{Label, LabelSlot},
+    label::Label,
     layout::Block,
     menu::Menu,
     menu_action::MenuAction,

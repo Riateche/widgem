@@ -21,8 +21,8 @@ use {
         types::{Axis, Point, PpxSuffix},
         widget::{Build, Widget, WidgetCommon},
         widgets::{
-            Block, Button, Checkbox, Image, LabelSlot, Menu, MenuAction, ScrollArea, ScrollBar,
-            Text, TextArea, TextInput, Window,
+            Block, Button, Checkbox, Image, Label, Menu, MenuAction, ScrollArea, ScrollBar, Text,
+            TextArea, TextInput, Window,
         },
     },
 };
@@ -147,28 +147,35 @@ impl Build for Root {
                     "text",
                     Text::new().with_text("Close the window to quit").arc(),
                 )?;
-            let name = LabelSlot::new("Name:");
-            let notes = LabelSlot::new(format!(
+            let name_label = ctx.new_ref();
+            let notes_label = ctx.new_ref();
+            let notes_text = format!(
                 "Notes ({} lines, {} characters):",
                 self.notes.lines().count(),
                 self.notes.chars().count()
-            ));
+            );
             let content = Block::vertical()
                 .with_class("content")
                 .with_child("1 frame", frame.arc())?
-                .with_child("2 name label", name.label().arc())?
+                .with_child(
+                    "2 name label",
+                    Label::new("Name:").with_ref(name_label).arc(),
+                )?
                 .with_child(
                     "3 name",
                     TextInput::new()
-                        .with_label(name)
+                        .with_labelled_by(name_label)
                         .bind_value(ctx, bind!(self.name))
                         .arc(),
                 )?
-                .with_child("4 notes label", notes.label().arc())?
+                .with_child(
+                    "4 notes label",
+                    Label::new(notes_text).with_ref(notes_label).arc(),
+                )?
                 .with_child(
                     "5 notes",
                     TextArea::new()
-                        .with_label(notes)
+                        .with_labelled_by(notes_label)
                         .bind_value(ctx, bind!(self.notes))
                         .arc(),
                 )?

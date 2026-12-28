@@ -11,6 +11,7 @@ use {
         },
         tree::WidgetId,
         widget::{TypeMismatch, UpdateFlags},
+        widget_ref::WidgetRef,
         widgets::{Block, TextInput, Window},
     },
     derive_more::Debug,
@@ -63,49 +64,46 @@ fn text_change_is_data_modified() {
 }
 
 #[test]
-fn plain_label_has_no_slot() {
+fn plain_label_has_no_refs() {
     let label = Label::new("Name");
-    assert_eq!(accessibility(&label).label_for(), None);
-    assert_eq!(accessibility(&label).labelled_by(), None);
+    assert_eq!(label.common().refs(), []);
+    assert_eq!(accessibility(&label).labelled_by(), []);
     assert_eq!(label.accessibility_delegate(), Some(path(".text")));
 }
 
 #[test]
-fn slot_label_carries_text_and_slot() {
-    let slot = LabelSlot::new("Name");
-    assert_eq!(slot.text(), "Name");
-    assert_ne!(slot.id(), LabelSlot::new("Name").id());
-    assert_eq!(slot.clone(), slot);
-
-    let label = slot.label();
+fn ref_is_attached_to_label_and_names_label_of_input() {
+    let label_ref = WidgetRef::new();
+    let label = Label::new("Name").with_ref(label_ref);
     assert_eq!(label.text(), "Name");
-    assert_eq!(accessibility(&label).label_for(), Some(slot.id()));
-    assert_eq!(accessibility(&label).labelled_by(), None);
+    assert_eq!(label.common().refs(), [label_ref.id()]);
+    assert_eq!(accessibility(&label).labelled_by(), []);
 
-    let by_reference = TextInput::new().with_label(&slot);
-    assert_eq!(accessibility(&by_reference).labelled_by(), Some(slot.id()));
-    assert_eq!(accessibility(&by_reference).label_for(), None);
-    let id = slot.id();
-    let by_value = TextInput::new().with_label(slot);
-    assert_eq!(accessibility(&by_value).labelled_by(), Some(id));
+    let input = TextInput::new().with_labelled_by(label_ref);
+    assert_eq!(accessibility(&input).labelled_by(), [label_ref.id()]);
+    assert_eq!(input.common().refs(), []);
 }
 
 #[test]
-fn slot_change_does_not_rebuild_label_or_input() {
-    let mut label = LabelSlot::new("Name").label();
-    let new = LabelSlot::new("Name");
+fn ref_change_of_label_or_input_is_not_data_modified() {
+    let mut label = Label::new("Name").with_ref(WidgetRef::new());
+    let new = WidgetRef::new();
     assert_eq!(
-        label.update_for_tests(&new.label()),
-        Ok(UpdateFlags::accessibility_modified)
+        label.update_for_tests(&Label::new("Name").with_ref(new)),
+        Ok(UpdateFlags::refs_modified)
     );
-    assert_eq!(accessibility(&label).label_for(), Some(new.id()));
+    assert_eq!(label.common().refs(), [new.id()]);
+    assert_eq!(
+        label.update_for_tests(&Label::new("Name").with_ref(new)),
+        Ok(UpdateFlags::empty())
+    );
 
-    let mut input = TextInput::new().with_label(LabelSlot::new("Name"));
+    let mut input = TextInput::new().with_labelled_by(WidgetRef::<Label>::new());
     assert_eq!(
-        input.update_for_tests(&TextInput::new().with_label(&new)),
+        input.update_for_tests(&TextInput::new().with_labelled_by(new)),
         Ok(UpdateFlags::accessibility_modified)
     );
-    assert_eq!(accessibility(&input).labelled_by(), Some(new.id()));
+    assert_eq!(accessibility(&input).labelled_by(), [new.id()]);
 }
 
 // Accessibility.
@@ -113,11 +111,11 @@ fn slot_change_does_not_rebuild_label_or_input() {
 /// Creates an application without a theme whose root widget is a window
 /// with a `TextInput` at `.input` and its label with a padding at `.label`.
 fn labelled_input_app() -> App {
-    let slot = LabelSlot::new("Name");
+    let label = WidgetRef::new();
     let window = Window::new("window")
-        .with_child("input", TextInput::new().with_label(&slot).arc())
+        .with_child("input", TextInput::new().with_labelled_by(label).arc())
         .unwrap()
-        .with_child("label", slot.label().arc())
+        .with_child("label", Label::new("Name").with_ref(label).arc())
         .unwrap();
     test_app_builder(window)
         .with_font(test_font_path())
@@ -168,7 +166,7 @@ fn plain_label_is_not_reported_as_a_label_of_anything() {
 // Focus.
 
 /// Builds a window with the text input `a`, a label and the text input `b`
-/// inside the layout `form`. A new label slot is created each time it is built.
+/// inside the layout `form`. The label is linked to `b` with a reference created in `build`.
 #[derive(Debug, Clone, Default, Widget)]
 struct Form {
     /// Whether the label is not linked to `b`.
@@ -180,15 +178,15 @@ struct Form {
 }
 
 impl Build for Form {
-    fn build(&self, _ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
-        let slot = LabelSlot::new("Name");
+    fn build(&self, ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
+        let label_ref = ctx.new_ref();
         let label = if self.is_unlinked {
             Label::new("Name")
         } else {
-            slot.label()
+            Label::new("Name").with_ref(label_ref)
         };
         let b = TextInput::new()
-            .with_label(slot)
+            .with_labelled_by(label_ref)
             .with_enabled(!self.is_target_disabled);
         let form = Block::vertical()
             .with_child("a", TextInput::new().arc())?
@@ -267,15 +265,15 @@ fn click_on_label_of_disabled_input_keeps_focus() {
 }
 
 #[test]
-fn rebuild_with_new_slot_ids_only_checks_the_slots() {
+fn rebuild_keeps_the_refs_and_does_nothing_else() {
     let mut app = test_app_with_font(Form::new());
     let tree = accessibility_tree(&mut app, &path(".0"));
     assert!(tree.contains(" labelled_by=[.0.form.label.text] "));
-    let slot = |app: &App| {
+    let label_ref = |app: &App| {
         let label = app.ui().widget_at::<Label>(&path(".0.form.label"));
-        accessibility(label.unwrap()).label_for().unwrap()
+        label.unwrap().common().refs()[0]
     };
-    let old_slot = slot(&app);
+    let old_ref = label_ref(&app);
 
     let builds = log_builds(app.ui_mut());
     let events = log_events(app.ui_mut());
@@ -287,12 +285,12 @@ fn rebuild_with_new_slot_ids_only_checks_the_slots() {
     app.update_styles();
     app.update_layout();
 
-    // The label and the labelled input have the new slot.
-    assert_ne!(slot(&app), old_slot);
+    // The label and the labelled input have the same reference.
+    assert_eq!(label_ref(&app), old_ref);
     let input = app.ui().widget_at::<TextInput>(&path(".0.form.b"));
     assert_eq!(
         accessibility(input.unwrap()).labelled_by(),
-        Some(slot(&app))
+        [label_ref(&app)]
     );
     // Only the widgets whose built widgets are compared with the new ones are built
     // again: the label, the inputs and their texts are not.

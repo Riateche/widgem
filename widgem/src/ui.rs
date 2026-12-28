@@ -13,7 +13,7 @@ use {
 };
 use {
     crate::{
-        event::{Event, EventContext, EventQueueSender, QueuedCall, ReceiverFn},
+        event::{CallTarget, Event, EventContext, EventQueueSender, QueuedCall, ReceiverFn},
         input::{FocusReason, InputMethodEvent, KeyboardInput},
         style::InheritedStyle,
         system::{ScrollRequest, System},
@@ -29,6 +29,7 @@ use {
             labels::Labels,
             layout::{Layout, LayoutContext},
             mouse::Mouse,
+            refs::Refs,
             style::Styles,
         },
         widget::WidgetBox,
@@ -51,6 +52,7 @@ mod keyboard;
 mod labels;
 mod layout;
 mod mouse;
+mod refs;
 mod style;
 
 #[cfg(test)]
@@ -58,8 +60,8 @@ pub(crate) use layout::SizeHintKind;
 pub(crate) use layout::{Geometry, SizeHints};
 
 /// The user interface: the persistent widget tree and the state of everything
-/// that works on it (styles, layout, mouse, keyboard focus, links between labels
-/// and the widgets that they describe, accessibility).
+/// that works on it (styles, layout, mouse, keyboard focus, references to widgets,
+/// links between labels and the widgets that they describe, accessibility).
 ///
 /// The tree can be read through `Deref`. Everything that changes the tree
 /// or the state around it is done with the methods of this type.
@@ -70,6 +72,7 @@ pub(crate) struct Ui {
     layout: Layout,
     mouse: Mouse,
     focus: Focus,
+    refs: Refs,
     labels: Labels,
     ime_resets: ImeResets,
     accessibility: AccessibilityTrees,
@@ -88,6 +91,7 @@ impl Ui {
             layout: Layout::default(),
             mouse: Mouse::default(),
             focus: Focus::default(),
+            refs: Refs::default(),
             labels: Labels::default(),
             ime_resets: ImeResets::default(),
             accessibility: AccessibilityTrees::default(),
@@ -106,7 +110,8 @@ impl Ui {
         self.layout.apply_changes(&changes);
         self.mouse.apply_changes(&changes);
         self.focus.apply_changes(&self.tree, &self.styles, &changes);
-        self.labels.apply_changes(&self.tree, &changes);
+        self.refs.apply_changes(&self.tree, &changes);
+        self.labels.apply_changes(&self.tree, &self.refs, &changes);
         self.ime_resets.apply_changes(&changes);
         self.accessibility.apply_changes(&self.tree, &changes);
         for change in &changes {
@@ -174,7 +179,12 @@ impl Ui {
     /// The style and the geometry of the widget are available from the event
     /// (see `Event::style` and `Event::geometry`).
     ///
+    /// A call that was sent to a reference (see `SystemContext::call_widget`)
+    /// is made on the widget that the reference is attached to. If there are
+    /// multiple such widgets, a warning is logged and the first of them is called.
+    ///
     /// Returns the target. If the target has been removed since the event was emitted,
+    /// or if the reference is not attached to a widget,
     /// the call is discarded and `None` is returned.
     pub(crate) fn handle_event(
         &mut self,
@@ -182,7 +192,24 @@ impl Ui {
         call: QueuedCall,
     ) -> Option<WidgetId> {
         self.apply_changes(system);
-        let id = call.target();
+        let id = match call.target() {
+            CallTarget::Widget(id) => id,
+            CallTarget::Ref(widget_ref) => {
+                let mut widgets = self.refs.widgets_of(widget_ref);
+                let Some(id) = widgets.next() else {
+                    debug!("call for a widget reference without a widget discarded");
+                    return None;
+                };
+                if widgets.next().is_some() {
+                    warn!(
+                        %id,
+                        "widget reference is attached to multiple widgets, \
+                         the first of them is called"
+                    );
+                }
+                id
+            }
+        };
         let (styles, layout) = (&self.styles, &self.layout);
         let position = ViewPosition::new(&self.tree, layout, id);
         let result = self.tree.call_event_handler(id, |widget, children| {
@@ -197,7 +224,7 @@ impl Ui {
                 system,
                 view: Some(&view),
             };
-            call.invoke_in(widget, context);
+            call.invoke_in(widget, context, id);
         });
         if result.is_none() {
             debug!(%id, "event for a removed widget discarded");
@@ -642,7 +669,8 @@ impl Ui {
     /// that the press is offered to first). If that widget cannot
     /// receive the focus, its closest ancestor that can receives it. A label
     /// passes the focus on: if the widget or an ancestor that is reached before
-    /// a widget that can receive the focus is a label (see `LabelSlot`),
+    /// a widget that can receive the focus is a label
+    /// (see `WidgetWithAccessibility::with_labelled_by`),
     /// the widget of the same window that the label describes receives the focus,
     /// if it can. The focus doesn't change if there is no such widget.
     ///
@@ -668,7 +696,7 @@ impl Ui {
         self.mouse.mouse_input(
             &mut cx,
             &mut self.focus,
-            &self.labels,
+            self.labels.links(&self.refs),
             window,
             device_id,
             state,
@@ -1185,7 +1213,7 @@ impl Ui {
             styles: &self.styles,
             layout: &self.layout,
             focus: &self.focus,
-            labels: &self.labels,
+            labels: self.labels.links(&self.refs),
             system,
         };
         self.accessibility.take_update(&mut cx, window)

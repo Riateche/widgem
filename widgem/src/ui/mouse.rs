@@ -28,7 +28,7 @@ use {
         ui::{
             dispatch::{InputContext, deliver},
             focus::Focus,
-            labels::Labels,
+            labels::LabelLinks,
             layout::Layout,
             style::Styles,
         },
@@ -393,7 +393,7 @@ impl Mouse {
         &mut self,
         cx: &mut InputContext<'_>,
         focus: &mut Focus,
-        labels: &Labels,
+        labels: LabelLinks<'_>,
         window: WidgetId,
         device_id: DeviceId,
         state: ElementState,

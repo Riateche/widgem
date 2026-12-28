@@ -159,10 +159,13 @@ pub fn test(_attr: TokenStream, item: TokenStream) -> TokenStream {
 /// - **State required for the `Widget` trait**: a field of type `WidgetCommon`.
 ///   Every widget must have exactly one. `Widget::common` and `Widget::common_mut`
 ///   return the field. `update` replaces it; a change is reported
-///   as `UpdateFlags::style_modified`.
+///   as `UpdateFlags::style_modified`, or as `UpdateFlags::refs_modified`
+///   for the references attached to the widget.
 /// - **Hidden state**: any other field.
 ///   It is initialized with `Default::default()` and gets no methods.
 ///   `update` retains it.
+///   A hidden field of type `WidgetRef` or `DynWidgetRef` is a reference with an id
+///   that stays the same for as long as the persistent widget exists.
 ///
 /// A hidden field of type `bool` and a property of type `bool` can be marked with
 /// `#[pseudoclass(active)]` or `#[pseudoclass(checked)]`: `Widget::pseudoclasses`

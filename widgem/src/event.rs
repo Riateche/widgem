@@ -10,12 +10,13 @@ use {
         tree::WidgetId,
         types::{Point, Rect, Size},
         widget::{UpdateFlags, Widget},
+        widget_ref::WidgetRefId,
     },
     anyhow::bail,
     crossbeam_channel::{Sender, TrySendError},
     std::{
         any::type_name,
-        fmt::{self, Debug},
+        fmt::{self, Debug, Display},
         sync::Arc,
     },
     tracing::{error, warn},
@@ -262,19 +263,53 @@ impl<'a, E> Event<'a, E> {
     }
 }
 
-type QueuedFn = Box<dyn for<'a> FnOnce(&mut dyn Widget, EventContext<'a>) + Send>;
+/// The widget that a pending call is made on (see `QueuedCall`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum CallTarget {
+    Widget(WidgetId),
+    /// The widget that the reference is attached to when the call is made
+    /// (see `SystemContext::call_widget`).
+    Ref(WidgetRefId),
+}
+
+impl PartialEq<WidgetId> for CallTarget {
+    fn eq(&self, other: &WidgetId) -> bool {
+        *self == Self::Widget(*other)
+    }
+}
+
+impl Display for CallTarget {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Widget(id) => Display::fmt(id, f),
+            Self::Ref(id) => write!(f, "{id:?}"),
+        }
+    }
+}
+
+/// The last argument is the widget that the function is called on.
+type QueuedFn = Box<dyn for<'a> FnOnce(&mut dyn Widget, EventContext<'a>, WidgetId) + Send>;
 
 /// A pending call of an event handler: the data of an emitted event
 /// together with the handler that will receive it.
 pub(crate) struct QueuedCall {
-    target: WidgetId,
+    target: CallTarget,
     call: QueuedFn,
 }
 
 impl QueuedCall {
     /// The widget that must be passed to `invoke`.
-    pub(crate) fn target(&self) -> WidgetId {
+    pub(crate) fn target(&self) -> CallTarget {
         self.target
+    }
+
+    /// The widget that the call is made on. Panics if the target is a reference.
+    #[cfg(test)]
+    pub(crate) fn widget_id(&self) -> WidgetId {
+        let CallTarget::Widget(id) = self.target else {
+            panic!("the target of the call is a reference");
+        };
+        id
     }
 
     /// Calls the handler on the target widget, passing it an `Event`
@@ -285,14 +320,24 @@ impl QueuedCall {
     /// was registered for, an error is logged and the handler is not called.
     ///
     /// The style and the geometry of the widget are not available from the event.
+    ///
+    /// Panics if the target is a reference: `invoke_in` must be used
+    /// with the widget that the reference is attached to.
     #[cfg(test)]
     pub(crate) fn invoke(self, widget: &mut dyn Widget, system: &mut System) {
-        self.invoke_in(widget, EventContext::without_view(system));
+        let id = self.widget_id();
+        self.invoke_in(widget, EventContext::without_view(system), id);
     }
 
-    /// Like `invoke`, but the event is created from `context`.
-    pub(crate) fn invoke_in(self, widget: &mut dyn Widget, context: EventContext<'_>) {
-        (self.call)(widget, context);
+    /// Like `invoke`, but the event is created from `context`. `id` is the target:
+    /// the id of `widget`.
+    pub(crate) fn invoke_in(
+        self,
+        widget: &mut dyn Widget,
+        context: EventContext<'_>,
+        id: WidgetId,
+    ) {
+        (self.call)(widget, context, id);
     }
 }
 
@@ -374,14 +419,35 @@ impl EventQueueSender {
         target: WidgetId,
         call: impl FnOnce(&mut dyn Widget, &mut System) + Send + 'static,
     ) {
-        self.push_with_context(target, move |widget, context| call(widget, context.system));
+        self.push_with_context(CallTarget::Widget(target), move |widget, context, _id| {
+            call(widget, context.system)
+        });
     }
 
-    /// Like `push`, but `call` receives everything an event can be created from.
+    /// Adds a call of `handler` on the widget that the reference `target` is attached to
+    /// to the end of the queue (see `SystemContext::call_dyn_widget`).
+    /// The handler receives an event with `data`.
+    ///
+    /// If the handler returns an error, it is logged as a warning.
+    pub(crate) fn push_ref_call<E: Send + 'static>(
+        &self,
+        target: WidgetRefId,
+        data: E,
+        handler: impl FnOnce(&mut dyn Widget, Event<'_, E>) -> anyhow::Result<()> + Send + 'static,
+    ) {
+        self.push_with_context(CallTarget::Ref(target), move |widget, context, id| {
+            if let Err(error) = handler(widget, Event::with_context(data, context, id)) {
+                warn!(%id, "widget call failed: {error:#}");
+            }
+        });
+    }
+
+    /// Like `push`, but `call` receives everything an event can be created from
+    /// and the widget that it's called on.
     fn push_with_context(
         &self,
-        target: WidgetId,
-        call: impl for<'a> FnOnce(&mut dyn Widget, EventContext<'a>) + Send + 'static,
+        target: CallTarget,
+        call: impl for<'a> FnOnce(&mut dyn Widget, EventContext<'a>, WidgetId) + Send + 'static,
     ) {
         let call = QueuedCall {
             target,
@@ -485,7 +551,7 @@ impl<E: Send + 'static> Receiver<E> {
         // Only the data is queued. The event is created when the handler is called.
         let target = self.target;
         self.queue
-            .push_with_context(target, move |widget, context| {
+            .push_with_context(CallTarget::Widget(target), move |widget, context, _id| {
                 call(widget, Event::with_context(data, context, target))
             });
     }
