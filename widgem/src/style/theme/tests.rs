@@ -45,7 +45,7 @@ fn built_in_theme_has_valid_icons() {
     let ResourceOrigin::Bundle(files) = &**origin else {
         panic!("expected a bundle, got {origin:?}");
     };
-    assert_eq!(files.len(), 32);
+    assert_eq!(files.len(), 34);
     for (name, data) in files {
         let pixmap = Pixmap::from_svg(data, 1.0).unwrap();
         let is_indicator = name.starts_with("checkbox") || name.starts_with("radio_button");

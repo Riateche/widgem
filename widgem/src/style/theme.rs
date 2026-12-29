@@ -44,6 +44,8 @@ fn built_in_resources() -> ResourceOrigin {
         icon!("checkbox_checked_focus_active.svg"),
         icon!("checkbox_disabled.svg"),
         icon!("checkbox_checked_disabled.svg"),
+        icon!("dropdown_arrow.svg"),
+        icon!("dropdown_arrow_disabled.svg"),
         icon!("radio_button.svg"),
         icon!("radio_button_checked.svg"),
         icon!("radio_button_active.svg"),

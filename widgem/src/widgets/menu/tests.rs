@@ -5,14 +5,15 @@ use {
         key::KeyPath,
         menu::MenuItem,
         test_widgets::{
-            Proxy, UpdateForTests, accessibility_changes, accessibility_tree, mouse_button,
-            move_mouse_to, test_app_with_font,
+            KeyCode, Proxy, UpdateForTests, accessibility_changes, accessibility_tree,
+            advance_time, key_input, mouse_button, move_mouse_to, test_app_with_font,
         },
         tree::WidgetId,
-        types::{PpxSuffix, Size},
+        types::{PpxSuffix, Rect, Size},
         widgets::{Block, Button, MenuAction, Text},
     },
     derive_more::Debug,
+    std::time::Duration,
     winit::{
         event::{DeviceId, ElementState, MouseButton},
         keyboard::{ModifiersState, NamedKey},
@@ -39,6 +40,12 @@ struct Host {
     disabled: Vec<&'static str>,
     /// Keys of the items that are not built.
     removed: Vec<&'static str>,
+    /// Key of the item that is current when the menu opens, if any.
+    initial: Option<&'static str>,
+    /// Where the menu is, instead of the point (10, 20).
+    position: Option<PopupPositionRequest>,
+    /// The class of the window of the menu, if any.
+    class: Option<&'static str>,
     log: Vec<String>,
     #[debug(skip)]
     common: WidgetCommon,
@@ -71,6 +78,15 @@ impl Build for Host {
         let mut menu = Menu::new(point(10, 20))
             .on_item_triggered(ctx, Self::item_triggered)
             .on_close_requested(ctx, Self::close_requested);
+        if let Some(initial) = self.initial {
+            menu = menu.with_initial_current(initial);
+        }
+        if let Some(position) = self.position {
+            menu = menu.with_position(position);
+        }
+        if let Some(class) = self.class {
+            menu = menu.with_window_class(class);
+        }
         for key in ["a", "b", "c", "d"] {
             if self.removed.contains(&key) {
                 continue;
@@ -202,7 +218,7 @@ fn menu_app() -> App {
 #[test]
 fn new_menu_has_position_and_no_items() {
     let menu = Menu::new(point(3, 4));
-    assert_eq!(menu.position(), point(3, 4));
+    assert_eq!(menu.position(), point(3, 4).into());
     assert!(menu.items.is_empty());
 }
 
@@ -227,7 +243,7 @@ fn update_overwrites_position_and_items() {
         .with_item("b", MenuAction::new("b").arc())
         .unwrap();
     menu.update_for_tests(&new).unwrap();
-    assert_eq!(menu.position(), point(5, 6));
+    assert_eq!(menu.position(), point(5, 6).into());
     let keys: Vec<String> = menu.items.keys().map(ToString::to_string).collect();
     assert_eq!(keys, ["b"]);
 
@@ -240,7 +256,7 @@ fn update_overwrites_position_and_items() {
 fn menu_is_popup_window_with_scrolled_items() {
     let app = menu_app();
     let window = app.ui().widget_at::<Window>(&path(WINDOW)).unwrap();
-    assert_eq!(window.position(), Some(point(10, 20)));
+    assert_eq!(window.initial_position(), Some(point(10, 20).into()));
     assert!(!window.decorations());
     assert!(!window.is_resizable());
     assert!(window.is_always_on_top());
@@ -737,7 +753,7 @@ fn widget_in_window_opens_menu_below_itself() {
     mouse_button(&mut app, &button, ElementState::Released, MouseButton::Left);
     let window = app.ui().widget_at::<Window>(&path(MENU_WINDOW)).unwrap();
     let expected = point(100, 200) + Point::new(opener.left(), opener.bottom());
-    assert_eq!(window.position(), Some(expected));
+    assert_eq!(window.initial_position(), Some(expected.into()));
     // The menu is another window: it takes no space in this one.
     let rect = app.ui().rect_in_window(id(&app, OPENER)).unwrap().unwrap();
     assert_eq!(rect, opener);
@@ -842,4 +858,202 @@ fn assistive_technology_selects_item_then_triggers_it() {
 
     accessibility_click(&mut app, "b");
     assert_eq!(reports(&mut app), ["b triggered", "item b", "close"]);
+}
+
+// Position, initial current item and class.
+
+#[test]
+fn with_position_replaces_position() {
+    let rect = Rect::from_xywh(1.ppx(), 2.ppx(), 30.ppx(), 40.ppx());
+    let request = PopupPositionRequest::AboveOrBelow(rect);
+    let menu = Menu::new(point(3, 4)).with_position(request);
+    assert_eq!(menu.position(), request);
+    let menu = menu.with_position(point(5, 6));
+    assert_eq!(menu.position(), PopupPositionRequest::AtPoint(point(5, 6)));
+
+    let host = Host {
+        position: Some(request),
+        ..Host::default()
+    };
+    let mut app = test_app_with_font(host);
+    let window = app.ui().widget_at::<Window>(&path(WINDOW)).unwrap();
+    assert_eq!(window.initial_position(), Some(request));
+    change(&mut app, |host| host.position = None);
+    let window = app.ui().widget_at::<Window>(&path(WINDOW)).unwrap();
+    assert_eq!(window.initial_position(), Some(point(10, 20).into()));
+}
+
+#[test]
+fn window_of_menu_accepts_mouse_drags_from_other_windows() {
+    let app = menu_app();
+    let window = app.ui().widget_at::<Window>(&path(WINDOW)).unwrap();
+    assert!(window.is_mouse_popup());
+}
+
+#[test]
+fn window_class_is_added_to_menu_class() {
+    let menu = Menu::new(point(0, 0));
+    assert_eq!(menu.window_class(), None);
+    let menu = menu.with_window_class("special");
+    assert_eq!(menu.window_class(), Some("special"));
+
+    let host = Host {
+        class: Some("special"),
+        ..Host::default()
+    };
+    let mut app = test_app_with_font(host);
+    let has_class = |app: &App, class: &str| {
+        let window = app.ui().widget_at::<Window>(&path(WINDOW)).unwrap();
+        AsRef::<Style>::as_ref(window).has_class(class)
+    };
+    assert!(has_class(&app, "menu") && has_class(&app, "special"));
+    change(&mut app, |host| host.class = None);
+    assert!(has_class(&app, "menu") && !has_class(&app, "special"));
+}
+
+fn app_with_initial(initial: &'static str) -> App {
+    test_app_with_font(Host {
+        initial: Some(initial),
+        ..Host::default()
+    })
+}
+
+#[test]
+fn initial_current_item_is_current_at_start() {
+    let menu = Menu::new(point(0, 0));
+    assert_eq!(menu.initial_current(), None);
+    let menu = menu.with_initial_current("b");
+    assert_eq!(menu.initial_current(), Some(&Key::from("b")));
+
+    let mut app = app_with_initial("b");
+    assert_current(&app, "b");
+    // The keys move from it.
+    up(&mut app);
+    assert_current(&app, "a");
+
+    let mut app = app_with_initial("d");
+    assert_current(&app, "d");
+    down(&mut app);
+    assert_current(&app, "d");
+    assert!(reports(&mut app).is_empty());
+}
+
+#[test]
+fn initial_current_item_that_user_cannot_move_to_is_not_current() {
+    // No such item.
+    let mut app = app_with_initial("z");
+    assert_no_current(&app);
+    down(&mut app);
+    assert_current(&app, "a");
+    // A disabled item.
+    let app = test_app_with_font(Host {
+        initial: Some("b"),
+        disabled: vec!["b"],
+        ..Host::default()
+    });
+    assert_no_current(&app);
+}
+
+#[test]
+fn initial_current_item_only_applies_at_start() {
+    let mut app = app_with_initial("b");
+    change(&mut app, |host| host.initial = Some("d"));
+    assert_current(&app, "b");
+    hover(&mut app, "a");
+    change(&mut app, |host| host.initial = None);
+    assert_current(&app, "a");
+
+    let mut app = menu_app();
+    change(&mut app, |host| host.initial = Some("d"));
+    assert_no_current(&app);
+}
+
+// Choosing an item by typing.
+
+/// Types a character in the window of the menu.
+fn type_char(app: &mut App, char: char) {
+    let window = id(app, WINDOW);
+    let input = key_input(KeyCode::Char(char), ElementState::Pressed);
+    app.window_keyboard_input(window, input).unwrap();
+}
+
+#[test]
+fn typing_makes_matching_item_current() {
+    // The texts of the items are "A", "B" and "D".
+    let mut app = menu_app();
+    type_char(&mut app, 'b');
+    assert_current(&app, "b");
+    advance_time(&mut app, Duration::from_secs(2));
+    type_char(&mut app, 'D');
+    assert_current(&app, "d");
+    advance_time(&mut app, Duration::from_secs(2));
+    type_char(&mut app, 'a');
+    assert_current(&app, "a");
+    // Nothing is triggered.
+    assert!(reports(&mut app).is_empty());
+}
+
+#[test]
+fn typing_without_match_keeps_current_item() {
+    let mut app = menu_app();
+    type_char(&mut app, 'x');
+    assert_no_current(&app);
+    down(&mut app);
+    advance_time(&mut app, Duration::from_secs(2));
+    type_char(&mut app, 'x');
+    assert_current(&app, "a");
+    // The text of the widget that is not a menu item is not searched.
+    advance_time(&mut app, Duration::from_secs(2));
+    type_char(&mut app, 'p');
+    assert_current(&app, "a");
+}
+
+#[test]
+fn typing_continues_search_without_pause() {
+    let mut app = menu_app();
+    type_char(&mut app, 'b');
+    assert_current(&app, "b");
+    // "bd" matches nothing.
+    type_char(&mut app, 'd');
+    assert_current(&app, "b");
+    advance_time(&mut app, Duration::from_millis(1001));
+    type_char(&mut app, 'd');
+    assert_current(&app, "d");
+}
+
+#[test]
+fn typing_skips_disabled_items() {
+    let mut app = menu_app();
+    change(&mut app, |host| host.disabled = vec!["b"]);
+    type_char(&mut app, 'b');
+    assert_no_current(&app);
+}
+
+#[test]
+fn typing_only_item_with_text_keeps_it_current() {
+    let mut app = menu_app();
+    type_char(&mut app, 'd');
+    advance_time(&mut app, Duration::from_secs(2));
+    type_char(&mut app, 'd');
+    assert_current(&app, "d");
+    type_char(&mut app, 'd');
+    assert_current(&app, "d");
+}
+
+#[test]
+fn space_and_shortcuts_are_not_typed_text() {
+    let mut app = menu_app();
+    let window = id(&app, WINDOW);
+    // No item is current: the Space key does nothing.
+    let space = key_input(KeyCode::Space, ElementState::Pressed);
+    app.window_keyboard_input(window, space).unwrap();
+    assert_no_current(&app);
+    let ctrl_b = key_input(KeyCode::Char('b'), ElementState::Pressed)
+        .with_modifiers(ModifiersState::CONTROL);
+    app.window_keyboard_input(window, ctrl_b.clone()).unwrap();
+    assert_no_current(&app);
+    down(&mut app);
+    app.window_keyboard_input(window, ctrl_b).unwrap();
+    assert_current(&app, "a");
+    assert!(reports(&mut app).is_empty());
 }

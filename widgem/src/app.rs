@@ -867,16 +867,25 @@ impl App {
             let Some(hints) = self.window_size_hints(id) else {
                 continue;
             };
-            let position = self.window(id).ok().and_then(Window::position);
-            let work_area = self.system.work_area(position);
-            let size = hints.initial_size(work_area);
+            let position = self.window(id).ok().and_then(Window::initial_position);
+            let work_area = self
+                .system
+                .work_area(position.map(|request| request.anchor()));
+            let size = match self.window(id) {
+                Ok(window) => window.initial_size(hints, work_area),
+                Err(_) => hints.initial_size(work_area),
+            };
             if size != hints.preferred {
                 // The layout gives the preferred size to a window whose size is not set.
                 if let Err(error) = self.resized(id, Some(size)) {
                     warn!(%id, "failed to update a window after choosing its size: {error:#}");
                 }
             }
-            let is_rescaled = match self.init_native_window(id, hints, work_area) {
+            // The content of the window is arranged in its final size by now.
+            let item_rect = position
+                .and_then(|request| request.item())
+                .and_then(|item| self.ui.ref_rect_in_window(id, item));
+            let is_rescaled = match self.init_native_window(id, hints, work_area, item_rect) {
                 Ok(is_rescaled) => is_rescaled,
                 Err(error) => {
                     warn!(%id, "failed to create a window: {error:#}");
@@ -924,13 +933,14 @@ impl App {
         id: WidgetId,
         hints: WindowSizeHints,
         work_area: Option<Rect>,
+        item_rect: Option<Rect>,
     ) -> anyhow::Result<bool> {
         let window = self
             .ui
             .widget_mut(id)?
             .downcast_mut::<Window>()
             .with_context(|| format!("widget {id} is not a Window"))?;
-        window.init_native(&mut self.system, hints, work_area)
+        window.init_native(&mut self.system, hints, work_area, item_rect)
     }
 
     /// Tells the OS windows about the sizes that follow from the content

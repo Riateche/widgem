@@ -33,6 +33,7 @@ use {
             style::Styles,
         },
         widget::WidgetBox,
+        widget_ref::DynWidgetRef,
     },
     anyhow::bail,
     std::{ops::Deref, sync::Arc},
@@ -522,6 +523,26 @@ impl Ui {
         Ok(self.layout.geometry(id))
     }
 
+    /// Returns the position and the size, in the coordinates of `window`, of the widget
+    /// of that window that the reference is attached to (see `Widget::with_ref`).
+    /// If it's attached to multiple widgets, the first one is used.
+    ///
+    /// Returns `None` if there is no such widget in the layout (see `geometry`).
+    pub(crate) fn ref_rect_in_window(
+        &self,
+        window: WidgetId,
+        widget_ref: DynWidgetRef,
+    ) -> Option<Rect> {
+        let mut widgets = self.refs.widgets_of(widget_ref.id());
+        widgets.find_map(|id| {
+            let node = self.tree.get(id)?;
+            if node.window() != Some(window) {
+                return None;
+            }
+            self.layout.rect_in_window(&self.tree, id)
+        })
+    }
+
     /// Returns the position and the size of the widget in the coordinates of its window.
     ///
     /// Returns `None` if the widget is not in the layout (see `geometry`).
@@ -612,6 +633,15 @@ impl Ui {
     /// that the event was dispatched to. They could have changed, so they must be expanded
     /// (see `expand_many`). The layout should be up to date.
     ///
+    /// While a mouse button that was pressed in the window is held down, the OS reports
+    /// the movements to this window wherever the pointer is. If the pointer has been
+    /// dragged over another window that accepts it (see `Window::with_mouse_popup`),
+    /// the movement is dispatched to that window instead, at the position that the pointer
+    /// has in it. When the pointer leaves that window, it's handled as in `cursor_left`.
+    /// The drag has to move the pointer by more than a few pixels first,
+    /// so a click doesn't count. It requires the positions of both windows on the desktop
+    /// to be known (see `Window::inner_position`).
+    ///
     /// Returns an error if `window` is not a `Window` of the tree.
     pub(crate) fn cursor_moved(
         &mut self,
@@ -673,6 +703,13 @@ impl Ui {
     /// (see `WidgetWithAccessibility::with_labelled_by`),
     /// the widget of the same window that the label describes receives the focus,
     /// if it can. The focus doesn't change if there is no such widget.
+    ///
+    /// A release of a button that was pressed in this window is dispatched
+    /// to another window if the pointer has been dragged over it and it accepts that
+    /// (see `cursor_moved`): the widgets of that window receive the release
+    /// without a press, and the mouse grab of this window ends as if the grabber
+    /// couldn't receive the release (see `window_focus_changed`), if no other button
+    /// is held down.
     ///
     /// Nothing is dispatched if the position of the pointer is not known.
     pub(crate) fn mouse_input(

@@ -16,8 +16,9 @@ use {
             PseudoClasses, Style, WidgetWithBackground, WidgetWithLayoutStyle, WidgetWithStyle,
         },
         system::System,
-        types::{Point, Rect, Size},
+        types::{PhysicalPixels, Point, Rect, Size},
         widget::{Build, TypeMismatch, UpdateFlags, Widget, WidgetArc, WidgetBox, WidgetCommon},
+        widget_ref::DynWidgetRef,
     },
     anyhow::bail,
     derive_more::Debug,
@@ -150,6 +151,105 @@ fn position_in_work_area(position: Point, size: Size, work_area: Rect) -> Point 
     )
 }
 
+/// Where a new `Window` should be on the desktop (see `Window::with_initial_position`).
+/// All coordinates are in physical pixels.
+///
+/// A new window is always moved inside the work area of its monitor
+/// (the area that is not taken by the panels of the OS), if it's known.
+/// A `Point` converts into `AtPoint`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PopupPositionRequest {
+    /// The top left corner of the window is at this point.
+    AtPoint(Point),
+    /// The window is directly below this rect, with the same left edge,
+    /// or directly above it if it doesn't fit below in the work area.
+    /// If it fits neither below nor above, it's on the side that has more space.
+    AboveOrBelow(Rect),
+    /// The window covers this rect, with the same left edge, so that a widget
+    /// of the window is over the rect: e.g. the current item of the popup of a `Dropdown`
+    /// is over the dropdown.
+    ///
+    /// `item` is a reference attached to that widget (see `Widget::with_ref`).
+    /// The window is placed when its content is already arranged, so that the top
+    /// of the widget is at the top of the rect. If the reference is not attached
+    /// to a widget of the window, the top of the window is at the top of the rect.
+    /// The window is at least as wide as the rect.
+    OverRect { rect: Rect, item: DynWidgetRef },
+}
+
+impl From<Point> for PopupPositionRequest {
+    fn from(point: Point) -> Self {
+        Self::AtPoint(point)
+    }
+}
+
+impl PopupPositionRequest {
+    /// The point that chooses the monitor of the window.
+    pub(crate) fn anchor(&self) -> Point {
+        match self {
+            Self::AtPoint(point) => *point,
+            Self::AboveOrBelow(rect) => Point::new(rect.left(), rect.bottom()),
+            Self::OverRect { rect, .. } => rect.top_left(),
+        }
+    }
+
+    /// The smallest width that a new window should have, if the request has one.
+    fn min_width(&self) -> Option<PhysicalPixels> {
+        match self {
+            Self::AtPoint(_) | Self::AboveOrBelow(_) => None,
+            Self::OverRect { rect, .. } => Some(rect.size_x()),
+        }
+    }
+
+    /// The reference to the widget of the window that the request is about, if it has one
+    /// (see `OverRect`).
+    pub(crate) fn item(&self) -> Option<DynWidgetRef> {
+        match self {
+            Self::AtPoint(_) | Self::AboveOrBelow(_) => None,
+            Self::OverRect { item, .. } => Some(*item),
+        }
+    }
+
+    /// Returns the position of the top left corner of a window of the size `size`.
+    /// `item_rect` is the rect that the widget of `item` has in the window,
+    /// if there is such a widget. If `work_area` is known, the window is moved inside it
+    /// (see `position_in_work_area`).
+    pub(crate) fn resolve(
+        &self,
+        size: Size,
+        work_area: Option<Rect>,
+        item_rect: Option<Rect>,
+    ) -> Point {
+        let position = match self {
+            Self::AtPoint(point) => *point,
+            Self::AboveOrBelow(rect) => {
+                let below = Point::new(rect.left(), rect.bottom());
+                let above = Point::new(rect.left(), rect.top() - size.y());
+                match work_area {
+                    Some(area) => {
+                        let space_below = area.bottom() - rect.bottom();
+                        let space_above = rect.top() - area.top();
+                        if size.y() <= space_below || space_below >= space_above {
+                            below
+                        } else {
+                            above
+                        }
+                    }
+                    None => below,
+                }
+            }
+            Self::OverRect { rect, .. } => {
+                let offset = item_rect.map_or(PhysicalPixels::ZERO, |item_rect| item_rect.top());
+                Point::new(rect.left(), rect.top() - offset)
+            }
+        };
+        match work_area {
+            Some(work_area) => position_in_work_area(position, size, work_area),
+            None => position,
+        }
+    }
+}
+
 /// OS window of a `Window` that is in a tree. A clone doesn't have it.
 #[derive(Debug, Default)]
 struct NativeWindow {
@@ -252,17 +352,18 @@ struct Shortcut {
 ///
 /// A popup (e.g. a menu) is a window without decorations that is placed
 /// at a position on the desktop and stays above other windows
-/// (see `with_position`, `with_decorations`, `with_always_on_top`).
+/// (see `with_initial_position`, `with_decorations`, `with_always_on_top`).
 #[derive(Debug, Clone)]
 pub struct Window {
     title: Property<String>,
-    position: Property<Option<Point>>,
+    initial_position: Property<Option<PopupPositionRequest>>,
     decorations: Property<bool>,
     is_resizable: Property<bool>,
     is_always_on_top: Property<bool>,
     x11_window_type: Property<Option<X11WindowType>>,
     skip_taskbar: Property<bool>,
     shadow: Property<bool>,
+    is_mouse_popup: Property<bool>,
     children: Children,
     shortcuts: Vec<Shortcut>,
     #[debug(skip)]
@@ -289,13 +390,14 @@ impl Window {
     pub fn new(title: impl Into<String>) -> Self {
         Self {
             title: Property::specified(title.into()),
-            position: Property::unspecified(None),
+            initial_position: Property::unspecified(None),
             decorations: Property::unspecified(true),
             is_resizable: Property::unspecified(true),
             is_always_on_top: Property::unspecified(false),
             x11_window_type: Property::unspecified(None),
             skip_taskbar: Property::unspecified(false),
             shadow: Property::unspecified(true),
+            is_mouse_popup: Property::unspecified(false),
             children: Children::new(),
             shortcuts: Vec::new(),
             close_requested: EventEmitter::default(),
@@ -310,21 +412,61 @@ impl Window {
         }
     }
 
-    /// Sets the position of the top left corner of the OS window, including
-    /// its decorations, on the desktop, in physical pixels.
+    /// Sets where the OS window, including its decorations, is on the desktop
+    /// when it's created: a `Point` is the position of its top left corner
+    /// in physical pixels, and a `PopupPositionRequest` can also place the window
+    /// next to a rect or over it.
     ///
-    /// The window is created at this position and moved when the position changes.
+    /// The window is not moved when the value changes afterwards.
     /// By default the OS chooses the position. Some systems (e.g. Wayland)
     /// don't allow to position a window.
-    pub fn with_position(mut self, position: Point) -> Self {
-        self.position.specify(Some(position));
+    pub fn with_initial_position(mut self, position: impl Into<PopupPositionRequest>) -> Self {
+        self.initial_position.specify(Some(position.into()));
         self
     }
 
-    /// Position of the OS window on the desktop set with `with_position`.
+    /// Where the OS window should be on the desktop when it's created,
+    /// as set with `with_initial_position`.
     /// It's not the current position of the window (see `inner_position`).
-    pub fn position(&self) -> Option<Point> {
-        *self.position.get()
+    pub fn initial_position(&self) -> Option<PopupPositionRequest> {
+        *self.initial_position.get()
+    }
+
+    /// Sets whether the window receives the mouse events of a drag that started
+    /// in another window of the application. It doesn't by default.
+    ///
+    /// While a mouse button is held down, the OS keeps sending the mouse events
+    /// to the window that the button was pressed in. If the pointer is over a window
+    /// with this setting, the movements of the pointer and the release of the button
+    /// are dispatched to that window instead. So the user can press a widget
+    /// that opens a popup (e.g. a `Dropdown`), move the pointer to an item
+    /// of the popup and release the button there.
+    ///
+    /// It only works if the OS tells where the windows are (see `inner_position`).
+    pub fn with_mouse_popup(mut self, mouse_popup: bool) -> Self {
+        self.is_mouse_popup.specify(mouse_popup);
+        self
+    }
+
+    pub fn is_mouse_popup(&self) -> bool {
+        *self.is_mouse_popup.get()
+    }
+
+    /// Returns the inner size that a new OS window is created with:
+    /// `WindowSizeHints::initial_size`, made as wide as the position request asks for
+    /// (see `PopupPositionRequest::OverRect`) if the work area has the space.
+    pub(crate) fn initial_size(&self, hints: WindowSizeHints, work_area: Option<Rect>) -> Size {
+        let size = hints.initial_size(work_area);
+        let min_width = self
+            .initial_position()
+            .and_then(|request| request.min_width());
+        let Some(mut width) = min_width.filter(|width| *width > size.x()) else {
+            return size;
+        };
+        if let Some(work_area) = work_area {
+            width = max(size.x(), min(width, work_area.size_x()));
+        }
+        Size::new(width, size.y())
     }
 
     /// Sets whether the OS window has decorations: a title bar and borders.
@@ -510,10 +652,11 @@ impl Window {
 
     /// Returns the attributes that the OS window is created with:
     /// the properties of the widget, the inner size that follows from `hints`
-    /// (see `WindowSizeHints::initial_size`) and the minimal inner size.
+    /// (see `initial_size`) and the minimal inner size.
     /// `work_area` is the area of the monitor of the window that is not taken
     /// by the panels of the OS, if it's known: a window that has a position is moved
-    /// inside it.
+    /// inside it. `item_rect` is the rect in the window of the widget
+    /// that the position is about, if there is one (see `PopupPositionRequest::resolve`).
     ///
     /// The window is created hidden: the accessibility adapter of a window
     /// must be created before the window is shown for the first time. The event loop
@@ -522,8 +665,9 @@ impl Window {
         &self,
         hints: WindowSizeHints,
         work_area: Option<Rect>,
+        item_rect: Option<Rect>,
     ) -> WindowAttributes {
-        let size = hints.initial_size(work_area);
+        let size = self.initial_size(hints, work_area);
         let level = self.window_level();
         let mut attributes = WindowAttributes::default()
             .with_title(self.title())
@@ -533,11 +677,8 @@ impl Window {
             .with_resizable(self.is_resizable())
             .with_window_level(level)
             .with_visible(false);
-        if let Some(position) = self.position() {
-            let position = match work_area {
-                Some(work_area) => position_in_work_area(position, size, work_area),
-                None => position,
-            };
+        if let Some(request) = self.initial_position() {
+            let position = request.resolve(size, work_area, item_rect);
             attributes = attributes.with_position(PhysicalPosition::<i32>::from(position));
         }
         #[cfg(target_os = "macos")]
@@ -569,7 +710,7 @@ impl Window {
     /// Creates the OS window, if it doesn't exist.
     /// Nothing is created if the application is not running in an event loop.
     ///
-    /// The window is created with `native_attributes`. Its position on the desktop
+    /// The window is created with `native_attributes` (see it for the arguments). Its position on the desktop
     /// is remembered (see `inner_position`).
     ///
     /// Returns `true` if the scale of the widget has been replaced by the scale
@@ -579,11 +720,13 @@ impl Window {
         system: &mut System,
         hints: WindowSizeHints,
         work_area: Option<Rect>,
+        item_rect: Option<Rect>,
     ) -> anyhow::Result<bool> {
         if !self.needs_native() {
             return Ok(false);
         }
-        let window = match system.create_window(self.native_attributes(hints, work_area)) {
+        let window = match system.create_window(self.native_attributes(hints, work_area, item_rect))
+        {
             Ok(Some(window)) => window,
             Ok(None) => return Ok(false),
             Err(error) => {
@@ -704,13 +847,14 @@ impl Widget for Window {
     ) -> Result<UpdateFlags, TypeMismatch> {
         let Self {
             title,
-            position,
+            initial_position,
             decorations,
             is_resizable: resizable,
             is_always_on_top: always_on_top,
             x11_window_type,
             skip_taskbar,
             shadow,
+            is_mouse_popup,
             children,
             shortcuts,
             close_requested,
@@ -731,13 +875,8 @@ impl Widget for Window {
             }
         }
         flags |= title_flags;
-        let position_flags = self.position.update(position);
-        if position_flags.contains(UpdateFlags::data_modified) {
-            if let (Some(window), Some(position)) = (&self.native.window, self.position()) {
-                window.set_outer_position(PhysicalPosition::<i32>::from(position));
-            }
-        }
-        flags |= position_flags;
+        // This is only used when the OS window is created.
+        flags |= self.initial_position.update(initial_position);
         let resizable_flags = self.is_resizable.update(resizable);
         if resizable_flags.contains(UpdateFlags::data_modified) {
             if let Some(window) = &self.native.window {
@@ -775,6 +914,7 @@ impl Widget for Window {
             }
         }
         flags |= shadow_flags;
+        flags |= self.is_mouse_popup.update(is_mouse_popup);
         // This is only used when the OS window is created.
         flags |= self.x11_window_type.update(x11_window_type);
         flags |= self.children.update(children);

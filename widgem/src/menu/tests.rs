@@ -3,6 +3,7 @@ use {
     crate::{
         app::App,
         build_output::BuildOutput,
+        event::Event,
         input::KeyboardInput,
         key::KeyPath,
         test_widgets::test_app,
@@ -40,6 +41,8 @@ struct Host {
     /// of an unknown type instead of using the builder methods.
     erased: bool,
     log: Vec<&'static str>,
+    /// The texts that `text_typed` was emitted with.
+    typed: Vec<String>,
     #[debug(skip)]
     common: WidgetCommon,
 }
@@ -50,6 +53,12 @@ impl Host {
             this.log.push(name);
             Ok(())
         }
+    }
+
+    fn text_typed(&mut self, event: Event<'_, String>) -> anyhow::Result<()> {
+        self.log.push("typed");
+        self.typed.push(event.into_data());
+        Ok(())
     }
 }
 
@@ -73,6 +82,7 @@ impl Build for Host {
             events
                 .close_requested
                 .add_handler(ctx, Self::report("close"));
+            events.text_typed.add_handler(ctx, Self::text_typed);
             return Ok(copy.into_arc().into());
         }
         let item = Item::new()
@@ -80,7 +90,8 @@ impl Build for Host {
             .on_current_requested(ctx, Self::report("current"))
             .on_previous_item_requested(ctx, Self::report("previous"))
             .on_next_item_requested(ctx, Self::report("next"))
-            .on_close_requested(ctx, Self::report("close"));
+            .on_close_requested(ctx, Self::report("close"))
+            .on_text_typed(ctx, Self::text_typed);
         Ok(item.arc().into())
     }
 }
@@ -118,6 +129,15 @@ fn builder_methods_register_handlers() {
     assert_eq!(reports(&mut app), ["next"]);
     events(&app).close_requested.emit(());
     assert_eq!(reports(&mut app), ["close"]);
+    events(&app).text_typed.emit("ab".into());
+    assert_eq!(reports(&mut app), ["typed"]);
+    let host = app.ui().widget_at::<Host>(&path("root")).unwrap();
+    assert_eq!(host.typed, ["ab"]);
+}
+
+#[test]
+fn item_has_no_search_text_by_default() {
+    assert_eq!(Item::new().search_text(), None);
 }
 
 #[test]
@@ -152,6 +172,7 @@ fn update_replaces_handlers() {
     assert_eq!(events.previous_item_requested.receiver_count(), 1);
     assert_eq!(events.next_item_requested.receiver_count(), 1);
     assert_eq!(events.close_requested.receiver_count(), 1);
+    assert_eq!(events.text_typed.receiver_count(), 1);
     events.next_item_requested.emit(());
     assert_eq!(reports(&mut app), ["next"]);
 
@@ -161,6 +182,7 @@ fn update_replaces_handlers() {
     );
     assert_eq!(events.triggered.receiver_count(), 0);
     assert_eq!(events.close_requested.receiver_count(), 0);
+    assert_eq!(events.text_typed.receiver_count(), 0);
 }
 
 #[test]

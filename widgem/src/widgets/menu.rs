@@ -18,10 +18,15 @@ use {
         style::{Style, WidgetWithStyle},
         types::Point,
         widget::{Build, TypeMismatch, UpdateFlags, Widget, WidgetArc, WidgetCommon},
-        widgets::{ScrollArea, ScrollBarPolicy, Window, X11WindowType},
+        widgets::{
+            PopupPositionRequest, ScrollArea, ScrollBarPolicy, Window, X11WindowType,
+            press::is_space_key,
+            type_ahead::{TypeAhead, typed_text},
+        },
     },
     anyhow::bail,
     derive_more::Debug,
+    std::{borrow::Cow, time::Instant},
     winit::event::MouseButton,
 };
 
@@ -35,12 +40,20 @@ mod tests;
 /// other widgets are only displayed.
 ///
 /// One of the items can be current: it has the `:current` pseudo-class
-/// and the keyboard focus. No item is current when the menu opens. An item becomes
+/// and the keyboard focus. No item is current when the menu opens, unless one is chosen
+/// with `with_initial_current`. An item becomes
 /// current when the mouse pointer moves over it or an assistive technology gives it
 /// the focus (if it implements `MenuItem`), and when the user moves to it
 /// with the Up and Down keys or with Tab and Shift+Tab.
 /// These keys don't go past the first and the last item. Explicitly disabled items
 /// are skipped. No item is current after the pointer leaves the menu.
+///
+/// Typing text makes the item whose text starts with the typed text current,
+/// ignoring the case (see `MenuItem::search_text`). The search starts from the item
+/// after the current one and continues from the first item after the last one.
+/// Typing more text without a pause narrows the search; typing the same character
+/// repeatedly goes through the items that start with it. A pause of a second starts
+/// a new search.
 ///
 /// When an item is triggered (see `MenuItem::on_triggered`), the handlers
 /// that were registered for the item are called, then the menu emits
@@ -53,18 +66,30 @@ mod tests;
 /// must handle `close_requested` and stop building it.
 ///
 /// The menu is a window without decorations that stays above other windows.
-/// `position` is where its top left corner is on the desktop, in physical pixels
-/// (see `Event::pos_on_desktop` and `System::cursor_pos_on_desktop`).
+/// `position` is where it is on the desktop, in physical pixels: `new` takes
+/// the position of its top left corner (see `Event::pos_on_desktop`
+/// and `System::cursor_pos_on_desktop`), and `with_position` can also place it
+/// next to a rect or over it (see `PopupPositionRequest`).
 /// The window has the `menu` class. The items are in a `ScrollArea`.
+///
+/// The user can press a mouse button on a widget in another window that opens
+/// the menu, move the pointer to an item and release the button there to choose it
+/// (see `Window::with_mouse_popup`).
 ///
 /// Assistive technologies see a menu that contains what its items report.
 #[derive(Debug, Clone, Widget)]
 #[custom_update(Self::update_fields)]
 #[skip(new)]
 pub struct Menu {
-    /// Position of the top left corner of the menu on the desktop, in physical pixels.
+    /// Where the menu is on the desktop, in physical pixels.
     #[property(required, copy)]
-    position: Property<Point>,
+    position: Property<PopupPositionRequest>,
+    /// Key of the item that is current when the menu opens, if any.
+    #[property(skip_builder)]
+    initial_current: Property<Option<Key>>,
+    /// The class that the window of the menu has in addition to `menu`, if any.
+    #[property(skip_builder)]
+    window_class: Property<Option<String>>,
     items: Children,
     /// Emitted with the key of an item when the item is triggered.
     #[debug(skip)]
@@ -78,15 +103,41 @@ pub struct Menu {
 }
 
 impl Menu {
-    /// Creates a menu without items that is shown at `position` on the desktop.
+    /// Creates a menu without items that is shown with its top left corner
+    /// at `position` on the desktop.
     pub fn new(position: Point) -> Self {
         Self {
-            position: Property::specified(position),
+            position: Property::specified(position.into()),
+            initial_current: Property::unspecified(None),
+            window_class: Property::unspecified(None),
             items: Children::new(),
             item_triggered: EventEmitter::new(),
             close_requested: EventEmitter::new(),
             common: WidgetCommon::default(),
         }
+    }
+
+    /// Sets where the menu is on the desktop, replacing the position given to `new`.
+    /// The menu is not moved when the position changes after it's shown
+    /// (see `Window::with_initial_position`).
+    pub fn with_position(mut self, position: impl Into<PopupPositionRequest>) -> Self {
+        self.position.specify(position.into());
+        self
+    }
+
+    /// Sets the item that is current when the menu opens: it has the keyboard focus,
+    /// and the Up and Down keys move from it. It only has an effect when the menu
+    /// is built for the first time, and only if the user can move to this item.
+    pub fn with_initial_current(mut self, key: impl Into<Key>) -> Self {
+        self.initial_current.specify(Some(key.into()));
+        self
+    }
+
+    /// Adds a class to the window of the menu, so that a stylesheet can tell this menu
+    /// from the others.
+    pub fn with_window_class(mut self, class: impl Into<String>) -> Self {
+        self.window_class.specify(Some(class.into()));
+        self
     }
 
     /// Adds an item after the items with smaller keys.
@@ -104,6 +155,8 @@ impl Menu {
     ) -> Result<UpdateFlags, TypeMismatch> {
         let Self {
             position,
+            initial_current,
+            window_class,
             items,
             item_triggered,
             close_requested,
@@ -111,6 +164,8 @@ impl Menu {
         } = new.downcast_ref::<Self>().ok_or(TypeMismatch)?;
         let mut flags = UpdateFlags::default();
         flags |= self.position.update(position);
+        flags |= self.initial_current.update(initial_current);
+        flags |= self.window_class.update(window_class);
         flags |= self.items.update(items);
         flags |= self.item_triggered.update(item_triggered);
         flags |= self.close_requested.update(close_requested);
@@ -121,21 +176,25 @@ impl Menu {
 
 impl Build for Menu {
     fn build(&self, ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
-        let content = MenuContent::new(self.items.clone())
+        let content = MenuContent::new(self.items.clone(), self.initial_current().cloned())
             .on_item_triggered(ctx, Self::forward_item_triggered())
             .on_close_requested(ctx, Self::forward_close_requested());
         let scroll_area = ScrollArea::new(content.arc()).with_x_policy(ScrollBarPolicy::AlwaysOff);
-        let window = Window::new("Menu")
+        let mut window = Window::new("Menu")
             .with_class("menu")
-            .with_position(self.position())
+            .with_initial_position(self.position())
             .with_decorations(false)
             .with_resizable(false)
             .with_always_on_top(true)
             .with_x11_window_type(X11WindowType::PopupMenu)
             .with_skip_taskbar(true)
             .with_shadow(false)
+            .with_mouse_popup(true)
             .on_close_requested(ctx, Self::forward_close_requested())
             .with_child("scroll_area", scroll_area.arc())?;
+        if let Some(class) = self.window_class() {
+            window = window.with_class(Cow::Owned(class.to_owned()));
+        }
         Ok(window.arc().into())
     }
 }
@@ -151,9 +210,12 @@ impl Build for Menu {
 #[skip(new)]
 struct MenuContent {
     items: Children,
-    /// Key of the item that the user has made current.
+    /// Key of the item that the user has made current, or the one that the menu
+    /// was created with (see `Menu::with_initial_current`).
     /// See `current` for the one that is in effect.
     current: Option<Key>,
+    /// What the user is typing to choose an item.
+    type_ahead: TypeAhead,
     /// Emitted with the key of an item when the item is triggered.
     #[debug(skip)]
     item_triggered: EventEmitter<Key>,
@@ -181,10 +243,12 @@ fn is_available(item: &WidgetArc) -> bool {
 }
 
 impl MenuContent {
-    fn new(items: Children) -> Self {
+    /// `current` is the key of the item that is current at start, if any.
+    fn new(items: Children, current: Option<Key>) -> Self {
         Self {
             items,
-            current: None,
+            current,
+            type_ahead: TypeAhead::default(),
             item_triggered: EventEmitter::new(),
             close_requested: EventEmitter::new(),
             mouse_events: MouseEvents::default(),
@@ -195,7 +259,7 @@ impl MenuContent {
         }
     }
 
-    /// Implementation of `Widget::update`. The current item is kept.
+    /// Implementation of `Widget::update`. The current item and the typed text are kept.
     fn update_fields(
         &mut self,
         new: &dyn Widget,
@@ -204,6 +268,7 @@ impl MenuContent {
         let Self {
             items,
             current: _,
+            type_ahead: _,
             item_triggered,
             close_requested,
             mouse_events,
@@ -261,6 +326,31 @@ impl MenuContent {
         }
     }
 
+    /// Makes the item whose text starts with what the user has typed current,
+    /// if there is one (see `TypeAhead::search`). `text` is what has been typed now.
+    /// Only the items that the user can move to and that have a text are searched
+    /// (see `MenuItem::search_text`).
+    fn search(&mut self, text: &str, now: Instant) {
+        let texts: Vec<Option<&str>> = self
+            .items
+            .iter()
+            .map(|(_, item)| {
+                if is_available(item) {
+                    item.as_menu_item()?.search_text()
+                } else {
+                    None
+                }
+            })
+            .collect();
+        let current = self.current();
+        let current = current.and_then(|current| self.items.keys().position(|key| key == current));
+        let found = self.type_ahead.search(text, now, &texts, current);
+        let key = found.and_then(|index| self.items.keys().nth(index).cloned());
+        if let Some(key) = key {
+            self.current = Some(key);
+        }
+    }
+
     /// Does what a key asks the menu to do.
     fn handle_key(&mut self, key: MenuKey) {
         match key {
@@ -306,6 +396,13 @@ impl MenuContent {
                 this.handle_key(MenuKey::Close);
                 Ok(())
             });
+        events
+            .text_typed
+            .add_handler(ctx, |this: &mut Self, mut event: Event<'_, String>| {
+                let now = event.system().now();
+                this.search(event.data(), now);
+                Ok(())
+            });
     }
 }
 
@@ -328,11 +425,21 @@ impl Build for MenuContent {
 }
 
 impl WidgetWithKeyEvents for MenuContent {
-    fn keyboard_input(&mut self, event: Event<'_, KeyboardInput>) -> anyhow::Result<bool> {
-        let Some(key) = MenuKey::new(event.data()) else {
+    /// Handles the keys while no item has the keyboard focus: the keys that move
+    /// to an item or close the menu, and the keys that type text, except the Space key.
+    fn keyboard_input(&mut self, mut event: Event<'_, KeyboardInput>) -> anyhow::Result<bool> {
+        if let Some(key) = MenuKey::new(event.data()) {
+            self.handle_key(key);
+            return Ok(true);
+        }
+        if is_space_key(event.data()) {
+            return Ok(false);
+        }
+        let now = event.system().now();
+        let Some(text) = typed_text(event.data()) else {
             return Ok(false);
         };
-        self.handle_key(key);
+        self.search(text, now);
         Ok(true)
     }
 

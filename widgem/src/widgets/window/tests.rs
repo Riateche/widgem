@@ -14,6 +14,7 @@ use {
         },
         tree::WidgetId,
         types::PpxSuffix,
+        widget_ref::DynWidgetRef,
         widgets::{Block, Button, Text, TextArea, TextInput},
     },
     derive_more::Debug,
@@ -404,7 +405,7 @@ fn native_window_is_not_created_without_event_loop() {
         preferred: size,
     };
     assert_eq!(system.work_area(None), None);
-    assert!(!window.init_native(&mut system, hints, None).unwrap());
+    assert!(!window.init_native(&mut system, hints, None, None).unwrap());
     assert_eq!(window.winit_id(), None);
     // It can be created later.
     assert!(window.needs_native());
@@ -566,7 +567,7 @@ fn point(x: i32, y: i32) -> Point {
 
 fn popup() -> Window {
     Window::new("popup")
-        .with_position(point(30, -40))
+        .with_initial_position(point(30, -40))
         .with_decorations(false)
         .with_resizable(false)
         .with_always_on_top(true)
@@ -578,7 +579,7 @@ fn popup() -> Window {
 #[test]
 fn new_window_is_ordinary_window() {
     let window = Window::new("title");
-    assert_eq!(window.position(), None);
+    assert_eq!(window.initial_position(), None);
     assert!(window.decorations());
     assert!(window.is_resizable());
     assert!(!window.is_always_on_top());
@@ -591,7 +592,7 @@ fn new_window_is_ordinary_window() {
 #[test]
 fn builders_set_settings_of_os_window() {
     let window = popup();
-    assert_eq!(window.position(), Some(point(30, -40)));
+    assert_eq!(window.initial_position(), Some(point(30, -40).into()));
     assert!(!window.decorations());
     assert!(!window.is_resizable());
     assert!(window.is_always_on_top());
@@ -606,7 +607,7 @@ fn native_attributes_of_ordinary_window() {
         min: size(40, 30),
         preferred: size(300, 200),
     };
-    let attributes = Window::new("title").native_attributes(hints, None);
+    let attributes = Window::new("title").native_attributes(hints, None, None);
     assert_eq!(attributes.title, "title");
     assert_eq!(
         attributes.inner_size,
@@ -630,7 +631,7 @@ fn native_attributes_of_popup() {
         min: size(5, 6),
         preferred: size(50, 60),
     };
-    let attributes = popup().native_attributes(hints, None);
+    let attributes = popup().native_attributes(hints, None, None);
     assert_eq!(attributes.title, "popup");
     assert_eq!(
         attributes.inner_size,
@@ -654,7 +655,7 @@ fn native_attributes_keep_window_in_work_area() {
     };
     // The popup is at (30, -40).
     let area = Rect::from_xywh(0.ppx(), 27.ppx(), 1600.ppx(), 400.ppx());
-    let attributes = popup().native_attributes(hints, Some(area));
+    let attributes = popup().native_attributes(hints, Some(area), None);
     assert_eq!(
         attributes.inner_size,
         Some(PhysicalSize::new(50u32, 400u32).into())
@@ -669,7 +670,7 @@ fn native_attributes_keep_window_in_work_area() {
 fn update_overwrites_settings_of_os_window() {
     let mut window = Window::new("title");
     window.update_for_tests(&popup()).unwrap();
-    assert_eq!(window.position(), Some(point(30, -40)));
+    assert_eq!(window.initial_position(), Some(point(30, -40).into()));
     assert!(!window.decorations());
     assert!(!window.is_resizable());
     assert!(window.is_always_on_top());
@@ -679,7 +680,7 @@ fn update_overwrites_settings_of_os_window() {
 
     // Settings that are no longer specified are reset.
     window.update_for_tests(&Window::new("title")).unwrap();
-    assert_eq!(window.position(), None);
+    assert_eq!(window.initial_position(), None);
     assert!(window.decorations());
     assert!(window.is_resizable());
     assert!(!window.is_always_on_top());
@@ -1099,4 +1100,253 @@ fn size_request_is_pending_until_window_has_another_size() {
         hints.adjusted_size(size(1, 1), requested, false),
         Some(size(90, 73))
     );
+}
+
+// Position requests.
+
+fn rect(x: i32, y: i32, width: i32, height: i32) -> Rect {
+    Rect::from_xywh(x.ppx(), y.ppx(), width.ppx(), height.ppx())
+}
+
+/// The work area used by the tests of the position requests.
+fn work_area() -> Rect {
+    rect(0, 30, 800, 570)
+}
+
+fn over(rect: Rect) -> PopupPositionRequest {
+    PopupPositionRequest::OverRect {
+        rect,
+        item: DynWidgetRef::new(),
+    }
+}
+
+#[test]
+fn point_converts_into_position_request() {
+    let request: PopupPositionRequest = point(3, 4).into();
+    assert_eq!(request, PopupPositionRequest::AtPoint(point(3, 4)));
+    assert_eq!(request.anchor(), point(3, 4));
+}
+
+#[test]
+fn at_point_is_top_left_corner() {
+    let request = PopupPositionRequest::AtPoint(point(100, 200));
+    assert_eq!(request.resolve(size(50, 60), None, None), point(100, 200));
+    assert_eq!(
+        request.resolve(size(50, 60), Some(work_area()), None),
+        point(100, 200)
+    );
+    // The window is moved inside the work area.
+    let request = PopupPositionRequest::AtPoint(point(790, 590));
+    assert_eq!(
+        request.resolve(size(50, 60), Some(work_area()), None),
+        point(750, 540)
+    );
+    assert_eq!(request.resolve(size(50, 60), None, None), point(790, 590));
+}
+
+#[test]
+fn above_or_below_is_below_when_it_fits() {
+    let request = PopupPositionRequest::AboveOrBelow(rect(100, 200, 80, 20));
+    assert_eq!(request.anchor(), point(100, 220));
+    assert_eq!(request.resolve(size(50, 60), None, None), point(100, 220));
+    assert_eq!(
+        request.resolve(size(50, 60), Some(work_area()), None),
+        point(100, 220)
+    );
+    // It fits exactly.
+    assert_eq!(
+        request.resolve(size(50, 380), Some(work_area()), None),
+        point(100, 220)
+    );
+}
+
+#[test]
+fn above_or_below_is_above_when_it_does_not_fit_below() {
+    let request = PopupPositionRequest::AboveOrBelow(rect(100, 500, 80, 20));
+    // 80 pixels below, 470 above.
+    assert_eq!(
+        request.resolve(size(50, 100), Some(work_area()), None),
+        point(100, 400)
+    );
+    // The work area is not known.
+    assert_eq!(request.resolve(size(50, 100), None, None), point(100, 520));
+}
+
+#[test]
+fn above_or_below_is_on_larger_side_when_it_fits_neither() {
+    // 280 pixels below, 270 above.
+    let request = PopupPositionRequest::AboveOrBelow(rect(100, 300, 80, 20));
+    assert_eq!(
+        request.resolve(size(50, 400), Some(work_area()), None),
+        point(100, 200)
+    );
+    // 250 pixels below, 300 above.
+    let request = PopupPositionRequest::AboveOrBelow(rect(100, 330, 80, 20));
+    assert_eq!(
+        request.resolve(size(50, 400), Some(work_area()), None),
+        point(100, 30)
+    );
+}
+
+#[test]
+fn above_or_below_stays_in_work_area_horizontally() {
+    let request = PopupPositionRequest::AboveOrBelow(rect(780, 200, 80, 20));
+    assert_eq!(
+        request.resolve(size(50, 60), Some(work_area()), None),
+        point(750, 220)
+    );
+}
+
+#[test]
+fn over_rect_puts_item_over_rect() {
+    let request = over(rect(100, 200, 80, 20));
+    assert_eq!(request.anchor(), point(100, 200));
+    // Four rows of 20 pixels in a window with a border of 1 pixel.
+    for (item_top, top) in [(1, 199), (21, 179), (41, 159), (61, 139)] {
+        let item_rect = Some(rect(1, item_top, 78, 20));
+        assert_eq!(
+            request.resolve(size(80, 82), None, item_rect),
+            point(100, top)
+        );
+        assert_eq!(
+            request.resolve(size(80, 82), Some(work_area()), item_rect),
+            point(100, top)
+        );
+    }
+}
+
+#[test]
+fn over_rect_without_item_puts_top_of_window_at_top_of_rect() {
+    let request = over(rect(100, 200, 80, 20));
+    assert_eq!(request.resolve(size(80, 80), None, None), point(100, 200));
+    assert_eq!(
+        request.resolve(size(80, 80), Some(work_area()), None),
+        point(100, 200)
+    );
+}
+
+#[test]
+fn request_tells_its_item() {
+    let item = DynWidgetRef::new();
+    let target = rect(100, 200, 80, 20);
+    let request = PopupPositionRequest::OverRect { rect: target, item };
+    assert_eq!(request.item(), Some(item));
+    assert_eq!(PopupPositionRequest::AtPoint(point(1, 2)).item(), None);
+    assert_eq!(PopupPositionRequest::AboveOrBelow(target).item(), None);
+}
+
+#[test]
+fn other_requests_ignore_item_rect() {
+    let item_rect = Some(rect(0, 40, 80, 20));
+    let request = PopupPositionRequest::AtPoint(point(100, 200));
+    assert_eq!(
+        request.resolve(size(50, 60), None, item_rect),
+        point(100, 200)
+    );
+    let request = PopupPositionRequest::AboveOrBelow(rect(100, 200, 80, 20));
+    assert_eq!(
+        request.resolve(size(50, 60), None, item_rect),
+        point(100, 220)
+    );
+}
+
+#[test]
+fn over_rect_stays_in_work_area() {
+    // The rows above the rect don't fit.
+    let request = over(rect(100, 40, 80, 20));
+    let item_rect = Some(rect(0, 60, 80, 20));
+    assert_eq!(
+        request.resolve(size(80, 80), Some(work_area()), item_rect),
+        point(100, 30)
+    );
+    assert_eq!(
+        request.resolve(size(80, 80), None, item_rect),
+        point(100, -20)
+    );
+    // The rows below the rect don't fit.
+    let request = over(rect(100, 570, 80, 20));
+    let item_rect = Some(rect(0, 0, 80, 20));
+    assert_eq!(
+        request.resolve(size(80, 80), Some(work_area()), item_rect),
+        point(100, 520)
+    );
+    // The item is scrolled out of a window that is as tall as the work area.
+    let request = over(rect(100, 300, 80, 20));
+    let item_rect = Some(rect(0, 900, 80, 20));
+    assert_eq!(
+        request.resolve(size(80, 570), Some(work_area()), item_rect),
+        point(100, 30)
+    );
+}
+
+#[test]
+fn new_window_is_at_least_as_wide_as_rect_it_covers() {
+    let hints = WindowSizeHints {
+        min: size(5, 6),
+        preferred: size(50, 60),
+    };
+    let window = Window::new("popup").with_initial_position(over(rect(100, 200, 80, 20)));
+    assert_eq!(window.initial_size(hints, None), size(80, 60));
+    assert_eq!(window.initial_size(hints, Some(work_area())), size(80, 60));
+    let item_rect = Some(rect(0, 20, 80, 20));
+    let attributes = window.native_attributes(hints, Some(work_area()), item_rect);
+    assert_eq!(
+        attributes.inner_size,
+        Some(PhysicalSize::new(80u32, 60u32).into())
+    );
+    assert_eq!(
+        attributes.position,
+        Some(PhysicalPosition::new(100i32, 180i32).into())
+    );
+
+    // The content needs more than the rect has.
+    let window = Window::new("popup").with_initial_position(over(rect(100, 200, 30, 20)));
+    assert_eq!(window.initial_size(hints, None), size(50, 60));
+
+    // The rect is wider than the work area.
+    let window = Window::new("popup").with_initial_position(over(rect(0, 200, 900, 20)));
+    assert_eq!(window.initial_size(hints, None), size(900, 60));
+    assert_eq!(window.initial_size(hints, Some(work_area())), size(800, 60));
+
+    // Other requests don't change the size.
+    for request in [
+        PopupPositionRequest::AtPoint(point(100, 200)),
+        PopupPositionRequest::AboveOrBelow(rect(100, 200, 80, 20)),
+    ] {
+        let window = Window::new("popup").with_initial_position(request);
+        assert_eq!(window.initial_size(hints, None), size(50, 60));
+    }
+    assert_eq!(Window::new("title").initial_size(hints, None), size(50, 60));
+}
+
+#[test]
+fn native_attributes_place_window_below_or_above_rect() {
+    let hints = WindowSizeHints {
+        min: size(5, 6),
+        preferred: size(50, 100),
+    };
+    let request = PopupPositionRequest::AboveOrBelow(rect(100, 500, 80, 20));
+    let window = Window::new("popup").with_initial_position(request);
+    let attributes = window.native_attributes(hints, Some(work_area()), None);
+    assert_eq!(
+        attributes.position,
+        Some(PhysicalPosition::new(100i32, 400i32).into())
+    );
+    let attributes = window.native_attributes(hints, None, None);
+    assert_eq!(
+        attributes.position,
+        Some(PhysicalPosition::new(100i32, 520i32).into())
+    );
+}
+
+#[test]
+fn mouse_popup_is_off_by_default_and_updated() {
+    let mut window = Window::new("title");
+    assert!(!window.is_mouse_popup());
+    let popup = Window::new("title").with_mouse_popup(true);
+    assert!(popup.is_mouse_popup());
+    window.update_for_tests(&popup).unwrap();
+    assert!(window.is_mouse_popup());
+    window.update_for_tests(&Window::new("title")).unwrap();
+    assert!(!window.is_mouse_popup());
 }

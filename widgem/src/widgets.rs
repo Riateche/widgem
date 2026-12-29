@@ -2,6 +2,7 @@
 
 mod button;
 mod checkbox;
+mod dropdown;
 mod image;
 mod label;
 mod layout;
@@ -15,12 +16,14 @@ mod scroll_bar;
 mod text;
 mod text_area;
 mod text_input;
+mod type_ahead;
 mod window;
 
 pub(crate) use self::window::WindowSizeHints;
 pub use self::{
     button::Button,
     checkbox::Checkbox,
+    dropdown::{Dropdown, DropdownValue},
     image::Image,
     label::Label,
     layout::Block,
@@ -33,5 +36,5 @@ pub use self::{
     text::Text,
     text_area::TextArea,
     text_input::TextInput,
-    window::{Window, X11WindowType},
+    window::{PopupPositionRequest, Window, X11WindowType},
 };

@@ -17,12 +17,12 @@ use {
         build_output::BuildOutput,
         event::Event,
         menu::MenuItem,
-        style::WidgetWithStyle,
+        style::{WidgetWithItemStyle, WidgetWithStyle, values::SizePolicy},
         types::{Axis, Point, PpxSuffix},
         widget::{Build, Widget, WidgetCommon},
         widgets::{
-            Block, Button, Checkbox, Image, Label, Menu, MenuAction, RadioButton, RadioGroup,
-            ScrollArea, ScrollBar, Text, TextArea, TextInput, Window,
+            Block, Button, Checkbox, Dropdown, Image, Label, Menu, MenuAction, RadioButton,
+            RadioGroup, ScrollArea, ScrollBar, Text, TextArea, TextInput, Window,
         },
     },
 };
@@ -228,6 +228,14 @@ impl Build for Root {
                     RadioButton::new(&color_group, 0x0000FF, "Blue").arc(),
                 )?
                 .with_child("7g color", color_group.arc())?
+                .with_child(
+                    "7h color dropdown",
+                    Dropdown::new(ctx, bind!(self.color))
+                        .with_item(0xFF0000, "Red")
+                        .with_items([(0x00FF00, "Green"), (0x0000FF, "Blue")])
+                        .with_size_policy_x(SizePolicy::Fixed)
+                        .arc(),
+                )?
                 .with_child(
                     "8 scroll bar",
                     ScrollBar::new(Axis::X, 0..=1000)?

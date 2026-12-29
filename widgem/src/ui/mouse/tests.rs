@@ -324,6 +324,8 @@ struct Scene {
     cursor_icons: Vec<(&'static str, CursorIcon)>,
     without_c: bool,
     a_disabled: bool,
+    /// Whether the nested window accepts the mouse drags of other windows.
+    nested_is_mouse_popup: bool,
     /// Whether before handlers are registered for the events of `a`
     /// and whether they consume the events.
     before_a: Option<bool>,
@@ -451,7 +453,9 @@ impl Build for Scene {
         let d = Probe::new("d", self)
             .with_child("y", Probe::new("y", self).arc())
             .with_enabled(false);
-        let nested = Window::new("nested").with_child("n", Probe::new("n", self).arc())?;
+        let nested = Window::new("nested")
+            .with_mouse_popup(self.nested_is_mouse_popup)
+            .with_child("n", Probe::new("n", self).arc())?;
         let mut window = Window::new("main")
             .with_child("a", a.arc())?
             .with_child("b", Probe::new("b", self).arc())?
@@ -1161,6 +1165,177 @@ fn state_of_removed_window_is_forgotten() {
     ui.remove_subtree(system, window).unwrap();
     assert!(ui.mouse.windows.is_empty());
     assert_eq!(ui.mouse_grabber(window), None);
+}
+
+// Drags over popup windows.
+
+/// A scene with the main window at 100,100 on the desktop and the nested window,
+/// which accepts mouse drags if `is_mouse_popup`, at 300,100. `c` grabs the mouse
+/// when it's pressed.
+fn popup_fixture(is_mouse_popup: bool) -> Fixture {
+    let scene = Scene {
+        nested_is_mouse_popup: is_mouse_popup,
+        ..Scene::default().consuming("c", "input")
+    };
+    let mut fixture = Fixture::new(scene);
+    let (main, nested) = (fixture.window, fixture.id(".0.w"));
+    let main_pos = Some(Point::new(100.ppx(), 100.ppx()));
+    fixture.app.window_moved(main, main_pos).unwrap();
+    let nested_pos = Some(Point::new(300.ppx(), 100.ppx()));
+    fixture.app.window_moved(nested, nested_pos).unwrap();
+    fixture.log.take();
+    fixture
+}
+
+#[test]
+fn drag_over_mouse_popup_is_dispatched_to_it() {
+    let mut fixture = popup_fixture(true);
+    let nested = fixture.id(".0.w");
+    fixture.move_to(10, 60);
+    fixture.press();
+    let grabber = fixture.grabber();
+    assert_eq!(grabber, Some(fixture.id(".0.c")));
+    // 310,110 on the desktop is 10,10 in the nested window.
+    assert_eq!(
+        fixture.move_to(210, 10),
+        ["n enter 10,10", "n move 10,10 inside"]
+    );
+    assert_eq!(fixture.hovered(), [".0", ".0.c", ".0.w", ".0.w.n"]);
+    assert_eq!(fixture.move_to(215, 12), ["n move 15,12 inside"]);
+    // The grab of the main window goes on.
+    assert_eq!(fixture.grabber(), grabber);
+    assert_eq!(fixture.app.ui().mouse_grabber(nested), None);
+
+    // The pointer leaves the popup. It's outside the main window.
+    assert_eq!(
+        fixture.move_to(150, 10),
+        ["n leave", "c move 150,-40 outside"]
+    );
+    assert_eq!(fixture.hovered(), [".0.c"]);
+    assert_eq!(
+        fixture.move_to(259, 39),
+        ["n enter 59,39", "n move 59,39 inside"]
+    );
+    assert_eq!(
+        fixture.move_to(260, 40),
+        ["n leave", "c move 260,-10 outside"]
+    );
+}
+
+#[test]
+fn release_over_mouse_popup_is_dispatched_to_it_and_ends_grab() {
+    let mut fixture = popup_fixture(true);
+    fixture.move_to(10, 60);
+    fixture.press();
+    fixture.move_to(210, 10);
+    // The popup has not seen the press. The main window still has the pointer
+    // where it was before it entered the popup, so `c` is not left.
+    assert_eq!(
+        fixture.release(),
+        ["c grab lost", "n input Released Left 10,10 inside clicks=0"]
+    );
+    assert_eq!(fixture.grabber(), None);
+    assert!(fixture.app.ui().mouse.cross_window_drag.is_none());
+    assert_eq!(fixture.hovered(), [".0", ".0.c", ".0.w", ".0.w.n"]);
+    // The main window doesn't have pressed buttons: the next movement is its own.
+    assert_eq!(fixture.move_to(212, 10), ["c leave"]);
+    assert_eq!(fixture.hovered(), [".0", ".0.w", ".0.w.n"]);
+}
+
+#[test]
+fn release_of_one_of_two_buttons_over_mouse_popup_keeps_grab() {
+    let mut fixture = popup_fixture(true);
+    fixture.move_to(10, 60);
+    fixture.press();
+    fixture.input(ElementState::Pressed, MouseButton::Right);
+    fixture.move_to(210, 10);
+    assert_eq!(
+        fixture.input(ElementState::Released, MouseButton::Right),
+        ["n input Released Right 10,10 inside clicks=0"]
+    );
+    assert_eq!(fixture.grabber(), Some(fixture.id(".0.c")));
+    assert!(fixture.app.ui().mouse.cross_window_drag.is_some());
+    assert_eq!(
+        fixture.release(),
+        ["c grab lost", "n input Released Left 10,10 inside clicks=0"]
+    );
+    assert!(fixture.app.ui().mouse.cross_window_drag.is_none());
+}
+
+#[test]
+fn small_movement_is_not_dispatched_to_mouse_popup() {
+    let mut fixture = popup_fixture(true);
+    // The popup is over the main window: 12,58 in it.
+    let nested = fixture.id(".0.w");
+    let nested_pos = Some(Point::new(112.ppx(), 158.ppx()));
+    fixture.app.window_moved(nested, nested_pos).unwrap();
+    fixture.move_to(10, 60);
+    fixture.press();
+    assert_eq!(fixture.move_to(14, 56), ["c move 14,6 inside"]);
+    assert_eq!(fixture.move_to(13, 62), ["c move 13,12 inside"]);
+    // Once the pointer has moved far enough, it can return.
+    assert_eq!(
+        fixture.move_to(15, 60),
+        ["n enter 3,2", "n move 3,2 inside"]
+    );
+    assert_eq!(fixture.move_to(13, 62), ["n move 1,4 inside"]);
+}
+
+#[test]
+fn movement_without_pressed_buttons_is_not_dispatched_to_mouse_popup() {
+    let mut fixture = popup_fixture(true);
+    fixture.move_to(10, 60);
+    assert_eq!(fixture.move_to(210, 10), ["c leave"]);
+    assert_eq!(fixture.hovered(), [".0"]);
+}
+
+#[test]
+fn drag_is_not_dispatched_to_window_that_is_not_mouse_popup() {
+    let mut fixture = popup_fixture(false);
+    fixture.move_to(10, 60);
+    fixture.press();
+    assert_eq!(fixture.move_to(210, 10), ["c move 210,-40 outside"]);
+    assert_eq!(
+        fixture.release(),
+        [
+            "c input Released Left 210,-40 outside clicks=1",
+            "c grab lost",
+            "c leave"
+        ]
+    );
+}
+
+#[test]
+fn drag_is_not_dispatched_to_mouse_popup_without_known_positions() {
+    // The position of the popup is not known.
+    let mut fixture = popup_fixture(true);
+    let nested = fixture.id(".0.w");
+    fixture.app.window_moved(nested, None).unwrap();
+    fixture.move_to(10, 60);
+    fixture.press();
+    assert_eq!(fixture.move_to(210, 10), ["c move 210,-40 outside"]);
+    fixture.release();
+
+    // The position of the pressed window is not known.
+    let mut fixture = popup_fixture(true);
+    let main = fixture.window;
+    fixture.app.window_moved(main, None).unwrap();
+    fixture.move_to(10, 60);
+    fixture.press();
+    assert!(fixture.app.ui().mouse.cross_window_drag.is_none());
+    assert_eq!(fixture.move_to(210, 10), ["c move 210,-40 outside"]);
+}
+
+#[test]
+fn drag_is_forgotten_with_its_window() {
+    let mut fixture = popup_fixture(true);
+    fixture.move_to(10, 60);
+    fixture.press();
+    assert!(fixture.app.ui().mouse.cross_window_drag.is_some());
+    let window = fixture.window;
+    let (ui, system) = fixture.app.ui_and_system_mut();
+    ui.remove_subtree(system, window).unwrap();
+    assert!(ui.mouse.cross_window_drag.is_none());
 }
 
 // Before and after handlers.

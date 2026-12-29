@@ -11,11 +11,11 @@ use {
             FocusEvent, FocusReason, KeyEvents, KeyboardInput, MouseEvents, MouseInputEvent,
             MouseMoveEvent, WidgetWithKeyEvents, WidgetWithMouseEvents,
         },
-        menu::{MenuItemEvents, MenuKey},
+        menu::{MenuItem, MenuItemEvents, MenuKey},
         property::Property,
         style::Style,
         widget::{Build, Widget, WidgetCommon},
-        widgets::Text,
+        widgets::{Text, type_ahead::typed_text},
     },
     anyhow::bail,
     derive_more::Debug,
@@ -45,6 +45,9 @@ mod tests;
 ///   so Tab doesn't move the focus away from the current item.
 /// - `close_requested` is emitted when the Escape key is pressed and when the window
 ///   of the item becomes inactive while the item has the focus.
+/// - `text_typed` is emitted when a key that types text is pressed, except the Space key.
+///   The menu then makes the item whose text starts with what has been typed current
+///   (see `MenuItem::search_text`, which returns the text of this item).
 ///
 /// Assistive technologies see it as a menu item with the text as its label
 /// that can be selected. They move through a menu by selecting its items,
@@ -57,7 +60,7 @@ mod tests;
 pub struct MenuAction {
     #[property(required)]
     text: Property<String>,
-    #[derive_extension]
+    #[provide_extension]
     #[debug(skip)]
     menu_item_events: MenuItemEvents,
     #[provide_extension]
@@ -86,6 +89,13 @@ impl Build for MenuAction {
     }
 }
 
+impl MenuItem for MenuAction {
+    /// Returns the text of the item.
+    fn search_text(&self) -> Option<&str> {
+        Some(self.text())
+    }
+}
+
 impl WidgetWithKeyEvents for MenuAction {
     fn keyboard_input(&mut self, event: Event<'_, KeyboardInput>) -> anyhow::Result<bool> {
         let input = event.data();
@@ -102,6 +112,10 @@ impl WidgetWithKeyEvents for MenuAction {
             [Key::Named(NamedKey::Enter), Key::Named(NamedKey::Space)].contains(&input.logical_key);
         if input.is_pressed() && is_trigger {
             self.menu_item_events.triggered.emit(());
+            return Ok(true);
+        }
+        if let Some(text) = typed_text(input) {
+            self.menu_item_events.text_typed.emit(text.into());
             return Ok(true);
         }
         Ok(false)

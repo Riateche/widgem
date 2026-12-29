@@ -41,6 +41,11 @@ pub struct MenuItemEvents {
     /// e.g. with the Escape key.
     #[debug(skip)]
     pub close_requested: EventEmitter<()>,
+    /// The user has typed this text while the item had the keyboard focus:
+    /// the menu makes the item whose text starts with what has been typed current
+    /// (see `MenuItem::search_text`).
+    #[debug(skip)]
+    pub text_typed: EventEmitter<String>,
 }
 
 impl MenuItemEvents {
@@ -54,12 +59,14 @@ impl MenuItemEvents {
             previous_item_requested,
             next_item_requested,
             close_requested,
+            text_typed,
         } = new;
         self.triggered.update(triggered)
             | self.current_requested.update(current_requested)
             | self.previous_item_requested.update(previous_item_requested)
             | self.next_item_requested.update(next_item_requested)
             | self.close_requested.update(close_requested)
+            | self.text_typed.update(text_typed)
     }
 }
 
@@ -117,11 +124,20 @@ impl MenuKey {
 /// `Widget::as_menu_item` and `Widget::as_menu_item_mut` of the widget must return
 /// `Some(self)`, and `Widget::update` must update the field with `MenuItemEvents::update`.
 /// `#[derive(Widget)]` does all of this and implements the trait for a field of type
-/// `MenuItemEvents` marked with `#[derive_extension]`.
+/// `MenuItemEvents` marked with `#[derive_extension]`. A widget that has a text
+/// marks the field with `#[provide_extension]` instead and implements the trait
+/// by hand to return the text from `search_text`.
 ///
 /// The builder methods of this trait register handlers of the events
 /// for the widget that builds the item.
 pub trait MenuItem: Widget + AsRef<MenuItemEvents> + AsMut<MenuItemEvents> {
+    /// Returns the text that the user can type to make this item current
+    /// (see `MenuItemEvents::text_typed`): normally the text that the item displays.
+    /// `None` (the default) means that the item cannot be chosen by typing.
+    fn search_text(&self) -> Option<&str> {
+        None
+    }
+
     /// Registers a handler that is called when the user chooses the item,
     /// e.g. with a click or with the Enter key.
     fn on_triggered<W: Widget>(
@@ -192,6 +208,20 @@ pub trait MenuItem: Widget + AsRef<MenuItemEvents> + AsMut<MenuItemEvents> {
         Self: Sized,
     {
         self.as_mut().close_requested.add_handler(ctx, handler);
+        self
+    }
+
+    /// Registers a handler that is called with the text that the user types
+    /// while the item has the keyboard focus.
+    fn on_text_typed<W: Widget>(
+        mut self,
+        ctx: &BuildContext<'_>,
+        handler: impl Handler<W, String>,
+    ) -> Self
+    where
+        Self: Sized,
+    {
+        self.as_mut().text_typed.add_handler(ctx, handler);
         self
     }
 }

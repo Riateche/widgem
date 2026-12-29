@@ -13,6 +13,10 @@
 //! - A widget that is offered a `mouse_move` is entered by the pointer: it receives
 //!   `mouse_enter` and has the `:hover` pseudo-class until the pointer leaves the area
 //!   that the widget had at that moment. Then it receives `mouse_leave`.
+//! - While a mouse button is held down, the OS sends the mouse events to the window
+//!   that the button was pressed in. The events of such a drag that are over a popup window
+//!   are passed on to that window (see `Mouse::cursor_moved`
+//!   and `Window::with_mouse_popup`).
 //!
 //! See `WidgetWithMouseEvents`.
 
@@ -32,6 +36,7 @@ use {
             layout::Layout,
             style::Styles,
         },
+        widgets::Window,
     },
     anyhow::bail,
     std::{
@@ -53,11 +58,37 @@ mod tests;
 /// are counted as a multiple click.
 const DOUBLE_CLICK_TIMEOUT: Duration = Duration::from_millis(300);
 
+/// How far the mouse pointer has to move from where a mouse button was pressed,
+/// in physical pixels along either axis, before the events of the drag are passed
+/// to the popup windows under the pointer (see `Mouse::cursor_moved`).
+/// A smaller movement is a click that happened to move the mouse.
+const POPUP_DRAG_THRESHOLD: i32 = 4;
+
 /// State of the mouse in the windows.
 #[derive(Debug, Default)]
 pub(super) struct Mouse {
     /// The windows that have received mouse events.
     windows: HashMap<WidgetId, MouseState>,
+    /// The mouse drag in progress, if there is one and the position of the pointer
+    /// on the desktop was known when it started. It's used to deliver mouse events
+    /// to another window.
+    cross_window_drag: Option<CrossWindowDrag>,
+}
+
+/// A mouse button that was pressed in a window is held down: the OS sends
+/// the mouse events to that window until it's released.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct CrossWindowDrag {
+    /// The window that the button was pressed in.
+    window: WidgetId,
+    /// Position of the pointer on the desktop when the button was pressed.
+    origin: Point,
+    /// Whether the pointer has moved further than `POPUP_DRAG_THRESHOLD` from `origin`.
+    /// It stays set when the pointer returns.
+    is_far: bool,
+    /// The popup window that the last movement of the pointer was dispatched to
+    /// instead of `window`, if any.
+    popup: Option<WidgetId>,
 }
 
 /// State of the mouse in a window.
@@ -341,6 +372,12 @@ impl Mouse {
             if let Change::Removed { id, window, .. } = change {
                 if *window == Some(*id) {
                     self.windows.remove(id);
+                    if self
+                        .cross_window_drag
+                        .is_some_and(|drag| drag.window == *id)
+                    {
+                        self.cross_window_drag = None;
+                    }
                 }
             }
         }
@@ -364,14 +401,81 @@ impl Mouse {
         device_id: DeviceId,
         pos: Point,
     ) -> anyhow::Result<()> {
-        let state = self.state_mut(cx.tree, window)?;
+        self.state_mut(cx.tree, window)?;
+        let old_popup = self
+            .cross_window_drag_of(window)
+            .and_then(|drag| drag.popup);
+        let popup = self.cross_window_drag_popup_at(cx, window, pos);
+        if let Some(drag) = self.cross_window_drag_of_mut(window) {
+            drag.popup = popup.map(|(popup, _)| popup);
+        }
+        if let Some(old_popup) = old_popup {
+            let is_left = popup.is_none_or(|(popup, _)| popup != old_popup);
+            if is_left && cx.tree.is_window(old_popup) {
+                self.cursor_left(cx, old_popup)?;
+            }
+        }
+        let (target, pos) = popup.unwrap_or((window, pos));
+        let state = self.state_mut(cx.tree, target)?;
         if state.cursor_position != Some(pos) {
             state.cursor_position = Some(pos);
             state.dispatch_leaves(cx);
             let event = Propagating::Move { device_id };
-            state.propagate(cx, window, pos, event);
+            state.propagate(cx, target, pos, event);
         }
         Ok(())
+    }
+
+    /// Returns the drag that started in `window`, if there is one.
+    fn cross_window_drag_of(&self, window: WidgetId) -> Option<CrossWindowDrag> {
+        self.cross_window_drag.filter(|drag| drag.window == window)
+    }
+
+    fn cross_window_drag_of_mut(&mut self, window: WidgetId) -> Option<&mut CrossWindowDrag> {
+        self.cross_window_drag
+            .as_mut()
+            .filter(|drag| drag.window == window)
+    }
+
+    /// Returns the popup window that receives the mouse events of the drag
+    /// that `window` gets from the OS, with the position of the pointer in it,
+    /// if there is such a window (see `Ui::cursor_moved`). `pos` is where the pointer is
+    /// in `window`.
+    ///
+    /// Notices that the pointer has been dragged far enough.
+    fn cross_window_drag_popup_at(
+        &mut self,
+        cx: &InputContext<'_>,
+        window: WidgetId,
+        pos: Point,
+    ) -> Option<(WidgetId, Point)> {
+        if !self.has_pressed_buttons(window) {
+            return None;
+        }
+        let drag = self.cross_window_drag_of_mut(window)?;
+        let pos_on_desktop = window_widget(cx.tree, window)?.inner_position()? + pos;
+        let distance = pos_on_desktop - drag.origin;
+        let (x, y) = (distance.x().to_i32().abs(), distance.y().to_i32().abs());
+        if x > POPUP_DRAG_THRESHOLD || y > POPUP_DRAG_THRESHOLD {
+            drag.is_far = true;
+        }
+        if !drag.is_far {
+            return None;
+        }
+        // The windows are ordered by id, so the last one was created last:
+        // it's above the others.
+        let popups = cx.tree.windows().filter(|id| *id != window);
+        let targets = popups.filter_map(|id| {
+            let popup = window_widget(cx.tree, id)?;
+            if !popup.is_mouse_popup() {
+                return None;
+            }
+            let inner_position = popup.inner_position()?;
+            let rect = Rect::from_pos_size(inner_position, cx.layout.geometry(id)?.size);
+            rect.contains(pos_on_desktop)
+                .then(|| (id, pos_on_desktop - inner_position))
+        });
+        targets.last()
     }
 
     /// See `Ui::cursor_left`.
@@ -390,6 +494,56 @@ impl Mouse {
     /// See `Ui::mouse_input`.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn mouse_input(
+        &mut self,
+        cx: &mut InputContext<'_>,
+        focus: &mut Focus,
+        labels: LabelLinks<'_>,
+        window: WidgetId,
+        device_id: DeviceId,
+        state: ElementState,
+        button: MouseButton,
+    ) -> anyhow::Result<()> {
+        let is_pressed = state == ElementState::Pressed;
+        let cursor_position = self.state_mut(cx.tree, window)?.cursor_position;
+        if is_pressed && !self.has_pressed_buttons(window) {
+            // A drag starts.
+            let inner_position = window_widget(cx.tree, window).and_then(Window::inner_position);
+            self.cross_window_drag =
+                inner_position
+                    .zip(cursor_position)
+                    .map(|(inner, pos)| CrossWindowDrag {
+                        window,
+                        origin: inner + pos,
+                        is_far: false,
+                        popup: None,
+                    });
+        }
+        let popup = self
+            .cross_window_drag_of(window)
+            .and_then(|drag| drag.popup);
+        let popup = popup.filter(|popup| !is_pressed && cx.tree.is_window(*popup));
+        let target = match popup {
+            Some(popup) => {
+                // The widgets of the popup receive the release without a press,
+                // and the grab of this window ends as if the grabber couldn't receive
+                // the release (see `window_focus_changed`).
+                let mouse = self.state_mut(cx.tree, window)?;
+                mouse.pressed_buttons.remove(&button);
+                mouse.end_grab_if_released(cx);
+                popup
+            }
+            None => window,
+        };
+        self.input_in(cx, focus, labels, target, device_id, state, button)?;
+        if !self.has_pressed_buttons(window) && self.cross_window_drag_of(window).is_some() {
+            self.cross_window_drag = None;
+        }
+        Ok(())
+    }
+
+    /// Dispatches a press or a release of a mouse button to the widgets of `window`.
+    #[allow(clippy::too_many_arguments)]
+    fn input_in(
         &mut self,
         cx: &mut InputContext<'_>,
         focus: &mut Focus,
@@ -471,6 +625,14 @@ impl Mouse {
         focus.set_window_focused(cx, window, is_focused)
     }
 
+    /// Returns whether a mouse button that was pressed in a `Window` is held down.
+    /// While it is, the OS sends the mouse events to this window wherever the pointer is.
+    fn has_pressed_buttons(&self, window: WidgetId) -> bool {
+        self.windows
+            .get(&window)
+            .is_some_and(|state| !state.pressed_buttons.is_empty())
+    }
+
     /// See `Ui::update_mouse_grab`.
     pub(super) fn update_grab(&mut self, cx: &mut InputContext<'_>) {
         for state in self.windows.values_mut() {
@@ -503,6 +665,11 @@ impl Mouse {
             .and_then(|owner| cursor_icon(tree, owner))
             .unwrap_or_default()
     }
+}
+
+/// Returns the `Window` widget with this id, if there is one.
+fn window_widget(tree: &Tree, id: WidgetId) -> Option<&Window> {
+    tree.get(id)?.widget().downcast_ref::<Window>()
 }
 
 /// Returns the shape of the mouse pointer that the widget asks for, if any

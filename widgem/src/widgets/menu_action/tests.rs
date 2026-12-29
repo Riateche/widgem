@@ -6,8 +6,8 @@ use {
         key::KeyPath,
         menu::MenuItem,
         test_widgets::{
-            accessibility_changes, accessibility_tree, built_children, mouse_button, move_mouse_to,
-            test_app, window_of,
+            KeyCode, accessibility_changes, accessibility_tree, built_children, key_input,
+            mouse_button, move_mouse_to, test_app, window_of,
         },
         tree::WidgetId,
         types::{Point, PpxSuffix},
@@ -30,6 +30,8 @@ struct Host {
     /// Whether a button is built before the item, so that it has the focus at start.
     with_button: bool,
     log: Vec<&'static str>,
+    /// The texts that `text_typed` was emitted with.
+    typed: Vec<String>,
     #[debug(skip)]
     common: WidgetCommon,
 }
@@ -51,6 +53,10 @@ impl Build for Host {
             .on_previous_item_requested(ctx, Self::report("previous"))
             .on_next_item_requested(ctx, Self::report("next"))
             .on_close_requested(ctx, Self::report("close"))
+            .on_text_typed(ctx, |this: &mut Self, event: Event<'_, String>| {
+                this.typed.push(event.into_data());
+                Ok(())
+            })
             .with_current(self.current)
             .with_enabled(!self.disabled);
         let mut window = Window::new("test");
@@ -142,7 +148,11 @@ fn item_shows_text() {
 
 #[test]
 fn item_is_menu_item() {
-    assert!(MenuAction::new("Open").boxed().as_menu_item().is_some());
+    let item = MenuAction::new("Open").boxed();
+    assert_eq!(item.as_menu_item().unwrap().search_text(), Some("Open"));
+    let mut item = MenuAction::new("").boxed();
+    assert_eq!(item.as_menu_item().unwrap().search_text(), Some(""));
+    assert!(item.as_menu_item_mut().is_some());
 }
 
 // Keyboard.
@@ -171,6 +181,44 @@ fn keys_emit_events() {
         let description = format!("{input:?}");
         assert_eq!(send(&mut app, input), (true, vec![event]), "{description}");
     }
+}
+
+/// The texts that the item has reported as typed since the previous call.
+fn typed(app: &mut App) -> Vec<String> {
+    std::mem::take(&mut host_mut(app).typed)
+}
+
+#[test]
+fn keys_that_type_text_report_it() {
+    let mut app = test_app(Host::default()).unwrap();
+    let ignored = (false, Vec::new());
+    let consumed = (true, Vec::new());
+    let char_key = |char: char| key_input(KeyCode::Char(char), ElementState::Pressed);
+    assert_eq!(send(&mut app, char_key('o')), consumed);
+    assert_eq!(send(&mut app, char_key('P')), consumed);
+    assert_eq!(send(&mut app, char_key('1')), consumed);
+    assert_eq!(typed(&mut app), ["o", "P", "1"]);
+
+    // With Shift.
+    let shifted = char_key('E').with_modifiers(ModifiersState::SHIFT);
+    assert_eq!(send(&mut app, shifted), consumed);
+    assert_eq!(typed(&mut app), ["E"]);
+
+    // The Space key triggers the item.
+    let space = key_input(KeyCode::Space, ElementState::Pressed);
+    assert_eq!(send(&mut app, space), (true, vec!["triggered"]));
+    // Releases and shortcuts are left alone.
+    let release = key_input(KeyCode::Char('o'), ElementState::Released);
+    assert_eq!(send(&mut app, release), ignored);
+    for modifiers in [
+        ModifiersState::CONTROL,
+        ModifiersState::ALT,
+        ModifiersState::SUPER,
+    ] {
+        let input = char_key('o').with_modifiers(modifiers);
+        assert_eq!(send(&mut app, input), ignored, "{modifiers:?}");
+    }
+    assert_eq!(typed(&mut app), [""; 0]);
 }
 
 #[test]

@@ -1,6 +1,7 @@
 mod button_tests;
 mod checkbox_tests;
 mod common;
+mod dropdown_tests;
 mod label_tests;
 mod menu_tests;
 mod radio_button_tests;

@@ -417,7 +417,7 @@ pub(crate) fn accessibility_changes(app: &mut App, path: &KeyPath) -> String {
 /// and the properties it has, in this order: the label, the nodes that label it,
 /// the value, the bounds
 /// (the position and the size), whether it's hidden, whether it's disabled, whether it's selected
-/// (`selected`) or can be selected (`selectable`), whether it's toggled,
+/// (`selected`) or can be selected (`selectable`), whether it's toggled, whether it's expanded,
 /// the radio buttons of its group and its position among them, the actions (only `Focus`,
 /// `Click`, `SetValue` and `SetTextSelection` are shown), the text selection
 /// (the anchor and the focus) and the children. The name of the primary node
@@ -488,6 +488,9 @@ fn accessibility_dump(ui: &Ui, update: &accesskit::TreeUpdate) -> String {
         }
         if let Some(toggled) = node.toggled() {
             let _ = write!(output, " toggled={toggled:?}");
+        }
+        if let Some(expanded) = node.is_expanded() {
+            let _ = write!(output, " expanded={expanded}");
         }
         if !node.radio_group().is_empty() {
             let _ = write!(output, " radio_group=[{}]", names(node.radio_group()));
