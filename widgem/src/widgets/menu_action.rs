@@ -50,11 +50,11 @@ mod tests;
 ///   (see `MenuItem::search_text`, which returns the text of this item).
 ///
 /// Assistive technologies see it as a menu item with the text as its label
-/// that can be selected. They move through a menu by selecting its items,
-/// and a request to select an item arrives as a click. So a click requested
-/// for an item that is not current emits `current_requested`, and a click requested
-/// for the current item emits `triggered`. The current item has the keyboard focus,
-/// which is how an assistive technology knows where it is.
+/// that is selected while it's current. A screen reader (VoiceOver) moves through
+/// a menu by selecting its items: a request to select the item emits
+/// `current_requested`, and a request to deselect it is ignored, because
+/// the menu decides which item is current. A click requested by them emits
+/// `triggered`, whether the item is current or not.
 #[derive(Debug, Clone, Widget)]
 #[derive_extensions(WidgetWithItemStyle, WidgetWithBackground, WidgetWithLayoutStyle)]
 pub struct MenuAction {
@@ -184,37 +184,44 @@ impl WidgetWithMouseEvents for MenuAction {
 
 impl WidgetWithAccessibility for MenuAction {
     /// Returns a node with the role of a menu item and the text as its label.
-    /// It can be selected, but it's never reported as selected.
+    /// It's selected if the item is current.
     fn accessibility_nodes(
         &self,
         _event: Event<'_, AccessibilityQuery>,
     ) -> anyhow::Result<Option<AccessibilityNodes>> {
         let mut node = accesskit::Node::new(accesskit::Role::MenuItem);
         node.set_label(self.text());
-        // A screen reader (VoiceOver) moves to another item by deselecting
-        // the selected one and selecting the other. Both requests arrive as clicks.
-        // A request to deselect an item that is not selected is not sent,
-        // so the current item is not triggered by it.
-        node.set_selected(false);
+        node.set_selected(self.common.is_current());
         node.add_action(accesskit::Action::Click);
+        node.add_action(accesskit::Action::Select);
+        // Without it, a request to deselect the item would arrive as a click.
+        node.add_action(accesskit::Action::RemoveFromSelection);
         Ok(Some(node.into()))
     }
 
-    /// When a click is requested, emits `triggered` if the item is current
-    /// and `current_requested` otherwise: the item is selected first.
+    /// Emits `triggered` when a click is requested, and `current_requested`
+    /// when the item that is not current is asked to be selected.
+    /// A request to deselect the item does nothing.
     ///
     /// Returns an error if it's another action or if the request has data.
     fn action_request(&mut self, event: Event<'_, ActionRequest>) -> anyhow::Result<()> {
         let request = event.data();
-        if request.action != accesskit::Action::Click {
-            bail!("unsupported action of a menu item: {:?}", request.action);
+        let action = request.action;
+        let is_supported = [
+            accesskit::Action::Click,
+            accesskit::Action::Select,
+            accesskit::Action::RemoveFromSelection,
+        ]
+        .contains(&action);
+        if !is_supported {
+            bail!("unsupported action of a menu item: {action:?}");
         }
         if let Some(data) = &request.data {
-            bail!("unexpected data of Click: {data:?}");
+            bail!("unexpected data of {action:?}: {data:?}");
         }
-        if self.common.is_current() {
+        if action == accesskit::Action::Click {
             self.menu_item_events.triggered.emit(());
-        } else {
+        } else if action == accesskit::Action::Select && !self.common.is_current() {
             self.menu_item_events.current_requested.emit(());
         }
         Ok(())

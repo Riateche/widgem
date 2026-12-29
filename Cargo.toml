@@ -76,10 +76,13 @@ codegen-units = 16
 [patch.crates-io]
 # fixes problem with double mouse scroll events
 winit = { git = "https://github.com/Riateche/winit.git", rev = "b2c3c495" }
-# notifies VoiceOver when an element moves or changes its size
-accesskit = { git = "https://github.com/Riateche/accesskit.git", rev = "4b964aed" }
-accesskit_consumer = { git = "https://github.com/Riateche/accesskit.git", rev = "4b964aed" }
-accesskit_macos = { git = "https://github.com/Riateche/accesskit.git", rev = "4b964aed" }
+# notifies VoiceOver when an element moves or changes its size,
+# exposes menus to VoiceOver the way native menus are exposed
+# TODO: local path for now; switch back to the git repository once the changes are pushed
+# (was: git = "https://github.com/Riateche/accesskit.git", rev = "4b964aed")
+accesskit = { path = "../accesskit/accesskit" }
+accesskit_consumer = { path = "../accesskit/accesskit_consumer" }
+accesskit_macos = { path = "../accesskit/adapters/macos" }
 
 [workspace.lints.rust]
 

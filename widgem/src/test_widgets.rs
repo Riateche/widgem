@@ -419,7 +419,8 @@ pub(crate) fn accessibility_changes(app: &mut App, path: &KeyPath) -> String {
 /// (the position and the size), whether it's hidden, whether it's disabled, whether it's selected
 /// (`selected`) or can be selected (`selectable`), whether it's toggled, whether it's expanded,
 /// the radio buttons of its group and its position among them, the actions (only `Focus`,
-/// `Click`, `SetValue` and `SetTextSelection` are shown), the text selection
+/// `Click`, `SetValue`, `SetTextSelection`, `Select`, `AddToSelection`
+/// and `RemoveFromSelection` are shown), the text selection
 /// (the anchor and the focus) and the children. The name of the primary node
 /// of a widget is the path of the widget. The name of an additional node
 /// is `+` and its number. The name of the node of a radio group is `group+` and its number. The first line names the root if the update
@@ -503,6 +504,9 @@ fn accessibility_dump(ui: &Ui, update: &accesskit::TreeUpdate) -> String {
             accesskit::Action::Click,
             accesskit::Action::SetValue,
             accesskit::Action::SetTextSelection,
+            accesskit::Action::Select,
+            accesskit::Action::AddToSelection,
+            accesskit::Action::RemoveFromSelection,
         ];
         let actions: Vec<String> = actions
             .iter()

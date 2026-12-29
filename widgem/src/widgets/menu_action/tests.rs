@@ -436,7 +436,7 @@ fn item_is_one_accessibility_node() {
     // The text has no node.
     assert!(
         item.starts_with(".0.item: MenuItem label=\"Open\" bounds=")
-            && item.ends_with(" selectable actions=[Focus, Click]"),
+            && item.ends_with(" selectable actions=[Focus, Click, Select, RemoveFromSelection]"),
         "{item}"
     );
     assert_eq!(*focus, "focus=.0.item");
@@ -457,24 +457,50 @@ fn accessibility_node_follows_enabled_state() {
 #[test]
 fn accessibility_click_triggers_current_item() {
     let mut app = current_app();
-    let tree = accessibility_tree(&mut app, &path(".0"));
-    // A request to deselect the item would arrive as a click.
-    assert!(tree.contains(" selectable "), "{tree}");
+    accessibility_tree(&mut app, &path(".0"));
     accessibility_action(&mut app, accesskit::Action::Click, None);
     assert_eq!(reports(&mut app), ["triggered"]);
 }
 
 #[test]
-fn accessibility_click_selects_item_that_is_not_current() {
+fn accessibility_click_triggers_item_that_is_not_current() {
+    let mut app = test_app(Host::default()).unwrap();
+    accessibility_tree(&mut app, &path(".0"));
+    accessibility_action(&mut app, accesskit::Action::Click, None);
+    assert_eq!(reports(&mut app), ["triggered"]);
+}
+
+#[test]
+fn accessibility_node_is_selected_while_item_is_current() {
     let mut app = test_app(Host::default()).unwrap();
     let tree = accessibility_tree(&mut app, &path(".0"));
     assert!(tree.contains(" selectable "), "{tree}");
-    accessibility_action(&mut app, accesskit::Action::Click, None);
-    assert_eq!(reports(&mut app), ["current"]);
-
     change(&mut app, |host| host.current = true);
-    accessibility_action(&mut app, accesskit::Action::Click, None);
-    assert_eq!(reports(&mut app), ["triggered"]);
+    let changes = accessibility_changes(&mut app, &path(".0"));
+    assert!(changes.contains(" selected "), "{changes}");
+    change(&mut app, |host| host.current = false);
+    let changes = accessibility_changes(&mut app, &path(".0"));
+    assert!(changes.contains(" selectable "), "{changes}");
+}
+
+#[test]
+fn accessibility_select_requests_current() {
+    let mut app = test_app(Host::default()).unwrap();
+    accessibility_tree(&mut app, &path(".0"));
+    accessibility_action(&mut app, accesskit::Action::Select, None);
+    assert_eq!(reports(&mut app), ["current"]);
+    // The current item is already selected.
+    change(&mut app, |host| host.current = true);
+    accessibility_action(&mut app, accesskit::Action::Select, None);
+    assert!(reports(&mut app).is_empty());
+}
+
+#[test]
+fn accessibility_deselect_is_ignored() {
+    let mut app = current_app();
+    accessibility_tree(&mut app, &path(".0"));
+    accessibility_action(&mut app, accesskit::Action::RemoveFromSelection, None);
+    assert!(reports(&mut app).is_empty());
 }
 
 #[traced_test]

@@ -824,7 +824,10 @@ fn assistive_technologies_see_menu_with_items() {
     let children = ["a", "b", "c", "d"].map(item).join(", ");
     assert!(menu.ends_with(&format!("children=[{children}]")), "{menu}");
     let action = line(&format!("{}: MenuItem label=\"A\" ", item("a")));
-    assert!(action.ends_with(" actions=[Focus, Click]"), "{action}");
+    assert!(
+        action.ends_with(" selected actions=[Focus, Click, Select, RemoveFromSelection]"),
+        "{action}"
+    );
     line(&format!("{}: MenuItem label=\"D\" ", item("d")));
     assert_eq!(
         tree.lines().last(),
@@ -844,18 +847,59 @@ fn accessibility_click(app: &mut App, key: &str) {
     app.accessibility_action(window, request).unwrap();
 }
 
+/// Requests an action without data for the item with this key
+/// on behalf of an assistive technology.
+fn accessibility_action(app: &mut App, key: &str, action: accesskit::Action) {
+    let request = accesskit::ActionRequest {
+        action,
+        target_tree: accesskit::TreeId::ROOT,
+        target_node: accesskit::NodeId(id(app, &item(key)).as_u64()),
+        data: None,
+    };
+    let window = id(app, WINDOW);
+    app.accessibility_action(window, request).unwrap();
+}
+
 #[test]
 fn assistive_technology_selects_item_then_triggers_it() {
     let mut app = menu_app();
     accessibility_tree(&mut app, &path(WINDOW));
     // No item is current.
-    accessibility_click(&mut app, "a");
+    accessibility_action(&mut app, "a", accesskit::Action::Select);
     assert_current(&app, "a");
-    // Another item is current.
-    accessibility_click(&mut app, "b");
+    // Another item is current. The selected item follows the current one
+    // and has the focus.
+    accessibility_action(&mut app, "b", accesskit::Action::Select);
+    assert_current(&app, "b");
+    let changes = accessibility_changes(&mut app, &path(WINDOW));
+    let selected: Vec<&str> = changes
+        .lines()
+        .filter(|line| line.contains(" selected "))
+        .collect();
+    let [selected] = selected.as_slice() else {
+        panic!("{changes}");
+    };
+    assert!(
+        selected.starts_with(&format!("{}: ", item("b"))),
+        "{changes}"
+    );
+    assert_eq!(
+        changes.lines().last(),
+        Some(format!("focus={}", item("b")).as_str())
+    );
+    // A screen reader deselects the item it has left.
+    accessibility_action(&mut app, "b", accesskit::Action::RemoveFromSelection);
     assert_current(&app, "b");
     assert!(reports(&mut app).is_empty());
 
+    accessibility_click(&mut app, "b");
+    assert_eq!(reports(&mut app), ["b triggered", "item b", "close"]);
+}
+
+#[test]
+fn assistive_technology_triggers_item_that_is_not_current() {
+    let mut app = menu_app();
+    accessibility_tree(&mut app, &path(WINDOW));
     accessibility_click(&mut app, "b");
     assert_eq!(reports(&mut app), ["b triggered", "item b", "close"]);
 }
