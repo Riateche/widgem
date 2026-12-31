@@ -7,6 +7,10 @@ use {
         },
         types::{PhysicalPixels, PpxSuffix},
     },
+    std::{
+        fs,
+        path::{Path, PathBuf},
+    },
     tiny_skia::GradientStop,
 };
 
@@ -460,4 +464,226 @@ fn pixels_are_converted_for_softbuffer() {
     let mut dest = [7; 1];
     copy_to_softbuffer(&src, &mut dest);
     assert_eq!(dest, [0x0011_2233]);
+}
+
+// Snapshots.
+
+/// Color of the borders in the snapshots.
+const DARK: [u8; 4] = [32, 74, 135, 255];
+/// Color of the backgrounds in the snapshots.
+const LIGHT: [u8; 4] = [252, 207, 110, 255];
+
+/// Size of a cell of a snapshot.
+const CELL_WIDTH: u32 = 64;
+const CELL_HEIGHT: u32 = 48;
+/// Distance between the edges of a cell and the shape in it.
+const CELL_MARGIN: u32 = 8;
+
+/// Returns the path to the snapshot file with the specified name and extension.
+fn snapshot_path(name: &str, extension: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("src/draw/snapshots")
+        .join(format!("{name}.{extension}"))
+}
+
+/// Checks that `pixmap` is the same as the snapshot `{name}.png` in `src/draw/snapshots`.
+///
+/// If the snapshot is missing or different, saves `pixmap` as `{name}.new.png` in the same
+/// directory and fails. To confirm the new drawing, rename that file to `{name}.png`.
+///
+/// The pixmap must be opaque: translucent pixels are not saved exactly.
+#[track_caller]
+fn assert_snapshot(name: &str, pixmap: &Pixmap) {
+    let confirmed = snapshot_path(name, "png");
+    let unconfirmed = snapshot_path(name, "new.png");
+    let is_same = if confirmed.exists() {
+        let old = Pixmap::load_png(&confirmed).unwrap();
+        old.width() == pixmap.width()
+            && old.height() == pixmap.height()
+            && old.data() == pixmap.data()
+    } else {
+        false
+    };
+    if is_same {
+        if unconfirmed.exists() {
+            fs::remove_file(&unconfirmed).unwrap();
+        }
+        return;
+    }
+    fs::create_dir_all(unconfirmed.parent().unwrap()).unwrap();
+    pixmap.save_png(&unconfirmed).unwrap();
+    if confirmed.exists() {
+        panic!(
+            "drawing doesn't match {}; new drawing is saved to {}",
+            confirmed.display(),
+            unconfirmed.display()
+        );
+    } else {
+        panic!(
+            "no snapshot {}; new drawing is saved to {}",
+            confirmed.display(),
+            unconfirmed.display()
+        );
+    }
+}
+
+/// Draws each border and background in its own cell of a white pixmap,
+/// in rows of `columns` cells.
+fn draw_cells(columns: u32, cells: &[(Border, Option<Background>)]) -> Pixmap {
+    let rows = (cells.len() as u32).div_ceil(columns);
+    let mut pixmap = pixmap(columns * CELL_WIDTH, rows * CELL_HEIGHT);
+    let shape = rect(
+        0,
+        0,
+        (CELL_WIDTH - 2 * CELL_MARGIN) as i32,
+        (CELL_HEIGHT - 2 * CELL_MARGIN) as i32,
+    );
+    for (index, (border, background)) in cells.iter().enumerate() {
+        let index = index as u32;
+        let top_left = point(
+            (index % columns * CELL_WIDTH + CELL_MARGIN) as i32,
+            (index / columns * CELL_HEIGHT + CELL_MARGIN) as i32,
+        );
+        Painter::new(&mut pixmap, top_left, None).fill_and_stroke_rounded_rect(
+            shape,
+            border,
+            background.as_ref(),
+        );
+    }
+    pixmap
+}
+
+fn light() -> Option<Background> {
+    Some(Background::Color(color(LIGHT)))
+}
+
+fn vertical_gradient() -> Option<Background> {
+    Some(Background::LinearGradient(LinearGradient {
+        start: RelativePoint::new(0.0, 0.0),
+        end: RelativePoint::new(0.0, 1.0),
+        stops: vec![
+            GradientStop::new(0.0, color(WHITE)),
+            GradientStop::new(1.0, color(LIGHT)),
+        ],
+    }))
+}
+
+/// Widths of the borders in the snapshots.
+const WIDTHS: [i32; 5] = [1, 2, 3, 5, 8];
+/// Radii of the borders in the snapshots.
+const RADII: [i32; 5] = [0, 2, 4, 8, 16];
+
+#[test]
+fn snapshot_of_border_widths() {
+    // Borders of each width without a radius, then with a radius.
+    let cells: Vec<_> = [0, 8]
+        .into_iter()
+        .flat_map(|radius| WIDTHS.map(|width| (border(width, color(DARK), radius), None)))
+        .collect();
+    assert_snapshot("border_widths", &draw_cells(5, &cells));
+}
+
+#[test]
+fn snapshot_of_border_radii() {
+    // Thin borders of each radius, then thick borders.
+    let cells: Vec<_> = [1, 4]
+        .into_iter()
+        .flat_map(|width| RADII.map(|radius| (border(width, color(DARK), radius), None)))
+        .collect();
+    assert_snapshot("border_radii", &draw_cells(5, &cells));
+}
+
+#[test]
+fn snapshot_of_fill_without_border() {
+    // A color with each radius, then a gradient.
+    let cells: Vec<_> = [light(), vertical_gradient()]
+        .into_iter()
+        .flat_map(|background| {
+            RADII.map(|radius| (border(0, color(DARK), radius), background.clone()))
+        })
+        .collect();
+    assert_snapshot("fill_without_border", &draw_cells(5, &cells));
+}
+
+#[test]
+fn snapshot_of_fill_with_border() {
+    // A color and each width without a radius and with a radius, then a gradient.
+    let cells: Vec<_> = [(light(), 0), (light(), 8), (vertical_gradient(), 8)]
+        .into_iter()
+        .flat_map(|(background, radius)| {
+            WIDTHS.map(|width| (border(width, color(DARK), radius), background.clone()))
+        })
+        .collect();
+    assert_snapshot("fill_with_border", &draw_cells(5, &cells));
+}
+
+#[test]
+fn snapshot_of_border_with_different_sides() {
+    let radius = |top: i32, bottom: i32| Corners {
+        top_left: PhysicalPixels::from_i32(top),
+        top_right: PhysicalPixels::from_i32(top),
+        bottom_right: PhysicalPixels::from_i32(bottom),
+        bottom_left: PhysicalPixels::from_i32(bottom),
+    };
+    let colors = Sides {
+        top: color(RED),
+        right: color(DARK),
+        bottom: color(GREEN),
+        left: color(BLUE),
+    };
+    let borders = [
+        // Without the bottom side.
+        border_with_widths([1, 1, 0, 1], color(DARK)),
+        // Only the bottom side.
+        border_with_widths([0, 0, 3, 0], color(DARK)),
+        // Sides of different widths.
+        border_with_widths([1, 3, 5, 8], color(DARK)),
+        // Sides of different colors.
+        Border {
+            color: colors,
+            ..border(5, color(DARK), 0)
+        },
+        // Sides of different widths and colors.
+        Border {
+            color: colors,
+            ..border_with_widths([2, 4, 6, 8], color(DARK))
+        },
+        // Round corners at the top.
+        Border {
+            radius: radius(8, 0),
+            ..border(1, color(DARK), 0)
+        },
+        // Round corners at the top, without the bottom side.
+        Border {
+            radius: radius(8, 0),
+            ..border_with_widths([1, 1, 0, 1], color(DARK))
+        },
+        // Round corners at the bottom, sides of different widths.
+        Border {
+            radius: radius(0, 12),
+            ..border_with_widths([1, 3, 5, 3], color(DARK))
+        },
+        // Round corners, sides of different colors.
+        Border {
+            color: colors,
+            radius: Corners::all(PhysicalPixels::from_i32(12)),
+            ..border(4, color(DARK), 0)
+        },
+        // Round corners, sides of different widths and colors.
+        Border {
+            color: colors,
+            radius: Corners::all(PhysicalPixels::from_i32(12)),
+            ..border_with_widths([2, 4, 6, 8], color(DARK))
+        },
+    ];
+    // Without a background, then with a background.
+    let cells: Vec<_> = [None, light()]
+        .into_iter()
+        .flat_map(|background| {
+            borders
+                .iter()
+                .map(move |border| (*border, background.clone()))
+        })
+        .collect();
+    assert_snapshot("border_with_different_sides", &draw_cells(5, &cells));
 }
