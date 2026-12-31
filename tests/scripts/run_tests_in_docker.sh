@@ -5,9 +5,13 @@
 #
 # Variables:
 # BUILD_MODE ("debug" or "release", default = "debug")
+# CAPTURE_FULL_SCREEN (optional): if set, it's passed to the tests, which save
+#     an image of the whole screen when a snapshot cannot be taken as expected.
 # DOCKER_SHARE (optional): if set, this directory is mounted as /app
 #     instead of the repo directory. Repo files are copied to it
-#     (excluding "target") before each build in docker.
+#     (excluding "target") before each build in docker. When the script
+#     exits, "tests/snapshots" is copied back to the repo, so new snapshots
+#     appear in it whether the tests succeed or fail.
 
 set -ex -o pipefail
 
@@ -35,6 +39,26 @@ fi
 if [[ -n $CARGO_TERM_COLOR ]]; then
     ENVS=$(echo $ENVS --env "CARGO_TERM_COLOR=$CARGO_TERM_COLOR")
 fi
+if [[ -n $CAPTURE_FULL_SCREEN ]]; then
+    ENVS=$(echo $ENVS --env "CAPTURE_FULL_SCREEN=$CAPTURE_FULL_SCREEN")
+fi
+
+RSYNC="rsync"
+if [[ $OSTYPE == darwin* ]]; then
+    # Homebrew's rsync (3.4+) opens every parent directory of
+    # the destination, which fails in a sandbox that doesn't allow
+    # reading parent directories. System rsync (openrsync) doesn't do that.
+    # It spawns "rsync" from PATH as the receiver, so set it explicitly.
+    RSYNC="/usr/bin/rsync --rsync-path=/usr/bin/rsync"
+fi
+
+# Copies the snapshots that the tests have written to the shared directory
+# back to the repo. Files of the repo are not deleted.
+copy_snapshots_to_repo() {
+    if [[ -d $DOCKER_SHARE/tests/snapshots ]]; then
+        $RSYNC --archive "$DOCKER_SHARE/tests/snapshots/" "$PWD/tests/snapshots/"
+    fi
+}
 
 if [[ -z $CI ]]; then
     # Host OS may not be compatible with Docker environment,
@@ -49,15 +73,9 @@ if [[ -z $CI ]]; then
         # Copy repo files to the shared directory. Excluded "target" is not
         # deleted on the receiving side, so the build cache is preserved.
         mkdir -p "$DOCKER_SHARE"
-        RSYNC="rsync"
-        if [[ $OSTYPE == darwin* ]]; then
-            # Homebrew's rsync (3.4+) opens every parent directory of
-            # the destination, which fails in a sandbox that doesn't allow
-            # reading parent directories. System rsync (openrsync) doesn't do that.
-            # It spawns "rsync" from PATH as the receiver, so set it explicitly.
-            RSYNC="/usr/bin/rsync --rsync-path=/usr/bin/rsync"
-        fi
         $RSYNC --archive --delete --exclude /target "$PWD/" "$DOCKER_SHARE/"
+        # The trap keeps the exit status of the script.
+        trap copy_snapshots_to_repo EXIT
     fi
 
     # Build test binary in docker.
