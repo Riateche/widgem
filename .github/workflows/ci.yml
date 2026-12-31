@@ -34,6 +34,9 @@ jobs:
         with:
           rustflags: ""
       - name: UI tests
+        env:
+          # Save images of the whole screen when a test fails to take a snapshot.
+          CAPTURE_FULL_SCREEN: "1"
         run: |
           if [[ $RUNNER_OS == "Linux" ]]; then
             ./tests/scripts/run_tests_in_docker.sh

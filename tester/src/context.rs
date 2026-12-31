@@ -7,6 +7,7 @@ use {
     itertools::Itertools,
     std::{
         collections::BTreeMap,
+        env,
         ffi::OsString,
         fmt::Display,
         mem,
@@ -32,6 +33,8 @@ const SIMPLE_CAPTURE_DELAY: Duration = Duration::from_millis(500);
 const WAIT_FOR_WINDOWS_INTERVAL: Duration = Duration::from_millis(200);
 /// Maximum time for finding windows by criteria.
 const WAIT_FOR_WINDOWS_DURATION: Duration = Duration::from_secs(15);
+/// Name of the environment variable that turns on saving images of the whole screen.
+const CAPTURE_FULL_SCREEN_VAR: &str = "CAPTURE_FULL_SCREEN";
 /// Sleep duration after emitting mouse or keyboard inputs.
 const DELAY_AFTER_INPUT: Duration = Duration::from_millis(200);
 
@@ -99,7 +102,13 @@ impl CheckContext {
         self.changing_expected = value;
     }
 
+    /// Saves an image of the whole screen to the directory of the test case
+    /// to help with finding out why the test has failed. Does nothing unless
+    /// the `CAPTURE_FULL_SCREEN` environment variable is set to a non-empty value.
     fn capture_full_screen(&self) -> anyhow::Result<()> {
+        if env::var_os(CAPTURE_FULL_SCREEN_VAR).is_none_or(|value| value.is_empty()) {
+            return Ok(());
+        }
         let screenshot = self.uitest_context.capture_full_screen()?;
         let path = self.test_case_dir.join(format!(
             "full_screen_{}",
