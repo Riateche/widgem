@@ -238,60 +238,242 @@ fn padding() {
     assert_eq!(value("padding-left: 4em"), (Property::PaddingLeft, em(4.0)));
 }
 
+/// The properties with the same value, in the order of the properties.
+fn all(properties: [Property; 4], value: Value) -> Vec<(Property, Value)> {
+    properties
+        .into_iter()
+        .map(|property| (property, value.clone()))
+        .collect()
+}
+
+/// The widths, the styles and the colors of all sides of a border.
+fn border_of(width: Value, style: Value, color: Value) -> Vec<(Property, Value)> {
+    [
+        all(BORDER_WIDTHS, width),
+        all(BORDER_STYLES, style),
+        all(BORDER_COLORS, color),
+    ]
+    .concat()
+}
+
+fn solid() -> Value {
+    Value::BorderStyle(BorderStyle::Solid)
+}
+
 #[test]
 fn border() {
     assert_eq!(
         values("border: 1px solid #ffffff"),
-        [
-            (Property::BorderWidth, px(1.0)),
-            (
-                Property::BorderStyle,
-                Value::BorderStyle(BorderStyle::Solid)
-            ),
-            (Property::BorderColor, Value::Color(rgb(255, 255, 255))),
-        ]
+        border_of(px(1.0), solid(), Value::Color(rgb(255, 255, 255)))
     );
     // Without an explicit color, the border has the text color.
     assert_eq!(
         values("border: 2px solid"),
+        border_of(px(2.0), solid(), Value::Unset)
+    );
+    assert_eq!(values("border-width: 3px"), all(BORDER_WIDTHS, px(3.0)));
+    assert_eq!(
+        values("border-style: none"),
+        all(BORDER_STYLES, Value::BorderStyle(BorderStyle::None))
+    );
+    assert_eq!(
+        values("border-color: #010203"),
+        all(BORDER_COLORS, Value::Color(rgb(1, 2, 3)))
+    );
+    assert_eq!(values("border-radius: 4px"), all(BORDER_RADII, px(4.0)));
+}
+
+#[test]
+fn border_with_different_sides() {
+    assert_eq!(
+        values("border-width: 1px 2px"),
         [
-            (Property::BorderWidth, px(2.0)),
-            (
-                Property::BorderStyle,
-                Value::BorderStyle(BorderStyle::Solid)
-            ),
-            (Property::BorderColor, Value::Unset),
+            (Property::BorderTopWidth, px(1.0)),
+            (Property::BorderRightWidth, px(2.0)),
+            (Property::BorderBottomWidth, px(1.0)),
+            (Property::BorderLeftWidth, px(2.0)),
         ]
     );
-    assert_eq!(value("border-width: 3px"), (Property::BorderWidth, px(3.0)));
     assert_eq!(
-        value("border-style: none"),
-        (Property::BorderStyle, Value::BorderStyle(BorderStyle::None))
+        values("border-width: 1px 2px 3px 4px"),
+        [
+            (Property::BorderTopWidth, px(1.0)),
+            (Property::BorderRightWidth, px(2.0)),
+            (Property::BorderBottomWidth, px(3.0)),
+            (Property::BorderLeftWidth, px(4.0)),
+        ]
     );
     assert_eq!(
-        value("border-color: #010203"),
-        (Property::BorderColor, Value::Color(rgb(1, 2, 3)))
+        values("border-style: solid none"),
+        [
+            (Property::BorderTopStyle, solid()),
+            (
+                Property::BorderRightStyle,
+                Value::BorderStyle(BorderStyle::None)
+            ),
+            (Property::BorderBottomStyle, solid()),
+            (
+                Property::BorderLeftStyle,
+                Value::BorderStyle(BorderStyle::None)
+            ),
+        ]
     );
     assert_eq!(
-        value("border-radius: 4px"),
-        (Property::BorderRadius, px(4.0))
+        values("border-color: #010203 #040506 currentColor"),
+        [
+            (Property::BorderTopColor, Value::Color(rgb(1, 2, 3))),
+            (Property::BorderRightColor, Value::Color(rgb(4, 5, 6))),
+            (Property::BorderBottomColor, Value::Unset),
+            (Property::BorderLeftColor, Value::Color(rgb(4, 5, 6))),
+        ]
+    );
+}
+
+#[test]
+fn border_side() {
+    assert_eq!(
+        values("border-top: 1px solid #010203"),
+        [
+            (Property::BorderTopWidth, px(1.0)),
+            (Property::BorderTopStyle, solid()),
+            (Property::BorderTopColor, Value::Color(rgb(1, 2, 3))),
+        ]
+    );
+    assert_eq!(
+        values("border-right: 2px solid"),
+        [
+            (Property::BorderRightWidth, px(2.0)),
+            (Property::BorderRightStyle, solid()),
+            (Property::BorderRightColor, Value::Unset),
+        ]
+    );
+    assert_eq!(
+        values("border-bottom: 1em solid #010203"),
+        [
+            (Property::BorderBottomWidth, em(1.0)),
+            (Property::BorderBottomStyle, solid()),
+            (Property::BorderBottomColor, Value::Color(rgb(1, 2, 3))),
+        ]
+    );
+    assert_eq!(
+        values("border-left: 4px none #010203"),
+        [
+            (Property::BorderLeftWidth, px(4.0)),
+            (
+                Property::BorderLeftStyle,
+                Value::BorderStyle(BorderStyle::None)
+            ),
+            (Property::BorderLeftColor, Value::Color(rgb(1, 2, 3))),
+        ]
+    );
+}
+
+#[test]
+fn border_side_properties() {
+    assert_eq!(
+        value("border-top-width: 1px"),
+        (Property::BorderTopWidth, px(1.0))
+    );
+    assert_eq!(
+        value("border-right-width: 2px"),
+        (Property::BorderRightWidth, px(2.0))
+    );
+    assert_eq!(
+        value("border-bottom-width: 0"),
+        (Property::BorderBottomWidth, px(0.0))
+    );
+    assert_eq!(
+        value("border-left-width: 4em"),
+        (Property::BorderLeftWidth, em(4.0))
+    );
+    assert_eq!(
+        value("border-top-style: solid"),
+        (Property::BorderTopStyle, solid())
+    );
+    assert_eq!(
+        value("border-right-style: solid"),
+        (Property::BorderRightStyle, solid())
+    );
+    assert_eq!(
+        value("border-bottom-style: none"),
+        (
+            Property::BorderBottomStyle,
+            Value::BorderStyle(BorderStyle::None)
+        )
+    );
+    assert_eq!(
+        value("border-left-style: solid"),
+        (Property::BorderLeftStyle, solid())
+    );
+    assert_eq!(
+        value("border-top-color: #010203"),
+        (Property::BorderTopColor, Value::Color(rgb(1, 2, 3)))
+    );
+    assert_eq!(
+        value("border-right-color: #010203"),
+        (Property::BorderRightColor, Value::Color(rgb(1, 2, 3)))
+    );
+    assert_eq!(
+        value("border-bottom-color: currentColor"),
+        (Property::BorderBottomColor, Value::Unset)
+    );
+    assert_eq!(
+        value("border-left-color: #010203"),
+        (Property::BorderLeftColor, Value::Color(rgb(1, 2, 3)))
+    );
+}
+
+#[test]
+fn border_radius_of_corners() {
+    assert_eq!(
+        values("border-radius: 1px 2px 3px 4px"),
+        [
+            (Property::BorderTopLeftRadius, px(1.0)),
+            (Property::BorderTopRightRadius, px(2.0)),
+            (Property::BorderBottomRightRadius, px(3.0)),
+            (Property::BorderBottomLeftRadius, px(4.0)),
+        ]
+    );
+    assert_eq!(
+        values("border-radius: 2px 2px 0 0"),
+        [
+            (Property::BorderTopLeftRadius, px(2.0)),
+            (Property::BorderTopRightRadius, px(2.0)),
+            (Property::BorderBottomRightRadius, px(0.0)),
+            (Property::BorderBottomLeftRadius, px(0.0)),
+        ]
+    );
+    assert_eq!(
+        value("border-top-left-radius: 1px"),
+        (Property::BorderTopLeftRadius, px(1.0))
+    );
+    assert_eq!(
+        value("border-top-right-radius: 2em"),
+        (Property::BorderTopRightRadius, em(2.0))
+    );
+    assert_eq!(
+        value("border-bottom-right-radius: 3px"),
+        (Property::BorderBottomRightRadius, px(3.0))
+    );
+    assert_eq!(
+        value("border-bottom-left-radius: 4px"),
+        (Property::BorderBottomLeftRadius, px(4.0))
     );
 }
 
 #[test]
 #[traced_test]
-fn non_uniform_border_is_ignored() {
-    assert_eq!(parse_inline("border-width: 1px 2px").unwrap(), []);
-    assert!(logs_contain("ignored CSS property `border-width`"));
-    assert_eq!(parse_inline("border-color: red blue").unwrap(), []);
-    assert_eq!(parse_inline("border-style: solid none").unwrap(), []);
-    assert_eq!(parse_inline("border-radius: 1px 2px").unwrap(), []);
+fn unsupported_border_is_ignored() {
     assert_eq!(parse_inline("border-radius: 1px / 2px").unwrap(), []);
-    assert_eq!(parse_inline("border-left-width: 1px").unwrap(), []);
     assert!(logs_contain(
-        "ignored CSS property `border-left-width`: unsupported property"
+        "ignored CSS property `border-radius`: elliptical border radius is not supported"
     ));
+    assert_eq!(parse_inline("border-top-left-radius: 1px 2px").unwrap(), []);
     assert_eq!(parse_inline("border-style: dashed").unwrap(), []);
+    assert_eq!(parse_inline("border-left-style: dotted").unwrap(), []);
+    assert_eq!(parse_inline("border-width: thin").unwrap(), []);
+    // One unsupported side makes the whole property ignored.
+    assert_eq!(parse_inline("border-style: solid dashed").unwrap(), []);
 }
 
 #[test]
@@ -492,11 +674,23 @@ fn unset_shorthand_resets_all_its_properties() {
     );
     assert_eq!(
         values("border: unset"),
+        border_of(Value::Unset, Value::Unset, Value::Unset)
+    );
+    assert_eq!(
+        values("border-bottom: unset"),
         [
-            (Property::BorderWidth, Value::Unset),
-            (Property::BorderStyle, Value::Unset),
-            (Property::BorderColor, Value::Unset),
+            (Property::BorderBottomWidth, Value::Unset),
+            (Property::BorderBottomStyle, Value::Unset),
+            (Property::BorderBottomColor, Value::Unset),
         ]
+    );
+    assert_eq!(
+        values("border-radius: unset"),
+        all(BORDER_RADII, Value::Unset)
+    );
+    assert_eq!(
+        value("border-top-left-radius: unset"),
+        (Property::BorderTopLeftRadius, Value::Unset)
     );
 }
 
@@ -640,14 +834,19 @@ fn variable_in_shorthand() {
     );
     assert_eq!(
         resolve("border: 1px solid var(--c)", "--c: #010203").unwrap(),
+        border_of(px(1.0), solid(), Value::Color(rgb(1, 2, 3)))
+    );
+    assert_eq!(
+        resolve("border-bottom: 1px solid var(--c)", "--c: #010203").unwrap(),
         [
-            (Property::BorderWidth, px(1.0)),
-            (
-                Property::BorderStyle,
-                Value::BorderStyle(BorderStyle::Solid)
-            ),
-            (Property::BorderColor, Value::Color(rgb(1, 2, 3))),
+            (Property::BorderBottomWidth, px(1.0)),
+            (Property::BorderBottomStyle, solid()),
+            (Property::BorderBottomColor, Value::Color(rgb(1, 2, 3))),
         ]
+    );
+    assert_eq!(
+        resolve("border-bottom-color: var(--c)", "--c: #010203").unwrap(),
+        [(Property::BorderBottomColor, Value::Color(rgb(1, 2, 3)))]
     );
 }
 

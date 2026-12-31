@@ -414,6 +414,87 @@ fn row_with_collapsed_borders() {
 }
 
 #[test]
+fn collapsed_borders_use_sides_between_cells() {
+    let cell = || Block::new().with_class("cell").arc();
+    let cells = |block: Block| {
+        block
+            .with_class("cells")
+            .with_child(1, cell())
+            .unwrap()
+            .with_child(2, cell())
+            .unwrap()
+            .arc()
+    };
+    let css = "
+        .cells { gap: 0; border-collapse: collapse }
+        .cells:min { gap: 0 }
+        .cell { border-left: 2px solid black; border-top: 3px solid black; width: 30px; height: 20px }
+    ";
+    // The cells of a row overlap by the width of the left border.
+    let app = app(window(vec![("c", cells(Block::horizontal()))]), css);
+    assert_eq!(
+        app.ui().layout_dump(),
+        "\
+        root 0,0 58x20\n\
+        .c 0,0 58x20\n\
+        .c.1 0,0 30x20\n\
+        .c.2 28,0 30x20\n"
+    );
+    // The cells of a column overlap by the width of the top border.
+    let app = self::app(window(vec![("c", cells(Block::vertical()))]), css);
+    assert_eq!(
+        app.ui().layout_dump(),
+        "\
+        root 0,0 30x37\n\
+        .c 0,0 30x37\n\
+        .c.1 0,0 30x20\n\
+        .c.2 0,17 30x20\n"
+    );
+}
+
+#[test]
+fn border_takes_space_on_its_sides() {
+    let content = Block::new().with_class("content").arc();
+    let frame = |class: &'static str| {
+        window(vec![(
+            "f",
+            layout(vec![("c", content.clone())]).with_class(class).arc(),
+        )])
+    };
+    let css = "
+        .frame { border-top: 2px solid black; border-left: 4px solid black; padding: 1px }
+        .base { border-bottom: 2px solid black }
+        .ignoring { border-bottom: 2px solid black; layout-ignores-border: true }
+        .content { width: 30px; height: 20px }
+    ";
+    let app = app(frame("frame"), css);
+    assert_eq!(
+        app.ui().layout_dump(),
+        "\
+        root 0,0 36x24\n\
+        .f 0,0 36x24\n\
+        .f.c 5,3 30x20\n"
+    );
+    let app = self::app(frame("base"), css);
+    assert_eq!(
+        app.ui().layout_dump(),
+        "\
+        root 0,0 30x22\n\
+        .f 0,0 30x22\n\
+        .f.c 0,0 30x20\n"
+    );
+    // The content is over the border.
+    let app = self::app(frame("ignoring"), css);
+    assert_eq!(
+        app.ui().layout_dump(),
+        "\
+        root 0,0 30x20\n\
+        .f 0,0 30x20\n\
+        .f.c 0,0 30x20\n"
+    );
+}
+
+#[test]
 fn container_that_ignores_its_border() {
     let content = Block::new().with_class("content").arc();
     let frame = |class: &'static str| {

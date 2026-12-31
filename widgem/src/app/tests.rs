@@ -366,7 +366,7 @@ fn text_width(app: &App) -> Option<i32> {
 fn border_width(app: &App, at: &str) -> i32 {
     let tree = app.ui();
     let id = tree.find(&at.parse().unwrap()).unwrap();
-    tree.common_style(id).unwrap().border.width.to_i32()
+    tree.common_style(id).unwrap().border.width.top.to_i32()
 }
 
 #[test]

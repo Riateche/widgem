@@ -380,8 +380,8 @@ fn styles_come_from_theme_added_css_and_handlers() {
     let button = common_style(&app, SUBMIT);
     assert_eq!(button.padding.top, 4.ppx());
     assert_eq!(button.min_padding.top, 0.ppx());
-    assert_eq!(button.border.width, 1.ppx());
-    assert_eq!(button.border.color, rgb(0xc4, 0xc4, 0xc4));
+    assert_eq!(button.border.width.top, 1.ppx());
+    assert_eq!(button.border.color.top, rgb(0xc4, 0xc4, 0xc4));
     assert!(matches!(
         button.background,
         Some(Background::LinearGradient(_))

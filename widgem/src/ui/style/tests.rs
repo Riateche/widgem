@@ -881,8 +881,8 @@ fn set_properties_are_applied() {
     let style = common_style(&app, ".0");
     assert_eq!(style.padding.top, 2.ppx());
     assert_eq!(style.padding.left, 20.ppx());
-    assert_eq!(style.border.width, 1.ppx());
-    assert_eq!(style.border.color, green());
+    assert_eq!(style.border.width.top, 1.ppx());
+    assert_eq!(style.border.color.top, green());
     assert_eq!(style.gap.row, 4.ppx());
     assert_eq!(style.gap.column, 4.ppx());
     assert_eq!(style.background, Some(Background::Color(blue())));

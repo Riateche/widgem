@@ -2,7 +2,9 @@
 
 use {
     super::{
-        declaration::{Declaration, Property, Value},
+        declaration::{
+            BORDER_COLORS, BORDER_RADII, BORDER_STYLES, BORDER_WIDTHS, Declaration, Property, Value,
+        },
         values::{
             Alignment, Background, BorderStyle, GridAutoFlow, Length, LineHeight, Position,
             SizePolicy,
@@ -570,46 +572,51 @@ pub trait WidgetWithLayoutStyle: WidgetWithStyle + Sized {
         self
     }
 
-    /// Sets the width, the style and the color of the border (`border`).
+    /// Sets the width, the style and the color of all sides of the border (`border`).
     /// The width is a length in logical pixels (`1.lpx()`), a length relative
     /// to the font size (`0.1.em()`) or a `Length`.
-    fn with_border(mut self, width: impl Into<Length>, style: BorderStyle, color: Color) -> Self {
-        let properties = self.as_mut();
-        properties.set_property(Property::BorderWidth, Value::Length(width.into()));
-        properties.set_property(Property::BorderStyle, Value::BorderStyle(style));
-        properties.set_property(Property::BorderColor, Value::Color(color));
-        self
+    fn with_border(self, width: impl Into<Length>, style: BorderStyle, color: Color) -> Self {
+        self.with_border_width(width)
+            .with_border_style(style)
+            .with_border_color(color)
     }
 
-    /// Sets the width of the border (`border-width`). There is no border unless
+    /// Sets the width of all sides of the border (`border-width`). There is no border unless
     /// its style is `BorderStyle::Solid`. The value is a length in logical pixels (`10.lpx()`), a length relative
     /// to the font size (`1.5.em()`) or a `Length`.
     fn with_border_width(mut self, width: impl Into<Length>) -> Self {
-        self.as_mut()
-            .set_property(Property::BorderWidth, Value::Length(width.into()));
+        let value = Value::Length(width.into());
+        for property in BORDER_WIDTHS {
+            self.as_mut().set_property(property, value.clone());
+        }
         self
     }
 
-    /// Sets the style of the border (`border-style`).
+    /// Sets the style of all sides of the border (`border-style`).
     fn with_border_style(mut self, style: BorderStyle) -> Self {
-        self.as_mut()
-            .set_property(Property::BorderStyle, Value::BorderStyle(style));
+        for property in BORDER_STYLES {
+            self.as_mut()
+                .set_property(property, Value::BorderStyle(style));
+        }
         self
     }
 
-    /// Sets the color of the border (`border-color`). The default is the text color.
+    /// Sets the color of all sides of the border (`border-color`). The default is the text color.
     fn with_border_color(mut self, color: Color) -> Self {
-        self.as_mut()
-            .set_property(Property::BorderColor, Value::Color(color));
+        for property in BORDER_COLORS {
+            self.as_mut().set_property(property, Value::Color(color));
+        }
         self
     }
 
-    /// Sets the radius of the corners of the border (`border-radius`).
+    /// Sets the radius of all corners of the border (`border-radius`).
     /// The value is a length in logical pixels (`10.lpx()`), a length relative
     /// to the font size (`1.5.em()`) or a `Length`.
     fn with_border_radius(mut self, radius: impl Into<Length>) -> Self {
-        self.as_mut()
-            .set_property(Property::BorderRadius, Value::Length(radius.into()));
+        let value = Value::Length(radius.into());
+        for property in BORDER_RADII {
+            self.as_mut().set_property(property, value.clone());
+        }
         self
     }
 

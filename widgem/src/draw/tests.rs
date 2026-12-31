@@ -1,6 +1,12 @@
 use {
     super::*,
-    crate::{style::values::LinearGradient, types::PhysicalPixels},
+    crate::{
+        style::{
+            computed::{Corners, Sides},
+            values::LinearGradient,
+        },
+        types::{PhysicalPixels, PpxSuffix},
+    },
     tiny_skia::GradientStop,
 };
 
@@ -35,11 +41,11 @@ fn rect(x: i32, y: i32, width: i32, height: i32) -> Rect {
 }
 
 fn border(width: i32, color: Color, radius: i32) -> Border {
-    Border {
-        width: PhysicalPixels::from_i32(width),
+    Border::uniform(
+        PhysicalPixels::from_i32(width),
         color,
-        radius: PhysicalPixels::from_i32(radius),
-    }
+        PhysicalPixels::from_i32(radius),
+    )
 }
 
 #[test]
@@ -211,6 +217,203 @@ fn radius_that_does_not_fit_is_ignored() {
     );
     assert_eq!(pixel(&pixmap, 0, 0), GREEN);
     assert_eq!(pixel(&pixmap, 19, 5), GREEN);
+}
+
+/// A border with the widths of the sides (top, right, bottom, left) and one color.
+fn border_with_widths(widths: [i32; 4], color: Color) -> Border {
+    let [top, right, bottom, left] = widths.map(PhysicalPixels::from_i32);
+    Border {
+        width: Sides {
+            top,
+            right,
+            bottom,
+            left,
+        },
+        ..border(0, color, 0)
+    }
+}
+
+#[test]
+fn side_without_border_is_open() {
+    let mut pixmap = pixmap(20, 20);
+    Painter::new(&mut pixmap, point(2, 2), None).fill_and_stroke_rounded_rect(
+        rect(0, 0, 12, 10),
+        &border_with_widths([2, 2, 0, 2], color(RED)),
+        Some(&Background::Color(color(GREEN))),
+    );
+    // The top, the left and the right side, down to the bottom of the rect.
+    for (x, y) in [
+        (8, 2),
+        (8, 3),
+        (2, 7),
+        (3, 7),
+        (12, 7),
+        (13, 7),
+        (2, 2),
+        (13, 2),
+        (2, 11),
+        (3, 11),
+        (12, 11),
+        (13, 11),
+    ] {
+        assert_eq!(pixel(&pixmap, x, y), RED, "{x},{y}");
+    }
+    // The background reaches the bottom of the rect.
+    for (x, y) in [(4, 4), (11, 4), (8, 7), (4, 11), (8, 11), (11, 11)] {
+        assert_eq!(pixel(&pixmap, x, y), GREEN, "{x},{y}");
+    }
+    for (x, y) in [(1, 7), (14, 7), (8, 1), (8, 12), (2, 12), (13, 12)] {
+        assert_eq!(pixel(&pixmap, x, y), WHITE, "{x},{y}");
+    }
+}
+
+#[test]
+fn sides_have_their_widths() {
+    let mut pixmap = pixmap(20, 20);
+    Painter::new(&mut pixmap, point(0, 0), None).fill_and_stroke_rounded_rect(
+        rect(0, 0, 20, 20),
+        &border_with_widths([1, 2, 3, 4], color(RED)),
+        Some(&Background::Color(color(GREEN))),
+    );
+    for (x, y) in [
+        (10, 0),
+        (18, 10),
+        (19, 10),
+        (10, 17),
+        (10, 19),
+        (0, 10),
+        (3, 10),
+    ] {
+        assert_eq!(pixel(&pixmap, x, y), RED, "{x},{y}");
+    }
+    for (x, y) in [(10, 1), (17, 10), (10, 16), (4, 10), (4, 1), (17, 16)] {
+        assert_eq!(pixel(&pixmap, x, y), GREEN, "{x},{y}");
+    }
+}
+
+#[test]
+fn sides_of_different_colors_meet_at_corner() {
+    let mut pixmap = pixmap(20, 20);
+    let border = Border {
+        color: Sides {
+            top: color(RED),
+            right: color(GREEN),
+            bottom: color(GREEN),
+            left: color(BLUE),
+        },
+        ..border_with_widths([4, 0, 0, 4], color(RED))
+    };
+    Painter::new(&mut pixmap, point(2, 2), None).fill_and_stroke_rounded_rect(
+        rect(0, 0, 14, 14),
+        &border,
+        None,
+    );
+    // The top side, including its part of the corner.
+    for (x, y) in [(10, 2), (10, 5), (15, 3), (5, 2), (5, 3), (4, 2)] {
+        assert_eq!(pixel(&pixmap, x, y), RED, "{x},{y}");
+    }
+    // The left side, including its part of the corner.
+    for (x, y) in [(2, 10), (5, 10), (3, 15), (2, 5), (3, 5), (2, 4)] {
+        assert_eq!(pixel(&pixmap, x, y), BLUE, "{x},{y}");
+    }
+    for (x, y) in [(6, 6), (10, 10), (15, 15), (16, 3), (3, 16), (1, 1)] {
+        assert_eq!(pixel(&pixmap, x, y), WHITE, "{x},{y}");
+    }
+}
+
+#[test]
+fn each_corner_has_its_radius() {
+    let mut pixmap = pixmap(30, 20);
+    let border = Border {
+        radius: Corners {
+            top_left: PhysicalPixels::from_i32(6),
+            top_right: PhysicalPixels::from_i32(6),
+            bottom_right: PhysicalPixels::ZERO,
+            bottom_left: PhysicalPixels::ZERO,
+        },
+        ..border(1, color(RED), 0)
+    };
+    Painter::new(&mut pixmap, point(0, 0), None).fill_and_stroke_rounded_rect(
+        rect(0, 0, 30, 20),
+        &border,
+        Some(&Background::Color(color(GREEN))),
+    );
+    // The top corners are round, the bottom corners are square.
+    assert_eq!(pixel(&pixmap, 0, 0), WHITE);
+    assert_eq!(pixel(&pixmap, 29, 0), WHITE);
+    assert_eq!(pixel(&pixmap, 0, 19), RED);
+    assert_eq!(pixel(&pixmap, 29, 19), RED);
+    for (x, y) in [(15, 0), (0, 10), (29, 10), (15, 19)] {
+        assert_eq!(pixel(&pixmap, x, y), RED, "{x},{y}");
+    }
+    for (x, y) in [(15, 10), (1, 18), (28, 18), (4, 4), (25, 4)] {
+        assert_eq!(pixel(&pixmap, x, y), GREEN, "{x},{y}");
+    }
+}
+
+#[test]
+fn radius_of_open_corner_rounds_background() {
+    let mut pixmap = pixmap(20, 20);
+    let border = Border {
+        radius: Corners::all(PhysicalPixels::from_i32(6)),
+        ..border_with_widths([0, 0, 2, 0], color(RED))
+    };
+    Painter::new(&mut pixmap, point(0, 0), None).fill_and_stroke_rounded_rect(
+        rect(0, 0, 20, 20),
+        &border,
+        Some(&Background::Color(color(GREEN))),
+    );
+    for (x, y) in [(0, 0), (19, 0), (0, 19), (19, 19)] {
+        assert_eq!(pixel(&pixmap, x, y), WHITE, "{x},{y}");
+    }
+    assert_eq!(pixel(&pixmap, 10, 0), GREEN);
+    assert_eq!(pixel(&pixmap, 0, 10), GREEN);
+    assert_eq!(pixel(&pixmap, 10, 17), GREEN);
+    assert_eq!(pixel(&pixmap, 10, 18), RED);
+    assert_eq!(pixel(&pixmap, 10, 19), RED);
+}
+
+#[test]
+fn border_that_takes_whole_rect_has_no_background() {
+    let mut pixmap = pixmap(10, 10);
+    Painter::new(&mut pixmap, point(0, 0), None).fill_and_stroke_rounded_rect(
+        rect(0, 0, 10, 4),
+        &border_with_widths([3, 0, 5, 0], color(RED)),
+        Some(&Background::Color(color(GREEN))),
+    );
+    for y in 0..4 {
+        assert_eq!(pixel(&pixmap, 5, y), RED, "{y}");
+    }
+    assert_eq!(pixel(&pixmap, 5, 4), WHITE);
+}
+
+#[test]
+fn mask_cuts_off_border_with_different_sides() {
+    let mask = clip_mask(20, 20, rect(0, 0, 10, 10)).unwrap();
+    let two_colors = Border {
+        color: Sides {
+            top: color(RED),
+            right: color(BLUE),
+            bottom: color(RED),
+            left: color(BLUE),
+        },
+        ..border(2, color(RED), 0)
+    };
+    for border in [border_with_widths([2, 2, 0, 2], color(RED)), two_colors] {
+        let mut pixmap = pixmap(20, 20);
+        Painter::new(&mut pixmap, point(0, 0), Some(&mask)).fill_and_stroke_rounded_rect(
+            rect(0, 0, 20, 20),
+            &border,
+            Some(&Background::Color(color(GREEN))),
+        );
+        assert_eq!(pixel(&pixmap, 5, 0), RED);
+        assert_eq!(pixel(&pixmap, 5, 5), GREEN);
+        assert_ne!(pixel(&pixmap, 0, 5), GREEN);
+        assert_ne!(pixel(&pixmap, 0, 5), WHITE);
+        for (x, y) in [(10, 0), (10, 5), (5, 10), (19, 5), (5, 19), (19, 19)] {
+            assert_eq!(pixel(&pixmap, x, y), WHITE, "{x},{y}");
+        }
+    }
 }
 
 #[test]

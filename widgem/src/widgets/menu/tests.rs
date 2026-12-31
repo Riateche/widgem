@@ -305,7 +305,7 @@ fn items_are_in_column_as_wide_as_menu() {
 fn border_of_menu_does_not_move_items() {
     let app = menu_app();
     let window = app.ui().common_style(id(&app, WINDOW)).unwrap();
-    assert_eq!(window.border.width, 1.ppx());
+    assert_eq!(window.border.width.top, 1.ppx());
     // The items start at the corner of the window, so the pointer is over
     // the first item when the menu is opened at the position of the pointer.
     let first = app.ui().rect_in_window(id(&app, &item("a"))).unwrap();

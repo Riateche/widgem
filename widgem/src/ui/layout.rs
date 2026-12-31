@@ -273,8 +273,8 @@ struct GridItems {
     items: Vec<WidgetId>,
     /// Cells of `items`.
     placement: Placement,
-    /// The largest width of the borders of `items`.
-    max_item_border: PhysicalPixels,
+    /// The largest widths of the borders of `items` (see `Grid::max_item_border`).
+    max_item_border: Size,
     /// Vertical positions of `items` in their cells (`align-self`).
     align_self: Vec<Alignment>,
     /// Empty widgets. They are not in the grid.
@@ -767,7 +767,7 @@ impl Layout {
         let mut missing = Vec::new();
         let mut placements: Vec<GridPlacement> = Vec::new();
         let mut align_self = Vec::new();
-        let mut max_item_border = PhysicalPixels::ZERO;
+        let mut max_item_border = Size::default();
         let children = tree.get(id).map(|node| node.children().values());
         for child in children.into_iter().flatten().copied() {
             if tree.is_window(child) {
@@ -787,7 +787,11 @@ impl Layout {
                     items.push(child);
                     placements.push(child_styles.item.grid);
                     align_self.push(child_styles.item.align_self);
-                    max_item_border = max_item_border.max(child_styles.common.border.width);
+                    let width = &child_styles.common.border.width;
+                    max_item_border = Size::new(
+                        max_item_border.x().max(width.left).max(width.right),
+                        max_item_border.y().max(width.top).max(width.bottom),
+                    );
                 }
                 Err(request) => missing.push(request),
             }

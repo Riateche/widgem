@@ -14,12 +14,13 @@ use {
         declaration::DeclarationBlock,
         properties::{
             Property as CssProperty,
+            border::{GenericBorder, LineStyle},
             custom::{CustomProperty, CustomPropertyName, Token, TokenList, TokenOrValue},
             display::{Display, DisplayKeyword},
         },
         stylesheet::{ParserOptions, StyleAttribute},
         traits::IntoOwned,
-        values::color::CssColor,
+        values::{color::CssColor, length::LengthPercentage, size::Size2D},
     },
     std::collections::HashMap,
     tiny_skia::Color,
@@ -42,14 +43,22 @@ pub enum Property {
     PaddingRight,
     PaddingBottom,
     PaddingLeft,
-    /// Width of all sides of the border.
-    BorderWidth,
-    /// Style of all sides of the border.
-    BorderStyle,
-    /// Color of all sides of the border.
-    BorderColor,
-    /// Radius of all corners of the border.
-    BorderRadius,
+    BorderTopWidth,
+    BorderRightWidth,
+    BorderBottomWidth,
+    BorderLeftWidth,
+    BorderTopStyle,
+    BorderRightStyle,
+    BorderBottomStyle,
+    BorderLeftStyle,
+    BorderTopColor,
+    BorderRightColor,
+    BorderBottomColor,
+    BorderLeftColor,
+    BorderTopLeftRadius,
+    BorderTopRightRadius,
+    BorderBottomRightRadius,
+    BorderBottomLeftRadius,
     RowGap,
     ColumnGap,
     TextAlign,
@@ -73,6 +82,38 @@ pub enum Property {
     Content,
 }
 
+/// Widths of the sides of the border: top, right, bottom, left.
+pub(crate) const BORDER_WIDTHS: [Property; 4] = [
+    Property::BorderTopWidth,
+    Property::BorderRightWidth,
+    Property::BorderBottomWidth,
+    Property::BorderLeftWidth,
+];
+
+/// Styles of the sides of the border: top, right, bottom, left.
+pub(crate) const BORDER_STYLES: [Property; 4] = [
+    Property::BorderTopStyle,
+    Property::BorderRightStyle,
+    Property::BorderBottomStyle,
+    Property::BorderLeftStyle,
+];
+
+/// Colors of the sides of the border: top, right, bottom, left.
+pub(crate) const BORDER_COLORS: [Property; 4] = [
+    Property::BorderTopColor,
+    Property::BorderRightColor,
+    Property::BorderBottomColor,
+    Property::BorderLeftColor,
+];
+
+/// Radii of the corners of the border: top left, top right, bottom right, bottom left.
+pub(crate) const BORDER_RADII: [Property; 4] = [
+    Property::BorderTopLeftRadius,
+    Property::BorderTopRightRadius,
+    Property::BorderBottomRightRadius,
+    Property::BorderBottomLeftRadius,
+];
+
 /// Returns supported properties that are set by the property with the given name,
 /// or `None` if the property is not supported.
 fn desugar_shorthands(name: &str) -> Option<&'static [Property]> {
@@ -94,14 +135,59 @@ fn desugar_shorthands(name: &str) -> Option<&'static [Property]> {
         "padding-bottom" => &[Property::PaddingBottom],
         "padding-left" => &[Property::PaddingLeft],
         "border" => &[
-            Property::BorderWidth,
-            Property::BorderStyle,
-            Property::BorderColor,
+            Property::BorderTopWidth,
+            Property::BorderRightWidth,
+            Property::BorderBottomWidth,
+            Property::BorderLeftWidth,
+            Property::BorderTopStyle,
+            Property::BorderRightStyle,
+            Property::BorderBottomStyle,
+            Property::BorderLeftStyle,
+            Property::BorderTopColor,
+            Property::BorderRightColor,
+            Property::BorderBottomColor,
+            Property::BorderLeftColor,
         ],
-        "border-width" => &[Property::BorderWidth],
-        "border-style" => &[Property::BorderStyle],
-        "border-color" => &[Property::BorderColor],
-        "border-radius" => &[Property::BorderRadius],
+        "border-top" => &[
+            Property::BorderTopWidth,
+            Property::BorderTopStyle,
+            Property::BorderTopColor,
+        ],
+        "border-right" => &[
+            Property::BorderRightWidth,
+            Property::BorderRightStyle,
+            Property::BorderRightColor,
+        ],
+        "border-bottom" => &[
+            Property::BorderBottomWidth,
+            Property::BorderBottomStyle,
+            Property::BorderBottomColor,
+        ],
+        "border-left" => &[
+            Property::BorderLeftWidth,
+            Property::BorderLeftStyle,
+            Property::BorderLeftColor,
+        ],
+        "border-width" => &BORDER_WIDTHS,
+        "border-style" => &BORDER_STYLES,
+        "border-color" => &BORDER_COLORS,
+        "border-radius" => &BORDER_RADII,
+        "border-top-width" => &[Property::BorderTopWidth],
+        "border-right-width" => &[Property::BorderRightWidth],
+        "border-bottom-width" => &[Property::BorderBottomWidth],
+        "border-left-width" => &[Property::BorderLeftWidth],
+        "border-top-style" => &[Property::BorderTopStyle],
+        "border-right-style" => &[Property::BorderRightStyle],
+        "border-bottom-style" => &[Property::BorderBottomStyle],
+        "border-left-style" => &[Property::BorderLeftStyle],
+        "border-top-color" => &[Property::BorderTopColor],
+        "border-right-color" => &[Property::BorderRightColor],
+        "border-bottom-color" => &[Property::BorderBottomColor],
+        "border-left-color" => &[Property::BorderLeftColor],
+        "border-top-left-radius" => &[Property::BorderTopLeftRadius],
+        "border-top-right-radius" => &[Property::BorderTopRightRadius],
+        "border-bottom-right-radius" => &[Property::BorderBottomRightRadius],
+        "border-bottom-left-radius" => &[Property::BorderBottomLeftRadius],
         "gap" => &[Property::RowGap, Property::ColumnGap],
         "row-gap" => &[Property::RowGap],
         "column-gap" => &[Property::ColumnGap],
@@ -430,14 +516,6 @@ fn custom_value(id: Property, tokens: &TokenList<'_>) -> Result<Value> {
     }
 }
 
-/// Returns the common value of all sides, or an error if they differ.
-fn uniform<T: PartialEq>(sides: [&T; 4]) -> Result<&T> {
-    if sides.iter().any(|side| *side != sides[0]) {
-        bail!("different values for different sides are not supported");
-    }
-    Ok(sides[0])
-}
-
 fn length_or_unset(value: Option<Length>) -> Value {
     value.map_or(Value::Unset, Value::Length)
 }
@@ -452,6 +530,31 @@ fn border_color(value: &CssColor) -> Result<Value> {
     } else {
         Ok(Value::Color(convert::color(value)?))
     }
+}
+
+/// Returns the width, the style and the color of the sides of the border
+/// that have these properties, in this order.
+fn border_values<const P: u8>(
+    widths: &[Property],
+    styles: &[Property],
+    colors: &[Property],
+    border: &GenericBorder<LineStyle, P>,
+) -> Result<Vec<(Property, Value)>> {
+    let width = Value::Length(convert::border_width(&border.width)?);
+    let style = Value::BorderStyle(convert::border_style(&border.style)?);
+    let color = border_color(&border.color)?;
+    let widths = widths.iter().map(|id| (*id, width.clone()));
+    let styles = styles.iter().map(|id| (*id, style.clone()));
+    let colors = colors.iter().map(|id| (*id, color.clone()));
+    Ok(widths.chain(styles).chain(colors).collect())
+}
+
+/// Returns the radius of a corner of the border. The corner must be round.
+fn border_radius(id: Property, radius: &Size2D<LengthPercentage>) -> Result<(Property, Value)> {
+    if radius.0 != radius.1 {
+        bail!("elliptical border radius is not supported");
+    }
+    Ok((id, Value::Length(convert::length_percentage(&radius.0)?)))
 }
 
 /// Converts the value of a property that was parsed by `lightningcss`.
@@ -540,49 +643,125 @@ fn typed_values(property: &CssProperty<'_>) -> Result<Vec<(Property, Value)>> {
                 Value::Length(convert::padding(value)?),
             )]
         }
-        CssProperty::Border(value) => vec![
-            (
-                Property::BorderWidth,
-                Value::Length(convert::border_width(&value.width)?),
-            ),
-            (
-                Property::BorderStyle,
-                Value::BorderStyle(convert::border_style(&value.style)?),
-            ),
-            (Property::BorderColor, border_color(&value.color)?),
-        ],
+        CssProperty::Border(value) => {
+            border_values(&BORDER_WIDTHS, &BORDER_STYLES, &BORDER_COLORS, value)?
+        }
+        CssProperty::BorderTop(value) => border_values(
+            &[Property::BorderTopWidth],
+            &[Property::BorderTopStyle],
+            &[Property::BorderTopColor],
+            value,
+        )?,
+        CssProperty::BorderRight(value) => border_values(
+            &[Property::BorderRightWidth],
+            &[Property::BorderRightStyle],
+            &[Property::BorderRightColor],
+            value,
+        )?,
+        CssProperty::BorderBottom(value) => border_values(
+            &[Property::BorderBottomWidth],
+            &[Property::BorderBottomStyle],
+            &[Property::BorderBottomColor],
+            value,
+        )?,
+        CssProperty::BorderLeft(value) => border_values(
+            &[Property::BorderLeftWidth],
+            &[Property::BorderLeftStyle],
+            &[Property::BorderLeftColor],
+            value,
+        )?,
         CssProperty::BorderWidth(value) => {
-            let width = uniform([&value.top, &value.right, &value.bottom, &value.left])?;
-            vec![(
-                Property::BorderWidth,
-                Value::Length(convert::border_width(width)?),
-            )]
+            let sides = [&value.top, &value.right, &value.bottom, &value.left];
+            let mut values = Vec::new();
+            for (id, side) in BORDER_WIDTHS.into_iter().zip(sides) {
+                values.push((id, Value::Length(convert::border_width(side)?)));
+            }
+            values
         }
         CssProperty::BorderStyle(value) => {
-            let style = uniform([&value.top, &value.right, &value.bottom, &value.left])?;
-            vec![(
-                Property::BorderStyle,
-                Value::BorderStyle(convert::border_style(style)?),
-            )]
+            let sides = [&value.top, &value.right, &value.bottom, &value.left];
+            let mut values = Vec::new();
+            for (id, side) in BORDER_STYLES.into_iter().zip(sides) {
+                values.push((id, Value::BorderStyle(convert::border_style(side)?)));
+            }
+            values
         }
         CssProperty::BorderColor(value) => {
-            let color = uniform([&value.top, &value.right, &value.bottom, &value.left])?;
-            vec![(Property::BorderColor, border_color(color)?)]
+            let sides = [&value.top, &value.right, &value.bottom, &value.left];
+            let mut values = Vec::new();
+            for (id, side) in BORDER_COLORS.into_iter().zip(sides) {
+                values.push((id, border_color(side)?));
+            }
+            values
         }
         CssProperty::BorderRadius(value, _prefix) => {
-            let corner = uniform([
+            let corners = [
                 &value.top_left,
                 &value.top_right,
                 &value.bottom_right,
                 &value.bottom_left,
-            ])?;
-            if corner.0 != corner.1 {
-                bail!("elliptical border radius is not supported");
+            ];
+            let mut values = Vec::new();
+            for (id, corner) in BORDER_RADII.into_iter().zip(corners) {
+                values.push(border_radius(id, corner)?);
             }
-            vec![(
-                Property::BorderRadius,
-                Value::Length(convert::length_percentage(&corner.0)?),
-            )]
+            values
+        }
+        CssProperty::BorderTopWidth(value) => vec![(
+            Property::BorderTopWidth,
+            Value::Length(convert::border_width(value)?),
+        )],
+        CssProperty::BorderTopStyle(value) => vec![(
+            Property::BorderTopStyle,
+            Value::BorderStyle(convert::border_style(value)?),
+        )],
+        CssProperty::BorderTopColor(value) => {
+            vec![(Property::BorderTopColor, border_color(value)?)]
+        }
+        CssProperty::BorderRightWidth(value) => vec![(
+            Property::BorderRightWidth,
+            Value::Length(convert::border_width(value)?),
+        )],
+        CssProperty::BorderRightStyle(value) => vec![(
+            Property::BorderRightStyle,
+            Value::BorderStyle(convert::border_style(value)?),
+        )],
+        CssProperty::BorderRightColor(value) => {
+            vec![(Property::BorderRightColor, border_color(value)?)]
+        }
+        CssProperty::BorderBottomWidth(value) => vec![(
+            Property::BorderBottomWidth,
+            Value::Length(convert::border_width(value)?),
+        )],
+        CssProperty::BorderBottomStyle(value) => vec![(
+            Property::BorderBottomStyle,
+            Value::BorderStyle(convert::border_style(value)?),
+        )],
+        CssProperty::BorderBottomColor(value) => {
+            vec![(Property::BorderBottomColor, border_color(value)?)]
+        }
+        CssProperty::BorderLeftWidth(value) => vec![(
+            Property::BorderLeftWidth,
+            Value::Length(convert::border_width(value)?),
+        )],
+        CssProperty::BorderLeftStyle(value) => vec![(
+            Property::BorderLeftStyle,
+            Value::BorderStyle(convert::border_style(value)?),
+        )],
+        CssProperty::BorderLeftColor(value) => {
+            vec![(Property::BorderLeftColor, border_color(value)?)]
+        }
+        CssProperty::BorderTopLeftRadius(value, _prefix) => {
+            vec![border_radius(Property::BorderTopLeftRadius, value)?]
+        }
+        CssProperty::BorderTopRightRadius(value, _prefix) => {
+            vec![border_radius(Property::BorderTopRightRadius, value)?]
+        }
+        CssProperty::BorderBottomRightRadius(value, _prefix) => {
+            vec![border_radius(Property::BorderBottomRightRadius, value)?]
+        }
+        CssProperty::BorderBottomLeftRadius(value, _prefix) => {
+            vec![border_radius(Property::BorderBottomLeftRadius, value)?]
         }
         CssProperty::Gap(value) => vec![
             (Property::RowGap, Value::Length(convert::gap(&value.row)?)),

@@ -472,24 +472,112 @@ pub struct Gap {
     pub column: PhysicalPixels,
 }
 
-/// Border of a widget. All sides are the same.
+/// A value for each side of a box.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Sides<T> {
+    pub top: T,
+    pub right: T,
+    pub bottom: T,
+    pub left: T,
+}
+
+impl<T: Copy> Sides<T> {
+    /// All sides have this value.
+    pub const fn all(value: T) -> Self {
+        Self {
+            top: value,
+            right: value,
+            bottom: value,
+            left: value,
+        }
+    }
+
+    /// The values in the order of CSS: top, right, bottom, left.
+    pub const fn to_array(self) -> [T; 4] {
+        [self.top, self.right, self.bottom, self.left]
+    }
+}
+
+impl<T: Copy + PartialEq> Sides<T> {
+    /// Whether all sides have the same value.
+    pub fn is_uniform(&self) -> bool {
+        self.top == self.right && self.top == self.bottom && self.top == self.left
+    }
+}
+
+/// A value for each corner of a box.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Corners<T> {
+    pub top_left: T,
+    pub top_right: T,
+    pub bottom_right: T,
+    pub bottom_left: T,
+}
+
+impl<T: Copy> Corners<T> {
+    /// All corners have this value.
+    pub const fn all(value: T) -> Self {
+        Self {
+            top_left: value,
+            top_right: value,
+            bottom_right: value,
+            bottom_left: value,
+        }
+    }
+}
+
+impl<T: Copy + PartialEq> Corners<T> {
+    /// Whether all corners have the same value.
+    pub fn is_uniform(&self) -> bool {
+        self.top_left == self.top_right
+            && self.top_left == self.bottom_right
+            && self.top_left == self.bottom_left
+    }
+}
+
+/// Border of a widget. Each side has its own width and color,
+/// and each corner has its own radius.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Border {
-    /// Width in physical pixels. Zero if there is no border.
-    pub width: PhysicalPixels,
-    pub color: Color,
-    /// Radius of the corners in physical pixels.
-    pub radius: PhysicalPixels,
+    /// Widths of the sides in physical pixels. Zero if the side has no border.
+    pub width: Sides<PhysicalPixels>,
+    /// Colors of the sides.
+    pub color: Sides<Color>,
+    /// Radii of the corners in physical pixels.
+    pub radius: Corners<PhysicalPixels>,
 }
 
 impl Default for Border {
     /// No border.
     fn default() -> Self {
+        Self::uniform(
+            PhysicalPixels::ZERO,
+            Color::TRANSPARENT,
+            PhysicalPixels::ZERO,
+        )
+    }
+}
+
+impl Border {
+    /// Creates a border that has the same width and color on all sides
+    /// and the same radius of all corners.
+    pub const fn uniform(width: PhysicalPixels, color: Color, radius: PhysicalPixels) -> Self {
         Self {
-            width: PhysicalPixels::ZERO,
-            color: Color::TRANSPARENT,
-            radius: PhysicalPixels::ZERO,
+            width: Sides::all(width),
+            color: Sides::all(color),
+            radius: Corners::all(radius),
         }
+    }
+
+    /// Whether all sides have the same width and color and all corners
+    /// have the same radius.
+    pub fn is_uniform(&self) -> bool {
+        self.width.is_uniform() && self.color.is_uniform() && self.radius.is_uniform()
+    }
+
+    /// Whether no side has a border.
+    pub fn is_empty(&self) -> bool {
+        self.width == Sides::all(PhysicalPixels::ZERO)
     }
 }
 
@@ -523,7 +611,7 @@ pub struct CommonStyle {
 impl CommonStyle {
     /// Returns `true` if the layout of a widget with this style can be different
     /// from the layout of a widget with the style `old`: something other than
-    /// the background, the color and the radius of the border is different.
+    /// the background, the colors and the radii of the border is different.
     pub(crate) fn affects_layout(&self, old: &Self) -> bool {
         let Self {
             background: _,
@@ -561,14 +649,15 @@ impl CommonStyle {
             row: input.physical_length_for(Property::RowGap, min),
             column: input.physical_length_for(Property::ColumnGap, min),
         };
-        let has_border = matches!(
-            input.value(Property::BorderStyle),
-            Some(Value::BorderStyle(BorderStyle::Solid))
-        );
-        let border_width = if has_border {
-            let width = input
-                .length(Property::BorderWidth)
-                .unwrap_or(DEFAULT_BORDER_WIDTH.lpx());
+        let border_width = |style: Property, width: Property| {
+            let has_border = matches!(
+                input.value(style),
+                Some(Value::BorderStyle(BorderStyle::Solid))
+            );
+            if !has_border {
+                return PhysicalPixels::ZERO;
+            }
+            let width = input.length(width).unwrap_or(DEFAULT_BORDER_WIDTH.lpx());
             let physical_width = input.to_physical(width);
             if width > LogicalPixels::default() {
                 // A border must not disappear when it is zoomed out.
@@ -576,22 +665,37 @@ impl CommonStyle {
             } else {
                 physical_width
             }
-        } else {
-            PhysicalPixels::ZERO
         };
-        let border_color = if let Some(Value::Color(color)) = input.value(Property::BorderColor) {
-            *color
-        } else {
-            input.inherited().color
+        let border_color = |property: Property| {
+            if let Some(Value::Color(color)) = input.value(property) {
+                *color
+            } else {
+                input.inherited().color
+            }
         };
+        let border_radius =
+            |property: Property| input.physical_length(property).unwrap_or_default();
         Self {
             background: input.background(),
             border: Border {
-                width: border_width,
-                color: border_color,
-                radius: input
-                    .physical_length(Property::BorderRadius)
-                    .unwrap_or_default(),
+                width: Sides {
+                    top: border_width(Property::BorderTopStyle, Property::BorderTopWidth),
+                    right: border_width(Property::BorderRightStyle, Property::BorderRightWidth),
+                    bottom: border_width(Property::BorderBottomStyle, Property::BorderBottomWidth),
+                    left: border_width(Property::BorderLeftStyle, Property::BorderLeftWidth),
+                },
+                color: Sides {
+                    top: border_color(Property::BorderTopColor),
+                    right: border_color(Property::BorderRightColor),
+                    bottom: border_color(Property::BorderBottomColor),
+                    left: border_color(Property::BorderLeftColor),
+                },
+                radius: Corners {
+                    top_left: border_radius(Property::BorderTopLeftRadius),
+                    top_right: border_radius(Property::BorderTopRightRadius),
+                    bottom_right: border_radius(Property::BorderBottomRightRadius),
+                    bottom_left: border_radius(Property::BorderBottomLeftRadius),
+                },
             },
             padding: padding(false),
             min_padding: padding(true),

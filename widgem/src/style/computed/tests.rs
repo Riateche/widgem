@@ -391,11 +391,7 @@ fn default_common_style() {
         common(&[], "Layout", ""),
         CommonStyle {
             background: None,
-            border: Border {
-                width: 0.ppx(),
-                color: Color::BLACK,
-                radius: 0.ppx(),
-            },
+            border: Border::uniform(0.ppx(), Color::BLACK, 0.ppx()),
             padding: Padding::default(),
             min_padding: Padding::default(),
             gap: Gap::default(),
@@ -465,11 +461,7 @@ fn common_properties() {
         common(&[ALL_PROPERTIES], "Window Layout", ""),
         CommonStyle {
             background: Some(Background::Color(red())),
-            border: Border {
-                width: 5.ppx(),
-                color: green(),
-                radius: 6.ppx(),
-            },
+            border: Border::uniform(5.ppx(), green(), 6.ppx()),
             padding: padding(1, 2, 3, 4),
             min_padding: padding(1, 2, 3, 4),
             gap: gap(7, 8),
@@ -555,7 +547,7 @@ fn em_uses_font_size_of_the_widget() {
     let style = common(&sources, "Window Layout", "");
     assert_eq!(style.padding, padding(10, 20, 10, 20));
     assert_eq!(style.gap, gap(5, 5));
-    assert_eq!(style.border.radius, 10.ppx());
+    assert_eq!(style.border.radius, Corners::all(10.ppx()));
     assert_eq!(item(&sources, "Window Layout", "").width, Some(30.ppx()));
 
     // The font size that is set on the widget itself is used.
@@ -628,8 +620,8 @@ fn zoom_scales_lengths() {
     // 1.3 * 2 is rounded.
     assert_eq!(style.gap, gap(3, 8));
     assert_eq!(style.min_gap, gap(4, 4));
-    assert_eq!(style.border.width, 2.ppx());
-    assert_eq!(style.border.radius, 10.ppx());
+    assert_eq!(style.border.width, Sides::all(2.ppx()));
+    assert_eq!(style.border.radius, Corners::all(10.ppx()));
 
     // The zoom of the widget itself is applied to its lengths.
     let styles = self::styles(&sources, "Window Layout.small", "", None);
@@ -641,7 +633,7 @@ fn zoom_scales_lengths() {
 
 #[test]
 fn border_does_not_disappear_when_zoomed_out() {
-    let width = |css| common(&[], "Layout", css).border.width;
+    let width = |css| common(&[], "Layout", css).border.width.top;
     assert_eq!(width("zoom: 0.25; border: 1px solid"), 1.ppx());
     assert_eq!(width("zoom: 0.25; border: 6px solid"), 2.ppx());
     assert_eq!(width("zoom: 0.25; border: 0 solid"), 0.ppx());
@@ -651,7 +643,7 @@ fn border_does_not_disappear_when_zoomed_out() {
 
 #[test]
 fn border_needs_a_style() {
-    let width = |css| common(&[], "Layout", css).border.width;
+    let width = |css| common(&[], "Layout", css).border.width.top;
     assert_eq!(width("border-width: 5px"), 0.ppx());
     assert_eq!(width("border-width: 5px; border-style: none"), 0.ppx());
     assert_eq!(width("border: 5px none #ff0000"), 0.ppx());
@@ -663,7 +655,7 @@ fn border_needs_a_style() {
 #[test]
 fn border_color_defaults_to_text_color() {
     let sources = ["Window { color: #ff0000 }"];
-    let color = |css| common(&sources, "Window Layout", css).border.color;
+    let color = |css| common(&sources, "Window Layout", css).border.color.top;
     assert_eq!(color("border: 1px solid"), red());
     assert_eq!(color("border: 1px solid; color: #0000ff"), blue());
     assert_eq!(color("border: 1px solid #00ff00"), green());
@@ -671,6 +663,105 @@ fn border_color_defaults_to_text_color() {
         color("border: 1px solid #00ff00; border-color: currentColor"),
         red()
     );
+}
+
+#[test]
+fn border_sides_and_corners_are_independent() {
+    let css = "border: 1px solid #ff0000; \
+        border-bottom-width: 0; \
+        border-left: 3px solid #0000ff; \
+        border-top-color: #00ff00; \
+        border-right-style: none; \
+        border-radius: 2px 4px 0 0; \
+        border-bottom-left-radius: 5px";
+    let border = common(&[], "Layout", css).border;
+    assert_eq!(
+        border.width,
+        Sides {
+            top: 1.ppx(),
+            right: 0.ppx(),
+            bottom: 0.ppx(),
+            left: 3.ppx(),
+        }
+    );
+    assert_eq!(
+        border.color,
+        Sides {
+            top: green(),
+            right: red(),
+            bottom: red(),
+            left: blue(),
+        }
+    );
+    assert_eq!(
+        border.radius,
+        Corners {
+            top_left: 2.ppx(),
+            top_right: 4.ppx(),
+            bottom_right: 0.ppx(),
+            bottom_left: 5.ppx(),
+        }
+    );
+    assert!(!border.is_uniform());
+    assert!(!border.is_empty());
+}
+
+#[test]
+fn border_side_needs_its_own_style() {
+    let width = |css| common(&[], "Layout", css).border.width;
+    assert_eq!(
+        width("border-top-width: 5px; border-bottom: 5px solid"),
+        Sides {
+            top: 0.ppx(),
+            right: 0.ppx(),
+            bottom: 5.ppx(),
+            left: 0.ppx(),
+        }
+    );
+    // A side with a style and without a width has the default width.
+    assert_eq!(
+        width("border-left-style: solid"),
+        Sides {
+            top: 0.ppx(),
+            right: 0.ppx(),
+            bottom: 0.ppx(),
+            left: 3.ppx(),
+        }
+    );
+}
+
+#[test]
+fn uniform_and_empty_borders() {
+    let border = |css| common(&[], "Layout", css).border;
+    assert!(border("").is_uniform());
+    assert!(border("").is_empty());
+    assert!(border("border: 1px solid; border-radius: 2px").is_uniform());
+    assert!(!border("border: 1px solid").is_empty());
+    assert!(!border("border: 1px solid; border-top-width: 2px").is_uniform());
+    assert!(!border("border: 1px solid; border-top-color: #ff0000").is_uniform());
+    assert!(!border("border: 1px solid; border-top-left-radius: 2px").is_uniform());
+    assert!(!border("border-bottom: 1px solid").is_empty());
+    assert_eq!(Sides::all(1).to_array(), [1, 1, 1, 1]);
+}
+
+#[test]
+fn only_border_widths_affect_layout() {
+    let old = common(&[], "Layout", "border: 1px solid #ff0000");
+    let same_layout = [
+        "border: 1px solid #00ff00",
+        "border: 1px solid #ff0000; border-left-color: #00ff00",
+        "border: 1px solid #ff0000; border-radius: 2px",
+        "border: 1px solid #ff0000; border-top-right-radius: 2px",
+    ];
+    for css in same_layout {
+        assert!(!common(&[], "Layout", css).affects_layout(&old), "{css}");
+    }
+    for side in ["top", "right", "bottom", "left"] {
+        let css = format!("border: 1px solid #ff0000; border-{side}-width: 2px");
+        assert!(common(&[], "Layout", &css).affects_layout(&old), "{css}");
+        let css = format!("border: 1px solid #ff0000; border-{side}-style: none");
+        assert!(common(&[], "Layout", &css).affects_layout(&old), "{css}");
+    }
 }
 
 #[test]

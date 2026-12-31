@@ -11,7 +11,7 @@ use {
             values::{Background, RelativePoint},
         },
         system::System,
-        types::{Point, PpxSuffix, Rect, Size},
+        types::{Point, Rect, Size},
     },
     tiny_skia::{
         Color, FillRule, LinearGradient, Mask, Paint, Path, PathBuilder, Pixmap, PixmapPaint,
@@ -176,6 +176,10 @@ impl<'a> Painter<'a> {
     ///
     /// The border is drawn inside `rect`. The background is not drawn
     /// outside of the middle line of the border.
+    ///
+    /// The sides of the border can have different widths and colors, and the corners
+    /// can have different radii. Sides of different colors meet at the line between
+    /// the outer and the inner corner of the border.
     pub fn fill_and_stroke_rounded_rect(
         &mut self,
         rect: Rect,
@@ -185,42 +189,24 @@ impl<'a> Painter<'a> {
         if rect.is_empty() {
             return;
         }
-        let width = border.width.to_i32() as f32;
-        let Some(path) = rounded_rect_path(rect, border.radius.to_i32() as f32, width) else {
+        if !border.is_uniform() {
+            self.fill_and_stroke_sides(rect, border, background);
+            return;
+        }
+        let width = border.width.top.to_i32() as f32;
+        let radius = border.radius.top_left.to_i32() as f32;
+        let Some(path) = rounded_rect_path(rect, radius, width) else {
             warn!("failed to create path for rect: {rect:?}");
             return;
         };
         if let Some(background) = background {
-            let shader = match background {
-                Background::Color(color) => Shader::SolidColor(*color),
-                Background::LinearGradient(gradient) => LinearGradient::new(
-                    relative_pos(&rect, gradient.start),
-                    relative_pos(&rect, gradient.end),
-                    gradient.stops.clone(),
-                    SpreadMode::Pad,
-                    Transform::default(),
-                )
-                .unwrap_or_else(|| {
-                    warn!("failed to create gradient");
-                    Shader::SolidColor(Color::TRANSPARENT)
-                }),
-            };
-            self.pixmap.fill_path(
-                &path,
-                &Paint {
-                    shader,
-                    ..Paint::default()
-                },
-                FillRule::default(),
-                self.transform,
-                self.mask,
-            );
+            self.fill_background(&path, rect, background);
         }
-        if border.width > 0.ppx() {
+        if width > 0.0 {
             self.pixmap.stroke_path(
                 &path,
                 &Paint {
-                    shader: Shader::SolidColor(border.color),
+                    shader: Shader::SolidColor(border.color.top),
                     ..Paint::default()
                 },
                 &Stroke {
@@ -231,6 +217,246 @@ impl<'a> Painter<'a> {
                 self.mask,
             );
         }
+    }
+
+    /// Fills `path` with the background of a widget that takes `rect`.
+    fn fill_background(&mut self, path: &Path, rect: Rect, background: &Background) {
+        let shader = match background {
+            Background::Color(color) => Shader::SolidColor(*color),
+            Background::LinearGradient(gradient) => LinearGradient::new(
+                relative_pos(&rect, gradient.start),
+                relative_pos(&rect, gradient.end),
+                gradient.stops.clone(),
+                SpreadMode::Pad,
+                Transform::default(),
+            )
+            .unwrap_or_else(|| {
+                warn!("failed to create gradient");
+                Shader::SolidColor(Color::TRANSPARENT)
+            }),
+        };
+        self.pixmap.fill_path(
+            path,
+            &Paint {
+                shader,
+                ..Paint::default()
+            },
+            FillRule::default(),
+            self.transform,
+            self.mask,
+        );
+    }
+
+    /// Draws the background and the border of a widget that takes `rect`
+    /// if the sides or the corners of the border are not the same
+    /// (see `fill_and_stroke_rounded_rect`).
+    ///
+    /// The border is the area between the outer boundary of the widget
+    /// and that boundary moved inside by the widths of the sides.
+    fn fill_and_stroke_sides(
+        &mut self,
+        rect: Rect,
+        border: &Border,
+        background: Option<&Background>,
+    ) {
+        let outer = BoxShape::new(rect, border);
+        let widths = border.width.to_array().map(|width| width.to_i32() as f32);
+        if let Some(background) = background {
+            // The shape is empty if the border takes the whole rect.
+            let path = outer.inset(widths.map(|width| width / 2.0)).path();
+            if let Some(path) = path {
+                self.fill_background(&path, rect, background);
+            }
+        }
+        if border.is_empty() {
+            return;
+        }
+        let inner = outer.inset(widths);
+        let mut builder = PathBuilder::new();
+        outer.add_to(&mut builder);
+        if !inner.is_empty() {
+            inner.add_to(&mut builder);
+        }
+        let Some(ring) = builder.finish() else {
+            warn!("failed to create path for rect: {rect:?}");
+            return;
+        };
+        let colors = border.color.to_array();
+        let mut visible = (0..4).filter(|side| widths[*side] > 0.0);
+        let first = visible.next();
+        let is_one_color = visible.all(|side| Some(colors[side]) == first.map(|side| colors[side]));
+        if let (true, Some(first)) = (is_one_color, first) {
+            self.fill_ring(&ring, colors[first], self.mask);
+            return;
+        }
+        // Each side is drawn through a mask of its part of the border.
+        let outer_corners = outer.corners();
+        let inner_corners = inner.corners();
+        for side in 0..4 {
+            if widths[side] <= 0.0 {
+                continue;
+            }
+            let next = (side + 1) % 4;
+            let mut builder = PathBuilder::new();
+            builder.move_to(outer_corners[side].0, outer_corners[side].1);
+            builder.line_to(outer_corners[next].0, outer_corners[next].1);
+            builder.line_to(inner_corners[next].0, inner_corners[next].1);
+            builder.line_to(inner_corners[side].0, inner_corners[side].1);
+            builder.close();
+            let Some(part) = builder.finish() else {
+                continue;
+            };
+            let mask = match self.mask {
+                Some(mask) => {
+                    let mut mask = mask.clone();
+                    mask.intersect_path(&part, FillRule::default(), false, self.transform);
+                    Some(mask)
+                }
+                None => {
+                    let mask = Mask::new(self.pixmap.width(), self.pixmap.height());
+                    mask.map(|mut mask| {
+                        mask.fill_path(&part, FillRule::default(), false, self.transform);
+                        mask
+                    })
+                }
+            };
+            let Some(mask) = mask else {
+                warn!("failed to create a mask for a side of a border");
+                continue;
+            };
+            self.fill_ring(&ring, colors[side], Some(&mask));
+        }
+    }
+
+    /// Fills the area between the contours of `ring` with `color`.
+    fn fill_ring(&mut self, ring: &Path, color: Color, mask: Option<&Mask>) {
+        self.pixmap.fill_path(
+            ring,
+            &Paint {
+                shader: Shader::SolidColor(color),
+                ..Paint::default()
+            },
+            FillRule::EvenOdd,
+            self.transform,
+            mask,
+        );
+    }
+}
+
+/// A rect with rounded corners. The horizontal and the vertical radius of a corner
+/// can be different.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct BoxShape {
+    left: f32,
+    top: f32,
+    right: f32,
+    bottom: f32,
+    /// The horizontal and the vertical radii of the corners: top left, top right,
+    /// bottom right, bottom left. Both are zero if the corner is square.
+    radii: [(f32, f32); 4],
+}
+
+impl BoxShape {
+    /// The outer boundary of a widget that takes `rect` and has this border.
+    /// A corner whose radius is larger than a half of the rect is square.
+    fn new(rect: Rect, border: &Border) -> Self {
+        let size_x = rect.size_x().to_i32() as f32;
+        let size_y = rect.size_y().to_i32() as f32;
+        let radius = &border.radius;
+        let radii = [
+            radius.top_left,
+            radius.top_right,
+            radius.bottom_right,
+            radius.bottom_left,
+        ];
+        let radii = radii.map(|radius| {
+            let radius = radius.to_i32() as f32;
+            if radius > size_x / 2.0 || radius > size_y / 2.0 {
+                (0.0, 0.0)
+            } else {
+                (radius, radius)
+            }
+        });
+        let left = rect.left().to_i32() as f32;
+        let top = rect.top().to_i32() as f32;
+        Self {
+            left,
+            top,
+            right: left + size_x,
+            bottom: top + size_y,
+            radii,
+        }
+    }
+
+    /// Returns the shape with its sides moved inside by `insets`: top, right, bottom, left.
+    /// The radii are reduced by the same amounts. A corner whose radius is used up
+    /// horizontally or vertically is square.
+    fn inset(&self, insets: [f32; 4]) -> Self {
+        let [top, right, bottom, left] = insets;
+        // The insets next to each corner: the horizontal one and the vertical one.
+        let next_to = [(left, top), (right, top), (right, bottom), (left, bottom)];
+        let mut radii = self.radii;
+        for (radius, (x, y)) in radii.iter_mut().zip(next_to) {
+            let reduced = (radius.0 - x, radius.1 - y);
+            *radius = if reduced.0 > 0.0 && reduced.1 > 0.0 {
+                reduced
+            } else {
+                (0.0, 0.0)
+            };
+        }
+        Self {
+            left: self.left + left,
+            top: self.top + top,
+            right: self.right - right,
+            bottom: self.bottom - bottom,
+            radii,
+        }
+    }
+
+    fn is_empty(&self) -> bool {
+        self.right <= self.left || self.bottom <= self.top
+    }
+
+    /// The corners of the rect: top left, top right, bottom right, bottom left.
+    fn corners(&self) -> [(f32, f32); 4] {
+        [
+            (self.left, self.top),
+            (self.right, self.top),
+            (self.right, self.bottom),
+            (self.left, self.bottom),
+        ]
+    }
+
+    /// Adds the boundary of the shape to a path as a closed contour.
+    fn add_to(&self, builder: &mut PathBuilder) {
+        let Self {
+            left,
+            top,
+            right,
+            bottom,
+            radii,
+        } = *self;
+        let [top_left, top_right, bottom_right, bottom_left] = radii;
+        builder.move_to(left + top_left.0, top);
+        builder.line_to(right - top_right.0, top);
+        rounded_line_in_square_corner(builder, right, top, right, top + top_right.1);
+        builder.line_to(right, bottom - bottom_right.1);
+        rounded_line_in_square_corner(builder, right, bottom, right - bottom_right.0, bottom);
+        builder.line_to(left + bottom_left.0, bottom);
+        rounded_line_in_square_corner(builder, left, bottom, left, bottom - bottom_left.1);
+        builder.line_to(left, top + top_left.1);
+        rounded_line_in_square_corner(builder, left, top, left + top_left.0, top);
+        builder.close();
+    }
+
+    /// Returns the boundary of the shape. `None` if the shape is empty.
+    fn path(&self) -> Option<Path> {
+        if self.is_empty() {
+            return None;
+        }
+        let mut builder = PathBuilder::new();
+        self.add_to(&mut builder);
+        builder.finish()
     }
 }
 

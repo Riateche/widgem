@@ -3,7 +3,7 @@ use {
     crate::{
         layout::grid::place_items,
         style::{
-            computed::{Border, Gap, GridPlacement, Padding},
+            computed::{Border, Gap, GridPlacement, Padding, Sides},
             values::{Alignment, GridAutoFlow},
         },
         types::PpxSuffix,
@@ -15,11 +15,7 @@ use {
 fn style() -> CommonStyle {
     CommonStyle {
         background: None,
-        border: Border {
-            width: 0.ppx(),
-            color: Color::BLACK,
-            radius: 0.ppx(),
-        },
+        border: Border::uniform(0.ppx(), Color::BLACK, 0.ppx()),
         padding: Padding::default(),
         min_padding: Padding::default(),
         gap: Gap::default(),
@@ -146,13 +142,33 @@ fn border_is_added_to_paddings() {
         padding: padding(1, 2, 3, 4),
         ..style()
     };
-    style.border.width = 2.ppx();
+    style.border.width = Sides::all(2.ppx());
     assert_eq!(options(&style, Axis::X, 0), ((6, 4, 2, 2), (0, 0)));
     assert_eq!(options(&style, Axis::Y, 0), ((3, 5, 2, 2), (0, 0)));
 
     style.layout_ignores_border = true;
     assert_eq!(options(&style, Axis::X, 0), ((4, 2, 0, 0), (0, 0)));
     assert_eq!(options(&style, Axis::Y, 0), ((1, 3, 0, 0), (0, 0)));
+}
+
+#[test]
+fn each_side_of_border_is_added_to_its_padding() {
+    let mut style = CommonStyle {
+        padding: padding(10, 20, 30, 40),
+        ..style()
+    };
+    style.border.width = Sides {
+        top: 1.ppx(),
+        right: 2.ppx(),
+        bottom: 3.ppx(),
+        left: 4.ppx(),
+    };
+    assert_eq!(options(&style, Axis::X, 0), ((44, 22, 4, 2), (0, 0)));
+    assert_eq!(options(&style, Axis::Y, 0), ((11, 33, 1, 3), (0, 0)));
+
+    style.layout_ignores_border = true;
+    assert_eq!(options(&style, Axis::X, 0), ((40, 20, 0, 0), (0, 0)));
+    assert_eq!(options(&style, Axis::Y, 0), ((10, 30, 0, 0), (0, 0)));
 }
 
 #[test]
@@ -259,7 +275,7 @@ fn empty_container() {
     let grid = Grid {
         style: &style,
         placement: &placement,
-        max_item_border: 0.ppx(),
+        max_item_border: Size::default(),
         align_self: &[],
     };
     assert_eq!(hint(&grid, Axis::X, &[]), (2, 6, false));
@@ -274,7 +290,7 @@ fn single_item() {
     let grid = Grid {
         style: &style,
         placement: &placement,
-        max_item_border: 0.ppx(),
+        max_item_border: Size::default(),
         align_self: &[],
     };
     for axis in [Axis::X, Axis::Y] {
@@ -302,7 +318,7 @@ fn items_are_aligned_vertically_in_their_cells() {
     let grid = Grid {
         style: &style,
         placement: &placement,
-        max_item_border: 0.ppx(),
+        max_item_border: Size::default(),
         align_self: &align_self,
     };
     // The row is as tall as the tallest item. An expanding item takes the whole cell.
@@ -317,7 +333,7 @@ fn items_are_aligned_vertically_in_their_cells() {
     let grid = Grid {
         style: &style,
         placement: &placement,
-        max_item_border: 0.ppx(),
+        max_item_border: Size::default(),
         align_self: &align_self,
     };
     let widths = [fixed(4, 10), fixed(4, 10), fixed(4, 10), fixed(4, 30)];
@@ -334,7 +350,7 @@ fn items_without_alignment_are_at_the_start_of_their_cells() {
     let grid = Grid {
         style: &style,
         placement: &placement,
-        max_item_border: 0.ppx(),
+        max_item_border: Size::default(),
         align_self: &[Alignment::End],
     };
     assert_eq!(
@@ -360,7 +376,7 @@ fn items_side_by_side() {
     let grid = Grid {
         style: &style,
         placement: &placement,
-        max_item_border: 0.ppx(),
+        max_item_border: Size::default(),
         align_self: &[],
     };
     let widths = [fixed(10, 20), expanding(10, 30), fixed(5, 5)];
@@ -419,7 +435,7 @@ fn free_space_is_placed_according_to_alignment() {
         let grid = Grid {
             style: &style,
             placement: &placement,
-            max_item_border: 0.ppx(),
+            max_item_border: Size::default(),
             align_self: &[],
         };
         assert_eq!(extents(&grid, Axis::X, 100, &widths), horizontal);
@@ -448,7 +464,7 @@ fn alignment_is_not_used_if_there_is_expanding_item() {
     let grid = Grid {
         style: &style,
         placement: &placement,
-        max_item_border: 0.ppx(),
+        max_item_border: Size::default(),
         align_self: &[],
     };
     assert_eq!(
@@ -468,7 +484,7 @@ fn form_with_two_columns() {
     let grid = Grid {
         style: &style,
         placement: &placement,
-        max_item_border: 0.ppx(),
+        max_item_border: Size::default(),
         align_self: &[],
     };
     let widths = [
@@ -507,7 +523,7 @@ fn item_that_spans_two_columns() {
     let grid = Grid {
         style: &style,
         placement: &placement,
-        max_item_border: 0.ppx(),
+        max_item_border: Size::default(),
         align_self: &[],
     };
     let widths = [fixed(100, 100), fixed(10, 10), fixed(10, 10)];
@@ -534,7 +550,7 @@ fn collapsed_borders_overlap() {
     let grid = Grid {
         style: &style,
         placement: &placement,
-        max_item_border: 1.ppx(),
+        max_item_border: Size::new(1.ppx(), 1.ppx()),
         align_self: &[],
     };
     let widths = [fixed(10, 10), fixed(10, 10), fixed(10, 10)];
@@ -548,18 +564,48 @@ fn collapsed_borders_overlap() {
 }
 
 #[test]
+fn borders_collapse_by_their_width_across_axis() {
+    let style = CommonStyle {
+        border_collapse: true,
+        ..style()
+    };
+    let sizes = [fixed(10, 10), fixed(10, 10)];
+    // The items have borders on the left or on the right, and none above or below.
+    let max_item_border = Size::new(2.ppx(), 0.ppx());
+    let placement = place_items(GridAutoFlow::Column, &[auto(), auto()]);
+    let grid = Grid {
+        style: &style,
+        placement: &placement,
+        max_item_border,
+        align_self: &[],
+    };
+    assert_eq!(hint(&grid, Axis::X, &sizes), (18, 18, false));
+    assert_eq!(extents(&grid, Axis::X, 18, &sizes), [(0, 10), (8, 10)]);
+
+    let placement = place_items(GridAutoFlow::Row, &[auto(), auto()]);
+    let grid = Grid {
+        style: &style,
+        placement: &placement,
+        max_item_border,
+        align_self: &[],
+    };
+    assert_eq!(hint(&grid, Axis::Y, &sizes), (20, 20, false));
+    assert_eq!(extents(&grid, Axis::Y, 20, &sizes), [(0, 10), (10, 10)]);
+}
+
+#[test]
 fn border_of_container_takes_space() {
     let mut style = CommonStyle {
         padding: padding(1, 1, 1, 1),
         min_padding: padding(1, 1, 1, 1),
         ..style()
     };
-    style.border.width = 2.ppx();
+    style.border.width = Sides::all(2.ppx());
     let placement = place_items(GridAutoFlow::Row, &[auto()]);
     let grid = Grid {
         style: &style,
         placement: &placement,
-        max_item_border: 0.ppx(),
+        max_item_border: Size::default(),
         align_self: &[],
     };
     for axis in [Axis::X, Axis::Y] {
@@ -571,7 +617,7 @@ fn border_of_container_takes_space() {
     let grid = Grid {
         style: &style,
         placement: &placement,
-        max_item_border: 0.ppx(),
+        max_item_border: Size::default(),
         align_self: &[],
     };
     for axis in [Axis::X, Axis::Y] {
@@ -592,7 +638,7 @@ fn paddings_shrink_when_minimal_size_does_not_fit() {
     let grid = Grid {
         style: &style,
         placement: &placement,
-        max_item_border: 0.ppx(),
+        max_item_border: Size::default(),
         align_self: &[],
     };
     let widths = [fixed(10, 10)];
@@ -627,7 +673,7 @@ fn hint_matches_the_space_that_extents_use() {
     let grid = Grid {
         style: &style,
         placement: &placement,
-        max_item_border: 0.ppx(),
+        max_item_border: Size::default(),
         align_self: &[],
     };
     let widths = [fixed(5, 11), fixed(8, 30), expanding(40, 90)];

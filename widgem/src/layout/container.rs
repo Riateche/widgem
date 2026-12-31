@@ -25,17 +25,22 @@ mod tests;
 /// - The border of the container is added to the paddings, unless
 ///   `layout_ignores_border` is set.
 /// - If `border_collapse` is set, the gaps are reduced by `max_item_border`:
-///   the largest width of the borders of the items of the grid. A gap can
+///   the largest width of the borders of the items of the grid on the sides
+///   that are across `axis` (see `Grid::max_item_border`). A gap can
 ///   become negative: then the borders of adjacent items overlap.
 pub(crate) fn axis_options(
     style: &CommonStyle,
     axis: Axis,
     max_item_border: PhysicalPixels,
 ) -> AxisOptions {
-    let border = if style.layout_ignores_border {
-        PhysicalPixels::ZERO
+    let width = &style.border.width;
+    let (border_start, border_end) = if style.layout_ignores_border {
+        (PhysicalPixels::ZERO, PhysicalPixels::ZERO)
     } else {
-        style.border.width
+        match axis {
+            Axis::X => (width.left, width.right),
+            Axis::Y => (width.top, width.bottom),
+        }
     };
     let collapse = if style.border_collapse {
         max_item_border
@@ -62,10 +67,10 @@ pub(crate) fn axis_options(
         ),
     };
     AxisOptions {
-        padding_start: start + border,
-        padding_end: end + border,
-        min_padding_start: min_start + border,
-        min_padding_end: min_end + border,
+        padding_start: start + border_start,
+        padding_end: end + border_end,
+        min_padding_start: min_start + border_start,
+        min_padding_end: min_end + border_end,
         gap: gap - collapse,
         min_gap: min_gap - collapse,
     }
@@ -132,15 +137,24 @@ pub(crate) fn item_hint(
 pub(crate) struct Grid<'a> {
     pub style: &'a CommonStyle,
     pub placement: &'a Placement,
-    /// The largest width of the borders of the items. Only used
-    /// if `border_collapse` is set.
-    pub max_item_border: PhysicalPixels,
+    /// The largest widths of the borders of the items: of their left and right sides
+    /// (`x`), which are between the columns, and of their top and bottom sides (`y`),
+    /// which are between the rows. Only used if `border_collapse` is set.
+    pub max_item_border: Size,
     /// Vertical positions of the items in their cells (`align-self`), in the order
     /// of the cells of the placement. An item without a value is at the start of its cell.
     pub align_self: &'a [Alignment],
 }
 
 impl Grid<'_> {
+    /// The largest width of the borders of the items on the sides that are across `axis`.
+    fn max_item_border(&self, axis: Axis) -> PhysicalPixels {
+        match axis {
+            Axis::X => self.max_item_border.x(),
+            Axis::Y => self.max_item_border.y(),
+        }
+    }
+
     fn tracks(&self, axis: Axis, items: &[AxisHint], options: &AxisOptions) -> Vec<TrackHint> {
         debug_assert_eq!(items.len(), self.placement.cells.len());
         let count = match axis {
@@ -168,7 +182,7 @@ impl Grid<'_> {
     ///
     /// The container is expanding if any of its tracks is.
     pub(crate) fn hint(&self, axis: Axis, items: &[AxisHint]) -> AxisHint {
-        let options = axis_options(self.style, axis, self.max_item_border);
+        let options = axis_options(self.style, axis, self.max_item_border(axis));
         let tracks = self.tracks(axis, items, &options);
         let (min, preferred) = axis_totals(&tracks, &options);
         AxisHint {
@@ -192,7 +206,7 @@ impl Grid<'_> {
         total: PhysicalPixels,
         items: &[AxisHint],
     ) -> Vec<Extent> {
-        let options = axis_options(self.style, axis, self.max_item_border);
+        let options = axis_options(self.style, axis, self.max_item_border(axis));
         let tracks = self.tracks(axis, items, &options);
         let solution = solve_axis(&tracks, total, &options);
         let alignment = match axis {

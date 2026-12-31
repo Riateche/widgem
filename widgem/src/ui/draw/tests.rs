@@ -237,6 +237,33 @@ fn border_is_drawn_around_background() {
 }
 
 #[test]
+fn border_can_have_different_sides() {
+    let mut app = app(
+        window(vec![("b", sized("b").arc())]),
+        ".b { \
+            background: #00ff00; \
+            border: 2px solid #ff0000; \
+            border-bottom-width: 0; \
+            border-left-color: #0000ff; \
+        }",
+    );
+    let rect = app.ui().geometry(id(&app, ".b")).unwrap().unwrap().rect();
+    let (right, bottom) = (rect.right().to_i32() as u32, rect.bottom().to_i32() as u32);
+    let pixmap = draw(&mut app);
+    for (x, y) in [(10, 0), (10, 1), (right - 1, 5), (right - 2, bottom - 1)] {
+        assert_eq!(pixel(&pixmap, x, y), RED, "{x},{y}");
+    }
+    for (x, y) in [(0, 5), (1, 5), (0, bottom - 1), (1, bottom - 1)] {
+        assert_eq!(pixel(&pixmap, x, y), BLUE, "{x},{y}");
+    }
+    // The side without a border has the background.
+    for (x, y) in [(10, 5), (10, bottom - 1), (2, bottom - 1)] {
+        assert_eq!(pixel(&pixmap, x, y), GREEN, "{x},{y}");
+    }
+    assert_eq!(pixel(&pixmap, 10, bottom), WHITE);
+}
+
+#[test]
 fn border_radius_rounds_corners() {
     let mut app = app(
         window(vec![("b", sized("b").arc())]),

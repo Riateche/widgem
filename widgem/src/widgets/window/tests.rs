@@ -315,7 +315,7 @@ fn is_active(app: &App, at: &str) -> bool {
 }
 
 fn border_color(app: &App, at: &str) -> tiny_skia::Color {
-    app.ui().common_style(id(app, at)).unwrap().border.color
+    app.ui().common_style(id(app, at)).unwrap().border.color.top
 }
 
 #[test]

@@ -445,19 +445,25 @@ fn later_method_replaces_earlier_one() {
     );
 }
 
+/// The properties with the same value, in the order of the properties.
+fn all(properties: [Property; 4], value: Value) -> Vec<(Property, Value)> {
+    properties
+        .into_iter()
+        .map(|property| (property, value.clone()))
+        .collect()
+}
+
 #[test]
 fn border_methods() {
     let layout = Block::new().with_border(2.lpx(), BorderStyle::Solid, red());
     assert_eq!(
         declarations(&layout),
         [
-            (Property::BorderWidth, px(2.0)),
-            (
-                Property::BorderStyle,
-                Value::BorderStyle(BorderStyle::Solid)
-            ),
-            (Property::BorderColor, Value::Color(red())),
+            all(BORDER_WIDTHS, px(2.0)),
+            all(BORDER_STYLES, Value::BorderStyle(BorderStyle::Solid)),
+            all(BORDER_COLORS, Value::Color(red())),
         ]
+        .concat()
     );
 
     let layout = Block::new()
@@ -468,11 +474,12 @@ fn border_methods() {
     assert_eq!(
         declarations(&layout),
         [
-            (Property::BorderWidth, px(1.0)),
-            (Property::BorderStyle, Value::BorderStyle(BorderStyle::None)),
-            (Property::BorderColor, Value::Color(red())),
-            (Property::BorderRadius, px(4.0)),
+            all(BORDER_WIDTHS, px(1.0)),
+            all(BORDER_STYLES, Value::BorderStyle(BorderStyle::None)),
+            all(BORDER_COLORS, Value::Color(red())),
+            all(BORDER_RADII, px(4.0)),
         ]
+        .concat()
     );
 }
 
