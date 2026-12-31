@@ -4,6 +4,7 @@ mod button;
 mod checkbox;
 mod dropdown;
 mod image;
+mod item_value;
 mod label;
 mod layout;
 mod menu;
@@ -23,14 +24,15 @@ pub(crate) use self::window::WindowSizeHints;
 pub use self::{
     button::Button,
     checkbox::Checkbox,
-    dropdown::{Dropdown, DropdownValue},
+    dropdown::Dropdown,
     image::Image,
+    item_value::ItemValue,
     label::Label,
     layout::Block,
     menu::Menu,
     menu_action::MenuAction,
     radio_button::RadioButton,
-    radio_group::{RadioGroup, RadioValue},
+    radio_group::RadioGroup,
     scroll_area::{ScrollArea, ScrollBarPolicy},
     scroll_bar::ScrollBar,
     text::Text,

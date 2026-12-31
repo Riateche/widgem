@@ -260,13 +260,13 @@ fn extent_y(app: &App, at: &str) -> (i32, i32) {
 // Properties.
 
 /// Creates a radio group with a value that is not built by any widget.
-fn group_without_ref<T: RadioValue>(value: T) -> RadioGroup<T> {
+fn group_without_ref<T: ItemValue>(value: T) -> RadioGroup<T> {
     let (sender, _queue) = event_queue(10);
     let ctx = BuildContext::new(WidgetId::for_tests(1), &sender);
     RadioGroup::new(&ctx, Bind::new(value, |_: &mut Host, _| Ok(())))
 }
 
-fn group_with_value<T: RadioValue>(value: T) -> RadioGroup<T> {
+fn group_with_value<T: ItemValue>(value: T) -> RadioGroup<T> {
     group_without_ref(value).with_ref(WidgetRef::new())
 }
 

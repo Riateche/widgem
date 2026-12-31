@@ -17,9 +17,9 @@ use {
         widget::{Build, Widget, WidgetCommon},
         widget_ref::WidgetRef,
         widgets::{
-            Image, Text,
+            Image, ItemValue, Text,
             press::{PressChange, PressState, is_space_key},
-            radio_group::{RadioGroup, RadioValue},
+            radio_group::RadioGroup,
         },
     },
     anyhow::bail,
@@ -66,7 +66,7 @@ mod tests;
 #[derive(Debug, Clone, Widget)]
 #[skip(new)]
 #[derive_extensions(WidgetWithItemStyle, WidgetWithBackground, WidgetWithLayoutStyle)]
-pub struct RadioButton<T: RadioValue> {
+pub struct RadioButton<T: ItemValue> {
     /// The reference to the group of the radio button.
     #[property(required, copy)]
     group: Property<WidgetRef<RadioGroup<T>>>,
@@ -106,7 +106,7 @@ pub struct RadioButton<T: RadioValue> {
     common: WidgetCommon,
 }
 
-impl<T: RadioValue> RadioButton<T> {
+impl<T: ItemValue> RadioButton<T> {
     /// Creates a radio button of `group` with the value that the group takes
     /// when the button is checked and with the displayed text.
     ///
@@ -172,7 +172,7 @@ impl<T: RadioValue> RadioButton<T> {
     }
 }
 
-impl<T: RadioValue> Build for RadioButton<T> {
+impl<T: ItemValue> Build for RadioButton<T> {
     fn build(&self, _ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
         // The image is specified by the stylesheet.
         let mut output = BuildOutput::new().with_child("indicator", Image::from_style().arc())?;
@@ -187,7 +187,7 @@ impl<T: RadioValue> Build for RadioButton<T> {
     }
 }
 
-impl<T: RadioValue> WidgetWithKeyEvents for RadioButton<T> {
+impl<T: ItemValue> WidgetWithKeyEvents for RadioButton<T> {
     fn keyboard_input(&mut self, mut event: Event<'_, KeyboardInput>) -> anyhow::Result<bool> {
         if !is_space_key(event.data()) {
             // The arrow keys are handled by the system: the radio buttons of a group
@@ -217,7 +217,7 @@ impl<T: RadioValue> WidgetWithKeyEvents for RadioButton<T> {
     }
 }
 
-impl<T: RadioValue> WidgetWithMouseEvents for RadioButton<T> {
+impl<T: ItemValue> WidgetWithMouseEvents for RadioButton<T> {
     fn mouse_input(&mut self, mut event: Event<'_, MouseInputEvent>) -> anyhow::Result<bool> {
         let change = self.press.mouse_input(event.data());
         self.pressed_changed(change, event.system());
@@ -239,7 +239,7 @@ impl<T: RadioValue> WidgetWithMouseEvents for RadioButton<T> {
     }
 }
 
-impl<T: RadioValue> WidgetWithAccessibility for RadioButton<T> {
+impl<T: ItemValue> WidgetWithAccessibility for RadioButton<T> {
     /// Returns a node with the role of a radio button, the name as its label
     /// and whether it's checked. The system adds the radio buttons of its group to it
     /// (see `Accessibility::set_radio_group`).

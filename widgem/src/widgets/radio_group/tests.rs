@@ -15,7 +15,7 @@ use {
 };
 
 /// Creates a radio group with a value that is not built by any widget.
-fn group<T: RadioValue>(value: T) -> RadioGroup<T> {
+fn group<T: ItemValue>(value: T) -> RadioGroup<T> {
     let (sender, _queue) = event_queue(10);
     let ctx = BuildContext::new(WidgetId::for_tests(1), &sender);
     RadioGroup::new(&ctx, Bind::new(value, |_: &mut Root, _| Ok(())))

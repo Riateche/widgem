@@ -17,7 +17,7 @@ use {
         types::{LpxSuffix, Point, Rect},
         widget::{Build, Widget, WidgetCommon},
         widgets::{
-            Image, Menu, MenuAction, PopupPositionRequest, Text,
+            Image, ItemValue, Menu, MenuAction, PopupPositionRequest, Text,
             press::is_space_key,
             type_ahead::{TypeAhead, typed_text},
         },
@@ -25,10 +25,7 @@ use {
     anyhow::bail,
     cosmic_text::Wrap,
     derive_more::Debug,
-    std::{
-        fmt,
-        time::{Duration, Instant},
-    },
+    std::time::{Duration, Instant},
     tiny_skia::Color,
     winit::{
         event::{ElementState, MouseButton},
@@ -62,12 +59,6 @@ const REOPEN_GUARD: Duration = Duration::from_millis(150);
 
 /// The class of the window of the popup of a `Dropdown`.
 const POPUP_CLASS: &str = "dropdown_popup";
-
-/// A value that an item of a `Dropdown` can have. It's implemented for every type
-/// that has the required traits.
-pub trait DropdownValue: Clone + PartialEq + fmt::Debug + Send + Sync + 'static {}
-
-impl<T: Clone + PartialEq + fmt::Debug + Send + Sync + 'static> DropdownValue for T {}
 
 /// A dropdown list (also known as a combo box): shows one of its items
 /// and lets the user choose another one from a popup. The text cannot be edited.
@@ -137,7 +128,7 @@ impl<T: Clone + PartialEq + fmt::Debug + Send + Sync + 'static> DropdownValue fo
 /// Use `WidgetWithAccessibility::with_labelled_by` to give it a label.
 #[derive(Debug, Clone, Widget)]
 #[derive_extensions(WidgetWithItemStyle, WidgetWithBackground, WidgetWithLayoutStyle)]
-pub struct Dropdown<T: DropdownValue> {
+pub struct Dropdown<T: ItemValue> {
     /// The value of the current item.
     #[property(required)]
     value: ObservableProperty<T>,
@@ -235,7 +226,7 @@ fn closed_key_action(input: &KeyboardInput, is_macos: bool) -> Option<KeyAction>
     }
 }
 
-impl<T: DropdownValue> Dropdown<T> {
+impl<T: ItemValue> Dropdown<T> {
     /// Adds an item after the items that the dropdown already has.
     /// `value` is what the bound value becomes when the user chooses the item,
     /// and `text` is what the item displays.
@@ -387,7 +378,7 @@ impl<T: DropdownValue> Dropdown<T> {
     }
 }
 
-impl<T: DropdownValue> Build for Dropdown<T> {
+impl<T: ItemValue> Build for Dropdown<T> {
     fn build(&self, ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
         // The texts of all items, one in a line: it's as wide as the widest of them.
         // It's in the place of the text of the current item, but it's not visible
@@ -455,7 +446,7 @@ impl<T: DropdownValue> Build for Dropdown<T> {
     }
 }
 
-impl<T: DropdownValue> WidgetWithKeyEvents for Dropdown<T> {
+impl<T: ItemValue> WidgetWithKeyEvents for Dropdown<T> {
     fn keyboard_input(&mut self, mut event: Event<'_, KeyboardInput>) -> anyhow::Result<bool> {
         if self.is_open() {
             // The window of the popup receives the keys. If it doesn't have the focus,
@@ -496,7 +487,7 @@ impl<T: DropdownValue> WidgetWithKeyEvents for Dropdown<T> {
     }
 }
 
-impl<T: DropdownValue> WidgetWithMouseEvents for Dropdown<T> {
+impl<T: ItemValue> WidgetWithMouseEvents for Dropdown<T> {
     /// A press of the left mouse button opens the popup, or closes it if it's open.
     /// Nothing is done if the popup has just been closed while the pointer was over
     /// the dropdown: this press has done it by making the window of the popup inactive.
@@ -530,7 +521,7 @@ impl<T: DropdownValue> WidgetWithMouseEvents for Dropdown<T> {
     }
 }
 
-impl<T: DropdownValue> WidgetWithAccessibility for Dropdown<T> {
+impl<T: ItemValue> WidgetWithAccessibility for Dropdown<T> {
     /// Returns a node with the role of a combo box, the text of the current item
     /// as its value and whether the popup is open.
     fn accessibility_nodes(

@@ -6,19 +6,13 @@ use {
         property::ObservableProperty,
         widget::{Build, Widget, WidgetCommon},
         widget_ref::WidgetRef,
+        widgets::ItemValue,
     },
     derive_more::Debug,
-    std::fmt,
 };
 
 #[cfg(test)]
 mod tests;
-
-/// A value that a `RadioButton` can have. It's implemented for every type
-/// that has the required traits.
-pub trait RadioValue: Clone + PartialEq + fmt::Debug + Send + Sync + 'static {}
-
-impl<T: Clone + PartialEq + fmt::Debug + Send + Sync + 'static> RadioValue for T {}
 
 /// A group of radio buttons (see `RadioButton`): it holds the value of the checked one.
 ///
@@ -45,7 +39,7 @@ impl<T: Clone + PartialEq + fmt::Debug + Send + Sync + 'static> RadioValue for T
 /// and the widget that builds the group is built again with the new value.
 /// No radio button is checked while the value is not the value of any of them.
 #[derive(Debug, Clone, Widget)]
-pub struct RadioGroup<T: RadioValue> {
+pub struct RadioGroup<T: ItemValue> {
     /// The value of the checked radio button.
     #[property(required)]
     value: ObservableProperty<T>,
@@ -53,7 +47,7 @@ pub struct RadioGroup<T: RadioValue> {
     common: WidgetCommon,
 }
 
-impl<T: RadioValue> RadioGroup<T> {
+impl<T: ItemValue> RadioGroup<T> {
     /// The first reference attached to the group (see `Widget::with_ref`), if any.
     /// It's what the radio buttons of the group refer to it with.
     pub fn widget_ref(&self) -> Option<WidgetRef<Self>> {
@@ -70,7 +64,7 @@ impl<T: RadioValue> RadioGroup<T> {
     }
 }
 
-impl<T: RadioValue> Build for RadioGroup<T> {
+impl<T: ItemValue> Build for RadioGroup<T> {
     fn build(&self, _ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
         Ok(BuildOutput::new())
     }
