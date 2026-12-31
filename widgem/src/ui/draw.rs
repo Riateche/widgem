@@ -41,7 +41,7 @@ struct Pending {
 /// if it's a color, over white. Then each widget draws its background
 /// and its border and its own content
 /// (see `WidgetWithDraw`), and the widgets it builds are drawn over it
-/// in the order of their keys. Everything that a widget draws is cut off
+/// in their order (see `Widget::with_sorting_key`). Everything that a widget draws is cut off
 /// by the boundary of its parent, and so by the boundaries of all its ancestors.
 /// A parent can show a smaller part of a widget (see `ArrangeContext::set_clip`):
 /// then the widget and the widgets it builds are cut off by that part as well.

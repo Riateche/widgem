@@ -1302,6 +1302,58 @@ fn added_and_removed_widgets_update_the_layout() {
 }
 
 #[test]
+fn widgets_are_arranged_in_the_order_of_sorting_keys() {
+    let sized = |class: &'static str, sorting_key: Option<i32>| {
+        let mut block = Block::new().with_class(class);
+        block
+            .common_mut()
+            .set_sorting_key(sorting_key.map(Key::from));
+        block.arc()
+    };
+    let content = |a: Option<i32>, b: Option<i32>| {
+        window(vec![("a", sized("a", a)), ("b", sized("b", b))]).arc()
+    };
+    let mut app = app(Proxy::new(content(Some(2), Some(1))), "");
+    assert_eq!(
+        app.ui().layout_dump(),
+        "\
+        .0 0,0 50x30\n\
+        .0.b 0,0 50x20\n\
+        .0.a 0,20 30x10\n"
+    );
+    let (a, b) = (id(&app, ".0.a"), id(&app, ".0.b"));
+    let (_, layouts) = logs(&mut app);
+
+    // A widget whose sorting key is changed is moved: it's the same widget.
+    set_content(&mut app, content(None, Some(1)));
+    assert_eq!(
+        app.ui().layout_dump(),
+        "\
+        .0 0,0 50x30\n\
+        .0.a 0,0 30x10\n\
+        .0.b 0,10 50x20\n"
+    );
+    assert_eq!((id(&app, ".0.a"), id(&app, ".0.b")), (a, b));
+    assert_eq!(layout_paths(&app, &layouts), [".0"]);
+    assert_same_as_full_layout(&mut app, "moved");
+
+    // Nothing is arranged when the sorting keys stay the same.
+    layouts.take();
+    set_content(&mut app, content(None, Some(1)));
+    assert_eq!(layout_paths(&app, &layouts), [""; 0]);
+
+    set_content(&mut app, content(Some(3), Some(1)));
+    assert_eq!(
+        app.ui().layout_dump(),
+        "\
+        .0 0,0 50x30\n\
+        .0.b 0,0 50x20\n\
+        .0.a 0,20 30x10\n"
+    );
+    assert_same_as_full_layout(&mut app, "moved back");
+}
+
+#[test]
 fn size_hint_is_up_to_date_before_layout_is_updated() {
     let content = |class: &'static str| window(vec![("x", sized(class))]).arc();
     let mut app = app(Proxy::new(content("a")), "");

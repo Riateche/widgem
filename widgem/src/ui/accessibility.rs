@@ -193,6 +193,12 @@ impl AccessibilityTrees {
                         state.is_changed = true;
                     }
                 }
+                Change::Moved { window, .. } => {
+                    // The nodes of the widgets go in the order of the widgets.
+                    if let Some(state) = window.and_then(|window| self.windows.get_mut(&window)) {
+                        state.is_changed = true;
+                    }
+                }
             }
         }
     }

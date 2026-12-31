@@ -6,10 +6,9 @@ use {
         build_output::BuildOutput,
         key::{Key, KeyPath},
         style::{CommonStyle, ComputedStyle, ItemStyle},
-        tree::LifecycleAction,
+        tree::{LifecycleAction, NodeChildren},
     },
     anyhow::Context,
-    std::collections::BTreeMap,
 };
 use {
     crate::{
@@ -117,7 +116,7 @@ impl Ui {
         self.accessibility.apply_changes(&self.tree, &changes);
         for change in &changes {
             match change {
-                Change::Added { .. } | Change::Modified { .. } => {}
+                Change::Added { .. } | Change::Modified { .. } | Change::Moved { .. } => {}
                 Change::Removed { id, .. } => {
                     // Including the timers created by the `removed` handler.
                     system.timers_mut().remove_widget(*id);
@@ -281,7 +280,7 @@ impl Ui {
         system: &mut System,
         parent: WidgetId,
         output: &BuildOutput,
-    ) -> anyhow::Result<&BTreeMap<Key, WidgetId>> {
+    ) -> anyhow::Result<&NodeChildren> {
         self.tree.reconcile_built(system, parent, output)?;
         self.apply_changes(system);
         self.tree.children(parent)
@@ -594,7 +593,7 @@ impl Ui {
     /// if it's a color, over white. Then each widget draws its background
     /// and its border and its own content
     /// (see `WidgetWithDraw`), and the widgets it builds are drawn over it
-    /// in the order of their keys. Everything that a widget draws is cut off
+    /// in their order (see `Widget::with_sorting_key`). Everything that a widget draws is cut off
     /// by the boundary of its parent, and so by the boundaries of all its ancestors.
     /// A parent can show a smaller part of a widget (see `ArrangeContext::set_clip`):
     /// then the widget and the widgets it builds are cut off by that part as well.
@@ -1063,7 +1062,8 @@ impl Ui {
     }
 
     /// Returns the widgets of a `Window` that can receive the focus, in the order
-    /// in which the Tab key goes through them: the order of the widgets in the tree.
+    /// in which the Tab key goes through them: the order of the widgets in the tree
+    /// (a widget goes before the widgets it contains, which go in their order).
     ///
     /// These are the widgets that are focusable (see `WidgetWithKeyEvents::is_focusable`)
     /// and are not disabled or hidden, as of the last calculation of the styles.

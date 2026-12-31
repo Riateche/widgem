@@ -336,6 +336,28 @@ fn widgets_are_drawn_in_order_of_keys() {
     assert_eq!(pixel(&pixmap, 45, 17), BLUE);
 }
 
+#[test]
+fn widgets_are_drawn_in_order_of_sorting_keys() {
+    let mut app = app(
+        window(vec![
+            ("1", sized("b").arc()),
+            ("2", sized("a").with_class("over").with_sorting_key(2).arc()),
+            ("3", sized("a").with_class("top").with_sorting_key(1).arc()),
+        ]),
+        "
+        .b { background: #ff0000 }
+        .over { position: absolute; left: 10px; top: 5px; background: #00ff00 }
+        .top { position: absolute; left: 30px; top: 10px; background: #0000ff }
+        ",
+    );
+    let pixmap = draw(&mut app);
+    assert_eq!(pixel(&pixmap, 5, 5), RED);
+    assert_eq!(pixel(&pixmap, 15, 7), GREEN);
+    // `2` is drawn over `3`.
+    assert_eq!(pixel(&pixmap, 35, 12), GREEN);
+    assert_eq!(pixel(&pixmap, 45, 17), BLUE);
+}
+
 // Clipping.
 
 #[test]

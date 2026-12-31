@@ -63,6 +63,7 @@ impl Labels {
                     self.warned
                         .retain(|(label, target)| label != id && target != id);
                 }
+                Change::Moved { .. } => {}
             }
         }
         // The links are checked when all changes are applied: a reference is replaced

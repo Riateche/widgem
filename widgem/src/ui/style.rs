@@ -469,6 +469,7 @@ impl Styles {
                 Change::Removed { id, .. } => {
                     self.entries.remove(id);
                 }
+                Change::Moved { .. } => {}
             }
         }
     }

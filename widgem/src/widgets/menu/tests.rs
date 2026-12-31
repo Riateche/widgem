@@ -40,6 +40,8 @@ struct Host {
     disabled: Vec<&'static str>,
     /// Keys of the items that are not built.
     removed: Vec<&'static str>,
+    /// Sorting keys of the items that have them (see `Widget::with_sorting_key`).
+    sorting_keys: Vec<(&'static str, i32)>,
     /// Key of the item that is current when the menu opens, if any.
     initial: Option<&'static str>,
     /// Where the menu is, instead of the point (10, 20).
@@ -52,14 +54,21 @@ struct Host {
 }
 
 impl Host {
+    fn sorting_key(&self, key: &str) -> Option<Key> {
+        let mut keys = self.sorting_keys.iter();
+        let (_, sorting_key) = keys.find(|(item, _)| *item == key)?;
+        Some(Key::from(*sorting_key))
+    }
+
     fn action(&self, ctx: &BuildContext<'_>, key: &'static str) -> WidgetArc {
-        MenuAction::new(key.to_uppercase())
+        let mut action = MenuAction::new(key.to_uppercase())
             .on_triggered(ctx, move |this: &mut Self, _: Event<'_, ()>| {
                 this.log.push(format!("{key} triggered"));
                 Ok(())
             })
-            .with_enabled(!self.disabled.contains(&key))
-            .arc()
+            .with_enabled(!self.disabled.contains(&key));
+        action.common_mut().set_sorting_key(self.sorting_key(key));
+        action.arc()
     }
 
     fn item_triggered(&mut self, event: Event<'_, Key>) -> anyhow::Result<()> {
@@ -371,6 +380,51 @@ fn arrows_stop_at_first_and_last_item() {
     assert_current(&app, "d");
     up(&mut app);
     assert_current(&app, "b");
+}
+
+#[test]
+fn arrows_follow_sorting_keys() {
+    let mut app = menu_app();
+    change(&mut app, |host| {
+        host.removed = vec!["c"];
+        host.sorting_keys = vec![("a", 2), ("b", 1)];
+    });
+    // The items without a sorting key go first.
+    let content = app.ui().node(id(&app, CONTENT)).unwrap();
+    let keys: Vec<String> = content.children().keys().map(Key::to_string).collect();
+    assert_eq!(keys, ["d", "b", "a"]);
+    let top = |app: &App, key: &str| {
+        let geometry = app.ui().geometry(id(app, &item(key))).unwrap().unwrap();
+        geometry.rect().top()
+    };
+    assert!(top(&app, "d") < top(&app, "b"));
+    assert!(top(&app, "b") < top(&app, "a"));
+
+    down(&mut app);
+    assert_current(&app, "d");
+    down(&mut app);
+    assert_current(&app, "b");
+    down(&mut app);
+    assert_current(&app, "a");
+    down(&mut app);
+    assert_current(&app, "a");
+    up(&mut app);
+    assert_current(&app, "b");
+
+    // A moved item stays current.
+    let b = id(&app, &item("b"));
+    change(&mut app, |host| host.sorting_keys = vec![("b", 9)]);
+    assert_eq!(id(&app, &item("b")), b);
+    assert_current(&app, "b");
+    assert!(top(&app, "d") < top(&app, "b"));
+    down(&mut app);
+    assert_current(&app, "b");
+    up(&mut app);
+    assert_current(&app, "d");
+    up(&mut app);
+    assert_current(&app, "a");
+    up(&mut app);
+    assert_current(&app, "a");
 }
 
 #[test]

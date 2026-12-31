@@ -2,7 +2,7 @@
 //! and reconciles the persistent tree with the output.
 
 use {
-    super::{Tree, WidgetId},
+    super::{NodeChildren, Tree, WidgetId},
     crate::{
         build_context::BuildContext,
         event::{GeometrySource, WidgetView},
@@ -12,10 +12,7 @@ use {
         types::{Point, Rect, Size},
     },
     anyhow::bail,
-    std::{
-        cell::RefCell,
-        collections::{BTreeMap, HashSet},
-    },
+    std::{cell::RefCell, collections::HashSet},
     tracing::warn,
 };
 
@@ -45,7 +42,7 @@ impl GeometryQuery {
     pub(super) fn answer(
         &self,
         id: WidgetId,
-        children: &BTreeMap<Key, WidgetId>,
+        children: &NodeChildren,
         geometry: &dyn GeometrySource,
     ) -> Option<Rect> {
         let at_origin = |size: Size| Rect::from_pos_size(Point::default(), size);
@@ -63,7 +60,7 @@ impl GeometryQuery {
 /// what has been read from it.
 struct TrackedView<'a> {
     id: WidgetId,
-    children: &'a BTreeMap<Key, WidgetId>,
+    children: &'a NodeChildren,
     geometry: &'a dyn GeometrySource,
     queries: RefCell<Vec<(GeometryQuery, Option<Rect>)>>,
 }
@@ -205,7 +202,8 @@ impl Tree {
             };
             let first = pending.len();
             self.reconcile_children(system, id, output.children(), &mut pending)?;
-            // Reversed, so that the children are expanded in the order of their keys.
+            // Reversed, so that the children are expanded in the order of their keys
+            // (see `reconcile_children`).
             pending[first..].reverse();
         }
         Ok(())

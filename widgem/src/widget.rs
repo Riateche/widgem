@@ -8,6 +8,7 @@ use {
         draw::WidgetWithDraw,
         event::Event,
         input::{WidgetWithKeyEvents, WidgetWithMouseEvents},
+        key::Key,
         layout::{WidgetWithLayout, WidgetWithScrollRequests, WidgetWithSizeHint},
         menu::MenuItem,
         style::{PseudoClasses, StyleComputer, WidgetWithStyle},
@@ -36,14 +37,17 @@ pub use widgem_macros::Widget;
 /// A widget stores it in a field and returns it from `Widget::common`
 /// and `Widget::common_mut`. `#[derive(Widget)]` does the latter for a field of this type.
 ///
-/// The content is set by the parent of the widget. A change of the content
-/// doesn't cause the widget to be built again, so the output of `build`
-/// must not depend on it. The widget can only read whether it's current
-/// (see `is_current`), to use it in its event handlers.
+/// The content is set by the parent of the widget. Except for the sorting key
+/// (see `sorting_key`), a change of the content doesn't cause the widget
+/// to be built again, so the output of `build` must not depend on it.
+/// The widget can also read whether it's current (see `is_current`),
+/// to use it in its event handlers.
 #[derive(Clone)]
 pub struct WidgetCommon {
     is_enabled: bool,
     is_current: bool,
+    /// See `Widget::with_sorting_key`.
+    sorting_key: Option<Key>,
     /// The references attached to the widget (see `add_ref`).
     refs: Vec<WidgetRefId>,
 }
@@ -68,6 +72,23 @@ impl WidgetCommon {
         self.is_current
     }
 
+    /// Sets the sorting key of the widget, or removes it. See `Widget::with_sorting_key`.
+    ///
+    /// This is for a built widget of an unknown type (see `Widget::with_current`).
+    /// Changing it in a persistent widget has no effect: the position of the widget
+    /// is set by what `build` of its parent returns.
+    pub fn set_sorting_key(&mut self, key: Option<Key>) {
+        self.sorting_key = key;
+    }
+
+    /// The sorting key of the widget, if it has one. See `Widget::with_sorting_key`.
+    ///
+    /// The output of `build` can depend on it: the widget is built again
+    /// when it changes.
+    pub fn sorting_key(&self) -> Option<&Key> {
+        self.sorting_key.as_ref()
+    }
+
     /// Attaches a reference to the widget: whoever has a copy of the reference
     /// can refer to this widget. See `Widget::with_ref` and `Widget::with_dyn_ref`.
     ///
@@ -87,16 +108,23 @@ impl WidgetCommon {
     /// Replaces the content with the content of `new`.
     /// Returns `UpdateFlags::style_modified` if whether the widget is enabled or current
     /// was modified, and `UpdateFlags::refs_modified` if the references attached
-    /// to the widget were.
+    /// to the widget were, and `UpdateFlags::data_modified` if the sorting key was:
+    /// the widget can read it in `build`. The tree moves the widget and reports
+    /// that itself (see `Change::Moved`).
     ///
     /// To be called from `Widget::update`, which must include the result in its own result.
     pub fn update(&mut self, new: &Self) -> UpdateFlags {
         let Self {
             is_enabled,
             is_current,
+            sorting_key,
             refs,
         } = new;
         let mut flags = UpdateFlags::empty();
+        if self.sorting_key != *sorting_key {
+            self.sorting_key.clone_from(sorting_key);
+            flags |= UpdateFlags::data_modified;
+        }
         if self.is_enabled != *is_enabled || self.is_current != *is_current {
             self.is_enabled = *is_enabled;
             self.is_current = *is_current;
@@ -119,11 +147,13 @@ impl WidgetCommon {
 }
 
 impl Default for WidgetCommon {
-    /// The widget is enabled and not current, and no references are attached to it.
+    /// The widget is enabled and not current, it has no sorting key,
+    /// and no references are attached to it.
     fn default() -> Self {
         Self {
             is_enabled: true,
             is_current: false,
+            sorting_key: None,
             refs: Vec::new(),
         }
     }
@@ -446,6 +476,23 @@ pub trait Widget: Build + Any + Debug + Send + Sync {
         Self: Sized,
     {
         self.common_mut().set_current(current);
+        self
+    }
+
+    /// Sets the sorting key of the widget. A widget has no sorting key by default.
+    ///
+    /// The children of a widget are ordered by their sorting keys, and the children
+    /// with the same sorting key are ordered by their keys. The children without
+    /// a sorting key go first. This is the order in which the widgets are arranged,
+    /// drawn, receive the keyboard focus and are presented to assistive technologies.
+    ///
+    /// Unlike a change of the key, a change of the sorting key keeps the persistent
+    /// widget with its state: the widget is only moved among the children of its parent.
+    fn with_sorting_key(mut self, key: impl Into<Key>) -> Self
+    where
+        Self: Sized,
+    {
+        self.common_mut().set_sorting_key(Some(key.into()));
         self
     }
 

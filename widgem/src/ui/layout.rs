@@ -610,6 +610,10 @@ impl Layout {
                         self.mark_items_dirty(*parent);
                     }
                 }
+                Change::Moved { parent, .. } => {
+                    // The widgets are placed in the grid in their order.
+                    self.mark_items_dirty(*parent);
+                }
             }
         }
     }

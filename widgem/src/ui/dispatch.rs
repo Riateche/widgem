@@ -9,13 +9,13 @@ use {
         layout::container::content_rect,
         style::WidgetStyle,
         system::System,
-        tree::{Change, Node, Tree, WidgetId},
+        tree::{Change, Node, NodeChildren, Tree, WidgetId},
         types::{Point, Rect, Size},
         ui::{layout::Layout, style::Styles},
         widget::Widget,
         widgets::Window,
     },
-    std::collections::{BTreeMap, HashSet},
+    std::collections::HashSet,
     tracing::warn,
 };
 
@@ -96,7 +96,7 @@ impl ViewPosition {
 pub(super) struct UiView<'a> {
     pub id: WidgetId,
     /// Children of the widget (see `Node::children`).
-    pub children: &'a BTreeMap<Key, WidgetId>,
+    pub children: &'a NodeChildren,
     pub styles: &'a Styles,
     pub layout: &'a Layout,
     pub position: ViewPosition,

@@ -14,7 +14,8 @@ pub(crate) static SINGLE_CHILD_KEY: LazyLock<Key> = LazyLock::new(|| Key::from(0
 /// Widgets returned by `Build::build`, with unique keys.
 ///
 /// All of them become direct children of the widget that was built,
-/// ordered by key; the order in which they were added does not matter.
+/// ordered by sorting key (see `Widget::with_sorting_key`) and then by key;
+/// the order in which they were added does not matter.
 ///
 /// A single widget converts into an output that contains it
 /// with the key `SINGLE_CHILD_KEY`: `Ok(widget.arc().into())`.
@@ -39,7 +40,7 @@ impl BuildOutput {
         Ok(self)
     }
 
-    /// The children, ordered by key.
+    /// The children, in their order (see `Children`).
     pub(crate) fn children(&self) -> &Children {
         &self.children
     }

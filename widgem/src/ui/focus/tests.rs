@@ -84,6 +84,7 @@ impl Probe {
         if scene.unfocusable.contains(&name) {
             probe = probe.with_focusable(false);
         }
+        probe.common.set_sorting_key(scene.sorting_key(name));
         probe
     }
 
@@ -246,6 +247,8 @@ struct Scene {
     removed: Vec<&'static str>,
     /// Probes that are current (see `Widget::with_current`).
     current: Vec<&'static str>,
+    /// Sorting keys of the widgets that have them (see `Widget::with_sorting_key`).
+    sorting_keys: Vec<(&'static str, i32)>,
     /// Path of the delegate of `b`, relative to it.
     b_delegate: Option<&'static str>,
     /// Whether before and after handlers are registered for the focus events of `a`
@@ -266,6 +269,7 @@ impl Default for Scene {
             unfocusable: vec!["inner"],
             removed: Vec::new(),
             current: Vec::new(),
+            sorting_keys: Vec::new(),
             b_delegate: Some(".inner"),
             watching_a: None,
             common: WidgetCommon::default(),
@@ -294,6 +298,18 @@ impl Scene {
         Ok(())
     }
 
+    fn sorting_key(&self, name: &str) -> Option<Key> {
+        let mut keys = self.sorting_keys.iter();
+        let (_, key) = keys.find(|(widget, _)| *widget == name)?;
+        Some(Key::from(*key))
+    }
+
+    /// Sets the sorting key of a widget, replacing the one that it had.
+    fn set_sorting_key(&mut self, name: &'static str, key: i32) {
+        self.sorting_keys.retain(|(widget, _)| *widget != name);
+        self.sorting_keys.push((name, key));
+    }
+
     /// Returns the probe unless it's removed.
     fn probe(&self, name: &'static str) -> Option<Probe> {
         (!self.removed.contains(&name)).then(|| Probe::new(name, self))
@@ -313,6 +329,7 @@ impl Build for Scene {
         }
         if !self.removed.contains(&"box") {
             let mut layout = Block::new().with_enabled(!self.disabled.contains(&"box"));
+            layout.common_mut().set_sorting_key(self.sorting_key("box"));
             if self.hidden.contains(&"box") {
                 layout = layout.with_class("hidden");
             }
@@ -331,6 +348,9 @@ impl Build for Scene {
         window = window.with_child("label", Text::new().with_text("label").arc())?;
         if !self.removed.contains(&"popup") {
             let mut popup = Window::new("popup");
+            popup
+                .common_mut()
+                .set_sorting_key(self.sorting_key("popup"));
             if let Some(p) = self.probe("p") {
                 popup = popup.with_child("p", p.arc())?;
             }
@@ -589,6 +609,76 @@ fn list_follows_changes_of_widgets() {
 }
 
 #[test]
+fn focusable_widgets_are_listed_in_the_order_of_sorting_keys() {
+    let mut scene = Scene::default();
+    scene.set_sorting_key("a", 5);
+    scene.set_sorting_key("c", 1);
+    scene.set_sorting_key("b", 2);
+    scene.set_sorting_key("p", 1);
+    let fixture = Fixture::new(scene);
+    // The widgets without a sorting key go first.
+    assert_eq!(fixture.focusable(), [C, B, Z, A]);
+    assert_eq!(fixture.focusable_in(POPUP), [Q, P]);
+    // The first widget of the list is focused.
+    assert_eq!(fixture.focused().as_deref(), Some(C));
+    assert_eq!(fixture.focused_in(POPUP).as_deref(), Some(Q));
+}
+
+#[test]
+fn list_follows_changes_of_sorting_keys() {
+    let mut fixture = Fixture::started(Scene::default());
+    let a = fixture.id(A);
+    let c = fixture.id(C);
+    assert_eq!(fixture.focusable(), [A, B, C, Z]);
+    // A moved widget is the same widget, and it keeps the focus.
+    assert_eq!(
+        fixture.change(|scene| scene.set_sorting_key("a", 5)),
+        [""; 0]
+    );
+    assert_eq!(fixture.focusable(), [B, C, Z, A]);
+    assert_eq!(fixture.id(A), a);
+    assert_eq!(fixture.focused().as_deref(), Some(A));
+
+    // The widgets inside a moved widget are moved with it.
+    fixture.change(|scene| scene.set_sorting_key("box", 9));
+    assert_eq!(fixture.focusable(), [Z, A, B, C]);
+    assert_eq!(fixture.id(C), c);
+    fixture.change(|scene| scene.set_sorting_key("b", 1));
+    assert_eq!(fixture.focusable(), [Z, A, C, B]);
+
+    // A widget added after that is inserted at its place.
+    fixture.change(|scene| scene.removed.push("b"));
+    assert_eq!(fixture.focusable(), [Z, A, C]);
+    fixture.change(|scene| scene.removed.clear());
+    assert_eq!(fixture.focusable(), [Z, A, C, B]);
+    fixture.change(|scene| scene.unfocusable.clear());
+    assert_eq!(fixture.focusable(), [Z, A, C, B, INNER]);
+    fixture.change(|scene| scene.unfocusable.push("inner"));
+
+    // Moving a window doesn't change the order of its own widgets.
+    fixture.change(|scene| scene.set_sorting_key("popup", 7));
+    assert_eq!(fixture.focusable(), [Z, A, C, B]);
+    assert_eq!(fixture.focusable_in(POPUP), [P, Q]);
+    fixture.change(|scene| scene.removed.push("p"));
+    fixture.change(|scene| scene.removed.clear());
+    assert_eq!(fixture.focusable_in(POPUP), [P, Q]);
+    fixture.change(|scene| scene.set_sorting_key("p", 1));
+    assert_eq!(fixture.focusable_in(POPUP), [Q, P]);
+    assert_eq!(fixture.focusable(), [Z, A, C, B]);
+
+    // Without the sorting keys, the widgets are ordered by key again.
+    fixture.change(|scene| scene.sorting_keys.clear());
+    assert_eq!(fixture.focusable(), [A, B, C, Z]);
+    assert_eq!(fixture.focusable_in(POPUP), [P, Q]);
+    assert_eq!(fixture.focused().as_deref(), Some(A));
+
+    // A moved widget can be removed.
+    fixture.change(|scene| scene.set_sorting_key("box", 9));
+    fixture.change(|scene| scene.removed.push("box"));
+    assert_eq!(fixture.focusable(), [A, Z]);
+}
+
+#[test]
 fn list_of_removed_window_is_forgotten() {
     let mut fixture = Fixture::started(Scene::default());
     let popup = fixture.id(POPUP);
@@ -791,6 +881,31 @@ fn tab_moves_focus_to_next_widget_and_wraps() {
     );
     assert_eq!(fixture.focused().as_deref(), Some(A));
     assert_eq!(fixture.with_focus_pseudoclass(), [A, P]);
+}
+
+#[test]
+fn tab_follows_sorting_keys() {
+    let mut scene = Scene::default();
+    scene.set_sorting_key("box", 1);
+    let mut fixture = Fixture::started(scene);
+    assert_eq!(fixture.focusable(), [A, Z, B, C]);
+    fixture.send(tab());
+    assert_eq!(fixture.focused().as_deref(), Some(Z));
+    fixture.send(tab());
+    assert_eq!(fixture.focused().as_deref(), Some(B));
+
+    // The focus continues from the new position of the focused widget.
+    fixture.change(|scene| scene.set_sorting_key("b", 3));
+    assert_eq!(fixture.focusable(), [A, Z, C, B]);
+    assert_eq!(fixture.focused().as_deref(), Some(B));
+    fixture.send(tab());
+    assert_eq!(fixture.focused().as_deref(), Some(A));
+    fixture.send(shift_tab());
+    assert_eq!(fixture.focused().as_deref(), Some(B));
+    fixture.send(shift_tab());
+    assert_eq!(fixture.focused().as_deref(), Some(C));
+    fixture.send(shift_tab());
+    assert_eq!(fixture.focused().as_deref(), Some(Z));
 }
 
 #[test]

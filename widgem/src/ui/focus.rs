@@ -6,10 +6,9 @@
 use {
     crate::{
         input::{FocusEvent, FocusReason, InputMethodEvent, KeyEvents, KeyboardInput},
-        key::KeyPath,
         style::PseudoClasses,
         system::ScrollRequest,
-        tree::{Change, Tree, WidgetId},
+        tree::{Change, OrderPath, Tree, WidgetId},
         types::Rect,
         ui::{
             dispatch::{ImeResets, InputContext, deliver},
@@ -43,8 +42,8 @@ pub(super) struct Focus {
     /// The windows that have focusable widgets or have received keyboard events.
     windows: HashMap<WidgetId, FocusState>,
     /// The widgets that are in the lists of focusable widgets of their windows
-    /// (see `FocusState::focusable`). Their keys in the lists are their paths.
-    registered: HashSet<WidgetId>,
+    /// (see `FocusState::focusable`), with their keys in the lists.
+    registered: HashMap<WidgetId, OrderPath>,
     /// The widgets that were current (see `Widget::with_current`) when they were
     /// checked last (see `Focus::refresh_current`).
     current: HashSet<WidgetId>,
@@ -106,13 +105,16 @@ impl NativeIme {
 struct FocusState {
     /// State of the input method of the OS window of the window.
     native_ime: NativeIme,
-    /// The widgets of the window that can receive the focus, by their paths in the tree.
-    /// The order of the paths is the order of the widgets in the tree,
-    /// and it's the order in which the Tab key goes through them.
+    /// The widgets of the window that can receive the focus, by their positions
+    /// in the window (see `Tree::order_path`). The order of the positions is the order
+    /// of the widgets in the tree, and it's the order in which the Tab key goes
+    /// through them.
     ///
     /// The list is updated when a widget is added, changed or removed
     /// (see `Focus::refresh_focusable`): it's never rebuilt from the tree.
-    focusable: BTreeMap<KeyPath, WidgetId>,
+    /// When a widget of the window is moved, the positions are read again
+    /// (see `Focus::refresh_order`).
+    focusable: BTreeMap<OrderPath, WidgetId>,
     focused: Option<WidgetId>,
     /// The widget that has become current (see `Widget::with_current`) since
     /// the focus was brought up to date last: it receives the focus if it can.
@@ -209,14 +211,14 @@ fn can_receive_focus(tree: &Tree, styles: &Styles, id: WidgetId) -> bool {
 /// (one of `registered`).
 fn focusable_ancestor(
     tree: &Tree,
-    registered: &HashSet<WidgetId>,
+    registered: &HashMap<WidgetId, OrderPath>,
     window: WidgetId,
     id: WidgetId,
 ) -> Option<WidgetId> {
     let mut node = tree.get(id)?;
     while node.id() != window {
         node = tree.get(node.parent()?)?;
-        if registered.contains(&node.id()) {
+        if registered.contains_key(&node.id()) {
             return Some(node.id());
         }
     }
@@ -255,6 +257,8 @@ fn send_focus_event(cx: &mut InputContext<'_>, id: WidgetId, event: FocusEvent) 
 impl Focus {
     /// Brings the lists of focusable widgets up to date with what has happened in the tree.
     pub(super) fn apply_changes(&mut self, tree: &Tree, styles: &Styles, changes: &[Change]) {
+        // The windows that have moved widgets.
+        let mut reordered = HashSet::new();
         for change in changes {
             match change {
                 Change::Added { .. } => {
@@ -265,19 +269,44 @@ impl Focus {
                     // and its parent could have made it current.
                     self.refresh_focusable(tree, styles, *id);
                 }
-                Change::Removed {
-                    id, window, path, ..
-                } => {
+                Change::Removed { id, window, .. } => {
                     self.current.remove(id);
-                    if self.registered.remove(id) {
+                    if let Some(path) = self.registered.remove(id) {
                         let state = window.and_then(|window| self.windows.get_mut(&window));
-                        if let (Some(state), Some(path)) = (state, path) {
-                            state.focusable.remove(path);
+                        if let Some(state) = state {
+                            state.focusable.remove(&path);
                         }
                     }
                     if *window == Some(*id) {
                         self.windows.remove(id);
                     }
+                }
+                Change::Moved { window, .. } => {
+                    reordered.extend(*window);
+                }
+            }
+        }
+        for window in reordered {
+            self.refresh_order(tree, window);
+        }
+    }
+
+    /// Reads the positions of the focusable widgets of a window again:
+    /// the positions of a moved widget and of the widgets inside it have changed
+    /// (see `Change::Moved`). It's done once for all widgets moved at the same time.
+    fn refresh_order(&mut self, tree: &Tree, window: WidgetId) {
+        let Some(state) = self.windows.get_mut(&window) else {
+            return;
+        };
+        for (_, id) in mem::take(&mut state.focusable) {
+            match tree.order_path(id) {
+                Ok(path) => {
+                    state.focusable.insert(path.clone(), id);
+                    self.registered.insert(id, path);
+                }
+                Err(_) => {
+                    // Not expected: a removed widget is not in the list.
+                    self.registered.remove(&id);
                 }
             }
         }
@@ -297,23 +326,21 @@ impl Focus {
             return;
         };
         let can_receive_focus = can_receive_focus(tree, styles, id);
-        if can_receive_focus == self.registered.contains(&id) {
+        if can_receive_focus == self.registered.contains_key(&id) {
             return;
         }
         let Some(window) = node.window() else {
             return;
         };
-        // The list is ordered by path.
-        let Ok(path) = tree.path(id) else {
-            return;
-        };
         let state = self.windows.entry(window).or_default();
         if can_receive_focus {
+            let Ok(path) = tree.order_path(id) else {
+                return;
+            };
             state.focusable.insert(path.clone(), id);
-            self.registered.insert(id);
-        } else {
-            state.focusable.remove(path);
-            self.registered.remove(&id);
+            self.registered.insert(id, path);
+        } else if let Some(path) = self.registered.remove(&id) {
+            state.focusable.remove(&path);
         }
     }
 
@@ -365,11 +392,11 @@ impl Focus {
         let mut node = tree.get(id)?;
         let window = node.window()?;
         loop {
-            if self.registered.contains(&node.id()) {
+            if self.registered.contains_key(&node.id()) {
                 return Some(node.id());
             }
             let target = labels.targets_of(node.id()).find(|target| {
-                self.registered.contains(target)
+                self.registered.contains_key(target)
                     && tree.get(*target).and_then(|node| node.window()) == Some(window)
             });
             if target.is_some() {
@@ -403,7 +430,7 @@ impl Focus {
         }
         for (window, state) in &mut self.windows {
             let can_receive_focus =
-                |id: WidgetId| cx.tree.contains(id) && self.registered.contains(&id);
+                |id: WidgetId| cx.tree.contains(id) && self.registered.contains_key(&id);
             let mut reason = FocusReason::Auto;
             // The focus follows the current widget.
             let became_current = state.became_current.take();
@@ -446,7 +473,7 @@ impl Focus {
         let Some(window) = node.window() else {
             bail!("widget {id} cannot receive the focus");
         };
-        if !self.registered.contains(&id) {
+        if !self.registered.contains_key(&id) {
             bail!("widget {id} cannot receive the focus");
         }
         let state = self.state_mut(cx.tree, window)?;
@@ -471,7 +498,7 @@ impl Focus {
     /// Returns whether the widget can receive the keyboard focus now
     /// (see `Ui::focusable_widgets`).
     pub(super) fn can_receive_focus(&self, id: WidgetId) -> bool {
-        self.registered.contains(&id)
+        self.registered.contains_key(&id)
     }
 
     /// See `Ui::focusable_widgets`.
@@ -599,7 +626,11 @@ impl Focus {
         window: WidgetId,
         input: KeyboardInput,
     ) -> anyhow::Result<()> {
-        let state = self.state_mut(cx.tree, window)?;
+        if !cx.tree.is_window(window) {
+            bail!("widget {window} is not a Window");
+        }
+        // Not `state_mut`: `registered` is read while the state is changed.
+        let state = self.windows.entry(window).or_default();
         let is_consumed = match state.focused {
             Some(focused) => keyboard_input(cx, focused, input.clone())?,
             None => false,
@@ -614,10 +645,10 @@ impl Focus {
         if is_consumed {
             return Ok(());
         }
-        let next = next_focus_target(state, cx.tree, &input)
+        let next = next_focus_target(state, &self.registered, cx.tree, &input)
             .map(|next| (next, FocusReason::Keyboard))
             .or_else(|| {
-                let next = next_in_focus_group(state, cx.tree, &input)?;
+                let next = next_in_focus_group(state, &self.registered, cx.tree, &input)?;
                 Some((next, FocusReason::GroupNavigation))
             });
         let Some((next, reason)) = next else {
@@ -653,7 +684,12 @@ impl Focus {
 /// Returns the widget that receives the focus when the input is not consumed:
 /// the next or the previous focusable widget if it's a press of Tab or Shift+Tab.
 /// Returns `None` if the focus doesn't move.
-fn next_focus_target(state: &FocusState, tree: &Tree, input: &KeyboardInput) -> Option<WidgetId> {
+fn next_focus_target(
+    state: &FocusState,
+    registered: &HashMap<WidgetId, OrderPath>,
+    tree: &Tree,
+    input: &KeyboardInput,
+) -> Option<WidgetId> {
     if !input.is_pressed() || input.logical_key != Key::Named(NamedKey::Tab) {
         return None;
     }
@@ -665,14 +701,19 @@ fn next_focus_target(state: &FocusState, tree: &Tree, input: &KeyboardInput) -> 
         // It's a shortcut of something else.
         return None;
     };
-    other_focusable(state, tree, is_backward).find(|id| is_tab_stop(state, tree, *id))
+    other_focusable(state, registered, is_backward).find(|id| is_tab_stop(state, tree, *id))
 }
 
 /// Returns the widget that receives the focus when the input is not consumed
 /// and the focused widget is in a focus group (see `WidgetWithKeyEvents::with_focus_group`):
 /// the previous or the next widget of the group if it's a press of an arrow key
 /// without modifiers. Returns `None` if the focus doesn't move.
-fn next_in_focus_group(state: &FocusState, tree: &Tree, input: &KeyboardInput) -> Option<WidgetId> {
+fn next_in_focus_group(
+    state: &FocusState,
+    registered: &HashMap<WidgetId, OrderPath>,
+    tree: &Tree,
+    input: &KeyboardInput,
+) -> Option<WidgetId> {
     if !input.is_pressed() || !input.modifiers.is_empty() {
         return None;
     }
@@ -682,7 +723,7 @@ fn next_in_focus_group(state: &FocusState, tree: &Tree, input: &KeyboardInput) -
         _ => return None,
     };
     let group = focus_group(tree, state.focused?)?;
-    other_focusable(state, tree, is_backward).find(|id| focus_group(tree, *id) == Some(group))
+    other_focusable(state, registered, is_backward).find(|id| focus_group(tree, *id) == Some(group))
 }
 
 /// Returns the widgets of the window that can receive the focus, except the focused one,
@@ -691,12 +732,12 @@ fn next_in_focus_group(state: &FocusState, tree: &Tree, input: &KeyboardInput) -
 /// of the list. If no widget has the focus, it's the whole list.
 fn other_focusable<'a>(
     state: &'a FocusState,
-    tree: &Tree,
+    registered: &HashMap<WidgetId, OrderPath>,
     is_backward: bool,
 ) -> Box<dyn Iterator<Item = WidgetId> + 'a> {
     let list = &state.focusable;
-    // A focused widget is in the list, so its path is stored.
-    let current = state.focused.and_then(|focused| tree.path(focused).ok());
+    // A focused widget is in the list.
+    let current = state.focused.and_then(|focused| registered.get(&focused));
     let Some(path) = current else {
         return if is_backward {
             Box::new(list.values().rev().copied())

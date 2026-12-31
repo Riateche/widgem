@@ -324,6 +324,9 @@ struct Scene {
     cursor_icons: Vec<(&'static str, CursorIcon)>,
     without_c: bool,
     a_disabled: bool,
+    /// Whether all children of the window except `b` have a sorting key,
+    /// so `b` is the first of them (see `Widget::with_sorting_key`).
+    b_is_first: bool,
     /// Whether the nested window accepts the mouse drags of other windows.
     nested_is_mouse_popup: bool,
     /// Whether before handlers are registered for the events of `a`
@@ -450,19 +453,25 @@ impl Build for Scene {
                 .before_mouse_leave(ctx, Self::before_a_leave)
                 .before_mouse_grab_lost(ctx, Self::before_a_grab_lost);
         }
-        let d = Probe::new("d", self)
+        let mut d = Probe::new("d", self)
             .with_child("y", Probe::new("y", self).arc())
             .with_enabled(false);
-        let nested = Window::new("nested")
+        let mut nested = Window::new("nested")
             .with_mouse_popup(self.nested_is_mouse_popup)
             .with_child("n", Probe::new("n", self).arc())?;
+        let mut c = Probe::new("c", self);
+        let sorting_key = self.b_is_first.then(|| Key::from(1));
+        a.common_mut().set_sorting_key(sorting_key.clone());
+        c.common_mut().set_sorting_key(sorting_key.clone());
+        d.common_mut().set_sorting_key(sorting_key.clone());
+        nested.common_mut().set_sorting_key(sorting_key);
         let mut window = Window::new("main")
             .with_child("a", a.arc())?
             .with_child("b", Probe::new("b", self).arc())?
             .with_child("d", d.arc())?
             .with_child("w", nested.arc())?;
         if !self.without_c {
-            window = window.with_child("c", Probe::new("c", self).arc())?;
+            window = window.with_child("c", c.arc())?;
         }
         Ok(window.arc().into())
     }
@@ -631,6 +640,45 @@ fn input_is_offered_to_topmost_widget_then_to_others_then_to_parent() {
             "after a input Released 30,15"
         ]
     );
+}
+
+#[test]
+fn topmost_widget_is_the_last_one_in_the_order_of_sorting_keys() {
+    // The names of the widgets that have received the events.
+    let names = |reports: Vec<String>| -> Vec<String> {
+        let names = reports.iter().map(|report| report.split(' ').next());
+        names.map(|name| name.unwrap().to_owned()).collect()
+    };
+    let mut fixture = Fixture::new(Scene::default());
+    let layout = |fixture: &Fixture| -> Vec<String> {
+        let dump = fixture.app.ui().layout_dump();
+        let mut lines: Vec<String> = dump.lines().map(String::from).collect();
+        lines.sort();
+        lines
+    };
+    let initial_layout = layout(&fixture);
+    fixture.move_to(30, 15);
+    assert_eq!(names(fixture.press()), ["b", "x", "a", "after"]);
+    fixture.release();
+
+    let (tree, system) = fixture.app.ui_and_system_mut();
+    let root = tree.root();
+    let scene = tree.widget_mut(root).unwrap();
+    scene.downcast_mut::<Scene>().unwrap().b_is_first = true;
+    tree.expand(system, root).unwrap();
+    fixture.app.process_events().unwrap();
+    fixture.log.take();
+    // The widgets have the same positions: only `b` is absolute.
+    assert_eq!(layout(&fixture), initial_layout);
+    assert_eq!(names(fixture.press()), ["x", "a", "after", "b"]);
+    fixture.release();
+
+    let mut fixture = Fixture::new(Scene {
+        b_is_first: true,
+        ..Scene::default()
+    });
+    fixture.move_to(30, 15);
+    assert_eq!(names(fixture.press()), ["x", "a", "after", "b"]);
 }
 
 #[test]

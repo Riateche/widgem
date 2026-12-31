@@ -16,16 +16,29 @@ use {
 #[cfg(test)]
 mod tests;
 
+/// Position of a child among its siblings: its sorting key, then its key.
+/// See `Widget::with_sorting_key`.
+pub(crate) type OrderKey = (Option<Key>, Key);
+
+#[derive(Clone, Default)]
+struct Inner {
+    by_key: BTreeMap<Key, WidgetArc>,
+    /// The same widgets in their order.
+    ordered: BTreeMap<OrderKey, WidgetArc>,
+}
+
 /// Child widgets with unique keys.
 ///
-/// The children are ordered by key; the order in which they were added does not matter.
+/// The children are ordered by their sorting keys (see `Widget::with_sorting_key`),
+/// and the children with the same sorting key are ordered by key; the order
+/// in which they were added does not matter.
 ///
 /// This is a plain value stored in a property of a container widget.
 ///
 /// Cloning is cheap: the copies share the same storage.
 /// Adding a child to a value that shares its storage copies the storage first.
 #[derive(Clone, Default)]
-pub struct Children(Arc<BTreeMap<Key, WidgetArc>>);
+pub struct Children(Arc<Inner>);
 
 impl Children {
     pub fn new() -> Self {
@@ -33,12 +46,17 @@ impl Children {
     }
 
     /// Adds a child. Returns an error if a child with this key already exists.
+    ///
+    /// The position of the child is decided by the sorting key that `widget` has now.
     pub fn add(&mut self, key: impl Into<Key>, widget: WidgetArc) -> anyhow::Result<()> {
-        match Arc::make_mut(&mut self.0).entry(key.into()) {
+        let inner = Arc::make_mut(&mut self.0);
+        match inner.by_key.entry(key.into()) {
             btree_map::Entry::Occupied(entry) => {
                 bail!("duplicate child key {}", entry.key())
             }
             btree_map::Entry::Vacant(entry) => {
+                let order_key = (widget.common().sorting_key().cloned(), entry.key().clone());
+                inner.ordered.insert(order_key, widget.clone());
                 entry.insert(widget);
             }
         }
@@ -46,30 +64,35 @@ impl Children {
     }
 
     pub fn len(&self) -> usize {
-        self.0.len()
+        self.0.by_key.len()
     }
 
     pub fn is_empty(&self) -> bool {
-        self.0.is_empty()
+        self.0.by_key.is_empty()
     }
 
-    /// Iterates over the children in the order of their keys.
-    pub fn iter(&self) -> btree_map::Iter<'_, Key, WidgetArc> {
-        self.0.iter()
+    /// Iterates over the children in their order: by sorting key, then by key.
+    pub fn iter(&self) -> Iter<'_> {
+        Iter(self.0.ordered.iter())
     }
 
-    /// Iterates over the keys in ascending order.
-    pub fn keys(&self) -> btree_map::Keys<'_, Key, WidgetArc> {
-        self.0.keys()
+    /// Iterates over the children in the order of their keys, ignoring the sorting keys.
+    pub(crate) fn iter_by_key(&self) -> btree_map::Iter<'_, Key, WidgetArc> {
+        self.0.by_key.iter()
+    }
+
+    /// Iterates over the keys in the order of the children: by sorting key, then by key.
+    pub fn keys(&self) -> impl DoubleEndedIterator<Item = &Key> + ExactSizeIterator {
+        self.iter().map(|(key, _)| key)
     }
 
     pub fn contains_key(&self, key: &Key) -> bool {
-        self.0.contains_key(key)
+        self.0.by_key.contains_key(key)
     }
 
     /// Returns the child with the specified key.
     pub fn get(&self, key: &Key) -> Option<&WidgetArc> {
-        self.0.get(key)
+        self.0.by_key.get(key)
     }
 
     /// Replaces `self` with `new` unless they share the same storage or are both empty.
@@ -92,19 +115,20 @@ impl Children {
     }
 }
 
-/// Formats as a map from keys to widgets: `{ a: Text { .. }, b: Text { .. } }`.
+/// Formats as a map from keys to widgets, in the order of the children:
+/// `{ a: Text { .. }, b: Text { .. } }`.
 impl Debug for Children {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        if f.alternate() || self.0.is_empty() {
+        if f.alternate() || self.is_empty() {
             let mut map = f.debug_map();
-            for (key, widget) in self.0.iter() {
+            for (key, widget) in self.iter() {
                 map.entry(&format_args!("{key}"), widget);
             }
             return map.finish();
         }
         // Unlike `debug_map`, put spaces inside the braces, like structs do.
         f.write_str("{ ")?;
-        for (index, (key, widget)) in self.0.iter().enumerate() {
+        for (index, (key, widget)) in self.iter().enumerate() {
             if index > 0 {
                 f.write_str(", ")?;
             }
@@ -114,9 +138,35 @@ impl Debug for Children {
     }
 }
 
+/// Iterator over the keys and the widgets of `Children`, in the order of the children.
+#[derive(Clone)]
+pub struct Iter<'a>(btree_map::Iter<'a, OrderKey, WidgetArc>);
+
+impl<'a> Iterator for Iter<'a> {
+    type Item = (&'a Key, &'a WidgetArc);
+
+    fn next(&mut self) -> Option<Self::Item> {
+        let ((_, key), widget) = self.0.next()?;
+        Some((key, widget))
+    }
+
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        self.0.size_hint()
+    }
+}
+
+impl DoubleEndedIterator for Iter<'_> {
+    fn next_back(&mut self) -> Option<Self::Item> {
+        let ((_, key), widget) = self.0.next_back()?;
+        Some((key, widget))
+    }
+}
+
+impl ExactSizeIterator for Iter<'_> {}
+
 impl<'a> IntoIterator for &'a Children {
     type Item = (&'a Key, &'a WidgetArc);
-    type IntoIter = btree_map::Iter<'a, Key, WidgetArc>;
+    type IntoIter = Iter<'a>;
 
     fn into_iter(self) -> Self::IntoIter {
         self.iter()

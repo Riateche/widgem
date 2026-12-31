@@ -603,6 +603,55 @@ fn added_and_removed_widgets_change_the_children() {
 }
 
 #[test]
+fn nodes_follow_the_order_of_sorting_keys() {
+    // The items are at the same place, so moving them doesn't change the layout.
+    // They are cut off by `p`, which has no size.
+    let css = ".over { position: absolute; left: 0px; top: 0px; width: 10px; height: 10px }";
+    let content = |x: Option<i32>, y: Option<i32>| {
+        let item = |label: &str, sorting_key: Option<i32>| {
+            let mut item = Item::new(label).with_class("over");
+            item.common_mut()
+                .set_sorting_key(sorting_key.map(Key::from));
+            item.arc()
+        };
+        let mut content = Children::new();
+        content.add("x", item("X", x)).unwrap();
+        content.add("y", item("Y", y)).unwrap();
+        content
+    };
+    let mut p = Item::new("P");
+    p.content = content(Some(2), Some(1));
+    let mut app = app(window(vec![("p", p.arc())]), css);
+    assert_eq!(
+        tree(&mut app, ROOT),
+        "tree root=root\n\
+         root: Window label=\"window\" children=[.p]\n\
+         .p: Group label=\"P\" bounds=0,0 0x0 actions=[Click] children=[.p.y, .p.x]\n\
+         .p.y: Group label=\"Y\" bounds=0,0 10x10 hidden actions=[Click]\n\
+         .p.x: Group label=\"X\" bounds=0,0 10x10 hidden actions=[Click]\n\
+         focus=root\n"
+    );
+
+    // The children are replaced without modifying `p`, as it happens when a widget
+    // is built again because its geometry has changed.
+    let reconcile = |app: &mut App, content: Children| {
+        let p = id(app, ".p");
+        let (ui, system) = app.ui_and_system_mut();
+        ui.reconcile_built(system, p, &content.into()).unwrap();
+        app.process_events().unwrap();
+    };
+    reconcile(&mut app, content(None, Some(1)));
+    assert_eq!(
+        changes(&mut app, ROOT),
+        ".p: Group label=\"P\" bounds=0,0 0x0 actions=[Click] children=[.p.x, .p.y]\n\
+         focus=root\n"
+    );
+    // The same sorting keys.
+    reconcile(&mut app, content(None, Some(1)));
+    assert_eq!(changes(&mut app, ROOT), "");
+}
+
+#[test]
 fn turning_accessibility_off_removes_the_node() {
     let mut app = app(two_items(), "");
     tree(&mut app, ROOT);

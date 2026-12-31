@@ -952,8 +952,6 @@ fn changes_are_recorded_for_added_modified_and_removed_widgets() {
         }]
     );
 
-    // Only a path that was requested is stored.
-    assert_eq!(tree.path(text).unwrap(), &path(".w.t"));
     tree.remove_subtree(&mut system, window).unwrap();
     assert_eq!(
         tree.take_changes(),
@@ -962,13 +960,11 @@ fn changes_are_recorded_for_added_modified_and_removed_widgets() {
                 id: text,
                 parent: None,
                 window: Some(window),
-                path: Some(path(".w.t")),
             },
             Change::Removed {
                 id: window,
                 parent: Some(root),
                 window: Some(window),
-                path: None,
             },
         ]
     );
@@ -980,7 +976,6 @@ fn changes_are_recorded_for_added_modified_and_removed_widgets() {
             id: root,
             parent: None,
             window: None,
-            path: None,
         }]
     );
 }
@@ -1025,7 +1020,6 @@ fn changes_are_recorded_for_reconciled_widgets() {
                 id: text,
                 parent: Some(root),
                 window: None,
-                path: None,
             },
             Change::Added {
                 id: layout,
@@ -1034,6 +1028,310 @@ fn changes_are_recorded_for_reconciled_widgets() {
                 has_size_hint_extension: false,
                 has_layout_extension: false,
             },
+        ]
+    );
+    tree.clear(&mut system);
+}
+
+fn order_path(keys: Vec<(Option<Key>, Key)>) -> OrderPath {
+    OrderPath::from(keys)
+}
+
+#[test]
+fn children_are_ordered_by_sorting_key_then_key() {
+    let mut s = sample();
+    let text = |text: &str| Text::new().with_text(text);
+    let ids = reconcile_window_children(
+        &mut s,
+        vec![
+            ("a", text("a").with_sorting_key(2).arc()),
+            ("b", text("b").arc()),
+            ("c", text("c").with_sorting_key(1).arc()),
+            ("d", text("d").with_sorting_key(1).arc()),
+            ("e", text("e").arc()),
+        ],
+    );
+    // The children without a sorting key go first.
+    assert_eq!(child_keys(&s.tree, s.window), ["b", "e", "c", "d", "a"]);
+    assert_eq!(texts(&s.tree, &ids), ["b", "e", "c", "d", "a"]);
+    let node = s.tree.node(s.window).unwrap();
+    let iterated: Vec<(String, WidgetId)> = node
+        .children()
+        .iter()
+        .map(|(key, id)| (key.to_string(), *id))
+        .collect();
+    let expected: Vec<(String, WidgetId)> = ["b", "e", "c", "d", "a"]
+        .into_iter()
+        .map(String::from)
+        .zip(ids.iter().copied())
+        .collect();
+    assert_eq!(iterated, expected);
+    // The key of a widget is enough to find it.
+    assert_eq!(s.tree.find(&path(".0.a")), Some(ids[4]));
+    assert_eq!(node.child(&Key::from("c")), Some(ids[2]));
+    assert_eq!(s.tree.path_of(ids[4]).unwrap(), path(".0.a"));
+
+    let dump = s.tree.dump();
+    let paths: Vec<&str> = dump
+        .lines()
+        .map(|line| line.split_once(' ').unwrap().0)
+        .collect();
+    assert_eq!(
+        paths,
+        ["root", ".0", ".0.b", ".0.e", ".0.c", ".0.d", ".0.a"]
+    );
+}
+
+#[test]
+fn change_of_sorting_key_moves_the_widget() {
+    let mut s = sample();
+    assert_eq!(child_ids(&s.tree, s.window), [s.form, s.title]);
+    let ids = reconcile_window_children(
+        &mut s,
+        vec![
+            ("title", Text::new().with_text("title").arc()),
+            ("form", Caption::new("form").with_sorting_key(1).arc()),
+        ],
+    );
+    // The widgets are the same, with everything they contain.
+    assert_eq!(ids, [s.title, s.form]);
+    assert_eq!(child_keys(&s.tree, s.window), ["title", "form"]);
+    assert_eq!(s.tree.find(&path(".0.form.0.name")), Some(s.name));
+    assert_eq!(s.tree.len(), 7);
+    let form = s.tree.widget(s.form).unwrap();
+    assert_eq!(form.common().sorting_key(), Some(&Key::from(1)));
+
+    // Another sorting key that keeps the position.
+    let ids = reconcile_window_children(
+        &mut s,
+        vec![
+            ("title", Text::new().with_text("title").arc()),
+            ("form", Caption::new("form").with_sorting_key(2).arc()),
+        ],
+    );
+    assert_eq!(ids, [s.title, s.form]);
+
+    // "title" goes after it, and then a new widget goes between them.
+    let ids = reconcile_window_children(
+        &mut s,
+        vec![
+            (
+                "title",
+                Text::new().with_text("title").with_sorting_key(30).arc(),
+            ),
+            ("form", Caption::new("form").with_sorting_key(2).arc()),
+            ("a", Text::new().with_text("a").with_sorting_key(25).arc()),
+        ],
+    );
+    assert_eq!(ids[0], s.form);
+    assert_eq!(ids[2], s.title);
+    assert_eq!(child_keys(&s.tree, s.window), ["form", "a", "title"]);
+
+    // Without the sorting keys, the widgets are ordered by key again.
+    let ids = reconcile_window_children(
+        &mut s,
+        vec![
+            ("title", Text::new().with_text("title").arc()),
+            ("form", Caption::new("form").arc()),
+        ],
+    );
+    assert_eq!(ids, [s.form, s.title]);
+    assert_eq!(s.tree.find(&path(".0.form.0.name")), Some(s.name));
+    assert_eq!(s.tree.len(), 7);
+}
+
+#[test]
+fn widgets_with_sorting_keys_are_removed() {
+    let mut s = sample();
+    let text = |text: &str| Text::new().with_text(text);
+    let ids = reconcile_window_children(
+        &mut s,
+        vec![
+            ("a", text("a").with_sorting_key(3).arc()),
+            ("b", text("b").with_sorting_key(2).arc()),
+            ("c", text("c").with_sorting_key(1).arc()),
+        ],
+    );
+    assert_eq!(texts(&s.tree, &ids), ["c", "b", "a"]);
+    let (c, a) = (ids[0], ids[2]);
+    // "b" is removed, and "a" is replaced by a widget of another type.
+    let ids = reconcile_window_children(
+        &mut s,
+        vec![
+            ("a", Caption::new("a").with_sorting_key(0).arc()),
+            ("c", text("c").with_sorting_key(1).arc()),
+        ],
+    );
+    assert_eq!(ids.len(), 2);
+    assert_eq!(child_keys(&s.tree, s.window), ["a", "c"]);
+    assert_eq!(ids[1], c);
+    assert_ne!(ids[0], a);
+    assert!(!s.tree.contains(a));
+    assert_eq!(s.tree.len(), 4);
+
+    s.tree.remove_subtree(c).unwrap();
+    assert_eq!(child_keys(&s.tree, s.window), ["a"]);
+    let ids = reconcile_window_children(&mut s, Vec::new());
+    assert!(ids.is_empty());
+    assert_eq!(s.tree.len(), 2);
+}
+
+#[test]
+fn add_child_uses_the_sorting_key_of_the_widget() {
+    let mut s = sample();
+    let first = s
+        .tree
+        .add_child(s.window, "z", Text::new().with_sorting_key(0).boxed())
+        .unwrap();
+    assert_eq!(child_ids(&s.tree, s.window), [s.form, s.title, first]);
+    let error = s
+        .tree
+        .add_child(s.window, "z", Text::new().boxed())
+        .unwrap_err();
+    assert_eq!(error.to_string(), "duplicate child key z");
+    assert_eq!(child_ids(&s.tree, s.window), [s.form, s.title, first]);
+}
+
+#[test]
+fn widgets_inside_removed_widget_are_removed_in_their_order() {
+    let log = LifecycleLog::default();
+    let mut tree = new_tree(Block::new().boxed());
+    let root = tree.root();
+    let block = Block::new()
+        .with_child("a", Tracked::new("a", &log).with_sorting_key(2).arc())
+        .unwrap()
+        .with_child("b", Tracked::new("b", &log).with_sorting_key(1).arc())
+        .unwrap();
+    let block = tree.reconcile_built(root, &block.arc()).unwrap();
+    tree.expand(block).unwrap();
+    assert_eq!(child_keys(&tree, block), ["b", "a"]);
+    log.take();
+    tree.reconcile_built_output(root, &BuildOutput::new())
+        .unwrap();
+    assert_eq!(log.take(), ["removed b", "removed a"]);
+}
+
+#[test]
+fn order_path_is_the_position_in_the_window() {
+    let mut s = sample();
+    let tree = &s.tree;
+    assert_eq!(tree.order_path(s.root).unwrap(), OrderPath::default());
+    assert_eq!(tree.order_path(s.window).unwrap(), OrderPath::default());
+    assert_eq!(
+        tree.order_path(s.name).unwrap(),
+        order_path(vec![
+            (None, Key::from("form")),
+            (None, Key::from(0)),
+            (None, Key::from("name")),
+        ])
+    );
+    assert!(tree.order_path(WidgetId::for_tests(100)).is_err());
+    // The order of the paths is the order of the widgets in the tree.
+    let ordered = [s.window, s.form, s.form_layout, s.name, s.title];
+    let paths: Vec<OrderPath> = ordered
+        .iter()
+        .map(|id| tree.order_path(*id).unwrap())
+        .collect();
+    assert!(paths.is_sorted(), "{paths:?}");
+
+    reconcile_window_children(
+        &mut s,
+        vec![
+            ("title", Text::new().with_text("title").arc()),
+            ("form", Caption::new("form").with_sorting_key(1).arc()),
+        ],
+    );
+    let tree = &s.tree;
+    assert_eq!(
+        tree.order_path(s.name).unwrap(),
+        order_path(vec![
+            (Some(Key::from(1)), Key::from("form")),
+            (None, Key::from(0)),
+            (None, Key::from("name")),
+        ])
+    );
+    let ordered = [s.window, s.title, s.form, s.form_layout, s.name];
+    let paths: Vec<OrderPath> = ordered
+        .iter()
+        .map(|id| tree.order_path(*id).unwrap())
+        .collect();
+    assert!(paths.is_sorted(), "{paths:?}");
+}
+
+#[test]
+fn moved_widgets_are_recorded() {
+    let (sender, _receiver) = event_queue(1);
+    let mut system = System::new();
+    let mut tree = Tree::new(&mut system, Block::new().boxed(), sender);
+    let root = tree.root();
+    let window = {
+        let output = BuildOutput::from(Window::new("window").arc());
+        let children = tree.reconcile_built(&mut system, root, &output).unwrap();
+        *children.values().next().unwrap()
+    };
+    let mut reconcile = |tree: &mut Tree, a: Option<i32>, b: Option<i32>| -> Vec<WidgetId> {
+        let text = |sorting_key: Option<i32>| {
+            let mut text = Text::new();
+            text.common_mut()
+                .set_sorting_key(sorting_key.map(Key::from));
+            text.arc()
+        };
+        let output = BuildOutput::new()
+            .with_child("a", text(a))
+            .unwrap()
+            .with_child("b", text(b))
+            .unwrap();
+        let children = tree.reconcile_built(&mut system, window, &output).unwrap();
+        children.values().copied().collect()
+    };
+    let ids = reconcile(&mut tree, None, None);
+    let (a, b) = (ids[0], ids[1]);
+    tree.take_changes();
+    let modified = |id: WidgetId| Change::Modified {
+        id,
+        flags: UpdateFlags::empty(),
+    };
+    // A widget whose sorting key is changed is built again: it can read the key.
+    let rekeyed = |id: WidgetId| Change::Modified {
+        id,
+        flags: UpdateFlags::data_modified,
+    };
+
+    // Nothing is moved.
+    assert_eq!(reconcile(&mut tree, None, None), [a, b]);
+    assert_eq!(tree.take_changes(), [modified(a), modified(b)]);
+
+    assert_eq!(reconcile(&mut tree, Some(1), None), [b, a]);
+    let moved = |id: WidgetId| Change::Moved {
+        id,
+        parent: window,
+        window: Some(window),
+    };
+    assert_eq!(tree.take_changes(), [rekeyed(a), moved(a), modified(b)]);
+    assert_eq!(reconcile(&mut tree, Some(1), None), [b, a]);
+    assert_eq!(tree.take_changes(), [modified(a), modified(b)]);
+
+    // A change of the sorting key is recorded even if the order stays the same.
+    assert_eq!(reconcile(&mut tree, Some(2), Some(1)), [b, a]);
+    assert_eq!(
+        tree.take_changes(),
+        [rekeyed(a), moved(a), rekeyed(b), moved(b)]
+    );
+    assert_eq!(reconcile(&mut tree, None, Some(1)), [a, b]);
+    assert_eq!(tree.take_changes(), [rekeyed(a), moved(a), modified(b)]);
+
+    // The window is a child of a widget that is not in a window.
+    let output = BuildOutput::from(Window::new("window").with_sorting_key(1).arc());
+    tree.reconcile_built(&mut system, root, &output).unwrap();
+    assert_eq!(
+        tree.take_changes(),
+        [
+            rekeyed(window),
+            Change::Moved {
+                id: window,
+                parent: root,
+                window: None,
+            }
         ]
     );
     tree.clear(&mut system);

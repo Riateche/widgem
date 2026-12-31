@@ -972,3 +972,44 @@ fn style_is_not_shown_in_debug() {
         r#"Styled { title: Specified("title"), .. }"#
     );
 }
+
+#[test]
+fn widget_has_no_sorting_key_by_default() {
+    assert_eq!(WidgetCommon::default().sorting_key(), None);
+    assert_eq!(Block::new().common().sorting_key(), None);
+}
+
+#[test]
+fn with_sorting_key_sets_the_sorting_key() {
+    let widget = Block::new().with_sorting_key("b");
+    assert_eq!(widget.common().sorting_key(), Some(&Key::from("b")));
+    let widget = widget.with_sorting_key((1, 2));
+    assert_eq!(widget.common().sorting_key(), Some(&Key::from((1, 2))));
+    // A copy has the same sorting key.
+    let mut copy = widget.arc().clone_box();
+    assert_eq!(copy.common().sorting_key(), Some(&Key::from((1, 2))));
+    copy.common_mut().set_sorting_key(None);
+    assert_eq!(copy.common().sorting_key(), None);
+}
+
+#[test]
+fn common_update_reports_change_of_sorting_key_as_data_modification() {
+    let mut common = WidgetCommon::default();
+    let mut new = WidgetCommon::default();
+    new.set_sorting_key(Some(Key::from(1)));
+    assert_eq!(common.update(&new), UpdateFlags::data_modified);
+    assert_eq!(common.sorting_key(), Some(&Key::from(1)));
+    assert_eq!(common.update(&new), UpdateFlags::empty());
+    assert_eq!(
+        common.update(&WidgetCommon::default()),
+        UpdateFlags::data_modified
+    );
+    assert_eq!(common.sorting_key(), None);
+
+    let mut widget = Block::new().boxed();
+    assert_eq!(
+        widget.update_for_tests(&Block::new().with_sorting_key(1)),
+        Ok(UpdateFlags::data_modified)
+    );
+    assert_eq!(widget.common().sorting_key(), Some(&Key::from(1)));
+}

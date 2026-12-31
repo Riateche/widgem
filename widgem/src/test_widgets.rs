@@ -15,7 +15,7 @@ use {
         property::{ObservableProperty, Property},
         shortcut::{KeyCombinations, Modifiers, ShortcutKey},
         system::System,
-        tree::{LifecycleAction, WidgetId},
+        tree::{LifecycleAction, NodeChildren, WidgetId},
         types::{PhysicalPixels, Point, Size},
         ui::{SizeHintKind, SizeHints, Ui},
         widget::{
@@ -27,7 +27,6 @@ use {
     anyhow::{Context, bail},
     derive_more::Debug,
     std::{
-        collections::BTreeMap,
         mem,
         ops::{Deref, DerefMut},
         path::PathBuf,
@@ -603,7 +602,7 @@ impl TestTree {
         &mut self,
         parent: WidgetId,
         output: &BuildOutput,
-    ) -> anyhow::Result<&BTreeMap<Key, WidgetId>> {
+    ) -> anyhow::Result<&NodeChildren> {
         self.ui.reconcile_built(&mut self.system, parent, output)
     }
 
@@ -611,7 +610,7 @@ impl TestTree {
     pub(crate) fn build_and_reconcile(
         &mut self,
         parent: WidgetId,
-    ) -> anyhow::Result<&BTreeMap<Key, WidgetId>> {
+    ) -> anyhow::Result<&NodeChildren> {
         let (sender, _receiver) = event_queue(1);
         let mut ctx = BuildContext::new(parent, &sender);
         let output = self.ui.widget(parent)?.build(&mut ctx)?;

@@ -34,6 +34,7 @@ impl Refs {
                     }
                 }
                 Change::Removed { id, .. } => self.set_attached(*id, &[]),
+                Change::Moved { .. } => {}
             }
         }
     }

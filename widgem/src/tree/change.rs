@@ -1,6 +1,6 @@
 //! Log of what happens to the widgets of a `Tree`.
 
-use crate::{key::KeyPath, tree::WidgetId, widget::UpdateFlags};
+use crate::{tree::WidgetId, widget::UpdateFlags};
 
 /// Something that has happened to a widget of a `Tree`.
 ///
@@ -43,7 +43,14 @@ pub(crate) enum Change {
         /// The window that contained the widget (see `Node::window`).
         /// It's the widget itself if the widget was a `Window`.
         window: Option<WidgetId>,
-        /// The path that the widget had, if it was requested with `Tree::path`.
-        path: Option<KeyPath>,
+    },
+    /// The widget was moved among the children of its parent: its sorting key
+    /// was changed (see `Widget::with_sorting_key`). It goes after
+    /// the `Modified` record of the same update of the widget.
+    Moved {
+        id: WidgetId,
+        parent: WidgetId,
+        /// The window that contains the parent (see `Node::window`).
+        window: Option<WidgetId>,
     },
 }
