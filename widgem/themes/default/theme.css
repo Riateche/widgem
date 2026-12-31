@@ -6,6 +6,7 @@
     --focus-border: #26709e;
     --selection-foreground: #ffffff;
     --selection-background: #308cc6;
+    --unfocused-selection-background: #5ba0cb;
 
     font-size: 13px;
     /* 18px for the default font size. It's relative, so that a text
@@ -294,6 +295,68 @@ Block.tab_pane:min {
 Block.tab_page {
     size-policy-x: expanding;
     size-policy-y: expanding;
+}
+
+ListView {
+    padding: 0;
+    border: 1px solid #b8b8b8;
+    background: #ffffff;
+    gap: 0;
+    size-policy-x: expanding;
+    size-policy-y: expanding;
+}
+ListView:min {
+    padding: 0;
+}
+ListView:disabled {
+    color: var(--disabled-foreground);
+}
+ListView ScrollArea {
+    size-policy-x: expanding;
+    size-policy-y: expanding;
+}
+ListBody {
+    grid-auto-flow: row;
+    gap: 0;
+    padding: 0;
+    size-policy-x: expanding;
+    size-policy-y: expanding;
+}
+ListBody:min {
+    gap: 0;
+    padding: 0;
+}
+/* The border is the focus frame of the current item. */
+ListViewItem {
+    padding: 0 3px;
+    border: 1px solid transparent;
+    line-height: 1.154;
+    size-policy-x: expanding;
+}
+ListViewItem:min {
+    padding: 0 1px;
+}
+/* Adjacent selected items look like one area. The selection is lighter
+   while the list doesn't have the focus. */
+ListViewItem:selected {
+    border-color: var(--unfocused-selection-background);
+    background: var(--unfocused-selection-background);
+    color: var(--selection-foreground);
+}
+Window:active ListBody:focus ListViewItem:selected {
+    border-color: var(--selection-background);
+    background: var(--selection-background);
+}
+ListViewItem:selected:disabled {
+    border-color: #919191;
+    background: #919191;
+}
+Window:active ListViewItem:focus {
+    border-color: #2b7db1;
+    border-radius: 1px;
+}
+Window:active ListBody:focus ListViewItem:selected:focus {
+    background: linear-gradient(#3191cc 0%, #2f8ac2 100%);
 }
 
 ScrollBar {

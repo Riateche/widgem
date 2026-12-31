@@ -416,7 +416,8 @@ pub(crate) fn accessibility_changes(app: &mut App, path: &KeyPath) -> String {
 /// Contains one line for each node of the update: its name, its role,
 /// and the properties it has, in this order: the label, the nodes that label it,
 /// the value, the bounds
-/// (the position and the size), whether it's hidden, whether it's disabled, whether it's selected
+/// (the position and the size), whether it's hidden, whether it's disabled,
+/// whether multiple nodes inside it can be selected (`multiselectable`), whether it's selected
 /// (`selected`) or can be selected (`selectable`), whether it's toggled, whether it's expanded,
 /// the radio buttons of its group and its position among them, the actions (only `Focus`,
 /// `Click`, `SetValue`, `SetTextSelection`, `Select`, `AddToSelection`
@@ -477,6 +478,9 @@ fn accessibility_dump(ui: &Ui, update: &accesskit::TreeUpdate) -> String {
         }
         if node.is_disabled() {
             let _ = write!(output, " disabled");
+        }
+        if node.is_multiselectable() {
+            let _ = write!(output, " multiselectable");
         }
         match node.is_selected() {
             Some(true) => {

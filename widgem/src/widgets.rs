@@ -7,6 +7,9 @@ mod image;
 mod item_value;
 mod label;
 mod layout;
+mod list_selection;
+mod list_view;
+mod list_view_item;
 mod menu;
 mod menu_action;
 mod press;
@@ -32,6 +35,8 @@ pub use self::{
     item_value::ItemValue,
     label::Label,
     layout::Block,
+    list_view::{ListItem, ListView},
+    list_view_item::{ItemSelectionRequest, ListViewItem},
     menu::Menu,
     menu_action::MenuAction,
     radio_button::RadioButton,

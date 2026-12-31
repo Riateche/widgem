@@ -1,6 +1,7 @@
 //! Shows a window using the declarative widgets: a text, an image, a text input
 //! and a text area with their labels, a button, a button that opens a menu below itself,
-//! a scroll bar with its value and a tab view in a window with a background and a border.
+//! a scroll bar with its value, a tab view and a list with multiple selection
+//! in a window with a background and a border.
 //! A click on a label gives the focus
 //! to its field. The content is in a scroll area, so it can be scrolled
 //! when the window is smaller than the content.
@@ -22,8 +23,9 @@ use {
         types::{Axis, Point, PpxSuffix},
         widget::{Build, Widget, WidgetCommon},
         widgets::{
-            Block, Button, Checkbox, Dropdown, Image, Label, Menu, MenuAction, RadioButton,
-            RadioGroup, ScrollArea, ScrollBar, TabView, Text, TextArea, TextInput, Window,
+            Block, Button, Checkbox, Dropdown, Image, Label, ListView, Menu, MenuAction,
+            RadioButton, RadioGroup, ScrollArea, ScrollBar, TabView, Text, TextArea, TextInput,
+            Window,
         },
     },
 };
@@ -130,6 +132,8 @@ struct Root {
     scroll_value: i32,
     /// The current tab of the tab view.
     tab: usize,
+    /// The selected items of the list.
+    toppings: Vec<&'static str>,
     common: WidgetCommon,
 }
 
@@ -279,6 +283,23 @@ impl Build for Root {
                                 .arc(),
                         )
                         .bind_current_tab(ctx, bind_some!(self.tab))
+                        .arc(),
+                )?
+                .with_child(
+                    "9c list",
+                    ListView::new()
+                        .with_items(
+                            ["Cheese", "Ham", "Mushrooms", "Olives", "Onion", "Tomato"]
+                                .map(|topping| (topping, topping)),
+                        )
+                        .with_multi_selection(true)
+                        .bind_selection(ctx, bind!(self.toppings))
+                        .arc(),
+                )?
+                .with_child(
+                    "9d toppings",
+                    Text::new()
+                        .with_text(format!("Toppings: {}", self.toppings.join(", ")))
                         .arc(),
                 )?;
             let window = Window::new("Declarative window")
