@@ -177,6 +177,21 @@ fn current() {
 }
 
 #[test]
+fn selected() {
+    let selected = with_states("Item", PseudoClasses::SELECTED);
+    let checked = with_states("Item", PseudoClasses::CHECKED);
+    let both = with_states("Item", PseudoClasses::SELECTED | PseudoClasses::CURRENT);
+    assert!(matches("Item:selected", &[selected]));
+    assert!(matches(":selected", &[selected]));
+    assert!(!matches("Item:selected", &[checked]));
+    assert!(!matches("Item:selected", &[tag("Item")]));
+    assert!(matches("Item:selected:current", &[both]));
+    assert!(!matches("Item:selected:current", &[selected]));
+    assert!(matches("Item:selected > Text", &[selected, tag("Text")]));
+    assert!(!matches("Item:selected > Text", &[checked, tag("Text")]));
+}
+
+#[test]
 fn checked() {
     let checked = with_states("Checkbox", PseudoClasses::CHECKED);
     let active = with_states("Checkbox", PseudoClasses::ACTIVE);

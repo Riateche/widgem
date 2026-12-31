@@ -171,8 +171,9 @@ pub fn test(_attr: TokenStream, item: TokenStream) -> TokenStream {
 ///   that stays the same for as long as the persistent widget exists.
 ///
 /// A hidden field of type `bool` and a property of type `bool` can be marked with
-/// `#[pseudoclass(active)]` or `#[pseudoclass(checked)]`: `Widget::pseudoclasses`
-/// then reports the `:active` or the `:checked` pseudo-class while the value is `true`.
+/// `#[pseudoclass(active)]`, `#[pseudoclass(checked)]` or `#[pseudoclass(selected)]`:
+/// `Widget::pseudoclasses` then reports the `:active`, the `:checked` or the `:selected`
+/// pseudo-class while the value is `true`.
 /// When `update` changes the value of such a property, it also reports
 /// `UpdateFlags::style_modified`, so the style of the widget is calculated again.
 ///

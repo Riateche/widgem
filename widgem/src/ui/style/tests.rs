@@ -768,7 +768,7 @@ impl Widget for Liar {
 }
 
 #[test]
-fn widget_can_only_report_active_and_checked() {
+fn widget_can_only_report_active_checked_and_selected() {
     let app = app(
         Liar::default(),
         "Liar:active { width: 1px } \
@@ -784,6 +784,12 @@ fn widget_can_only_report_active_and_checked() {
     assert_eq!(style.height, Some(5.ppx()));
     assert_eq!(color(&app, ".0"), green());
     assert!(is_enabled(&app, ".0"));
+}
+
+#[test]
+fn widget_reports_selected() {
+    let app = app(Liar::default(), "Liar:selected { width: 7px }");
+    assert_eq!(item_style(&app, ".0").width, Some(7.ppx()));
 }
 
 // Widgets that build several widgets.

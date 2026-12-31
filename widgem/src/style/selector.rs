@@ -15,7 +15,8 @@ mod tests;
 bitflags! {
     /// Pseudo-classes: dynamic states of an element that can be used in selectors.
     ///
-    /// `:active` and `:checked` are reported by the widget (see `Widget::pseudoclasses`).
+    /// `:active`, `:checked` and `:selected` are reported by the widget
+    /// (see `Widget::pseudoclasses`).
     /// `:current` is assigned by the parent of the widget (see `WidgetCommon::set_current`).
     /// The other ones are determined by the system.
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
@@ -32,6 +33,8 @@ bitflags! {
         const CURRENT = 1 << 4;
         /// `:checked`
         const CHECKED = 1 << 5;
+        /// `:selected`
+        const SELECTED = 1 << 6;
     }
 }
 
@@ -107,7 +110,7 @@ enum Combinator {
 /// A single selector (one item of a selector list).
 ///
 /// Supported syntax: tag name, `*`, `.class`, `:root`, `:hover`, `:focus`, `:active`,
-/// `:checked`, `:current`, `:enabled`, `:disabled`, `:min`, `::selection`,
+/// `:checked`, `:selected`, `:current`, `:enabled`, `:disabled`, `:min`, `::selection`,
 /// descendant combinator and child combinator (`>`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Selector {
@@ -292,6 +295,8 @@ impl Part {
                 CssPseudoClass::Custom { name } => {
                     if name.as_ref() == "min" {
                         self.is_min = true;
+                    } else if name.as_ref() == "selected" {
+                        self.compound.pseudoclasses |= PseudoClasses::SELECTED;
                     } else {
                         bail!("unsupported pseudo-class: {name}");
                     }

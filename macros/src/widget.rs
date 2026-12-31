@@ -202,7 +202,7 @@ const COMMON_TYPE: &str = "WidgetCommon";
 
 /// Pseudo-classes that a widget can report with `#[pseudoclass(..)]`.
 /// The other ones are determined by the system.
-const WIDGET_PSEUDOCLASSES: &[&str] = &["active", "checked"];
+const WIDGET_PSEUDOCLASSES: &[&str] = &["active", "checked", "selected"];
 
 /// Role of a field of a widget struct.
 enum FieldKind {
@@ -901,7 +901,7 @@ fn parse_field(field: &Field) -> Result<WidgetField> {
             if !WIDGET_PSEUDOCLASSES.iter().any(|item| name == item) {
                 return Err(Error::new_spanned(
                     &name,
-                    "unknown pseudo-class: a widget can only report `active` and `checked`",
+                    "unknown pseudo-class: a widget can only report `active`, `checked` and `selected`",
                 ));
             }
             pseudoclass = Some((attr, name));

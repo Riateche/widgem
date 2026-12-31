@@ -436,6 +436,25 @@ fn pseudoclass_field() {
 }
 
 #[test]
+fn selected_pseudoclass_of_property() {
+    let input = quote! {
+        struct Sample {
+            #[pseudoclass(selected)]
+            is_selected: Property<bool>,
+            common: WidgetCommon,
+        }
+    };
+    let code = text(expand(input).unwrap());
+    assert!(
+        code.contains(
+            "result . set ( :: widgem :: style :: PseudoClasses :: SELECTED , * self . \
+             is_selected . get ( ) ) ;"
+        ),
+        "{code}"
+    );
+}
+
+#[test]
 fn pseudoclass_of_property() {
     let input = quote! {
         struct Sample {
@@ -567,7 +586,7 @@ fn pseudoclass_attribute_errors() {
                     state: bool,
                 }
             }),
-            "unknown pseudo-class: a widget can only report `active` and `checked`"
+            "unknown pseudo-class: a widget can only report `active`, `checked` and `selected`"
         );
     }
     assert_eq!(

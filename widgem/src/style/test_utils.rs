@@ -58,6 +58,7 @@ pub(super) fn items(description: &str) -> Vec<Item> {
                     "disabled" => PseudoClasses::DISABLED,
                     "current" => PseudoClasses::CURRENT,
                     "checked" => PseudoClasses::CHECKED,
+                    "selected" => PseudoClasses::SELECTED,
                     _ => panic!("unknown pseudo-class: {name}"),
                 };
             }
