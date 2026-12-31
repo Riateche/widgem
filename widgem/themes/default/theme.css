@@ -212,6 +212,90 @@ Dropdown:disabled > Image {
     content: url('dropdown_arrow_disabled.svg');
 }
 
+TabView {
+    grid-auto-flow: row;
+    gap: 0;
+    size-policy-x: expanding;
+    size-policy-y: expanding;
+}
+TabView:min {
+    gap: 0;
+}
+/* The tabs are over the bottom border of the tab bar, which is the top border
+   of the pane. The borders of adjacent tabs are in the same place. */
+TabBar {
+    grid-auto-flow: column;
+    gap: 0;
+    border-collapse: collapse;
+    border-bottom: 1px solid #ababab;
+    layout-ignores-border: true;
+    size-policy-x: expanding;
+}
+TabBar:min {
+    gap: 0;
+}
+/* A tab that is not selected ends with the top border of the pane. */
+Tab {
+    align-self: end;
+    padding: 0 2px;
+    border: 1px solid #bcbcbc;
+    border-bottom-color: #ababab;
+    border-radius: 2px 2px 0 0;
+    background: linear-gradient(#ebebeb 0%, #e0e0e0 100%);
+}
+Tab:min {
+    padding: 0 1px;
+}
+/* The selected tab is taller, and it's open at the bottom: it interrupts
+   the top border of the pane. */
+Tab:checked {
+    padding: 1px 2px;
+    border-color: #ababab;
+    border-bottom-width: 0;
+    background: linear-gradient(#ffffff 0%, #fbfbfb 100%);
+}
+/* The border between the selected tab and the next one belongs to the selected tab. */
+Tab.after_current {
+    border-left-color: #ababab;
+}
+Tab:disabled {
+    color: var(--disabled-foreground);
+}
+/* The keyboard focus is shown with a frame around the text. The frame always
+   takes space, so the tab doesn't change its size. */
+Tab Text {
+    padding: 0 10px 2px 10px;
+    border: 1px solid transparent;
+    border-radius: 1px;
+}
+Tab Text:min {
+    padding: 0 1px;
+}
+/* The text of the selected tab is at the same height as the other texts. */
+Tab:checked Text {
+    padding-top: 1px;
+}
+Window:active Tab:focus Text {
+    border-color: rgba(21, 94, 139, 0.33);
+    background: linear-gradient(rgba(61, 179, 253, 0.118) 0%, rgba(38, 112, 158, 0.118) 100%);
+}
+Block.tab_pane {
+    padding: 9px;
+    border: 1px solid #ababab;
+    border-top-width: 0;
+    background: #fbfbfb;
+    size-policy-x: expanding;
+    size-policy-y: expanding;
+}
+Block.tab_pane:min {
+    padding: 1px;
+}
+/* The page of the current tab takes the pane. */
+Block.tab_page {
+    size-policy-x: expanding;
+    size-policy-y: expanding;
+}
+
 ScrollBar {
     border-collapse: collapse;
 }

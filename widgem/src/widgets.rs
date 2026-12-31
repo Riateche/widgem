@@ -14,6 +14,9 @@ mod radio_button;
 mod radio_group;
 mod scroll_area;
 mod scroll_bar;
+mod tab;
+mod tab_bar;
+mod tab_view;
 mod text;
 mod text_area;
 mod text_input;
@@ -35,6 +38,9 @@ pub use self::{
     radio_group::RadioGroup,
     scroll_area::{ScrollArea, ScrollBarPolicy},
     scroll_bar::ScrollBar,
+    tab::Tab,
+    tab_bar::TabBar,
+    tab_view::{TabView, TabViewItem},
     text::Text,
     text_area::TextArea,
     text_input::TextInput,

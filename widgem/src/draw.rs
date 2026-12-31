@@ -289,9 +289,23 @@ impl<'a> Painter<'a> {
             self.fill_ring(&ring, colors[first], self.mask);
             return;
         }
-        // Each side is drawn through a mask of its part of the border.
-        let outer_corners = outer.corners();
-        let inner_corners = inner.corners();
+        // Each side is drawn through a mask of its part of the border: the sides meet
+        // at the line between the outer and the inner corner. The lines are moved
+        // towards the left and the right side by a part of a pixel, so that a pixel
+        // whose centre is on the line (e.g. the corner of a border of 1 pixel)
+        // always belongs to the top or the bottom side.
+        const CORNER_SHIFT: f32 = 0.25;
+        let shifted = |corners: [(f32, f32); 4]| {
+            let [top_left, top_right, bottom_right, bottom_left] = corners;
+            [
+                (top_left.0 - CORNER_SHIFT, top_left.1),
+                (top_right.0 + CORNER_SHIFT, top_right.1),
+                (bottom_right.0 + CORNER_SHIFT, bottom_right.1),
+                (bottom_left.0 - CORNER_SHIFT, bottom_left.1),
+            ]
+        };
+        let outer_corners = shifted(outer.corners());
+        let inner_corners = shifted(inner.corners());
         for side in 0..4 {
             if widths[side] <= 0.0 {
                 continue;

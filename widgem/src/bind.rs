@@ -41,11 +41,42 @@ macro_rules! bind {
 }
 pub use crate::bind;
 
+/// Creates a `Bind` of an optional value to a place inside `self` that always
+/// has a value, e.g. `bind_some!(self.tab)` for `tab: usize`. It's for a property
+/// of type `Option<T>` whose `None` means "not chosen yet", like
+/// `TabView::current_tab`, when the widget that builds it stores a `T`:
+///
+/// ```ignore
+/// TabView::new().bind_current_tab(ctx, bind_some!(self.tab))
+/// ```
+///
+/// The place is the same as in `bind!`. `bind_some!(self.tab)` expands to
+/// a `Bind::some` call with a copy of `self.tab` and a handler that assigns
+/// the requested value to the `tab` of the widget. The property always has
+/// a value (`Some`), and a request to change it to `None` is ignored.
+#[macro_export]
+macro_rules! bind_some {
+    // Checks that the place starts with `self`.
+    (@check self) => {};
+    ($self:tt . $($place:tt)+) => {{
+        $crate::bind_some!(@check $self);
+        $crate::bind::Bind::some(
+            ::core::clone::Clone::clone(&$self.$($place)+),
+            move |this: &mut Self, event| {
+                this.$($place)+ = $crate::event::Event::into_data(event);
+                ::core::result::Result::Ok(())
+            },
+        )
+    }};
+}
+pub use crate::bind_some;
+
 /// The source of truth for an `ObservableProperty` of type `T` of a widget
 /// that a widget of type `W` builds: the value that `W` has now, and what `W` does
 /// when the user wants to change it.
 ///
-/// It's normally a place in `W` created with `bind!`. It's passed to the `bind_<property>`
+/// It's normally a place in `W` created with `bind!` (or with `bind_some!`
+/// for a property of type `Option<T>` and a place of type `T`). It's passed to the `bind_<property>`
 /// method that `#[derive(Widget)]` generates for each optional observable property,
 /// or to `new` if the property is required.
 pub struct Bind<W, T> {
@@ -80,6 +111,26 @@ impl<W: Widget, T: 'static> Bind<W, T> {
     /// Returns the handler of the value requested by the user.
     pub fn into_handler(self) -> impl Handler<W, T> {
         move |widget: &mut W, event: Event<'_, T>| (self.handler)(widget, event)
+    }
+}
+
+impl<W: Widget, T: 'static> Bind<W, Option<T>> {
+    /// Creates a binding of an optional value from a value that is always present:
+    /// the value of the binding is `Some(value)`, and `handler` receives
+    /// the requested value if it's not `None`. A request to change the value
+    /// to `None` is ignored. See `bind_some!`.
+    ///
+    /// ```ignore
+    /// Bind::some(self.tab, Self::tab_change_requested)
+    /// ```
+    pub fn some(value: T, handler: impl Handler<W, T>) -> Self {
+        Self::new(
+            Some(value),
+            move |widget: &mut W, event: Event<'_, Option<T>>| match event.transpose() {
+                Some(event) => handler(widget, event),
+                None => Ok(()),
+            },
+        )
     }
 }
 

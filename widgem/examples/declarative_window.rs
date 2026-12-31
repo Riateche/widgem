@@ -1,6 +1,7 @@
 //! Shows a window using the declarative widgets: a text, an image, a text input
 //! and a text area with their labels, a button, a button that opens a menu below itself,
-//! and a scroll bar with its value in a window with a background and a border. A click on a label gives the focus
+//! a scroll bar with its value and a tab view in a window with a background and a border.
+//! A click on a label gives the focus
 //! to its field. The content is in a scroll area, so it can be scrolled
 //! when the window is smaller than the content.
 //! The application quits when the window is closed.
@@ -12,7 +13,7 @@ use {
         Pixmap,
         accessibility::WidgetWithAccessibility,
         app::App,
-        bind::bind,
+        bind::{bind, bind_some},
         build_context::BuildContext,
         build_output::BuildOutput,
         event::Event,
@@ -22,7 +23,7 @@ use {
         widget::{Build, Widget, WidgetCommon},
         widgets::{
             Block, Button, Checkbox, Dropdown, Image, Label, Menu, MenuAction, RadioButton,
-            RadioGroup, ScrollArea, ScrollBar, Text, TextArea, TextInput, Window,
+            RadioGroup, ScrollArea, ScrollBar, TabView, Text, TextArea, TextInput, Window,
         },
     },
 };
@@ -127,6 +128,8 @@ struct Root {
     is_checked: bool,
     color: u32,
     scroll_value: i32,
+    /// The current tab of the tab view.
+    tab: usize,
     common: WidgetCommon,
 }
 
@@ -246,6 +249,36 @@ impl Build for Root {
                     "9 scroll value",
                     Text::new()
                         .with_text(format!("Scroll bar value: {}", self.scroll_value))
+                        .arc(),
+                )?
+                .with_child(
+                    "9b tabs",
+                    TabView::new()
+                        .with_item(
+                            "Summary",
+                            Text::new()
+                                .with_text(format!(
+                                    "Name: {}\nColor: #{:06X}",
+                                    self.name, self.color
+                                ))
+                                .arc(),
+                        )
+                        .with_item(
+                            "Counters",
+                            Text::new()
+                                .with_text(format!(
+                                    "The button was clicked {} times",
+                                    self.triggers
+                                ))
+                                .arc(),
+                        )
+                        .with_item(
+                            "Help",
+                            Text::new()
+                                .with_text("Click a tab or use the arrow keys to switch tabs")
+                                .arc(),
+                        )
+                        .bind_current_tab(ctx, bind_some!(self.tab))
                         .arc(),
                 )?;
             let window = Window::new("Declarative window")

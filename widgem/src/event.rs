@@ -263,6 +263,19 @@ impl<'a, E> Event<'a, E> {
     }
 }
 
+impl<'a, E> Event<'a, Option<E>> {
+    /// Returns the same event with the value of the data as its data,
+    /// or `None` if the data is `None`.
+    pub fn transpose(self) -> Option<Event<'a, E>> {
+        let Self { data, system, view } = self;
+        Some(Event {
+            data: data?,
+            system,
+            view,
+        })
+    }
+}
+
 /// The widget that a pending call is made on (see `QueuedCall`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum CallTarget {

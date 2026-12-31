@@ -246,11 +246,13 @@ impl AccessibilityTrees {
             }
             state.sent = built;
         }
-        // The focus is on the first of the widgets that have it that has a node.
+        // The focus is on the last of the widgets that have it that has a node:
+        // the innermost key event delegate, e.g. the current tab of a tab bar.
         let focus = cx
             .focus
             .focused_delegates(window)
             .iter()
+            .rev()
             .map(|id| primary_node_id(*id))
             .find(|id| state.sent.contains_key(id))
             .unwrap_or(root);

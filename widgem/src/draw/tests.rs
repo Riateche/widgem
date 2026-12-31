@@ -326,6 +326,33 @@ fn sides_of_different_colors_meet_at_corner() {
 }
 
 #[test]
+fn corner_of_thin_border_belongs_to_top_or_bottom_side() {
+    let mut pixmap = pixmap(10, 10);
+    let border = Border {
+        color: Sides {
+            top: color(RED),
+            right: color(BLUE),
+            bottom: color(GREEN),
+            left: color(BLUE),
+        },
+        ..border(1, color(RED), 0)
+    };
+    Painter::new(&mut pixmap, point(1, 1), None).fill_and_stroke_rounded_rect(
+        rect(0, 0, 8, 8),
+        &border,
+        None,
+    );
+    for x in 1..9 {
+        assert_eq!(pixel(&pixmap, x, 1), RED, "{x}");
+        assert_eq!(pixel(&pixmap, x, 8), GREEN, "{x}");
+    }
+    for y in 2..8 {
+        assert_eq!(pixel(&pixmap, 1, y), BLUE, "{y}");
+        assert_eq!(pixel(&pixmap, 8, y), BLUE, "{y}");
+    }
+}
+
+#[test]
 fn each_corner_has_its_radius() {
     let mut pixmap = pixmap(30, 20);
     let border = Border {
