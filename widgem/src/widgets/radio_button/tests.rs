@@ -1172,9 +1172,7 @@ impl Build for Groups {
         let block = |children: Vec<(&str, WidgetArc)>| -> anyhow::Result<Block> {
             Block::new().with_children(children.into_iter().map(|(key, child)| keyed(key, child)))
         };
-        let mut window = Window::new("test")
-            .with_child(a.with_key("x").arc())?
-            .with_child(b.with_key("y").arc())?;
+        let mut window = Window::new("test");
         match self.arrangement {
             Arrangement::Separate => {
                 let first = block(vec![("a1", a1), ("a2", a2)])?;
@@ -1205,6 +1203,9 @@ impl Build for Groups {
                     .with_child(keyed("q", panel(second)))?;
             }
         }
+        let window = window
+            .with_child(a.with_key("x").arc())?
+            .with_child(b.with_key("y").arc())?;
         Ok(window.arc().into())
     }
 }

@@ -8,10 +8,9 @@ mod tests;
 /// Widgets returned by `Build::build`, with unique keys.
 ///
 /// All of them become direct children of the widget that was built,
-/// ordered by sorting key (see `Widget::with_sorting_key`) and then by key.
-/// A widget without a key (see `Widget::with_key`) gets an auto key,
-/// so the widgets without a key are in the order in which they were added
-/// and go before the widgets with a key (see `Children`).
+/// ordered by sorting key (see `Widget::with_sorting_key`), and the widgets
+/// with the same sorting key are in the order in which they were added.
+/// A widget without a key (see `Widget::with_key`) gets an auto key (see `Children`).
 ///
 /// A single widget converts into an output that contains it:
 /// `Ok(widget.arc().into())`.

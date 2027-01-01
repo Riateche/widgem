@@ -521,10 +521,11 @@ pub trait Widget: Build + Any + Debug + Send + Sync {
     ///
     /// You may omit the keys in cases where the set of the children is static.
     /// Widgets without an explicit key get an auto key based on the insertion order.
-    /// Auto keys are sorted before all other keys.
     ///
-    /// If you need to change the ordering of the children without affecting how they
-    /// are created and deleted, use [`with_sorting_key`](Self::with_sorting_key).
+    /// The key doesn't affect the order of the children: they are in the order
+    /// in which they were added. If you need to change the ordering of the children
+    /// without changing the order in which you add them,
+    /// use [`with_sorting_key`](Self::with_sorting_key).
     fn with_key(mut self, key: impl Into<Key>) -> Self
     where
         Self: Sized,
@@ -536,12 +537,14 @@ pub trait Widget: Build + Any + Debug + Send + Sync {
     /// Sets the sorting key of the widget. A widget has no sorting key by default.
     ///
     /// The children of a widget are ordered by their sorting keys, and the children
-    /// with the same sorting key are ordered by their keys. The children without
-    /// a sorting key go first. This is the order in which the widgets are arranged,
-    /// drawn, receive the keyboard focus and are presented to assistive technologies.
+    /// with the same sorting key are in the order in which they were added.
+    /// The children without a sorting key go first. This is the order in which
+    /// the widgets are arranged, drawn, receive the keyboard focus and are presented
+    /// to assistive technologies.
     ///
-    /// Unlike a change of the key, a change of the sorting key keeps the persistent
-    /// widget with its state: the widget is only moved among the children of its parent.
+    /// Unlike a change of the key, a change of the sorting key or of the order
+    /// in which the children are added keeps the persistent widget with its state:
+    /// the widget is only moved among the children of its parent.
     fn with_sorting_key(mut self, key: impl Into<Key>) -> Self
     where
         Self: Sized,

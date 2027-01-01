@@ -512,7 +512,7 @@ fn widget_joins_and_leaves_the_grid_when_its_content_changes() {
     let image = |pixmap: Option<Pixmap>| pixmap.map_or_else(Image::from_style, Image::new).arc();
     let items = |pixmap| {
         let icon = layout(vec![("icon", image(pixmap))]).arc();
-        let items = vec![("a", sized("a")), ("e", icon), ("b", sized("b"))];
+        let items = vec![("a", sized("a")), ("b", sized("b")), ("e", icon)];
         layout(items).with_class("row").arc()
     };
     let css = ".row { grid-auto-flow: column; gap: 5px }";
@@ -1078,8 +1078,8 @@ fn style_change_that_only_affects_painting_calculates_nothing() {
 fn text_change_with_the_same_size_stops_at_the_text() {
     let content = |text: &str| {
         window(vec![
-            ("t", Text::new().with_text(text).arc()),
             ("a", sized("a")),
+            ("t", Text::new().with_text(text).arc()),
         ])
         .arc()
     };
@@ -1119,8 +1119,8 @@ fn text_change_with_another_size_updates_only_its_ancestors() {
 fn font_size_change_updates_text() {
     let mut app = app(
         window(vec![
-            ("t", Text::new().with_text("Hello").arc()),
             ("a", sized("a")),
+            ("t", Text::new().with_text("Hello").arc()),
         ]),
         "",
     );
@@ -1357,6 +1357,56 @@ fn widgets_are_arranged_in_the_order_of_sorting_keys() {
 }
 
 #[test]
+fn widgets_are_arranged_in_the_order_in_which_they_are_added() {
+    let content = |keys: &[&'static str]| {
+        let block = |key: &&'static str| (*key, Block::new().with_class(*key).arc());
+        window(keys.iter().map(block).collect()).arc()
+    };
+    // The keys of the widgets do not matter.
+    let mut app = app(Proxy::new(content(&["b", "a"])), "");
+    assert_eq!(
+        app.ui().layout_dump(),
+        "\
+        .#0 0,0 50x30\n\
+        .#0.b 0,0 50x20\n\
+        .#0.a 0,20 30x10\n"
+    );
+    let (a, b) = (id(&app, ".#0.a"), id(&app, ".#0.b"));
+    let (_, layouts) = logs(&mut app);
+
+    // A widget that is added at another place is moved: it's the same widget.
+    set_content(&mut app, content(&["a", "b"]));
+    assert_eq!(
+        app.ui().layout_dump(),
+        "\
+        .#0 0,0 50x30\n\
+        .#0.a 0,0 30x10\n\
+        .#0.b 0,10 50x20\n"
+    );
+    assert_eq!((id(&app, ".#0.a"), id(&app, ".#0.b")), (a, b));
+    assert_eq!(layout_paths(&app, &layouts), [".#0"]);
+    assert_same_as_full_layout(&mut app, "moved");
+
+    // Nothing is arranged when the order stays the same.
+    layouts.take();
+    set_content(&mut app, content(&["a", "b"]));
+    assert_eq!(layout_paths(&app, &layouts), [""; 0]);
+
+    // A new widget is placed where it is added. It has no content, so it is not in the grid.
+    set_content(&mut app, content(&["a", "c", "b"]));
+    assert_eq!(
+        app.ui().layout_dump(),
+        "\
+        .#0 0,0 50x30\n\
+        .#0.a 0,0 30x10\n\
+        .#0.c 0,0 0x0 (not shown)\n\
+        .#0.b 0,10 50x20\n"
+    );
+    assert_eq!((id(&app, ".#0.a"), id(&app, ".#0.b")), (a, b));
+    assert_same_as_full_layout(&mut app, "added");
+}
+
+#[test]
 fn size_hint_is_up_to_date_before_layout_is_updated() {
     let content = |class: &'static str| window(vec![("x", sized(class))]).arc();
     let mut app = app(Proxy::new(content("a")), "");
@@ -1381,8 +1431,8 @@ fn size_hint_is_up_to_date_before_layout_is_updated() {
 fn access_to_widget_updates_its_hints() {
     let mut app = app(
         window(vec![
-            ("t", Text::new().with_text("Hello").arc()),
             ("a", sized("a")),
+            ("t", Text::new().with_text("Hello").arc()),
         ]),
         "",
     );
@@ -1427,11 +1477,11 @@ fn incremental_layout_is_the_same_as_full_layout() {
         }));
         let form = layout(vec![
             ("label", Text::new().with_text(texts[0]).arc()),
+            ("list", list.arc()),
             (
                 "value",
                 Text::new().with_text(texts[1]).with_class("value").arc(),
             ),
-            ("list", list.arc()),
         ])
         .with_class(class)
         .arc();
@@ -1442,7 +1492,7 @@ fn incremental_layout_is_the_same_as_full_layout() {
         .with_class("side")
         .arc();
         let popup = window(vec![("text", Text::new().with_text(texts[1]).arc())]).arc();
-        window(vec![("form", form), ("side", side), ("popup", popup)])
+        window(vec![("form", form), ("popup", popup), ("side", side)])
             .with_class("main")
             .arc()
     };

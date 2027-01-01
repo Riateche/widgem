@@ -234,14 +234,14 @@ fn typed_style_errors() {
 #[test]
 fn widgets_have_styles_according_to_their_roles() {
     let content = layout(vec![
-        ("image", Image::new(test_pixmap()).arc()),
-        ("text", Text::new().with_text("a").arc()),
-        ("window", Window::new("b").arc()),
+        ("button", Button::new("d").arc()),
         (
             "group",
             Group::new([keyed("c", Text::new().with_text("c").arc())]).arc(),
         ),
-        ("button", Button::new("d").arc()),
+        ("image", Image::new(test_pixmap()).arc()),
+        ("text", Text::new().with_text("a").arc()),
+        ("window", Window::new("b").arc()),
     ]);
     let app = app(content, "* { width: 5px; background: #ff0000 }");
     let tree = app.ui();
@@ -687,13 +687,13 @@ fn current_widget_has_current_pseudoclass() {
             .unwrap()
             .with_current(current == "group");
         Block::new()
-            .with_child(group.with_key("group").arc())
-            .unwrap()
             .with_children(
                 [text("a"), text("b")]
                     .into_iter()
                     .map(|(key, child)| keyed(key, child)),
             )
+            .unwrap()
+            .with_child(group.with_key("group").arc())
             .unwrap()
     };
     let mut app = app(texts("a"), CSS);
@@ -806,6 +806,7 @@ fn widget_reports_selected() {
 #[test]
 fn widget_is_the_parent_of_all_widgets_it_builds_for_selectors() {
     let content = layout(vec![
+        ("c", Text::new().with_text("c").arc()),
         (
             "group",
             Group::new([
@@ -817,7 +818,6 @@ fn widget_is_the_parent_of_all_widgets_it_builds_for_selectors() {
             ])
             .arc(),
         ),
-        ("c", Text::new().with_text("c").arc()),
     ]);
     let app = app(
         content,
@@ -844,6 +844,7 @@ fn widget_is_the_parent_of_all_widgets_it_builds_for_selectors() {
 #[test]
 fn disabled_widget_disables_all_widgets_it_builds() {
     let content = layout(vec![
+        ("c", Text::new().with_text("c").arc()),
         (
             "group",
             Group::new([
@@ -853,7 +854,6 @@ fn disabled_widget_disables_all_widgets_it_builds() {
             .with_enabled(false)
             .arc(),
         ),
-        ("c", Text::new().with_text("c").arc()),
     ]);
     let app = app(content, "Text:disabled { width: 2px }");
     assert!(!is_enabled(&app, ".#0.group"));

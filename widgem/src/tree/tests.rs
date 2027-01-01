@@ -125,10 +125,10 @@ fn structure() {
     assert_eq!(child_ids(tree, s.root), [s.window]);
     assert_eq!(child_keys(tree, s.root), ["#0"]);
     assert_eq!(tree.parent(s.window).unwrap(), Some(s.root));
-    assert_eq!(child_keys(tree, s.window), ["form", "title"]);
+    assert_eq!(child_keys(tree, s.window), ["title", "form"]);
     assert_eq!(tree.parent(s.form).unwrap(), Some(s.window));
     assert_eq!(child_ids(tree, s.form), [s.form_layout]);
-    assert_eq!(child_keys(tree, s.form_layout), ["icon", "name"]);
+    assert_eq!(child_keys(tree, s.form_layout), ["name", "icon"]);
 
     assert_eq!(tree.depth(s.root).unwrap(), 0);
     assert_eq!(tree.depth(s.window).unwrap(), 1);
@@ -214,11 +214,11 @@ fn dump() {
         [
             "root Caption",
             ".#0 Window",
+            ".#0.title Text",
             ".#0.form Caption",
             ".#0.form.#0 Block",
-            ".#0.form.#0.icon Image",
             ".#0.form.#0.name Text",
-            ".#0.title Text",
+            ".#0.form.#0.icon Image",
         ]
     );
 }
@@ -328,7 +328,7 @@ fn built_children_are_kept_added_and_removed() {
             ("form", Caption::new("form 2").arc()),
         ],
     );
-    assert_eq!(child_keys(&s.tree, s.window), ["form", "new"]);
+    assert_eq!(child_keys(&s.tree, s.window), ["new", "form"]);
     assert_eq!(child_ids(&s.tree, s.window), ids);
     // The widget is not modified: it still contains its children.
     let window = s.tree.widget_at::<Window>(&path(".#0")).unwrap();
@@ -349,7 +349,7 @@ fn built_children_are_kept_added_and_removed() {
     assert_eq!(s.tree.path_of(new).unwrap().to_string(), ".#0.new");
     assert_eq!(s.tree.depth(new).unwrap(), 2);
     assert_eq!(s.tree.parent(new).unwrap(), Some(s.window));
-    assert_eq!(child_ids(&s.tree, s.window), [s.form, new]);
+    assert_eq!(child_ids(&s.tree, s.window), [new, s.form]);
 
     // "title" is removed.
     assert!(!s.tree.contains(s.title));
@@ -368,7 +368,7 @@ fn built_child_of_another_type_is_replaced() {
         ],
     );
     assert_eq!(child_ids(&s.tree, s.window), ids);
-    assert_eq!(child_keys(&s.tree, s.window), ["form", "title"]);
+    assert_eq!(child_keys(&s.tree, s.window), ["title", "form"]);
     assert_eq!(s.tree.find(&path(".#0.title")), Some(s.title));
     assert_eq!(text(&s.tree, s.title), "title 2");
 
@@ -469,10 +469,11 @@ fn reconcile_built_with_multiple_widgets() {
             ("a", Text::new().with_text("first").arc()),
         ],
     );
-    assert_eq!(child_keys(&tree, root), ["a", "b"]);
+    // The children are in the order in which they were added, whatever their keys are.
+    assert_eq!(child_keys(&tree, root), ["b", "a"]);
     assert_eq!(child_ids(&tree, root), ids);
-    assert_eq!(texts(&tree, &ids), ["first", "second"]);
-    for (id, path) in ids.iter().zip([".a", ".b"]) {
+    assert_eq!(texts(&tree, &ids), ["second", "first"]);
+    for (id, path) in ids.iter().zip([".b", ".a"]) {
         assert_eq!(tree.parent(*id).unwrap(), Some(root));
         assert_eq!(tree.depth(*id).unwrap(), 1);
         assert_eq!(tree.path_of(*id).unwrap().to_string(), path);
@@ -487,10 +488,10 @@ fn reconcile_built_with_multiple_widgets() {
             ("b", Text::new().with_text("second 2").arc()),
         ],
     );
-    assert_eq!(child_keys(&tree, root), ["b", "c"]);
-    assert_eq!(new_ids[0], ids[1]);
-    assert!(!tree.contains(ids[0]));
-    assert_eq!(texts(&tree, &new_ids), ["second 2", "third"]);
+    assert_eq!(child_keys(&tree, root), ["c", "b"]);
+    assert_eq!(new_ids[1], ids[0]);
+    assert!(!tree.contains(ids[1]));
+    assert_eq!(texts(&tree, &new_ids), ["third", "second 2"]);
     assert_eq!(tree.len(), 3);
 
     // An empty output removes all children.
@@ -611,7 +612,7 @@ fn node() {
     let node = s.tree.node(s.window).unwrap();
     assert_eq!(
         node.children().values().copied().collect::<Vec<_>>(),
-        [s.form, s.title]
+        [s.title, s.form]
     );
     assert_eq!(node.id(), s.window);
     assert_eq!(node.child(&Key::from("title")), Some(s.title));
@@ -711,8 +712,8 @@ fn on_lifecycle_reports_added_and_removed_widgets() {
     assert_eq!(
         actions.take(),
         [
-            (icon, LifecycleAction::Removed),
             (s.name, LifecycleAction::Removed),
+            (icon, LifecycleAction::Removed),
             (s.form_layout, LifecycleAction::Removed),
             (s.form, LifecycleAction::Removed),
         ]
@@ -735,8 +736,8 @@ fn on_lifecycle_reports_added_and_removed_widgets() {
     assert_eq!(
         actions.take(),
         [
-            (extra, LifecycleAction::Removed),
             (title, LifecycleAction::Removed),
+            (extra, LifecycleAction::Removed),
             (window, LifecycleAction::Removed),
             (root, LifecycleAction::Removed),
         ]
@@ -1033,10 +1034,6 @@ fn changes_are_recorded_for_reconciled_widgets() {
     tree.clear(&mut system);
 }
 
-fn order_path(keys: Vec<(Option<Key>, Key)>) -> OrderPath {
-    OrderPath::from(keys)
-}
-
 #[test]
 fn children_are_ordered_by_sorting_key_then_key() {
     let mut s = sample();
@@ -1085,12 +1082,12 @@ fn children_are_ordered_by_sorting_key_then_key() {
 #[test]
 fn change_of_sorting_key_moves_the_widget() {
     let mut s = sample();
-    assert_eq!(child_ids(&s.tree, s.window), [s.form, s.title]);
+    assert_eq!(child_ids(&s.tree, s.window), [s.title, s.form]);
     let ids = reconcile_window_children(
         &mut s,
         vec![
-            ("title", Text::new().with_text("title").arc()),
             ("form", Caption::new("form").with_sorting_key(1).arc()),
+            ("title", Text::new().with_text("title").arc()),
         ],
     );
     // The widgets are the same, with everything they contain.
@@ -1105,8 +1102,8 @@ fn change_of_sorting_key_moves_the_widget() {
     let ids = reconcile_window_children(
         &mut s,
         vec![
-            ("title", Text::new().with_text("title").arc()),
             ("form", Caption::new("form").with_sorting_key(2).arc()),
+            ("title", Text::new().with_text("title").arc()),
         ],
     );
     assert_eq!(ids, [s.title, s.form]);
@@ -1127,7 +1124,7 @@ fn change_of_sorting_key_moves_the_widget() {
     assert_eq!(ids[2], s.title);
     assert_eq!(child_keys(&s.tree, s.window), ["form", "a", "title"]);
 
-    // Without the sorting keys, the widgets are ordered by key again.
+    // Without the sorting keys, the widgets are in the order in which they are added.
     let ids = reconcile_window_children(
         &mut s,
         vec![
@@ -1135,7 +1132,7 @@ fn change_of_sorting_key_moves_the_widget() {
             ("form", Caption::new("form").arc()),
         ],
     );
-    assert_eq!(ids, [s.form, s.title]);
+    assert_eq!(ids, [s.title, s.form]);
     assert_eq!(s.tree.find(&path(".#0.form.#0.name")), Some(s.name));
     assert_eq!(s.tree.len(), 7);
 }
@@ -1177,19 +1174,19 @@ fn widgets_with_sorting_keys_are_removed() {
 }
 
 #[test]
-fn add_child_uses_the_sorting_key_of_the_widget() {
+fn add_child_adds_after_other_children() {
     let mut s = sample();
     let first = s
         .tree
-        .add_child(s.window, "z", Text::new().with_sorting_key(0).boxed())
+        .add_child(s.window, "a", Text::new().boxed())
         .unwrap();
-    assert_eq!(child_ids(&s.tree, s.window), [s.form, s.title, first]);
+    assert_eq!(child_ids(&s.tree, s.window), [s.title, s.form, first]);
     let error = s
         .tree
-        .add_child(s.window, "z", Text::new().boxed())
+        .add_child(s.window, "a", Text::new().boxed())
         .unwrap_err();
-    assert_eq!(error.to_string(), "duplicate child key z");
-    assert_eq!(child_ids(&s.tree, s.window), [s.form, s.title, first]);
+    assert_eq!(error.to_string(), "duplicate child key a");
+    assert_eq!(child_ids(&s.tree, s.window), [s.title, s.form, first]);
 }
 
 #[test]
@@ -1224,17 +1221,12 @@ fn order_path_is_the_position_in_the_window() {
     let tree = &s.tree;
     assert_eq!(tree.order_path(s.root).unwrap(), OrderPath::default());
     assert_eq!(tree.order_path(s.window).unwrap(), OrderPath::default());
-    assert_eq!(
-        tree.order_path(s.name).unwrap(),
-        order_path(vec![
-            (None, Key::from("form")),
-            (None, Key::auto(0)),
-            (None, Key::from("name")),
-        ])
-    );
+    // The path has a position for the form, its layout and the name.
+    assert!(tree.order_path(s.name).unwrap() > tree.order_path(s.form_layout).unwrap());
+    assert!(tree.order_path(s.form_layout).unwrap() > tree.order_path(s.form).unwrap());
     assert!(tree.order_path(WidgetId::for_tests(100)).is_err());
     // The order of the paths is the order of the widgets in the tree.
-    let ordered = [s.window, s.form, s.form_layout, s.name, s.title];
+    let ordered = [s.window, s.title, s.form, s.form_layout, s.name];
     let paths: Vec<OrderPath> = ordered
         .iter()
         .map(|id| tree.order_path(*id).unwrap())
@@ -1244,25 +1236,75 @@ fn order_path_is_the_position_in_the_window() {
     reconcile_window_children(
         &mut s,
         vec![
+            ("form", Caption::new("form").arc()),
             ("title", Text::new().with_text("title").arc()),
-            ("form", Caption::new("form").with_sorting_key(1).arc()),
         ],
     );
     let tree = &s.tree;
-    assert_eq!(
-        tree.order_path(s.name).unwrap(),
-        order_path(vec![
-            (Some(Key::from(1)), Key::from("form")),
-            (None, Key::auto(0)),
-            (None, Key::from("name")),
-        ])
-    );
-    let ordered = [s.window, s.title, s.form, s.form_layout, s.name];
+    let ordered = [s.window, s.form, s.form_layout, s.name, s.title];
     let paths: Vec<OrderPath> = ordered
         .iter()
         .map(|id| tree.order_path(*id).unwrap())
         .collect();
     assert!(paths.is_sorted(), "{paths:?}");
+}
+
+#[test]
+fn only_widgets_that_change_their_order_are_moved() {
+    let (sender, _receiver) = event_queue(1);
+    let mut system = System::new();
+    let mut tree = Tree::new(&mut system, Block::new().boxed(), sender);
+    let root = tree.root();
+    let mut reconcile = |tree: &mut Tree, keys: &[&str]| -> Vec<WidgetId> {
+        let mut output = BuildOutput::new();
+        for key in keys {
+            output = output.with_child(Text::new().with_key(*key).arc()).unwrap();
+        }
+        let children = tree.reconcile_built(&mut system, root, &output).unwrap();
+        children.values().copied().collect()
+    };
+    // The widgets that are moved.
+    let moved = |tree: &mut Tree| -> Vec<WidgetId> {
+        let changes = tree.take_changes().into_iter();
+        let moved = changes.filter_map(|change| match change {
+            Change::Moved { id, parent, window } => {
+                assert_eq!((parent, window), (root, None));
+                Some(id)
+            }
+            _ => None,
+        });
+        moved.collect()
+    };
+    let ids = reconcile(&mut tree, &["c", "a", "b"]);
+    let (c, a, b) = (ids[0], ids[1], ids[2]);
+    assert_eq!(moved(&mut tree), []);
+
+    // Widgets that are added or removed do not move the others.
+    let ids = reconcile(&mut tree, &["x", "c", "y", "a", "b", "z"]);
+    assert_eq!((ids[1], ids[3], ids[4]), (c, a, b));
+    assert_eq!(moved(&mut tree), []);
+    assert_eq!(reconcile(&mut tree, &["c", "b"]), [c, b]);
+    assert_eq!(moved(&mut tree), []);
+
+    // The widgets are kept in another order; the one that has changed its place is moved.
+    let ids = reconcile(&mut tree, &["c", "b", "a", "d"]);
+    let (a, d) = (ids[2], ids[3]);
+    assert_eq!(moved(&mut tree), []);
+    assert_eq!(reconcile(&mut tree, &["d", "c", "b", "a"]), [d, c, b, a]);
+    assert_eq!(moved(&mut tree), [d]);
+    assert_eq!(reconcile(&mut tree, &["d", "b", "a", "c"]), [d, b, a, c]);
+    assert_eq!(moved(&mut tree), [c]);
+    // A widget is moved while others are added and removed.
+    let ids = reconcile(&mut tree, &["new", "c", "d", "b"]);
+    assert_eq!(ids[1..], [c, d, b]);
+    assert_eq!(moved(&mut tree), [c]);
+    let order = |tree: &Tree| -> Vec<WidgetId> {
+        let mut ids = vec![ids[0], b, c, d];
+        ids.sort_by_key(|id| tree.order_path(*id).unwrap());
+        ids
+    };
+    assert_eq!(order(&tree), ids);
+    tree.clear(&mut system);
 }
 
 #[test]
@@ -1314,32 +1356,20 @@ fn moved_widgets_are_recorded() {
         parent: window,
         window: Some(window),
     };
-    assert_eq!(tree.take_changes(), [rekeyed(a), moved(a), modified(b)]);
+    // Of the two widgets that have changed places, one is moved.
+    assert_eq!(tree.take_changes(), [rekeyed(a), modified(b), moved(b)]);
     assert_eq!(reconcile(&mut tree, Some(1), None), [b, a]);
     assert_eq!(tree.take_changes(), [modified(a), modified(b)]);
 
-    // A change of the sorting key is recorded even if the order stays the same.
+    // A change of the sorting keys that keeps the order moves nothing.
     assert_eq!(reconcile(&mut tree, Some(2), Some(1)), [b, a]);
-    assert_eq!(
-        tree.take_changes(),
-        [rekeyed(a), moved(a), rekeyed(b), moved(b)]
-    );
+    assert_eq!(tree.take_changes(), [rekeyed(a), rekeyed(b)]);
     assert_eq!(reconcile(&mut tree, None, Some(1)), [a, b]);
-    assert_eq!(tree.take_changes(), [rekeyed(a), moved(a), modified(b)]);
+    assert_eq!(tree.take_changes(), [rekeyed(a), modified(b), moved(a)]);
 
-    // The window is a child of a widget that is not in a window.
+    // The only child of a widget cannot be moved.
     let output = BuildOutput::from(Window::new("window").with_sorting_key(1).arc());
     tree.reconcile_built(&mut system, root, &output).unwrap();
-    assert_eq!(
-        tree.take_changes(),
-        [
-            rekeyed(window),
-            Change::Moved {
-                id: window,
-                parent: root,
-                window: None,
-            }
-        ]
-    );
+    assert_eq!(tree.take_changes(), [rekeyed(window)]);
     tree.clear(&mut system);
 }

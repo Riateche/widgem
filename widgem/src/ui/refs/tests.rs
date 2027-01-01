@@ -161,8 +161,8 @@ fn attached_refs_are_found_and_forgotten() {
     let buddy = || Buddy::new().with_ref(a).with_dyn_ref(b).with_ref(a);
     let mut app = app(layout(vec![
         ("buddy", buddy().arc()),
-        ("plain", Buddy::new().arc()),
         ("other", Caller::new().with_dyn_ref(b).arc()),
+        ("plain", Buddy::new().arc()),
     ]));
     assert_eq!(attached(&app, ".#0.buddy"), [a.id(), b.id()]);
     assert_eq!(attached(&app, ".#0.plain"), []);

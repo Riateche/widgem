@@ -235,14 +235,14 @@ fn new_menu_has_position_and_no_items() {
 }
 
 #[test]
-fn with_item_adds_items_in_order_of_keys() {
+fn with_item_adds_items_in_order() {
     let menu = Menu::new(point(0, 0))
         .with_item(MenuAction::new("second").with_key(2).arc())
         .unwrap()
         .with_item(MenuAction::new("first").with_key(1).arc())
         .unwrap();
     let keys: Vec<String> = menu.items.keys().map(ToString::to_string).collect();
-    assert_eq!(keys, ["1", "2"]);
+    assert_eq!(keys, ["2", "1"]);
     assert!(menu.with_item(Block::new().with_key(1).arc()).is_err());
 }
 
@@ -634,9 +634,15 @@ fn item_with_key_between_items_without_keys_keeps_its_key() {
         .with_item(MenuAction::new("keyed").with_key("k").arc())
         .unwrap()
         .with_item(MenuAction::new("second").arc())
+        .unwrap()
+        .with_item(MenuAction::new("sorted").with_sorting_key(1).arc())
+        .unwrap()
+        .with_item(MenuAction::new("before").with_key("a").arc())
         .unwrap();
     let keys: Vec<String> = menu.items.keys().map(ToString::to_string).collect();
-    assert_eq!(keys, ["#0", "#1", "k"]);
+    // The items are in the order in which they were added, except for the one
+    // with a sorting key. The copies that the menu builds have the same keys and order.
+    assert_eq!(keys, ["#0", "k", "#1", "a", "#2"]);
     let content = MenuContent::new(menu.items.clone(), None);
     let built = crate::test_widgets::built_children(&content);
     let built_keys: Vec<String> = built.keys().map(ToString::to_string).collect();

@@ -195,8 +195,8 @@ impl Build for Form {
             .with_enabled(!self.is_target_disabled);
         let form = Block::vertical().with_children([
             TextInput::new().with_key("a").arc(),
-            label.with_key("label").arc(),
             b.with_key("b").arc(),
+            label.with_key("label").arc(),
         ])?;
         Ok(Window::new("window")
             .with_child(form.with_key("form").arc())?

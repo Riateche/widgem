@@ -45,8 +45,8 @@ fn builders() {
             Image::new(test_pixmap()).with_key("a").arc(),
         ])
         .unwrap();
-    // Ordered by key, not by insertion.
-    assert_eq!(keys(&built_children(&layout)), ["a", "b"]);
+    // In the order in which they were added, whatever the keys are.
+    assert_eq!(keys(&built_children(&layout)), ["b", "a"]);
 }
 
 #[test]
@@ -84,7 +84,7 @@ fn update_replaces_children() {
                 .unwrap(),
         )
         .unwrap();
-    assert_eq!(keys(&built_children(&layout)), ["a", "c"]);
+    assert_eq!(keys(&built_children(&layout)), ["c", "a"]);
     let children = built_children(&layout);
     assert!(children.get(&Key::from("a")).unwrap().is::<Image>());
 
@@ -339,12 +339,12 @@ fn with_children_adds_children_in_order() {
         .unwrap();
     let children = built_children(&layout);
     // The auto keys continue from the children that the block already has.
-    assert_eq!(keys(&children), ["#0", "#1", "#2", "k"]);
+    assert_eq!(keys(&children), ["#0", "#1", "k", "#2"]);
     let texts: Vec<_> = children
         .iter()
         .map(|(_, widget)| widget.downcast_ref::<Text>().unwrap().text().to_owned())
         .collect();
-    assert_eq!(texts, ["first", "second", "third", "keyed"]);
+    assert_eq!(texts, ["first", "second", "keyed", "third"]);
 }
 
 #[test]

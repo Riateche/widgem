@@ -406,10 +406,7 @@ impl<T: ItemValue> Build for Dropdown<T> {
             .with_grid_column(1);
         // The image is specified by the stylesheet.
         let arrow = Image::from_style().with_grid_row(1).with_grid_column(2);
-        let mut output = BuildOutput::new()
-            .with_child(sizer.with_key("sizer").arc())?
-            .with_child(text.with_key("text").arc())?
-            .with_child(arrow.with_key("arrow").arc())?;
+        let mut output = BuildOutput::new().with_child(arrow.with_key("arrow").arc())?;
         if let Some(origin) = self.popup {
             // The item that is over the dropdown when the popup opens.
             let item_over_dropdown = self.current_index().unwrap_or(0);
@@ -442,7 +439,9 @@ impl<T: ItemValue> Build for Dropdown<T> {
             }
             output = output.with_child(menu.with_key("popup").arc())?;
         }
-        Ok(output)
+        output
+            .with_child(sizer.with_key("sizer").arc())?
+            .with_child(text.with_key("text").arc())
     }
 }
 

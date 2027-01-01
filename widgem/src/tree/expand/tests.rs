@@ -207,11 +207,11 @@ fn built_children_are_reconciled_by_key() {
         [
             "root Proxy",
             ".#0 Group",
-            ".#0.a Caption",
-            ".#0.a.#0 Text",
+            ".#0.d Text",
             ".#0.b Caption",
             ".#0.b.#0 Text",
-            ".#0.d Text",
+            ".#0.a Caption",
+            ".#0.a.#0 Text",
         ]
     );
     // "a" has another type and is replaced, "b" is updated, "c" is removed.
@@ -319,26 +319,37 @@ fn child_removed_with_its_subtree() {
 }
 
 #[test]
-fn children_are_ordered_by_key() {
+fn children_are_in_the_order_in_which_they_are_added() {
     let mut tree = build(Proxy::new(
         layout(vec![("b", text("B")), ("c", text("C")), ("a", text("A"))]).arc(),
     ));
-    let expected = [
-        "root Proxy",
-        ".#0 Block",
-        ".#0.a Text",
-        ".#0.b Text",
-        ".#0.c Text",
-    ];
-    assert_eq!(shape(&tree), expected);
+    assert_eq!(
+        shape(&tree),
+        [
+            "root Proxy",
+            ".#0 Block",
+            ".#0.b Text",
+            ".#0.c Text",
+            ".#0.a Text",
+        ]
+    );
     let ids = [id(&tree, ".#0.a"), id(&tree, ".#0.b"), id(&tree, ".#0.c")];
 
-    // Adding the same children in another order changes nothing.
+    // Adding the same children in another order moves the widgets and keeps them.
     rebuild_root(
         &mut tree,
         layout(vec![("c", text("C")), ("a", text("A")), ("b", text("B"))]).arc(),
     );
-    assert_eq!(shape(&tree), expected);
+    assert_eq!(
+        shape(&tree),
+        [
+            "root Proxy",
+            ".#0 Block",
+            ".#0.c Text",
+            ".#0.a Text",
+            ".#0.b Text",
+        ]
+    );
     assert_eq!(
         [id(&tree, ".#0.a"), id(&tree, ".#0.b"), id(&tree, ".#0.c")],
         ids
@@ -530,9 +541,9 @@ fn nested_children_are_reconciled_level_by_level() {
 fn build_error_leaves_new_widget_without_successor() {
     let tree = build(Proxy::new(
         layout(vec![
-            ("ok", Caption::new("fine").arc()),
-            ("bad", Flaky::failing("bad").arc()),
             ("after", Caption::new("also fine").arc()),
+            ("bad", Flaky::failing("bad").arc()),
+            ("ok", Caption::new("fine").arc()),
         ])
         .arc(),
     ));
@@ -609,8 +620,8 @@ fn duplicate_child_key_in_build_is_a_build_error() {
 fn build_error_is_logged_as_warning() {
     let _tree = build(Proxy::new(
         layout(vec![
-            ("flaky", Flaky::failing("v1").arc()),
             ("broken", Broken::new().arc()),
+            ("flaky", Flaky::failing("v1").arc()),
         ])
         .arc(),
     ));
@@ -1037,8 +1048,8 @@ fn children_without_key_are_reconciled_by_position() {
             "root Proxy",
             ".#0 Group",
             ".#0.#0 Text",
-            ".#0.#1 Text",
-            ".#0.k Text"
+            ".#0.k Text",
+            ".#0.#1 Text"
         ]
     );
     assert_eq!(id(&tree, ".#0.#0"), a);
@@ -1078,7 +1089,7 @@ fn new_key_means_new_widget() {
     tree.expand(root).unwrap();
     assert_eq!(
         shape(&tree),
-        ["root Proxy", ".#0 Group", ".#0.b Text", ".#0.c Text"]
+        ["root Proxy", ".#0 Group", ".#0.c Text", ".#0.b Text"]
     );
     assert!(!tree.contains(a));
     assert!(!tree.contains(b));

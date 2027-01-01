@@ -7,7 +7,7 @@ use {
     },
     anyhow::bail,
     std::{
-        collections::{BTreeMap, btree_map},
+        collections::{BTreeMap, BTreeSet, btree_map, btree_set},
         fmt::{self, Debug},
         sync::Arc,
     },
@@ -17,15 +17,18 @@ use {
 #[cfg(test)]
 mod tests;
 
-/// Position of a child among its siblings: its sorting key, then its key.
+/// Position of a child among its siblings: its sorting key, then its index in `Inner::items`.
 /// See `Widget::with_sorting_key`.
-pub(crate) type OrderKey = (Option<Key>, Key);
+type OrderKey = (Option<Key>, usize);
 
 #[derive(Clone, Default)]
 struct Inner {
-    by_key: BTreeMap<Key, WidgetArc>,
-    /// The same widgets in their order.
-    ordered: BTreeMap<OrderKey, WidgetArc>,
+    /// The children with their keys, in the order in which they were added.
+    items: Vec<(Key, WidgetArc)>,
+    /// Indexes of the children in `items`.
+    by_key: BTreeMap<Key, usize>,
+    /// Positions of the children, in the order of the children.
+    ordered: BTreeSet<OrderKey>,
     /// Number of the children that were added without a key.
     auto_count: usize,
 }
@@ -37,9 +40,10 @@ struct Inner {
 /// without a key that were added before it (see `Key`).
 ///
 /// The children are ordered by their sorting keys (see `Widget::with_sorting_key`),
-/// and the children with the same sorting key are ordered by key. Auto keys
-/// go before all other keys, so the children without a key are in the order
-/// in which they were added; that order does not matter for the other children.
+/// and the children with the same sorting key are in the order in which
+/// they were added. A widget has no sorting key by default, so the children
+/// are in the order in which they were added unless sorting keys are used.
+/// The keys of the children do not affect their order.
 ///
 /// This is a plain value stored in a property of a container widget.
 ///
@@ -56,7 +60,8 @@ impl Children {
     /// Adds a child with the key of `widget`, or with the next auto key
     /// if it has no key. Returns an error if a child with this key already exists.
     ///
-    /// The position of the child is decided by the sorting key that `widget` has now.
+    /// The child goes after the children that have the same sorting key
+    /// as `widget` has now.
     pub fn add(&mut self, widget: WidgetArc) -> anyhow::Result<()> {
         match widget.common().key() {
             Some(key) => {
@@ -97,33 +102,55 @@ impl Children {
                 bail!("duplicate child key {}", entry.key())
             }
             btree_map::Entry::Vacant(entry) => {
-                let order_key = (widget.common().sorting_key().cloned(), entry.key().clone());
-                inner.ordered.insert(order_key, widget.clone());
-                entry.insert(widget);
+                let index = inner.items.len();
+                inner
+                    .ordered
+                    .insert((widget.common().sorting_key().cloned(), index));
+                inner.items.push((entry.key().clone(), widget));
+                entry.insert(index);
             }
         }
         Ok(())
     }
 
     pub fn len(&self) -> usize {
-        self.0.by_key.len()
+        self.0.items.len()
     }
 
     pub fn is_empty(&self) -> bool {
-        self.0.by_key.is_empty()
+        self.0.items.is_empty()
     }
 
-    /// Iterates over the children in their order: by sorting key, then by key.
+    /// Iterates over the children in their order: by sorting key, then in the order
+    /// in which they were added.
     pub fn iter(&self) -> Iter<'_> {
-        Iter(self.0.ordered.iter())
+        Iter {
+            positions: self.0.ordered.iter(),
+            items: &self.0.items,
+        }
     }
 
-    /// Iterates over the children in the order of their keys, ignoring the sorting keys.
-    pub(crate) fn iter_by_key(&self) -> btree_map::Iter<'_, Key, WidgetArc> {
-        self.0.by_key.iter()
+    /// Iterates over the children in the order of their keys.
+    pub(crate) fn iter_by_key(&self) -> impl Iterator<Item = (&Key, &WidgetArc)> {
+        let items = &self.0.items;
+        self.0
+            .by_key
+            .iter()
+            .map(|(key, index)| (key, &items[*index].1))
     }
 
-    /// Iterates over the keys in the order of the children: by sorting key, then by key.
+    /// Iterates over the children in the order in which they were added,
+    /// ignoring the sorting keys.
+    ///
+    /// Adding the children to another collection in this order gives them
+    /// the same keys (including the auto keys) and the same order there.
+    pub(crate) fn iter_in_insertion_order(
+        &self,
+    ) -> impl DoubleEndedIterator<Item = (&Key, &WidgetArc)> + ExactSizeIterator {
+        self.0.items.iter().map(|(key, widget)| (key, widget))
+    }
+
+    /// Iterates over the keys in the order of the children (see `iter`).
     pub fn keys(&self) -> impl DoubleEndedIterator<Item = &Key> + ExactSizeIterator {
         self.iter().map(|(key, _)| key)
     }
@@ -134,7 +161,8 @@ impl Children {
 
     /// Returns the child with the specified key.
     pub fn get(&self, key: &Key) -> Option<&WidgetArc> {
-        self.0.by_key.get(key)
+        let index = *self.0.by_key.get(key)?;
+        Some(&self.0.items[index].1)
     }
 
     /// Replaces `self` with `new` unless they share the same storage or are both empty.
@@ -182,25 +210,35 @@ impl Debug for Children {
 
 /// Iterator over the keys and the widgets of `Children`, in the order of the children.
 #[derive(Clone)]
-pub struct Iter<'a>(btree_map::Iter<'a, OrderKey, WidgetArc>);
+pub struct Iter<'a> {
+    positions: btree_set::Iter<'a, OrderKey>,
+    items: &'a [(Key, WidgetArc)],
+}
+
+impl<'a> Iter<'a> {
+    fn item(&self, position: &OrderKey) -> (&'a Key, &'a WidgetArc) {
+        let (key, widget) = &self.items[position.1];
+        (key, widget)
+    }
+}
 
 impl<'a> Iterator for Iter<'a> {
     type Item = (&'a Key, &'a WidgetArc);
 
     fn next(&mut self) -> Option<Self::Item> {
-        let ((_, key), widget) = self.0.next()?;
-        Some((key, widget))
+        let position = self.positions.next()?;
+        Some(self.item(position))
     }
 
     fn size_hint(&self) -> (usize, Option<usize>) {
-        self.0.size_hint()
+        self.positions.size_hint()
     }
 }
 
 impl DoubleEndedIterator for Iter<'_> {
     fn next_back(&mut self) -> Option<Self::Item> {
-        let ((_, key), widget) = self.0.next_back()?;
-        Some((key, widget))
+        let position = self.positions.next_back()?;
+        Some(self.item(position))
     }
 }
 

@@ -40,20 +40,49 @@ fn new_is_empty() {
 }
 
 #[test]
-fn children_are_ordered_by_key() {
-    // Added in the order "b", "a", "c".
+fn children_are_in_the_order_in_which_they_were_added() {
+    // The keys do not affect the order.
     let children = sample();
     assert!(!children.is_empty());
     assert_eq!(children.len(), 3);
-    assert_eq!(keys(&children), ["a", "b", "c"]);
+    assert_eq!(keys(&children), ["b", "a", "c"]);
+    let reversed: Vec<String> = children.keys().rev().map(Key::to_string).collect();
+    assert_eq!(reversed, ["c", "a", "b"]);
+}
+
+#[test]
+fn iter_by_key_and_iter_in_insertion_order_ignore_sorting_keys() {
+    let mut children = Children::new();
+    children
+        .add(Text::new().with_sorting_key(1).with_key("b").arc())
+        .unwrap();
+    children.add(Text::new().arc()).unwrap();
+    children.add(Text::new().with_key("a").arc()).unwrap();
+    assert_eq!(keys(&children), ["#0", "a", "b"]);
+    let by_key: Vec<String> = children
+        .iter_by_key()
+        .map(|(key, _)| key.to_string())
+        .collect();
+    assert_eq!(by_key, ["#0", "a", "b"]);
+    let added = children.iter_in_insertion_order();
+    assert_eq!(added.len(), 3);
+    let added: Vec<String> = added.map(|(key, _)| key.to_string()).collect();
+    assert_eq!(added, ["b", "#0", "a"]);
+
+    // Adding the children again in that order gives the same keys and order.
+    let mut copy = Children::new();
+    for (_, widget) in children.iter_in_insertion_order() {
+        copy.add(widget.clone()).unwrap();
+    }
+    assert_eq!(keys(&copy), keys(&children));
 }
 
 #[test]
 fn iter() {
     let children = sample();
     let (key, widget) = children.iter().next().unwrap();
-    assert_eq!(key, &Key::from("a"));
-    assert!(widget.is::<Image>());
+    assert_eq!(key, &Key::from("b"));
+    assert!(widget.is::<Text>());
 
     let mut count = 0;
     for (_key, _widget) in &children {
@@ -107,8 +136,8 @@ fn clone_shares_storage_until_modified() {
     copy.add(Text::new().with_text("fourth").with_key("d").arc())
         .unwrap();
     assert!(!copy.ptr_eq(&original));
-    assert_eq!(keys(&copy), ["a", "b", "c", "d"]);
-    assert_eq!(keys(&original), ["a", "b", "c"]);
+    assert_eq!(keys(&copy), ["b", "a", "c", "d"]);
+    assert_eq!(keys(&original), ["b", "a", "c"]);
 }
 
 #[test]
@@ -117,8 +146,8 @@ fn rejected_child_does_not_affect_clones() {
     let mut copy = original.clone();
     copy.add(Text::new().with_text("duplicate").with_key("a").arc())
         .unwrap_err();
-    assert_eq!(keys(&copy), ["a", "b", "c"]);
-    assert_eq!(keys(&original), ["a", "b", "c"]);
+    assert_eq!(keys(&copy), ["b", "a", "c"]);
+    assert_eq!(keys(&original), ["b", "a", "c"]);
 }
 
 #[test]
@@ -134,7 +163,7 @@ fn clone_is_independent() {
         .add(Text::new().with_text("fourth").with_key("d").arc())
         .unwrap();
     assert_eq!(original.len(), 4);
-    assert_eq!(keys(&copy), ["a", "b", "c"]);
+    assert_eq!(keys(&copy), ["b", "a", "c"]);
     assert!(!copy.contains_key(&Key::from("d")));
 }
 
@@ -150,7 +179,7 @@ fn debug() {
         .unwrap();
     assert_eq!(
         format!("{children:?}"),
-        r#"{ a: Text { text: Specified("second"), is_editable: Unspecified(false), is_multiline: Unspecified(true), wrap: Unspecified(WordOrGlyph), .. }, b: Text { text: Specified("first"), is_editable: Unspecified(false), is_multiline: Unspecified(true), wrap: Unspecified(WordOrGlyph), .. } }"#
+        r#"{ b: Text { text: Specified("first"), is_editable: Unspecified(false), is_multiline: Unspecified(true), wrap: Unspecified(WordOrGlyph), .. }, a: Text { text: Specified("second"), is_editable: Unspecified(false), is_multiline: Unspecified(true), wrap: Unspecified(WordOrGlyph), .. } }"#
     );
 }
 
@@ -183,26 +212,27 @@ fn update_replaces_children_with_other_storage() {
 }
 
 #[test]
-fn children_are_ordered_by_sorting_key_then_key() {
+fn children_are_ordered_by_sorting_key_then_in_the_order_of_adding() {
     let text = |text: &str| Text::new().with_text(text);
     let mut children = Children::new();
     children
         .add(text("a").with_sorting_key(2).with_key("a").arc())
         .unwrap();
-    children.add(text("b").with_key("b").arc()).unwrap();
-    children
-        .add(text("c").with_sorting_key(1).with_key("c").arc())
-        .unwrap();
+    children.add(text("e").with_key("e").arc()).unwrap();
     children
         .add(text("d").with_sorting_key(1).with_key("d").arc())
         .unwrap();
-    children.add(text("e").with_key("e").arc()).unwrap();
-    // The children without a sorting key go first.
-    assert_eq!(keys(&children), ["b", "e", "c", "d", "a"]);
+    children
+        .add(text("c").with_sorting_key(1).with_key("c").arc())
+        .unwrap();
+    children.add(text("b").with_key("b").arc()).unwrap();
+    // The children without a sorting key go first. The children with the same
+    // sorting key are in the order in which they were added.
+    assert_eq!(keys(&children), ["e", "b", "d", "c", "a"]);
     let iterated: Vec<String> = children.iter().map(|(key, _)| key.to_string()).collect();
-    assert_eq!(iterated, ["b", "e", "c", "d", "a"]);
+    assert_eq!(iterated, ["e", "b", "d", "c", "a"]);
     let reversed: Vec<String> = children.keys().rev().map(Key::to_string).collect();
-    assert_eq!(reversed, ["a", "d", "c", "e", "b"]);
+    assert_eq!(reversed, ["a", "c", "d", "b", "e"]);
     let by_key: Vec<String> = children
         .iter_by_key()
         .map(|(key, _)| key.to_string())
@@ -213,7 +243,7 @@ fn children_are_ordered_by_sorting_key_then_key() {
     assert!(children.get(&Key::from("a")).unwrap().is::<Text>());
 
     let debug = format!("{children:?}");
-    let positions: Vec<usize> = ["b: ", "e: ", "c: ", "d: ", "a: "]
+    let positions: Vec<usize> = ["e: ", "b: ", "d: ", "c: ", "a: "]
         .iter()
         .map(|key| debug.find(key).unwrap())
         .collect();
@@ -270,8 +300,8 @@ fn child_with_key_does_not_take_auto_key() {
     children.add(Text::new().with_key("a").arc()).unwrap();
     children.add(Text::new().with_key(0).arc()).unwrap();
     children.add(Text::new().arc()).unwrap();
-    // The children without a key go first, in the order in which they were added.
-    assert_eq!(keys(&children), ["#0", "#1", "0", "a"]);
+    // The auto key is the number of the children without a key added before.
+    assert_eq!(keys(&children), ["#0", "a", "0", "#1"]);
 }
 
 #[test]
@@ -289,7 +319,7 @@ fn rejected_child_does_not_take_auto_key() {
     children.add(Text::new().with_key("a").arc()).unwrap();
     children.add(Text::new().with_key("a").arc()).unwrap_err();
     children.add(Text::new().arc()).unwrap();
-    assert_eq!(keys(&children), ["#0", "a"]);
+    assert_eq!(keys(&children), ["a", "#0"]);
 }
 
 #[test]
@@ -303,7 +333,7 @@ fn explicit_auto_key_can_collide_with_assigned_one() {
     let mut children = Children::new();
     children.add(with_auto_key(1)).unwrap();
     children.add(Text::new().arc()).unwrap();
-    assert_eq!(keys(&children), ["#0", "#1"]);
+    assert_eq!(keys(&children), ["#1", "#0"]);
     let error = children.add(Text::new().arc()).unwrap_err();
     assert_eq!(error.to_string(), "duplicate child key #1");
     assert_eq!(children.len(), 2);
@@ -347,7 +377,7 @@ fn add_with_key_ignores_key_of_widget() {
     ));
     // It doesn't take an auto key.
     children.add(Text::new().arc()).unwrap();
-    assert_eq!(keys(&children), ["#0", "a", "b"]);
+    assert_eq!(keys(&children), ["a", "b", "#0"]);
     let error = children.add_with_key("a", Text::new().arc()).unwrap_err();
     assert_eq!(error.to_string(), "duplicate child key a");
 }

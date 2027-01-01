@@ -1018,11 +1018,11 @@ fn update_does_not_report_change_of_shortcuts() {
 fn theme_gives_padding_only_to_window_with_default_padding() {
     let windows = Block::new()
         .with_children([
-            Window::new("plain").with_key("plain").arc(),
             Window::new("padded")
                 .with_default_padding()
                 .with_key("padded")
                 .arc(),
+            Window::new("plain").with_key("plain").arc(),
         ])
         .unwrap();
     let app = test_app_with_font(Proxy::new(windows.arc()));

@@ -44,9 +44,12 @@ pub(crate) enum Change {
         /// It's the widget itself if the widget was a `Window`.
         window: Option<WidgetId>,
     },
-    /// The widget was moved among the children of its parent: its sorting key
-    /// was changed (see `Widget::with_sorting_key`). It goes after
-    /// the `Modified` record of the same update of the widget.
+    /// The widget was moved among the children of its parent: its place among
+    /// the children that stay is not the same as before, because its sorting key
+    /// (see `Widget::with_sorting_key`) or the order in which the children are added
+    /// was changed. A widget is not moved when other children are added or removed.
+    /// When widgets change places, the smallest possible number of them is moved.
+    /// It goes after the `Modified` records of the same update of the children.
     Moved {
         id: WidgetId,
         parent: WidgetId,

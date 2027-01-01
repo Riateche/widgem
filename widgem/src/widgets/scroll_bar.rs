@@ -35,7 +35,7 @@ use {
 #[cfg(test)]
 mod tests;
 
-// Keys of the children. A child is drawn over the children with smaller keys.
+// Keys of the children. A child is drawn over the children added before it.
 // The grip is the last one: its border may overlap the borders of all other parts
 // and may have a different color.
 const DECREASE: &str = "1 decrease";

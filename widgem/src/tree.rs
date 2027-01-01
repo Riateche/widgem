@@ -8,7 +8,10 @@ mod expand;
 mod node_children;
 
 use {
-    self::{expand::GeometryQuery, node_children::ChildEntry},
+    self::{
+        expand::GeometryQuery,
+        node_children::{ChildEntry, assign_positions},
+    },
     crate::{
         children::Children,
         event::{Event, EventQueueSender, GeometrySource},
@@ -141,7 +144,8 @@ impl Node {
 /// Persistent tree of widgets.
 ///
 /// Every widget has keyed children: the widgets returned by its `build` function.
-/// They are ordered by sorting key (see `Widget::with_sorting_key`) and then by key.
+/// They are ordered by sorting key (see `Widget::with_sorting_key`), and the widgets
+/// with the same sorting key are in the order in which they were returned.
 /// A returned widget without a key has an auto key (see `BuildOutput`).
 ///
 /// The widgets are stored in a flat map, and no operation is recursive,
@@ -444,9 +448,10 @@ impl Tree {
     /// Implementation of `reconcile_built`. `new_children` are the widgets
     /// that the children of `parent` are reconciled with.
     ///
-    /// The children are processed in the order of their keys, whatever their sorting
-    /// keys are. A child that is kept with another sorting key is moved
-    /// (see `Change::Moved`).
+    /// The children are processed in the order of their keys. Then they are put
+    /// in the order of `new_children`; a child that is kept is moved
+    /// (see `Change::Moved`) if its place among the other kept children
+    /// is not the same as before.
     ///
     /// The children that need to be expanded (see `reconcile_node`)
     /// are added to `needs_expand` in the order of their keys.
@@ -465,27 +470,23 @@ impl Tree {
         let window = parent_node.window;
         // The children are put back at the end. Nothing in between returns early:
         // that would leave `parent` without its children.
-        let NodeChildren {
-            by_key: old_children,
-            mut ordered,
-        } = mem::take(&mut parent_node.children);
+        let old_children = mem::take(&mut parent_node.children).by_key;
         // Both collections are ordered by key, so they are processed in a single merge pass.
-        // `ordered` is only changed where something is added, removed or moved.
         let mut old_children = old_children.into_iter().peekable();
-        let mut by_key = BTreeMap::new();
+        // The child for each key, with the position it had before if it's the same widget.
+        let mut reconciled_children: BTreeMap<&Key, (WidgetId, Option<u64>)> = BTreeMap::new();
         for (key, new_widget) in new_children.iter_by_key() {
             let mut matching = None;
             while let Some((old_key, old)) = old_children.next_if(|(old_key, _)| old_key <= key) {
                 if old_key == *key {
-                    matching = Some((old_key, old));
+                    matching = Some(old);
                 } else {
                     // This key is not present in `new_children`.
                     self.delete_subtree(system, old.id);
-                    ordered.remove(&(old.sorting_key, old_key));
                 }
             }
             let reconciled = match &matching {
-                Some((_, old)) => match self.reconcile_node(system, old.id, new_widget) {
+                Some(old) => match self.reconcile_node(system, old.id, new_widget) {
                     Ok((id, child_needs_expand)) => Some((id, child_needs_expand)),
                     Err(error) => {
                         // Not expected. Returning the error would leave `parent`
@@ -512,37 +513,39 @@ impl Tree {
                     id
                 }
             };
-            let new_sorting_key = new_widget.common().sorting_key();
-            let entry = match matching {
-                Some((old_key, old)) => {
-                    if old.id == id && old.sorting_key.as_ref() == new_sorting_key {
-                        (old_key, old)
-                    } else {
-                        let mut order_key = (old.sorting_key, old_key);
-                        ordered.remove(&order_key);
-                        order_key.0 = new_sorting_key.cloned();
-                        ordered.insert(order_key.clone(), id);
-                        if old.id == id {
-                            self.changes.push(Change::Moved { id, parent, window });
-                        }
-                        let (sorting_key, key) = order_key;
-                        (key, ChildEntry { id, sorting_key })
-                    }
-                }
-                None => {
-                    let sorting_key = new_sorting_key.cloned();
-                    ordered.insert((sorting_key.clone(), key.clone()), id);
-                    (key.clone(), ChildEntry { id, sorting_key })
-                }
-            };
-            by_key.insert(entry.0, entry.1);
+            let old_position = matching.filter(|old| old.id == id).map(|old| old.position);
+            reconciled_children.insert(key, (id, old_position));
         }
-        for (old_key, old) in old_children {
+        for (_, old) in old_children {
             self.delete_subtree(system, old.id);
-            ordered.remove(&(old.sorting_key, old_key));
+        }
+        // The children are put in the order of `new_children`. A child that is kept
+        // is only moved if its place among the other kept children is not the same.
+        let in_order: Vec<(&Key, WidgetId, Option<u64>)> = new_children
+            .keys()
+            .filter_map(|key| {
+                let (id, old_position) = reconciled_children.get(key)?;
+                Some((key, *id, *old_position))
+            })
+            .collect();
+        let old_positions: Vec<Option<u64>> = in_order
+            .iter()
+            .map(|(_, _, old_position)| *old_position)
+            .collect();
+        let mut children = NodeChildren::default();
+        for ((key, id, old_position), position) in
+            in_order.into_iter().zip(assign_positions(&old_positions))
+        {
+            if old_position.is_some_and(|old_position| old_position != position) {
+                self.changes.push(Change::Moved { id, parent, window });
+            }
+            children
+                .by_key
+                .insert(key.clone(), ChildEntry { id, position });
+            children.ordered.insert(position, (key.clone(), id));
         }
         let parent_node = self.node_mut(parent)?;
-        parent_node.children = NodeChildren { by_key, ordered };
+        parent_node.children = children;
         Ok(&parent_node.children)
     }
 
@@ -560,8 +563,7 @@ impl Tree {
         let id = self.allocate_id();
         let parent_node = self.node_mut(parent)?;
         let depth = parent_node.depth + 1;
-        let sorting_key = widget.common().sorting_key().cloned();
-        if !parent_node.children.insert(key.clone(), sorting_key, id) {
+        if !parent_node.children.insert(key.clone(), id) {
             bail!("duplicate child key {key}");
         }
         self.insert_node(system, id, widget, Some((parent, key)), depth);
@@ -633,7 +635,7 @@ impl Tree {
             let parent_node = self.node(*parent)?;
             let entry = parent_node.children.by_key.get(key);
             let entry = entry.with_context(|| format!("widget {id} is not in its parent"))?;
-            keys.push((entry.sorting_key.clone(), key.clone()));
+            keys.push(entry.position);
             node = parent_node;
         }
         keys.reverse();
@@ -812,7 +814,8 @@ impl Tree {
     fn drop_subtree(&mut self, system: &mut System, mut node: Node, parent: Option<WidgetId>) {
         let take_reversed_children = |node: &mut Node| -> Vec<WidgetId> {
             let children = mem::take(&mut node.children);
-            children.ordered.into_values().rev().collect()
+            let children = children.ordered.into_values().rev();
+            children.map(|(_, id)| id).collect()
         };
         let children = take_reversed_children(&mut node);
         // Contains nodes taken out of the tree with their successors that are still

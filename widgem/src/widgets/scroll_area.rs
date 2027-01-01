@@ -25,8 +25,8 @@ use {
 #[cfg(test)]
 mod tests;
 
-// Keys of the children. A child is drawn over the children with smaller keys,
-// so the scroll bars are over the content.
+// Keys of the children. A child is drawn over the children added before it,
+// so the scroll bars are added after the content.
 static CONTENT: LazyLock<Key> = LazyLock::new(|| Key::from(0));
 static BAR_X: LazyLock<Key> = LazyLock::new(|| Key::from(1));
 static BAR_Y: LazyLock<Key> = LazyLock::new(|| Key::from(2));

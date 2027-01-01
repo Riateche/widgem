@@ -356,6 +356,29 @@ fn widgets_are_drawn_in_order_of_sorting_keys() {
     assert_eq!(pixel(&pixmap, 45, 17), BLUE);
 }
 
+#[test]
+fn widgets_are_drawn_in_the_order_in_which_they_are_added() {
+    // The keys of the widgets do not matter.
+    let mut app = app(
+        window(vec![
+            ("3", sized("b").arc()),
+            ("2", sized("a").with_class("under").arc()),
+            ("1", sized("a").with_class("top").arc()),
+        ]),
+        "
+        .b { background: #ff0000 }
+        .under { position: absolute; left: 10px; top: 5px; background: #00ff00 }
+        .top { position: absolute; left: 30px; top: 10px; background: #0000ff }
+        ",
+    );
+    let pixmap = draw(&mut app);
+    assert_eq!(pixel(&pixmap, 5, 5), RED);
+    assert_eq!(pixel(&pixmap, 15, 7), GREEN);
+    // `1` is drawn over `2`.
+    assert_eq!(pixel(&pixmap, 35, 12), BLUE);
+    assert_eq!(pixel(&pixmap, 45, 17), BLUE);
+}
+
 // Clipping.
 
 #[test]
@@ -379,7 +402,7 @@ fn widget_is_cut_off_by_its_parent() {
 #[test]
 fn widget_is_cut_off_by_window() {
     let mut app = app(
-        window(vec![("b", sized("b").arc()), ("a", sized("a").arc())]),
+        window(vec![("a", sized("a").arc()), ("b", sized("b").arc())]),
         ".a { position: absolute; left: 40px; top: 15px; background: #ff0000 }",
     );
     let pixmap = draw(&mut app);
@@ -440,7 +463,7 @@ fn widget_that_is_not_shown_is_not_drawn() {
 fn hidden_widget_is_not_drawn() {
     let hidden = layout(vec![("image", image(8, 6).arc())]).with_class("hidden");
     let mut app = app(
-        window(vec![("hidden", hidden.arc()), ("b", sized("b").arc())]),
+        window(vec![("b", sized("b").arc()), ("hidden", hidden.arc())]),
         ".hidden { display: none; background: #ff0000 }",
     );
     let pixmap = draw(&mut app);
@@ -567,8 +590,8 @@ fn text_is_not_drawn_without_fonts() {
 #[test]
 fn drawing_again_gives_the_same_result() {
     let outer = layout(vec![
-        ("text", Text::new().with_text("Hello").arc()),
         ("image", image(8, 6).arc()),
+        ("text", Text::new().with_text("Hello").arc()),
     ])
     .with_class("outer");
     let mut app = app(

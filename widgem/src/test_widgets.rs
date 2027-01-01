@@ -1043,11 +1043,12 @@ impl Build for Panel {
             bail!("panel failed");
         }
         let summary = Text::new().with_text(format!("clicker clicks={}", self.clicker_clicks));
-        let mut layout = Block::vertical().with_child(summary.with_key("summary").arc())?;
+        let mut layout = Block::vertical();
         if !self.clicker_hidden {
             let clicker = Clicker::new(10).on_clicked(ctx, Self::clicker_clicked);
             layout = layout.with_child(clicker.with_key("clicker").arc())?;
         }
+        layout = layout.with_child(summary.with_key("summary").arc())?;
         Ok(layout.arc().into())
     }
 }

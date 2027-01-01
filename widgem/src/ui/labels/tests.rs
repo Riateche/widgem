@@ -92,7 +92,7 @@ fn nested_form() -> Window {
     let label_ref = DynWidgetRef::new();
     let input = TextInput::new().with_labelled_by(label_ref).arc();
     let group = layout(vec![("h", layout(vec![("input", input)]).arc())]);
-    window(vec![("label", name_label(label_ref)), ("g", group.arc())])
+    window(vec![("g", group.arc()), ("label", name_label(label_ref))])
 }
 
 #[test]
@@ -112,10 +112,10 @@ fn link_is_found_at_different_depths() {
 fn unmatched_label_and_input_are_not_linked() {
     let (a, b) = (DynWidgetRef::new(), DynWidgetRef::new());
     let app = app(window(vec![
-        ("label", name_label(a)),
         ("input", TextInput::new().with_labelled_by(b).arc()),
-        ("plain_label", Label::new("C").arc()),
+        ("label", name_label(a)),
         ("plain_input", TextInput::new().arc()),
+        ("plain_label", Label::new("C").arc()),
     ]));
     for at in [
         ".#0.label",
@@ -135,14 +135,14 @@ fn removing_either_side_removes_link() {
     let label_ref = DynWidgetRef::new();
     let label = || ("label", name_label(label_ref));
     let input = || ("input", TextInput::new().with_labelled_by(label_ref).arc());
-    let mut app = app(window(vec![label(), input()]));
+    let mut app = app(window(vec![input(), label()]));
     assert_eq!(targets_of(&app, ".#0.label"), [".#0.input"]);
 
     set_content(&mut app, window(vec![label()]));
     assert_eq!(targets_of(&app, ".#0.label"), [""; 0]);
     assert_eq!(sizes(&app), (1, 1, 0));
 
-    set_content(&mut app, window(vec![label(), input()]));
+    set_content(&mut app, window(vec![input(), label()]));
     assert_eq!(targets_of(&app, ".#0.label"), [".#0.input"]);
     assert_eq!(labels_of(&app, ".#0.input"), [".#0.label"]);
 
@@ -168,8 +168,8 @@ fn refs_of_removed_and_updated_widgets_are_forgotten() {
 
     // A widget that no longer has a reference is forgotten.
     let unlinked = window(vec![
-        ("label", Label::new("Name").arc()),
         ("g", layout(vec![]).arc()),
+        ("label", Label::new("Name").arc()),
     ]);
     set_content(&mut app, unlinked);
     assert_eq!(id(&app, ".#0.label"), label);

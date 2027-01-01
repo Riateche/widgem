@@ -605,12 +605,12 @@ impl Closable {
 impl Build for Closable {
     fn build(&self, ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
         let mut layout = Block::new();
+        if self.with_extra() {
+            layout = layout.with_child(Window::new("extra").with_key("extra").arc())?;
+        }
         if !self.closed {
             let window = Window::new("main").on_close_requested(ctx, Self::close_requested);
             layout = layout.with_child(window.with_key("main").arc())?;
-        }
-        if self.with_extra() {
-            layout = layout.with_child(Window::new("extra").with_key("extra").arc())?;
         }
         Ok(layout.arc().into())
     }

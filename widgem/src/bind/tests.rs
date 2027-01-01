@@ -33,28 +33,25 @@ struct Form {
 impl Build for Form {
     fn build(&self, ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
         let input = TextInput::new;
-        let layout = Block::vertical()
-            .with_child(
-                input()
-                    .bind_value(ctx, bind!(self.name))
-                    .with_key("name")
-                    .arc(),
-            )?
-            // Another view of the same value.
-            .with_children([
-                input()
-                    .bind_value(ctx, bind!(self.name))
-                    .with_key("same")
-                    .arc(),
-                input()
-                    .bind_value(ctx, bind!(self.address.city))
-                    .with_key("city")
-                    .arc(),
-            ])?;
-        let layout = layout.with_children((0..self.items.len()).map(|index| {
+        let layout = Block::vertical().with_children((0..self.items.len()).map(|index| {
             let item = input().bind_value(ctx, bind!(self.items[index]));
             item.with_key(index).arc()
         }))?;
+        let layout = layout.with_children([
+            input()
+                .bind_value(ctx, bind!(self.address.city))
+                .with_key("city")
+                .arc(),
+            input()
+                .bind_value(ctx, bind!(self.name))
+                .with_key("name")
+                .arc(),
+            // Another view of the same value.
+            input()
+                .bind_value(ctx, bind!(self.name))
+                .with_key("same")
+                .arc(),
+        ])?;
         Ok(layout.arc().into())
     }
 }
@@ -141,16 +138,16 @@ struct Tabs {
 impl Build for Tabs {
     fn build(&self, ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
         let bar = || TabBar::new().with_tabs(["A", "B", "C"]);
-        let layout = Block::vertical().with_child(
+        let layout = Block::vertical().with_children((0..self.tabs.len()).map(|index| {
+            let item = bar().bind_current_tab(ctx, bind_some!(self.tabs[index]));
+            item.with_key(index).arc()
+        }))?;
+        let layout = layout.with_child(
             bar()
                 .bind_current_tab(ctx, bind_some!(self.tab))
                 .with_key("tab")
                 .arc(),
         )?;
-        let layout = layout.with_children((0..self.tabs.len()).map(|index| {
-            let item = bar().bind_current_tab(ctx, bind_some!(self.tabs[index]));
-            item.with_key(index).arc()
-        }))?;
         Ok(layout.arc().into())
     }
 }

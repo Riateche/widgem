@@ -249,6 +249,8 @@ struct Scene {
     current: Vec<&'static str>,
     /// Sorting keys of the widgets that have them (see `Widget::with_sorting_key`).
     sorting_keys: Vec<(&'static str, i32)>,
+    /// Whether `z` is added to the window before the other widgets.
+    z_is_first: bool,
     /// Path of the delegate of `b`, relative to it.
     b_delegate: Option<&'static str>,
     /// Whether before and after handlers are registered for the focus events of `a`
@@ -270,6 +272,7 @@ impl Default for Scene {
             removed: Vec::new(),
             current: Vec::new(),
             sorting_keys: Vec::new(),
+            z_is_first: false,
             b_delegate: Some(".inner"),
             watching_a: None,
             common: WidgetCommon::default(),
@@ -319,6 +322,12 @@ impl Scene {
 impl Build for Scene {
     fn build(&self, ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
         let mut window = Window::new("main");
+        let z = self.probe("z").map(|z| z.with_key("z").arc());
+        if let Some(z) = z.clone()
+            && self.z_is_first
+        {
+            window = window.with_child(z)?;
+        }
         if let Some(mut a) = self.probe("a") {
             if self.watching_a.is_some() {
                 a = a
@@ -359,8 +368,10 @@ impl Build for Scene {
             }
             window = window.with_child(popup.with_key("popup").arc())?;
         }
-        if let Some(z) = self.probe("z") {
-            window = window.with_child(z.with_key("z").arc())?;
+        if let Some(z) = z
+            && !self.z_is_first
+        {
+            window = window.with_child(z)?;
         }
         Ok(window.arc().into())
     }
@@ -625,6 +636,33 @@ fn focusable_widgets_are_listed_in_the_order_of_sorting_keys() {
 }
 
 #[test]
+fn list_follows_the_order_in_which_widgets_are_added() {
+    let mut fixture = Fixture::started(Scene::default());
+    let (a, z) = (fixture.id(A), fixture.id(Z));
+    assert_eq!(fixture.focusable(), [A, B, C, Z]);
+    assert_eq!(fixture.focused().as_deref(), Some(A));
+    // The keys of the widgets do not matter. A widget that is added at another place
+    // is the same widget, and the focus stays where it is.
+    assert_eq!(fixture.change(|scene| scene.z_is_first = true), [""; 0]);
+    assert_eq!(fixture.focusable(), [Z, A, B, C]);
+    assert_eq!((fixture.id(A), fixture.id(Z)), (a, z));
+    assert_eq!(fixture.focused().as_deref(), Some(A));
+
+    // Widgets that are removed and added keep the order of the others.
+    fixture.change(|scene| scene.removed.push("a"));
+    assert_eq!(fixture.focusable(), [Z, B, C]);
+    fixture.change(|scene| scene.removed.clear());
+    assert_eq!(fixture.focusable(), [Z, A, B, C]);
+
+    // The sorting key goes first.
+    fixture.change(|scene| scene.set_sorting_key("a", 1));
+    assert_eq!(fixture.focusable(), [Z, B, C, A]);
+    fixture.change(|scene| scene.z_is_first = false);
+    assert_eq!(fixture.focusable(), [B, C, Z, A]);
+    assert_eq!(fixture.id(Z), z);
+}
+
+#[test]
 fn list_follows_changes_of_sorting_keys() {
     let mut fixture = Fixture::started(Scene::default());
     let a = fixture.id(A);
@@ -666,7 +704,7 @@ fn list_follows_changes_of_sorting_keys() {
     assert_eq!(fixture.focusable_in(POPUP), [Q, P]);
     assert_eq!(fixture.focusable(), [Z, A, C, B]);
 
-    // Without the sorting keys, the widgets are ordered by key again.
+    // Without the sorting keys, the widgets are in the order in which they are added.
     fixture.change(|scene| scene.sorting_keys.clear());
     assert_eq!(fixture.focusable(), [A, B, C, Z]);
     assert_eq!(fixture.focusable_in(POPUP), [P, Q]);

@@ -647,6 +647,32 @@ fn nodes_follow_the_order_of_sorting_keys() {
     // The same sorting keys.
     reconcile(&mut app, content(None, Some(1)));
     assert_eq!(changes(&mut app, ROOT), "");
+
+    // Without sorting keys, the nodes are in the order in which the widgets are added.
+    let mut reversed = Children::new();
+    reversed
+        .add(keyed("y", Item::new("Y").with_class("over").arc()))
+        .unwrap();
+    reversed
+        .add(keyed("x", Item::new("X").with_class("over").arc()))
+        .unwrap();
+    reconcile(&mut app, reversed.clone());
+    assert_eq!(
+        changes(&mut app, ROOT),
+        ".p: Group label=\"P\" bounds=0,0 0x0 actions=[Click] children=[.p.y, .p.x]\n\
+         focus=root\n"
+    );
+    // A new widget doesn't move the others.
+    reversed
+        .add(keyed("a", Item::new("A").with_class("over").arc()))
+        .unwrap();
+    reconcile(&mut app, reversed);
+    assert_eq!(
+        changes(&mut app, ROOT),
+        ".p: Group label=\"P\" bounds=0,0 0x0 actions=[Click] children=[.p.y, .p.x, .p.a]\n\
+         .p.a: Group label=\"A\" bounds=0,0 10x10 hidden actions=[Click]\n\
+         focus=root\n"
+    );
 }
 
 #[test]

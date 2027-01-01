@@ -130,34 +130,39 @@ impl MyForm {
 
 impl Build for MyForm {
     fn build(&self, ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
-        let mut layout = Block::vertical().with_children([
+        let mut children = vec![TextInput::new().with_key("comment").arc()];
+        if !self.name.is_empty() {
+            let greeting = Text::new()
+                .with_key("greeting")
+                .with_text(format!("Hello, {}!", self.name));
+            children.push(greeting.arc());
+        }
+        children.push(
             TextInput::new()
                 .with_key("name")
                 .bind_value(ctx, bind!(self.name))
                 .arc(),
-            TextInput::new().with_key("comment").arc(),
+        );
+        if self.submit_count > 0 {
+            let reset = Button::new("Reset")
+                .with_key("reset")
+                .on_triggered(ctx, Self::reset_triggered);
+            children.push(reset.arc());
+        }
+        children.push(
+            Text::new()
+                .with_key("status")
+                .with_text(format!("Submitted {} times", self.submit_count))
+                .arc(),
+        );
+        children.push(
             Button::new("Submit")
                 .with_key("submit")
                 .on_triggered(ctx, Self::submit_triggered)
                 .before_keyboard_input(ctx, Self::submit_keyboard_input)
                 .arc(),
-            Text::new()
-                .with_key("status")
-                .with_text(format!("Submitted {} times", self.submit_count))
-                .arc(),
-        ])?;
-        if !self.name.is_empty() {
-            let greeting = Text::new()
-                .with_key("greeting")
-                .with_text(format!("Hello, {}!", self.name));
-            layout = layout.with_child(greeting.arc())?;
-        }
-        if self.submit_count > 0 {
-            let reset = Button::new("Reset")
-                .with_key("reset")
-                .on_triggered(ctx, Self::reset_triggered);
-            layout = layout.with_child(reset.arc())?;
-        }
+        );
+        let layout = Block::vertical().with_children(children)?;
         Ok(layout.arc().into())
     }
 }

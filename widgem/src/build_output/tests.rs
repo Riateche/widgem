@@ -45,14 +45,14 @@ fn children_convert_without_copying() {
 }
 
 #[test]
-fn children_are_ordered_by_key() {
+fn children_are_in_the_order_in_which_they_were_added() {
     let output = BuildOutput::new()
         .with_child(Text::new().with_text("second").with_key("b").arc())
         .unwrap()
         .with_child(Text::new().with_text("first").with_key("a").arc())
         .unwrap();
     let keys: Vec<String> = output.children().keys().map(Key::to_string).collect();
-    assert_eq!(keys, ["a", "b"]);
+    assert_eq!(keys, ["b", "a"]);
 }
 
 #[test]

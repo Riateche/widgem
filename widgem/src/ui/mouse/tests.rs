@@ -467,12 +467,13 @@ impl Build for Scene {
         nested.common_mut().set_sorting_key(sorting_key);
         let mut window = Window::new("main")
             .with_child(a.with_key("a").arc())?
-            .with_child(Probe::new("b", self).with_key("b").arc())?
-            .with_child(d.with_key("d").arc())?
-            .with_child(nested.with_key("w").arc())?;
+            .with_child(Probe::new("b", self).with_key("b").arc())?;
         if !self.without_c {
             window = window.with_child(c.with_key("c").arc())?;
         }
+        let window = window
+            .with_child(d.with_key("d").arc())?
+            .with_child(nested.with_key("w").arc())?;
         Ok(window.arc().into())
     }
 }
