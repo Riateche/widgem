@@ -12,7 +12,7 @@ use {
         },
         tree::WidgetId,
         types::{PpxSuffix, Size},
-        widgets::{MenuAction, Window},
+        widgets::Window,
     },
     derive_more::Debug,
     winit::{
@@ -25,7 +25,10 @@ use {
 const WINDOW: &str = ".#0";
 /// Path of the dropdown built by `Host`.
 const DROPDOWN: &str = ".#0.dropdown";
-const TEXT: &str = ".#0.dropdown.text";
+/// Path of the copy of the current item that the dropdown shows.
+const CURRENT: &str = ".#0.dropdown.current";
+/// Path of the text of that item.
+const TEXT: &str = ".#0.dropdown.current.text";
 const ARROW: &str = ".#0.dropdown.arrow";
 /// Path of the window of the popup.
 const POPUP: &str = ".#0.dropdown.popup.#0";
@@ -52,6 +55,12 @@ struct Host {
     value: u32,
     items: Vec<(u32, &'static str)>,
     disabled: bool,
+    /// Indexes of the items that are disabled.
+    disabled_items: Vec<usize>,
+    /// Whether the item with index `n` has the key `kn`.
+    keyed: bool,
+    /// Whether the items have sorting keys that put them in the reverse order.
+    reversed: bool,
     /// Width of the dropdown in logical pixels, if it's fixed.
     width: Option<i32>,
     #[debug(skip)]
@@ -69,6 +78,9 @@ impl Default for Host {
                 (BLACK, "Black"),
             ],
             disabled: false,
+            disabled_items: Vec::new(),
+            keyed: false,
+            reversed: false,
             width: None,
             common: WidgetCommon::default(),
         }
@@ -93,8 +105,20 @@ impl Host {
 
 impl Build for Host {
     fn build(&self, ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
+        let count = self.items.len();
+        let items = self.items.iter().enumerate().map(|(index, (value, text))| {
+            let mut item = DropdownItem::new(*value, *text)
+                .with_enabled(!self.disabled_items.contains(&index));
+            if self.keyed {
+                item = item.with_key(format!("k{index}"));
+            }
+            if self.reversed {
+                item = item.with_sorting_key(count - index);
+            }
+            item
+        });
         let mut dropdown = Dropdown::new(ctx, bind!(self.value))
-            .with_items(self.items.iter().copied())
+            .with_items(items)?
             .with_enabled(!self.disabled);
         if let Some(width) = self.width {
             dropdown = dropdown.with_width(width.lpx());
@@ -168,9 +192,10 @@ fn arrow(app: &App) -> String {
     style.content.as_ref().unwrap().path().to_owned()
 }
 
-/// Path of the item of the popup with this index.
+/// Path of the item of the popup with this index in a dropdown whose items
+/// have auto keys.
 fn item(index: usize) -> String {
-    format!("{POPUP_CONTENT}.{index}")
+    format!("{POPUP_CONTENT}.#{index}")
 }
 
 /// Texts of the items of the popup.
@@ -179,14 +204,15 @@ fn popup_texts(app: &App) -> Vec<String> {
     let items = content.children().values();
     items
         .map(|id| {
-            let action = app.ui().widget(*id).unwrap();
-            let action = action.downcast_ref::<MenuAction>().unwrap();
-            action.text().to_owned()
+            let item = app.ui().widget(*id).unwrap();
+            let item = item.downcast_ref::<DropdownItem<u32>>().unwrap();
+            assert!(item.is_in_popup());
+            item.text().to_owned()
         })
         .collect()
 }
 
-/// Indexes of the items of the popup that are marked as current.
+/// Keys of the items of the popup that are marked as current.
 fn popup_current(app: &App) -> Vec<String> {
     let content = app.ui().node(id(app, POPUP_CONTENT)).unwrap();
     let items = content.children().iter();
@@ -334,11 +360,15 @@ struct Mixed {
 
 impl Build for Mixed {
     fn build(&self, ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
+        let item = |value: &str, text: &str| DropdownItem::new(value.to_owned(), text);
         let dropdown = Dropdown::new(ctx, bind!(self.value))
-            .with_item("z".to_owned(), "Last letter")
-            .with_items([("a".to_owned(), "First letter"), ("m".to_owned(), "Middle")])
-            .with_item("b".to_owned(), String::from("Second letter"))
-            .with_items(Vec::<(String, String)>::new());
+            .with_item(item("z", "Last letter"))?
+            .with_items([item("a", "First letter"), item("m", "Middle")])?
+            .with_item(DropdownItem::new(
+                "b".to_owned(),
+                String::from("Second letter"),
+            ))?
+            .with_items(Vec::new())?;
         let window = Window::new("test").with_child(dropdown.with_key("dropdown").arc())?;
         Ok(window.arc().into())
     }
@@ -351,20 +381,12 @@ fn items_are_kept_in_order_of_addition() {
         .ui()
         .widget_at::<Dropdown<String>>(&path(DROPDOWN))
         .unwrap();
-    let texts: Vec<&str> = dropdown
-        .items()
-        .iter()
-        .map(|(_, text)| text.as_str())
-        .collect();
+    let texts: Vec<&str> = dropdown.items().map(|item| item.text()).collect();
     assert_eq!(
         texts,
         ["Last letter", "First letter", "Middle", "Second letter"]
     );
-    let values: Vec<&str> = dropdown
-        .items()
-        .iter()
-        .map(|(value, _)| value.as_str())
-        .collect();
+    let values: Vec<&str> = dropdown.items().map(|item| item.value().as_str()).collect();
     assert_eq!(values, ["z", "a", "m", "b"]);
     assert_eq!(dropdown.current_index(), None);
 }
@@ -398,6 +420,177 @@ fn update_takes_new_items_and_value() {
     assert_eq!(popup_texts(&app), ["Verde", "Rojo", "Azul"]);
 }
 
+#[test]
+fn items_with_same_key_are_rejected() {
+    let app = dropdown_app();
+    let dropdown = dropdown(&app).clone();
+    let item = |value: u32| DropdownItem::new(value, "Other").with_key("a");
+    let dropdown = dropdown.with_item(item(10)).unwrap();
+    let error = dropdown.clone().with_item(item(11)).unwrap_err();
+    assert_eq!(error.to_string(), "duplicate child key a");
+    assert!(dropdown.with_items([item(12)]).is_err());
+}
+
+#[test]
+fn items_keep_their_keys_in_popup() {
+    let mut app = app_with(Host {
+        keyed: true,
+        ..Host::default()
+    });
+    open(&mut app);
+    let content = app.ui().node(id(&app, POPUP_CONTENT)).unwrap();
+    let keys: Vec<String> = content.children().keys().map(ToString::to_string).collect();
+    assert_eq!(keys, ["k0", "k1", "k2", "k3"]);
+    assert_eq!(popup_current(&app), ["k1"]);
+    // The current item is over the dropdown.
+    let PopupPositionRequest::OverRect { item, .. } = popup_position(&app) else {
+        panic!("{:?}", popup_position(&app));
+    };
+    let item_rect = app.ui().ref_rect_in_window(id(&app, POPUP), item).unwrap();
+    let current = id(&app, &format!("{POPUP_CONTENT}.k1"));
+    assert_eq!(app.ui().rect_in_window(current).unwrap(), Some(item_rect));
+    // The dropdown finds the chosen item by its key.
+    let at = path(&format!("{POPUP_CONTENT}.k3"));
+    move_mouse_to(&mut app, &at);
+    mouse_button(&mut app, &at, ElementState::Pressed, MouseButton::Left);
+    mouse_button(&mut app, &at, ElementState::Released, MouseButton::Left);
+    assert!(!is_open(&app));
+    assert_eq!(value(&app), BLACK);
+    assert_eq!(shown_text(&app), "Black");
+}
+
+#[test]
+fn items_are_ordered_by_their_sorting_keys() {
+    let mut app = app_with(Host {
+        reversed: true,
+        ..Host::default()
+    });
+    let texts: Vec<&str> = dropdown(&app).items().map(|item| item.text()).collect();
+    assert_eq!(texts, ["Black", "Blue", "Green", "Red"]);
+    // The indexes and the keys follow the order in which the items are shown.
+    assert_eq!(dropdown(&app).current_index(), Some(2));
+    assert!(key(&mut app, pressed(NamedKey::End)));
+    assert_eq!(value(&app), RED);
+    assert!(key(&mut app, pressed(NamedKey::Home)));
+    assert_eq!(value(&app), BLACK);
+    open(&mut app);
+    assert_eq!(popup_texts(&app), ["Black", "Blue", "Green", "Red"]);
+    // The keys follow the order in which the items were added.
+    assert_eq!(popup_current(&app), ["#3"]);
+    let rect = |index: usize| app.ui().rect_in_window(id(&app, &item(index))).unwrap();
+    assert!(rect(3).unwrap().top() < rect(0).unwrap().top());
+    // The copy that the dropdown shows is not an item that is sorted.
+    let shown = app.ui().widget_at::<DropdownItem<u32>>(&path(CURRENT));
+    assert!(shown.unwrap().common().sorting_key().is_none());
+}
+
+#[test]
+fn shown_item_only_displays_text() {
+    let mut app = dropdown_app();
+    let window = id(&app, WINDOW);
+    app.window_focus_changed(window, true).unwrap();
+    let shown = app.ui().widget_at::<DropdownItem<u32>>(&path(CURRENT));
+    let shown = shown.unwrap();
+    assert_eq!((*shown.value(), shown.text()), (GREEN, "Green"));
+    assert!(!shown.is_in_popup());
+    assert!(!shown.is_focusable());
+    // The dropdown receives the events over it.
+    move_mouse_to(&mut app, &path(CURRENT));
+    mouse_button(
+        &mut app,
+        &path(CURRENT),
+        ElementState::Pressed,
+        MouseButton::Left,
+    );
+    assert!(is_open(&app));
+    assert_eq!(app.ui().focused_widget(window), Some(id(&app, DROPDOWN)));
+    assert_eq!(value(&app), GREEN);
+    // An item with an empty text is shown when no item has the value.
+    change_host(&mut app, |host| host.value = OTHER);
+    let shown = app.ui().widget_at::<DropdownItem<u32>>(&path(CURRENT));
+    let shown = shown.unwrap();
+    assert_eq!((*shown.value(), shown.text()), (OTHER, ""));
+}
+
+// Disabled items.
+
+fn host_with_disabled_items() -> Host {
+    Host {
+        disabled_items: vec![0, 2],
+        ..Host::default()
+    }
+}
+
+#[test]
+fn keys_skip_disabled_items() {
+    if cfg!(target_os = "macos") {
+        // These keys open the popup there.
+        return;
+    }
+    let mut app = app_with(host_with_disabled_items());
+    assert!(key(&mut app, pressed(NamedKey::ArrowUp)));
+    assert_eq!(value(&app), GREEN);
+    assert!(key(&mut app, pressed(NamedKey::ArrowDown)));
+    assert_eq!(value(&app), BLACK);
+    assert!(key(&mut app, pressed(NamedKey::ArrowDown)));
+    assert_eq!(value(&app), BLACK);
+    assert!(key(&mut app, pressed(NamedKey::ArrowUp)));
+    assert_eq!(value(&app), GREEN);
+}
+
+#[test]
+fn home_end_and_typing_skip_disabled_items() {
+    let mut app = app_with(Host {
+        value: BLACK,
+        ..host_with_disabled_items()
+    });
+    assert!(key(&mut app, pressed(NamedKey::Home)));
+    assert_eq!(value(&app), GREEN);
+    assert!(key(&mut app, pressed(NamedKey::End)));
+    assert_eq!(value(&app), BLACK);
+    change_host(&mut app, |host| host.disabled_items = vec![3]);
+    assert!(key(&mut app, pressed(NamedKey::Home)));
+    assert!(key(&mut app, pressed(NamedKey::End)));
+    assert_eq!(value(&app), BLUE);
+    // "Black" is disabled, so the text only finds "Blue", which is current.
+    assert!(key(&mut app, char_key('b')));
+    assert_eq!(value(&app), BLUE);
+}
+
+#[test]
+fn disabled_items_of_popup_cannot_be_chosen() {
+    let mut app = app_with(host_with_disabled_items());
+    open(&mut app);
+    let enabled: Vec<bool> = (0..4)
+        .map(|index| app.ui().is_enabled(id(&app, &item(index))).unwrap())
+        .collect();
+    assert_eq!(enabled, [false, true, false, true]);
+    click_item(&mut app, 2);
+    assert!(is_open(&app));
+    assert_eq!(value(&app), GREEN);
+    assert_eq!(popup_current(&app), ["#1"]);
+    // The keys of the popup skip them.
+    popup_key(&mut app, pressed(NamedKey::ArrowDown));
+    assert_eq!(popup_current(&app), ["#3"]);
+    popup_key(&mut app, pressed(NamedKey::Enter));
+    assert!(!is_open(&app));
+    assert_eq!(value(&app), BLACK);
+}
+
+#[test]
+fn disabled_current_item_is_shown_as_enabled() {
+    let mut app = app_with(Host {
+        value: BLUE,
+        ..host_with_disabled_items()
+    });
+    assert_eq!(dropdown(&app).current_index(), Some(2));
+    assert_eq!(shown_text(&app), "Blue");
+    assert!(app.ui().is_enabled(id(&app, CURRENT)).unwrap());
+    // The user can leave it.
+    assert!(key(&mut app, pressed(NamedKey::End)));
+    assert_eq!(value(&app), BLACK);
+}
+
 // Structure and appearance.
 
 #[test]
@@ -405,7 +598,7 @@ fn builds_text_and_arrow() {
     let app = dropdown_app();
     let node = app.ui().node(id(&app, DROPDOWN)).unwrap();
     let keys: Vec<String> = node.children().keys().map(ToString::to_string).collect();
-    assert_eq!(keys, ["arrow", "sizer", "text"]);
+    assert_eq!(keys, ["arrow", "sizer", "current"]);
     assert_eq!(arrow(&app), "dropdown_arrow.svg");
     assert!(!is_open(&app));
     assert!(!is_active(&app));
@@ -511,7 +704,7 @@ fn press_opens_popup_over_dropdown() {
     assert!(is_active(&app));
     assert_eq!(popup_texts(&app), ["Red", "Green", "Blue", "Black"]);
     // The current item of the dropdown is the current item of the menu.
-    assert_eq!(popup_current(&app), ["1"]);
+    assert_eq!(popup_current(&app), ["#1"]);
     let popup = id(&app, POPUP);
     let focused = app.ui().focused_widget(popup).unwrap();
     assert_eq!(app.ui().path_of(focused).unwrap().to_string(), item(1));
@@ -614,7 +807,7 @@ fn clicking_item_chooses_it_and_closes_popup() {
     // The item that was chosen is current when the popup opens again.
     advance_time(&mut app, Duration::from_secs(1));
     open(&mut app);
-    assert_eq!(popup_current(&app), ["2"]);
+    assert_eq!(popup_current(&app), ["#2"]);
     // Choosing the current item changes nothing.
     click_item(&mut app, 2);
     assert!(!is_open(&app));
@@ -626,16 +819,16 @@ fn keys_of_popup_move_through_items_and_choose() {
     let mut app = dropdown_app();
     open(&mut app);
     popup_key(&mut app, pressed(NamedKey::ArrowDown));
-    assert_eq!(popup_current(&app), ["2"]);
+    assert_eq!(popup_current(&app), ["#2"]);
     popup_key(&mut app, pressed(NamedKey::ArrowDown));
     popup_key(&mut app, pressed(NamedKey::ArrowDown));
-    assert_eq!(popup_current(&app), ["3"]);
+    assert_eq!(popup_current(&app), ["#3"]);
     // The value doesn't change until an item is chosen.
     assert_eq!(value(&app), GREEN);
     popup_key(&mut app, pressed(NamedKey::ArrowUp));
     popup_key(&mut app, pressed(NamedKey::ArrowUp));
     popup_key(&mut app, pressed(NamedKey::ArrowUp));
-    assert_eq!(popup_current(&app), ["0"]);
+    assert_eq!(popup_current(&app), ["#0"]);
     popup_key(&mut app, key_input(KeyCode::Enter, ElementState::Pressed));
     assert!(!is_open(&app));
     assert_eq!(value(&app), RED);
@@ -646,18 +839,18 @@ fn typing_in_popup_moves_to_item() {
     let mut app = dropdown_app();
     open(&mut app);
     popup_key(&mut app, char_key('b'));
-    assert_eq!(popup_current(&app), ["2"]);
+    assert_eq!(popup_current(&app), ["#2"]);
     // The same character again: the next item that starts with it.
     popup_key(&mut app, char_key('b'));
-    assert_eq!(popup_current(&app), ["3"]);
+    assert_eq!(popup_current(&app), ["#3"]);
     popup_key(&mut app, char_key('b'));
-    assert_eq!(popup_current(&app), ["2"]);
+    assert_eq!(popup_current(&app), ["#2"]);
     assert_eq!(value(&app), GREEN);
     assert!(is_open(&app));
     // A new search after a pause.
     advance_time(&mut app, Duration::from_secs(2));
     popup_key(&mut app, char_key('R'));
-    assert_eq!(popup_current(&app), ["0"]);
+    assert_eq!(popup_current(&app), ["#0"]);
     popup_key(&mut app, key_input(KeyCode::Space, ElementState::Pressed));
     assert!(!is_open(&app));
     assert_eq!(value(&app), RED);
@@ -823,7 +1016,7 @@ fn dragging_to_item_and_releasing_chooses_it() {
     press_and_place_popup(&mut app);
     let target = center_on_desktop(&app, &item(3));
     drag_to(&mut app, target);
-    assert_eq!(popup_current(&app), ["3"]);
+    assert_eq!(popup_current(&app), ["#3"]);
     assert!(is_open(&app));
     assert_eq!(value(&app), GREEN);
     release(&mut app);
@@ -840,7 +1033,7 @@ fn dragging_through_items_makes_them_current() {
     for index in [2, 3, 0] {
         let target = center_on_desktop(&app, &item(index));
         drag_to(&mut app, target);
-        assert_eq!(popup_current(&app), [index.to_string()]);
+        assert_eq!(popup_current(&app), [format!("#{index}")]);
     }
     // No item is current after the pointer leaves the popup.
     drag_to(&mut app, point(1000, 1000));
@@ -874,7 +1067,7 @@ fn dragging_away_and_back_chooses_current_item() {
     let start = center_on_desktop(&app, DROPDOWN);
     drag_to(&mut app, start + point(40, 0));
     drag_to(&mut app, start);
-    assert_eq!(popup_current(&app), ["1"]);
+    assert_eq!(popup_current(&app), ["#1"]);
     release(&mut app);
     assert!(!is_open(&app));
     assert_eq!(value(&app), GREEN);
@@ -887,7 +1080,7 @@ fn drag_is_not_passed_to_popup_without_known_positions() {
     move_mouse_to(&mut app, &path(DROPDOWN));
     press(&mut app);
     drag_to(&mut app, point(150, 300));
-    assert_eq!(popup_current(&app), ["1"]);
+    assert_eq!(popup_current(&app), ["#1"]);
     release(&mut app);
     assert!(is_open(&app));
     assert_eq!(value(&app), GREEN);
@@ -900,7 +1093,7 @@ fn movement_without_pressed_button_is_not_passed_to_popup() {
     release(&mut app);
     let target = center_on_desktop(&app, &item(3));
     drag_to(&mut app, target);
-    assert_eq!(popup_current(&app), ["1"]);
+    assert_eq!(popup_current(&app), ["#1"]);
 }
 
 // Keys of a closed dropdown.
@@ -1070,7 +1263,7 @@ fn keys_that_open_popup() {
         assert!(key(&mut app, input.clone()), "{input:?}");
         assert!(is_open(&app), "{input:?}");
         assert!(is_active(&app));
-        assert_eq!(popup_current(&app), ["1"]);
+        assert_eq!(popup_current(&app), ["#1"]);
         assert_eq!(value(&app), GREEN);
         assert_eq!(popup_over(&app).1, item(1));
     }
@@ -1223,7 +1416,7 @@ fn accessibility_actions_open_and_close_popup() {
     accessibility_tree(&mut app, &path(WINDOW));
     accessibility_action(&mut app, accesskit::Action::Click, None).unwrap();
     assert!(is_open(&app));
-    assert_eq!(popup_current(&app), ["1"]);
+    assert_eq!(popup_current(&app), ["#1"]);
     accessibility_action(&mut app, accesskit::Action::Click, None).unwrap();
     assert!(!is_open(&app));
 

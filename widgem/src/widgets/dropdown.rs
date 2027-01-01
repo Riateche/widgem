@@ -6,18 +6,20 @@ use {
         },
         build_context::BuildContext,
         build_output::BuildOutput,
+        children::Children,
         event::Event,
         input::{
             KeyEvents, KeyboardInput, MouseEvents, MouseInputEvent, MouseMoveEvent,
             WidgetWithKeyEvents, WidgetWithMouseEvents,
         },
+        key,
         menu::MenuItem,
-        property::{ObservableProperty, Property},
+        property::ObservableProperty,
         style::{Style, WidgetWithItemStyle, WidgetWithStyle},
         types::{LpxSuffix, Point, Rect},
-        widget::{Build, Widget, WidgetCommon},
+        widget::{Build, TypeMismatch, UpdateFlags, Widget, WidgetArc, WidgetCommon},
         widgets::{
-            Image, ItemValue, Menu, MenuAction, PopupPositionRequest, Text,
+            DropdownItem, Image, ItemValue, Menu, PopupPositionRequest, Text,
             press::is_space_key,
             type_ahead::{TypeAhead, typed_text},
         },
@@ -63,29 +65,40 @@ const POPUP_CLASS: &str = "dropdown_popup";
 /// A dropdown list (also known as a combo box): shows one of its items
 /// and lets the user choose another one from a popup. The text cannot be edited.
 ///
-/// Each item has a value and a text. The items are not widgets. They are shown
-/// in the order in which they are added (see `with_item` and `with_items`).
+/// Each item is a `DropdownItem`: it has a value and a text (see `with_item`
+/// and `with_items`).
 /// `value` is always bound to the widget that builds the dropdown (see `Bind`):
 ///
 /// ```ignore
 /// Dropdown::new(ctx, bind!(self.color))
-///     .with_item(0xFF0000, "Red")
-///     .with_item(0x00FF00, "Green")
+///     .with_item(DropdownItem::new(0xFF0000, "Red"))?
+///     .with_item(DropdownItem::new(0x00FF00, "Green"))?
 ///     .arc()
 /// ```
+///
+/// The items are ordered like the children of a widget (see `Children`):
+/// in the order in which they are added, unless sorting keys are used
+/// (see `Widget::with_sorting_key`). An item is identified by its key
+/// (see `Widget::with_key`); an item without a key has an auto key (see `Key`).
+///
+/// The user cannot choose an explicitly disabled item (see `Widget::with_enabled`):
+/// the keys and the typed text skip it, in the dropdown and in the popup.
+/// It can still be the current item if the bound value is its value.
 ///
 /// The current item is the first item that has `value`. When the user chooses
 /// another item, the dropdown requests the change of the value
 /// (see `ObservableProperty`), and the widget that builds it is built again
 /// with the new value.
 ///
-/// Builds a `Text` with the text of the current item (it's empty if no item
-/// has `value`) and an `Image` with an arrow, which is chosen by the stylesheet
+/// Builds a copy of the current item that only displays its text (key `current`;
+/// it's an item with an empty text if no item has `value`; see `DropdownItem`)
+/// and an `Image` with an arrow, which is chosen by the stylesheet
 /// (`Dropdown > Image { content: url('dropdown_arrow.svg') }`), normally by the theme.
 /// The dropdown is as wide as its widest item needs, so it doesn't change its size
 /// when another item is chosen.
 ///
-/// The popup is a `Menu` with the texts of the items: a window without decorations
+/// The popup is a `Menu` with copies of the items, which have the same keys
+/// and sorting keys: a window without decorations
 /// that covers the dropdown so that the current item is over it
 /// (see `PopupPositionRequest::OverRect`). Its window has the `dropdown_popup` class.
 /// The current item is the current item of the menu when it opens.
@@ -106,9 +119,10 @@ const POPUP_CLASS: &str = "dropdown_popup";
 /// Keyboard, while the dropdown has the keyboard focus and the popup is closed:
 /// - Space, F4, Alt+Down and Alt+Up open the popup.
 /// - Up and Page Up choose the previous item, Down and Page Down choose the next one.
-///   They don't go past the first and the last item. On macOS these keys open
+///   They don't go past the first and the last item that can be chosen.
+///   On macOS these keys open
 ///   the popup instead, like the native widget.
-/// - Home and End choose the first and the last item.
+/// - Home and End choose the first and the last item that can be chosen.
 /// - Typing text chooses the item whose text starts with the typed text,
 ///   ignoring the case. The search starts from the item after the current one
 ///   and continues from the first item after the last one. Typing more text
@@ -128,13 +142,13 @@ const POPUP_CLASS: &str = "dropdown_popup";
 /// Use `WidgetWithAccessibility::with_labelled_by` to give it a label.
 #[derive(Debug, Clone, Widget)]
 #[derive_extensions(WidgetWithItemStyle, WidgetWithBackground, WidgetWithLayoutStyle)]
+#[custom_update(Self::update_fields)]
 pub struct Dropdown<T: ItemValue> {
     /// The value of the current item.
     #[property(required)]
     value: ObservableProperty<T>,
-    /// The values and the texts of the items, in the order in which they are shown.
-    #[property(skip_builder)]
-    items: Property<Vec<(T, String)>>,
+    /// The items (each of them is a `DropdownItem<T>`) with their keys.
+    items: Children,
     #[provide_extension]
     #[debug(skip)]
     mouse_events: MouseEvents,
@@ -160,6 +174,25 @@ pub struct Dropdown<T: ItemValue> {
     type_ahead: TypeAhead,
     #[debug(skip)]
     common: WidgetCommon,
+}
+
+/// The key of the copy of the current item that the dropdown shows.
+const CURRENT_KEY: &str = "current";
+
+/// Returns the items of a dropdown with their keys, in the order in which
+/// they are shown.
+fn dropdown_items<T: ItemValue>(
+    items: &Children,
+) -> impl Iterator<Item = (&key::Key, &DropdownItem<T>)> {
+    // The dropdown only has items of this type.
+    items
+        .iter()
+        .filter_map(|(key, item)| Some((key, item.downcast_ref::<DropdownItem<T>>()?)))
+}
+
+/// Whether the user can choose the item: it's not explicitly disabled.
+fn is_available(item: &WidgetArc) -> bool {
+    item.common().is_enabled()
 }
 
 /// What a key asks a dropdown to do while its popup is closed.
@@ -227,35 +260,79 @@ fn closed_key_action(input: &KeyboardInput, is_macos: bool) -> Option<KeyAction>
 }
 
 impl<T: ItemValue> Dropdown<T> {
-    /// Adds an item after the items that the dropdown already has.
-    /// `value` is what the bound value becomes when the user chooses the item,
-    /// and `text` is what the item displays.
-    pub fn with_item(self, value: T, text: impl Into<String>) -> Self {
-        self.with_items([(value, text)])
+    /// Adds an item with the key of `item`, or with the next auto key
+    /// if it has no key (see `Widget::with_key`). The item goes after the items
+    /// that the dropdown already has, unless sorting keys are used
+    /// (see `Widget::with_sorting_key`).
+    /// Returns an error if an item with this key already exists.
+    pub fn with_item(mut self, item: DropdownItem<T>) -> anyhow::Result<Self> {
+        self.items.add(item.arc())?;
+        Ok(self)
     }
 
-    /// Adds items after the items that the dropdown already has, in the order
-    /// of the iterator. See `with_item`.
-    pub fn with_items<S: Into<String>>(mut self, items: impl IntoIterator<Item = (T, S)>) -> Self {
-        let mut all = self.items.get().clone();
-        all.extend(items.into_iter().map(|(value, text)| (value, text.into())));
-        self.items.specify(all);
-        self
+    /// Adds items: each of them is added like `with_item` does, in the order
+    /// of the iterator.
+    /// Returns an error if an item with the key of one of them already exists.
+    pub fn with_items(
+        mut self,
+        items: impl IntoIterator<Item = DropdownItem<T>>,
+    ) -> anyhow::Result<Self> {
+        for item in items {
+            self.items.add(item.arc())?;
+        }
+        Ok(self)
     }
 
-    /// Index of the current item: the first item that has `value`, if there is one.
+    /// Implementation of `Widget::update`. Whether the popup is open
+    /// and the typed text are kept.
+    fn update_fields(
+        &mut self,
+        new: &dyn Widget,
+        _event: Event<'_, ()>,
+    ) -> Result<UpdateFlags, TypeMismatch> {
+        let Self {
+            value,
+            items,
+            mouse_events,
+            key_events,
+            style,
+            accessibility,
+            is_active: _,
+            popup: _,
+            closed_at: _,
+            type_ahead: _,
+            common,
+        } = new.downcast_ref::<Self>().ok_or(TypeMismatch)?;
+        let mut flags = UpdateFlags::default();
+        flags |= self.value.update(value);
+        flags |= self.items.update(items);
+        flags |= self.mouse_events.update(mouse_events);
+        flags |= self.key_events.update(key_events);
+        flags |= self.style.update(style);
+        flags |= self.accessibility.update(accessibility);
+        flags |= self.common.update(common);
+        Ok(flags)
+    }
+
+    /// The items, in the order in which they are shown.
+    pub fn items(&self) -> impl Iterator<Item = &DropdownItem<T>> {
+        dropdown_items(&self.items).map(|(_, item)| item)
+    }
+
+    /// Index of the current item among `items`: the first item that has `value`,
+    /// if there is one.
     pub fn current_index(&self) -> Option<usize> {
-        self.items()
-            .iter()
-            .position(|(value, _)| value == self.value())
+        self.items().position(|item| item.value() == self.value())
+    }
+
+    /// The current item with its key.
+    fn current(&self) -> Option<(&key::Key, &DropdownItem<T>)> {
+        dropdown_items(&self.items).find(|(_, item)| item.value() == self.value())
     }
 
     /// Text of the current item. It's empty if no item has `value`.
     pub fn current_text(&self) -> &str {
-        match self.current_index() {
-            Some(index) => &self.items()[index].1,
-            None => "",
-        }
+        self.current().map_or("", |(_, item)| item.text())
     }
 
     /// Whether the popup is open.
@@ -263,56 +340,81 @@ impl<T: ItemValue> Dropdown<T> {
         self.popup.is_some()
     }
 
-    /// Chooses the item with this index on behalf of the user: requests the change
-    /// of the value (see `ObservableProperty::set_or_emit`). Nothing is done
-    /// if there is no such item.
-    fn choose(&mut self, index: usize) {
-        let Some((value, _)) = self.items().get(index) else {
-            return;
-        };
-        let value = value.clone();
-        self.value.set_or_emit(value);
+    /// Whether there is an item with this index that the user can choose
+    /// (see `is_available`).
+    fn is_available(&self, index: usize) -> bool {
+        self.items
+            .iter()
+            .nth(index)
+            .is_some_and(|(_, item)| is_available(item))
     }
 
-    /// Chooses the item after the current one (or before it, if `forward` is `false`).
-    /// The current item stays if it's the last one (the first one).
-    /// Without a current item, the next item is the first one, and there is
-    /// no previous item.
+    /// Chooses the item on behalf of the user: requests the change of the value
+    /// (see `ObservableProperty::set_or_emit`).
+    fn choose(&mut self, item: Option<&DropdownItem<T>>) {
+        if let Some(item) = item {
+            self.value.set_or_emit(item.value().clone());
+        }
+    }
+
+    /// Chooses the item with this index (see `choose`). Nothing is done
+    /// if there is no such item.
+    fn choose_index(&mut self, index: usize) {
+        let items = self.items.clone();
+        self.choose(dropdown_items(&items).nth(index).map(|(_, item)| item));
+    }
+
+    /// Chooses the item with this key (see `choose`). Nothing is done
+    /// if there is no such item.
+    fn choose_key(&mut self, key: &key::Key) {
+        let items = self.items.clone();
+        self.choose(items.get(key).and_then(|item| item.downcast_ref()));
+    }
+
+    /// Chooses the closest item after the current one (or before it, if `forward`
+    /// is `false`) that the user can choose. The current item stays if there is
+    /// no such item. Without a current item, the items after it are all items,
+    /// and there are no items before it.
     fn choose_adjacent(&mut self, forward: bool) {
-        let target = match self.current_index() {
-            Some(index) => {
-                if forward {
-                    Some(index + 1)
-                } else {
-                    index.checked_sub(1)
-                }
-            }
-            None => {
-                if forward {
-                    Some(0)
-                } else {
-                    None
-                }
-            }
+        let current = self.current_index();
+        let target = if forward {
+            let start = current.map_or(0, |index| index + 1);
+            (start..self.items.len()).find(|index| self.is_available(*index))
+        } else {
+            let end = current.unwrap_or(0);
+            (0..end).rev().find(|index| self.is_available(*index))
         };
         if let Some(target) = target {
-            self.choose(target);
+            self.choose_index(target);
+        }
+    }
+
+    /// Chooses the first item that the user can choose, or the last one
+    /// if `first` is `false`.
+    fn choose_end(&mut self, first: bool) {
+        let mut indexes = (0..self.items.len()).filter(|index| self.is_available(*index));
+        let target = if first {
+            indexes.next()
+        } else {
+            indexes.next_back()
+        };
+        if let Some(target) = target {
+            self.choose_index(target);
         }
     }
 
     /// Chooses the item whose text starts with what the user has typed,
     /// if there is one (see `TypeAhead::search`). `text` is what has been typed now.
+    /// Only the items that the user can choose are searched.
     fn search(&mut self, text: &str, now: Instant) {
-        let texts: Vec<Option<&str>> = self
-            .items
-            .get()
-            .iter()
-            .map(|(_, text)| Some(text.as_str()))
+        let items = self.items.clone();
+        let texts: Vec<Option<&str>> = dropdown_items::<T>(&items)
+            .map(|(_, item)| item.common().is_enabled().then_some(item.text()))
             .collect();
         let current = self.current_index();
         let found = self.type_ahead.search(text, now, &texts, current);
         if let Some(index) = found {
-            self.choose(index);
+            self.choose_index(index);
         }
     }
 
@@ -323,7 +425,7 @@ impl<T: ItemValue> Dropdown<T> {
     ///
     /// `event` is the event that the dropdown is handling.
     fn open<E>(&mut self, event: &mut Event<'_, E>) {
-        if self.is_open() || self.items().is_empty() {
+        if self.is_open() || self.items.is_empty() {
             return;
         }
         let rect = match (event.pos_on_desktop(), event.geometry()) {
@@ -385,8 +487,7 @@ impl<T: ItemValue> Build for Dropdown<T> {
         // and it has no height.
         let lines: Vec<String> = self
             .items()
-            .iter()
-            .map(|(_, text)| text.replace('\n', " "))
+            .map(|item| item.text().replace('\n', " "))
             .collect();
         let sizer = Text::new()
             .with_text(lines.join("\n"))
@@ -396,20 +497,30 @@ impl<T: ItemValue> Build for Dropdown<T> {
             .with_height(0.lpx())
             .with_grid_row(1)
             .with_grid_column(1);
-        // The dropdown reports the text itself.
-        let text = Text::new()
-            .with_text(self.current_text())
-            .with_multiline(false)
-            .with_wrap(Wrap::None)
-            .with_accessibility_enabled(false)
+        // A copy of the current item that only displays its text: the dropdown
+        // handles the events and reports the text itself. It's shown as the rest
+        // of the dropdown even if the item cannot be chosen.
+        let current = self.current();
+        let shown = match current {
+            Some((_, item)) => item.clone(),
+            None => DropdownItem::new(self.value().clone(), ""),
+        };
+        let mut shown = shown
+            .with_in_popup(false)
+            .with_enabled(true)
+            .with_key(CURRENT_KEY)
             .with_grid_row(1)
             .with_grid_column(1);
+        shown.common_mut().set_sorting_key(None);
         // The image is specified by the stylesheet.
         let arrow = Image::from_style().with_grid_row(1).with_grid_column(2);
         let mut output = BuildOutput::new().with_child(arrow.with_key("arrow").arc())?;
         if let Some(origin) = self.popup {
             // The item that is over the dropdown when the popup opens.
-            let item_over_dropdown = self.current_index().unwrap_or(0);
+            let key_over_dropdown = match current {
+                Some((key, _)) => Some(key),
+                None => self.items.keys().next(),
+            };
             let item_ref = ctx.new_dyn_ref();
             let position = match origin {
                 PopupOrigin::OverDropdown(rect) => PopupPositionRequest::OverRect {
@@ -422,26 +533,32 @@ impl<T: ItemValue> Build for Dropdown<T> {
                 .with_position(position)
                 .with_window_class(POPUP_CLASS)
                 .on_close_requested(ctx, Self::popup_close_requested);
-            if let Some(index) = self.current_index() {
-                menu = menu.with_initial_current(index);
+            if let Some((key, _)) = current {
+                menu = menu.with_initial_current(key);
             }
-            for (index, (_, text)) in self.items().iter().enumerate() {
-                let mut action = MenuAction::new(text.as_str());
-                if index == item_over_dropdown {
-                    action = action.with_dyn_ref(item_ref);
+            // In the order in which the items were added, so that the copies
+            // get the same auto keys and the same order as the items.
+            for (key, item) in self.items.iter_in_insertion_order() {
+                let Some(item) = item.downcast_ref::<DropdownItem<T>>() else {
+                    bail!("unexpected item of a dropdown: {item:?}");
+                };
+                let mut item = item.clone().with_in_popup(true);
+                if Some(key) == key_over_dropdown {
+                    item = item.with_dyn_ref(item_ref);
                 }
-                let action = action.on_triggered(ctx, move |this: &mut Self, _: Event<'_, ()>| {
-                    this.choose(index);
+                let key = key.clone();
+                let item = item.on_triggered(ctx, move |this: &mut Self, _: Event<'_, ()>| {
+                    this.choose_key(&key);
                     this.close();
                     Ok(())
                 });
-                menu = menu.with_item(action.with_key(index).arc())?;
+                menu = menu.with_item(item.arc())?;
             }
             output = output.with_child(menu.with_key("popup").arc())?;
         }
         output
             .with_child(sizer.with_key("sizer").arc())?
-            .with_child(text.with_key("text").arc())
+            .with_child(shown.arc())
     }
 }
 
@@ -468,12 +585,8 @@ impl<T: ItemValue> WidgetWithKeyEvents for Dropdown<T> {
                 }
                 KeyAction::Previous => self.choose_adjacent(false),
                 KeyAction::Next => self.choose_adjacent(true),
-                KeyAction::First => self.choose(0),
-                KeyAction::Last => {
-                    if let Some(last) = self.items().len().checked_sub(1) {
-                        self.choose(last);
-                    }
-                }
+                KeyAction::First => self.choose_end(true),
+                KeyAction::Last => self.choose_end(false),
             }
             return Ok(true);
         }

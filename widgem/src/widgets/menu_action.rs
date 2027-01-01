@@ -98,51 +98,18 @@ impl MenuItem for MenuAction {
 
 impl WidgetWithKeyEvents for MenuAction {
     fn keyboard_input(&mut self, event: Event<'_, KeyboardInput>) -> anyhow::Result<bool> {
-        let input = event.data();
-        if let Some(key) = MenuKey::new(input) {
-            let events = &self.menu_item_events;
-            match key {
-                MenuKey::PreviousItem => events.previous_item_requested.emit(()),
-                MenuKey::NextItem => events.next_item_requested.emit(()),
-                MenuKey::Close => events.close_requested.emit(()),
-            }
-            return Ok(true);
-        }
-        let is_trigger =
-            [Key::Named(NamedKey::Enter), Key::Named(NamedKey::Space)].contains(&input.logical_key);
-        if input.is_pressed() && is_trigger {
-            self.menu_item_events.triggered.emit(());
-            return Ok(true);
-        }
-        if let Some(text) = typed_text(input) {
-            self.menu_item_events.text_typed.emit(text.into());
-            return Ok(true);
-        }
-        Ok(false)
+        Ok(item_keyboard_input(&self.menu_item_events, event.data()))
     }
 
     /// Asks to become the current item when the user gives the focus to the item
     /// that is not current, so that the current item is the one that has the focus.
     /// Asks to close the menu when its window becomes inactive.
     fn focus_event(&mut self, event: Event<'_, FocusEvent>) -> anyhow::Result<()> {
-        let events = &self.menu_item_events;
-        match *event.data() {
-            FocusEvent::In(reason) => {
-                let is_from_user = match reason {
-                    FocusReason::Mouse
-                    | FocusReason::Keyboard
-                    | FocusReason::GroupNavigation
-                    | FocusReason::Accessibility => true,
-                    // The menu has chosen the item, or it's where the focus starts.
-                    FocusReason::Current | FocusReason::Auto | FocusReason::Request => false,
-                };
-                if is_from_user && !self.common.is_current() {
-                    events.current_requested.emit(());
-                }
-            }
-            FocusEvent::WindowFocusChanged(false) => events.close_requested.emit(()),
-            FocusEvent::Out | FocusEvent::WindowFocusChanged(true) => {}
-        }
+        item_focus_event(
+            &self.menu_item_events,
+            self.common.is_current(),
+            *event.data(),
+        );
         Ok(())
     }
 }
@@ -156,28 +123,17 @@ impl WidgetWithMouseEvents for MenuAction {
     /// the menu does (see `MenuContent`), and it keeps offering the events to the items
     /// under the pointer. The item asks for the keyboard focus when it's pressed.
     fn mouse_input(&mut self, mut event: Event<'_, MouseInputEvent>) -> anyhow::Result<bool> {
-        let input = event.data().clone();
-        if input.button() != MouseButton::Left {
-            return Ok(false);
-        }
-        if input.state() == ElementState::Pressed {
-            // The press gives the focus to the widget that consumes it, which is the menu.
-            // The item that is pressed takes it back.
-            event.system().request_focus();
-            return Ok(false);
-        }
-        if input.is_inside() {
-            self.menu_item_events.triggered.emit(());
-        }
-        Ok(true)
+        Ok(item_mouse_input(&self.menu_item_events, &mut event))
     }
 
     /// Asks to become the current item. The event is not consumed, so the menu
     /// knows that the pointer is over it.
     fn mouse_move(&mut self, event: Event<'_, MouseMoveEvent>) -> anyhow::Result<bool> {
-        if event.data().is_inside() && !self.common.is_current() {
-            self.menu_item_events.current_requested.emit(());
-        }
+        item_mouse_move(
+            &self.menu_item_events,
+            self.common.is_current(),
+            event.data(),
+        );
         Ok(false)
     }
 }
@@ -189,13 +145,7 @@ impl WidgetWithAccessibility for MenuAction {
         &self,
         _event: Event<'_, AccessibilityQuery>,
     ) -> anyhow::Result<Option<AccessibilityNodes>> {
-        let mut node = accesskit::Node::new(accesskit::Role::MenuItem);
-        node.set_label(self.text());
-        node.set_selected(self.common.is_current());
-        node.add_action(accesskit::Action::Click);
-        node.add_action(accesskit::Action::Select);
-        // Without it, a request to deselect the item would arrive as a click.
-        node.add_action(accesskit::Action::RemoveFromSelection);
+        let node = item_accessibility_node(self.text(), self.common.is_current());
         Ok(Some(node.into()))
     }
 
@@ -205,25 +155,128 @@ impl WidgetWithAccessibility for MenuAction {
     ///
     /// Returns an error if it's another action or if the request has data.
     fn action_request(&mut self, event: Event<'_, ActionRequest>) -> anyhow::Result<()> {
-        let request = event.data();
-        let action = request.action;
-        let is_supported = [
-            accesskit::Action::Click,
-            accesskit::Action::Select,
-            accesskit::Action::RemoveFromSelection,
-        ]
-        .contains(&action);
-        if !is_supported {
-            bail!("unsupported action of a menu item: {action:?}");
-        }
-        if let Some(data) = &request.data {
-            bail!("unexpected data of {action:?}: {data:?}");
-        }
-        if action == accesskit::Action::Click {
-            self.menu_item_events.triggered.emit(());
-        } else if action == accesskit::Action::Select && !self.common.is_current() {
-            self.menu_item_events.current_requested.emit(());
-        }
-        Ok(())
+        item_action_request(
+            &self.menu_item_events,
+            self.common.is_current(),
+            event.data(),
+        )
     }
+}
+
+// What a menu item that displays a text does with its events. It's shared
+// by the widgets that are such items (`MenuAction` and `DropdownItem`).
+// `is_current` is whether the item is the current item of its menu.
+
+/// Handles a keyboard event of a menu item (see `MenuAction`).
+/// Returns whether the event is consumed.
+pub(crate) fn item_keyboard_input(events: &MenuItemEvents, input: &KeyboardInput) -> bool {
+    if let Some(key) = MenuKey::new(input) {
+        match key {
+            MenuKey::PreviousItem => events.previous_item_requested.emit(()),
+            MenuKey::NextItem => events.next_item_requested.emit(()),
+            MenuKey::Close => events.close_requested.emit(()),
+        }
+        return true;
+    }
+    let is_trigger =
+        [Key::Named(NamedKey::Enter), Key::Named(NamedKey::Space)].contains(&input.logical_key);
+    if input.is_pressed() && is_trigger {
+        events.triggered.emit(());
+        return true;
+    }
+    if let Some(text) = typed_text(input) {
+        events.text_typed.emit(text.into());
+        return true;
+    }
+    false
+}
+
+/// Handles a focus event of a menu item (see `MenuAction`).
+pub(crate) fn item_focus_event(events: &MenuItemEvents, is_current: bool, event: FocusEvent) {
+    match event {
+        FocusEvent::In(reason) => {
+            let is_from_user = match reason {
+                FocusReason::Mouse
+                | FocusReason::Keyboard
+                | FocusReason::GroupNavigation
+                | FocusReason::Accessibility => true,
+                // The menu has chosen the item, or it's where the focus starts.
+                FocusReason::Current | FocusReason::Auto | FocusReason::Request => false,
+            };
+            if is_from_user && !is_current {
+                events.current_requested.emit(());
+            }
+        }
+        FocusEvent::WindowFocusChanged(false) => events.close_requested.emit(()),
+        FocusEvent::Out | FocusEvent::WindowFocusChanged(true) => {}
+    }
+}
+
+/// Handles a mouse button event of a menu item (see `MenuAction`).
+/// Returns whether the event is consumed.
+pub(crate) fn item_mouse_input(
+    events: &MenuItemEvents,
+    event: &mut Event<'_, MouseInputEvent>,
+) -> bool {
+    let input = event.data().clone();
+    if input.button() != MouseButton::Left {
+        return false;
+    }
+    if input.state() == ElementState::Pressed {
+        // The press gives the focus to the widget that consumes it, which is the menu.
+        // The item that is pressed takes it back.
+        event.system().request_focus();
+        return false;
+    }
+    if input.is_inside() {
+        events.triggered.emit(());
+    }
+    true
+}
+
+/// Handles a movement of the mouse pointer over a menu item (see `MenuAction`).
+/// The event must not be consumed.
+pub(crate) fn item_mouse_move(events: &MenuItemEvents, is_current: bool, event: &MouseMoveEvent) {
+    if event.is_inside() && !is_current {
+        events.current_requested.emit(());
+    }
+}
+
+/// Returns the accessibility node of a menu item with this text (see `MenuAction`).
+pub(crate) fn item_accessibility_node(text: &str, is_current: bool) -> accesskit::Node {
+    let mut node = accesskit::Node::new(accesskit::Role::MenuItem);
+    node.set_label(text);
+    node.set_selected(is_current);
+    node.add_action(accesskit::Action::Click);
+    node.add_action(accesskit::Action::Select);
+    // Without it, a request to deselect the item would arrive as a click.
+    node.add_action(accesskit::Action::RemoveFromSelection);
+    node
+}
+
+/// Handles a request of an assistive technology for a menu item (see `MenuAction`).
+pub(crate) fn item_action_request(
+    events: &MenuItemEvents,
+    is_current: bool,
+    request: &ActionRequest,
+) -> anyhow::Result<()> {
+    let action = request.action;
+    let is_supported = [
+        accesskit::Action::Click,
+        accesskit::Action::Select,
+        accesskit::Action::RemoveFromSelection,
+    ]
+    .contains(&action);
+    if !is_supported {
+        bail!("unsupported action of a menu item: {action:?}");
+    }
+    if let Some(data) = &request.data {
+        bail!("unexpected data of {action:?}: {data:?}");
+    }
+    if action == accesskit::Action::Click {
+        events.triggered.emit(());
+    } else if action == accesskit::Action::Select && !is_current {
+        events.current_requested.emit(());
+    }
+    Ok(())
 }

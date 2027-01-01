@@ -7,7 +7,7 @@ use {
         event::Event,
         style::WidgetWithLayoutStyle,
         widget::{Build, Widget, WidgetCommon},
-        widgets::{Button, Dropdown, Window},
+        widgets::{Button, Dropdown, DropdownItem, Window},
     },
     widgem_tester::{Context, Key, Window as TesterWindow},
 };
@@ -46,15 +46,21 @@ const ITEMS: [(u32, &str); 4] = [
     (4, "Last"),
 ];
 
+fn items() -> impl Iterator<Item = DropdownItem<u32>> {
+    ITEMS
+        .into_iter()
+        .map(|(value, text)| DropdownItem::new(value, text))
+}
+
 impl Build for RootWidget {
     fn build(&self, ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
         let mut output = BuildOutput::new();
         if self.closed {
             return Ok(output);
         }
-        let dropdown = Dropdown::new(ctx, bind!(self.choice)).with_items(ITEMS);
+        let dropdown = Dropdown::new(ctx, bind!(self.choice)).with_items(items())?;
         let disabled = Dropdown::new(ctx, bind!(self.disabled_choice))
-            .with_items(ITEMS)
+            .with_items(items())?
             .with_enabled(false);
         let window = Window::new(module_path!())
             .with_default_padding()

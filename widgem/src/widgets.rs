@@ -3,6 +3,7 @@
 mod button;
 mod checkbox;
 mod dropdown;
+mod dropdown_item;
 mod image;
 mod item_value;
 mod label;
@@ -31,6 +32,7 @@ pub use self::{
     button::Button,
     checkbox::Checkbox,
     dropdown::Dropdown,
+    dropdown_item::DropdownItem,
     image::Image,
     item_value::ItemValue,
     label::Label,

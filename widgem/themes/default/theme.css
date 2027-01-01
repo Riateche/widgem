@@ -202,7 +202,8 @@ Window:active Dropdown:focus {
     border-color: var(--focus-border);
 }
 /* The arrow stays at the right when the dropdown is wider than it needs. */
-Dropdown > Text {
+Dropdown > Text,
+Dropdown > DropdownItem {
     size-policy-x: expanding;
 }
 Dropdown > Image {
@@ -535,17 +536,20 @@ MenuContent {
 }
 /* The window of a menu can be slightly larger than requested: the items take
    all the space. */
-MenuAction {
+MenuAction,
+Window.menu DropdownItem {
     padding: 4px 7px;
     border: 1px solid transparent;
     size-policy-x: expanding;
     size-policy-y: expanding;
 }
-MenuAction:current {
+MenuAction:current,
+Window.menu DropdownItem:current {
     border-color: var(--focus-border);
     background: var(--selection-background);
     color: var(--selection-foreground);
 }
-MenuAction:disabled {
+MenuAction:disabled,
+Window.menu DropdownItem:disabled {
     color: var(--disabled-foreground);
 }
