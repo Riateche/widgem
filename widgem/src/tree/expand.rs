@@ -202,7 +202,7 @@ impl Tree {
             };
             let first = pending.len();
             self.reconcile_children(system, id, output.children(), &mut pending)?;
-            // Reversed, so that the children are expanded in the order of their keys
+            // Reversed, so that the children are expanded in their order
             // (see `reconcile_children`).
             pending[first..].reverse();
         }

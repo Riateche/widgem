@@ -693,7 +693,7 @@ fn dropping_tree_removes_all_widgets_root_last() {
     drop(tree);
     assert_eq!(
         log.take(),
-        ["removed inner", "removed a", "removed b", "removed root"]
+        ["removed b", "removed inner", "removed a", "removed root"]
     );
 }
 
@@ -712,8 +712,8 @@ fn on_lifecycle_reports_added_and_removed_widgets() {
     assert_eq!(
         actions.take(),
         [
-            (s.name, LifecycleAction::Removed),
             (icon, LifecycleAction::Removed),
+            (s.name, LifecycleAction::Removed),
             (s.form_layout, LifecycleAction::Removed),
             (s.form, LifecycleAction::Removed),
         ]
@@ -736,8 +736,8 @@ fn on_lifecycle_reports_added_and_removed_widgets() {
     assert_eq!(
         actions.take(),
         [
-            (title, LifecycleAction::Removed),
             (extra, LifecycleAction::Removed),
+            (title, LifecycleAction::Removed),
             (window, LifecycleAction::Removed),
             (root, LifecycleAction::Removed),
         ]
@@ -1190,7 +1190,7 @@ fn add_child_adds_after_other_children() {
 }
 
 #[test]
-fn widgets_inside_removed_widget_are_removed_in_their_order() {
+fn widgets_inside_removed_widget_are_removed_in_reversed_order() {
     let log = LifecycleLog::default();
     let mut tree = new_tree(Block::new().boxed());
     let root = tree.root();
@@ -1212,7 +1212,7 @@ fn widgets_inside_removed_widget_are_removed_in_their_order() {
     log.take();
     tree.reconcile_built_output(root, &BuildOutput::new())
         .unwrap();
-    assert_eq!(log.take(), ["removed b", "removed a"]);
+    assert_eq!(log.take(), ["removed a", "removed b"]);
 }
 
 #[test]
@@ -1357,13 +1357,13 @@ fn moved_widgets_are_recorded() {
         window: Some(window),
     };
     // Of the two widgets that have changed places, one is moved.
-    assert_eq!(tree.take_changes(), [rekeyed(a), modified(b), moved(b)]);
+    assert_eq!(tree.take_changes(), [modified(b), rekeyed(a), moved(b)]);
     assert_eq!(reconcile(&mut tree, Some(1), None), [b, a]);
-    assert_eq!(tree.take_changes(), [modified(a), modified(b)]);
+    assert_eq!(tree.take_changes(), [modified(b), modified(a)]);
 
     // A change of the sorting keys that keeps the order moves nothing.
     assert_eq!(reconcile(&mut tree, Some(2), Some(1)), [b, a]);
-    assert_eq!(tree.take_changes(), [rekeyed(a), rekeyed(b)]);
+    assert_eq!(tree.take_changes(), [rekeyed(b), rekeyed(a)]);
     assert_eq!(reconcile(&mut tree, None, Some(1)), [a, b]);
     assert_eq!(tree.take_changes(), [rekeyed(a), modified(b), moved(a)]);
 

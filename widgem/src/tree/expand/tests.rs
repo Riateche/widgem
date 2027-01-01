@@ -922,6 +922,66 @@ fn added_is_called_for_each_new_widget() {
 }
 
 #[test]
+fn children_are_created_and_built_in_their_order_and_removed_in_reversed_order() {
+    let log = LifecycleLog::default();
+    let tracked = |name: &str| Tracked::new(name, &log);
+    // The keys of the widgets do not matter.
+    let content = layout(vec![
+        ("c", tracked("c").arc()),
+        ("d", tracked("d").with_sorting_key(1).arc()),
+        ("b", tracked("b").arc()),
+        ("a", tracked("a").arc()),
+    ]);
+    let mut tree = new_tree(Proxy::new(content.arc()).boxed());
+    let builds = log_builds(&mut tree);
+    let root = tree.root();
+    tree.expand(root).unwrap();
+    assert_eq!(log.take(), ["added c", "added b", "added a", "added d"]);
+    let expected = [
+        "root", ".#0", ".#0.c", ".#0.c.#0", ".#0.b", ".#0.b.#0", ".#0.a", ".#0.a.#0", ".#0.d",
+        ".#0.d.#0",
+    ];
+    assert_eq!(builds.take(), expected.map(|path| id(&tree, path)));
+
+    // The widgets that are no longer present are removed first, the last one first.
+    rebuild_root(
+        &mut tree,
+        layout(vec![
+            ("new", tracked("new").arc()),
+            ("a", tracked("a").arc()),
+            ("first", tracked("first").with_sorting_key(0).arc()),
+        ])
+        .arc(),
+    );
+    assert_eq!(
+        log.take(),
+        [
+            "removed d",
+            "removed b",
+            "removed c",
+            "added new",
+            "added first"
+        ]
+    );
+    let built: Vec<String> = builds
+        .take()
+        .into_iter()
+        .map(|id| tree.path_of(id).unwrap().to_string())
+        .collect();
+    assert_eq!(
+        built,
+        [
+            "root",
+            ".#0",
+            ".#0.new",
+            ".#0.new.#0",
+            ".#0.first",
+            ".#0.first.#0"
+        ]
+    );
+}
+
+#[test]
 fn update_is_not_reported_as_added_or_removed() {
     let log = LifecycleLog::default();
     let mut tree = build(Proxy::new(

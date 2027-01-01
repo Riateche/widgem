@@ -23,7 +23,7 @@ use {
     },
     anyhow::{Context, bail},
     std::{
-        collections::{BTreeMap, BTreeSet, HashMap, hash_map},
+        collections::{BTreeSet, HashMap, hash_map},
         fmt::{self, Display},
         mem,
     },
@@ -448,13 +448,14 @@ impl Tree {
     /// Implementation of `reconcile_built`. `new_children` are the widgets
     /// that the children of `parent` are reconciled with.
     ///
-    /// The children are processed in the order of their keys. Then they are put
-    /// in the order of `new_children`; a child that is kept is moved
-    /// (see `Change::Moved`) if its place among the other kept children
-    /// is not the same as before.
+    /// The children that are no longer present are deleted first, in the reversed
+    /// order of the children. Then the other children are updated or created
+    /// in the order of `new_children`, which becomes the order of the children;
+    /// a child that is kept is moved (see `Change::Moved`) if its place
+    /// among the other kept children is not the same as before.
     ///
     /// The children that need to be expanded (see `reconcile_node`)
-    /// are added to `needs_expand` in the order of their keys.
+    /// are added to `needs_expand` in the order of the children.
     ///
     /// An error is returned only if `parent` does not exist, before anything is changed.
     fn reconcile_children(
@@ -470,21 +471,22 @@ impl Tree {
         let window = parent_node.window;
         // The children are put back at the end. Nothing in between returns early:
         // that would leave `parent` without its children.
-        let old_children = mem::take(&mut parent_node.children).by_key;
-        // Both collections are ordered by key, so they are processed in a single merge pass.
-        let mut old_children = old_children.into_iter().peekable();
-        // The child for each key, with the position it had before if it's the same widget.
-        let mut reconciled_children: BTreeMap<&Key, (WidgetId, Option<u64>)> = BTreeMap::new();
-        for (key, new_widget) in new_children.iter_by_key() {
-            let mut matching = None;
-            while let Some((old_key, old)) = old_children.next_if(|(old_key, _)| old_key <= key) {
-                if old_key == *key {
-                    matching = Some(old);
-                } else {
-                    // This key is not present in `new_children`.
-                    self.delete_subtree(system, old.id);
-                }
+        let NodeChildren {
+            by_key: mut old_children,
+            ordered: old_order,
+        } = mem::take(&mut parent_node.children);
+        // The children whose keys are not present in `new_children` are deleted first,
+        // the last one first.
+        for (key, id) in old_order.into_values().rev() {
+            if !new_children.contains_key(&key) {
+                old_children.remove(&key);
+                self.delete_subtree(system, id);
             }
+        }
+        // The other children are updated or created in the order of `new_children`.
+        let mut in_order: Vec<(&Key, WidgetId, Option<u64>)> = Vec::new();
+        for (key, new_widget) in new_children {
+            let matching = old_children.remove(key);
             let reconciled = match &matching {
                 Some(old) => match self.reconcile_node(system, old.id, new_widget) {
                     Ok((id, child_needs_expand)) => Some((id, child_needs_expand)),
@@ -514,20 +516,10 @@ impl Tree {
                 }
             };
             let old_position = matching.filter(|old| old.id == id).map(|old| old.position);
-            reconciled_children.insert(key, (id, old_position));
+            in_order.push((key, id, old_position));
         }
-        for (_, old) in old_children {
-            self.delete_subtree(system, old.id);
-        }
-        // The children are put in the order of `new_children`. A child that is kept
-        // is only moved if its place among the other kept children is not the same.
-        let in_order: Vec<(&Key, WidgetId, Option<u64>)> = new_children
-            .keys()
-            .filter_map(|key| {
-                let (id, old_position) = reconciled_children.get(key)?;
-                Some((key, *id, *old_position))
-            })
-            .collect();
+        // A child that is kept is only moved if its place among the other kept children
+        // is not the same.
         let old_positions: Vec<Option<u64>> = in_order
             .iter()
             .map(|(_, _, old_position)| *old_position)
@@ -549,8 +541,7 @@ impl Tree {
         Ok(&parent_node.children)
     }
 
-    /// Adds a child to `parent`, at the position decided by the sorting key
-    /// that `widget` has. Returns an error if a child with this key already exists.
+    /// Adds a child to `parent` after its other children. Returns an error if a child with this key already exists.
     #[cfg(test)]
     pub(crate) fn add_child(
         &mut self,
@@ -806,26 +797,25 @@ impl Tree {
     /// Drops a node that is already taken out of the tree and deletes all its successors.
     ///
     /// Each widget is notified that it is removed (see `Widget::removed`) and then dropped.
-    /// This is done for the successors of a widget, in their order,
-    /// before the widget itself.
+    /// This is done in the reversed order of the widgets: for the successors
+    /// of a widget before the widget itself, and for the last child of a widget first.
     ///
     /// `parent` is the widget that has lost `node` as a child, if it stays in the tree
     /// (see `Change::Removed`).
     fn drop_subtree(&mut self, system: &mut System, mut node: Node, parent: Option<WidgetId>) {
-        let take_reversed_children = |node: &mut Node| -> Vec<WidgetId> {
+        let take_children = |node: &mut Node| -> Vec<WidgetId> {
             let children = mem::take(&mut node.children);
-            let children = children.ordered.into_values().rev();
-            children.map(|(_, id)| id).collect()
+            children.ordered.into_values().map(|(_, id)| id).collect()
         };
-        let children = take_reversed_children(&mut node);
-        // Contains nodes taken out of the tree with their successors that are still
-        // in the tree, in reverse order, and with the parents to report for them.
+        let children = take_children(&mut node);
+        // Contains nodes taken out of the tree with their children that are still
+        // in the tree, in their order, and with the parents to report for them.
         let mut stack = vec![(node, children, parent)];
         while let Some((mut node, mut children, parent)) = stack.pop() {
             if let Some(child) = children.pop() {
                 stack.push((node, children, parent));
                 if let Some(mut child_node) = self.nodes.remove(&child) {
-                    let children = take_reversed_children(&mut child_node);
+                    let children = take_children(&mut child_node);
                     stack.push((child_node, children, None));
                 }
             } else {

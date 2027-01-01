@@ -51,7 +51,7 @@ fn children_are_in_the_order_in_which_they_were_added() {
 }
 
 #[test]
-fn iter_by_key_and_iter_in_insertion_order_ignore_sorting_keys() {
+fn iter_in_insertion_order_ignores_sorting_keys() {
     let mut children = Children::new();
     children
         .add(Text::new().with_sorting_key(1).with_key("b").arc())
@@ -59,11 +59,6 @@ fn iter_by_key_and_iter_in_insertion_order_ignore_sorting_keys() {
     children.add(Text::new().arc()).unwrap();
     children.add(Text::new().with_key("a").arc()).unwrap();
     assert_eq!(keys(&children), ["#0", "a", "b"]);
-    let by_key: Vec<String> = children
-        .iter_by_key()
-        .map(|(key, _)| key.to_string())
-        .collect();
-    assert_eq!(by_key, ["#0", "a", "b"]);
     let added = children.iter_in_insertion_order();
     assert_eq!(added.len(), 3);
     let added: Vec<String> = added.map(|(key, _)| key.to_string()).collect();
@@ -233,11 +228,6 @@ fn children_are_ordered_by_sorting_key_then_in_the_order_of_adding() {
     assert_eq!(iterated, ["e", "b", "d", "c", "a"]);
     let reversed: Vec<String> = children.keys().rev().map(Key::to_string).collect();
     assert_eq!(reversed, ["a", "c", "d", "b", "e"]);
-    let by_key: Vec<String> = children
-        .iter_by_key()
-        .map(|(key, _)| key.to_string())
-        .collect();
-    assert_eq!(by_key, ["a", "b", "c", "d", "e"]);
     assert_eq!(children.len(), 5);
     assert_eq!(children.iter().len(), 5);
     assert!(children.get(&Key::from("a")).unwrap().is::<Text>());

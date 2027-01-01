@@ -130,15 +130,6 @@ impl Children {
         }
     }
 
-    /// Iterates over the children in the order of their keys.
-    pub(crate) fn iter_by_key(&self) -> impl Iterator<Item = (&Key, &WidgetArc)> {
-        let items = &self.0.items;
-        self.0
-            .by_key
-            .iter()
-            .map(|(key, index)| (key, &items[*index].1))
-    }
-
     /// Iterates over the children in the order in which they were added,
     /// ignoring the sorting keys.
     ///
