@@ -841,14 +841,13 @@ fn selected_text_follows_text() {
 /// the specified value, below the shown part of a scroll area.
 fn page(value: &str) -> WidgetArc {
     let content = Block::vertical()
-        .with_child(
+        .with_children([
             Block::new()
                 .with_style("height: 300px")
                 .with_key("above")
                 .arc(),
-        )
-        .unwrap()
-        .with_child(TextInput::new().with_value(value).with_key("input").arc())
+            TextInput::new().with_value(value).with_key("input").arc(),
+        ])
         .unwrap();
     let outer = ScrollArea::new(content.arc())
         .with_style("size-policy-x: expanding; size-policy-y: expanding");

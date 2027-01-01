@@ -130,27 +130,22 @@ impl MyForm {
 
 impl Build for MyForm {
     fn build(&self, ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
-        let mut layout = Block::vertical()
-            .with_child(
-                TextInput::new()
-                    .with_key("name")
-                    .bind_value(ctx, bind!(self.name))
-                    .arc(),
-            )?
-            .with_child(TextInput::new().with_key("comment").arc())?
-            .with_child(
-                Button::new("Submit")
-                    .with_key("submit")
-                    .on_triggered(ctx, Self::submit_triggered)
-                    .before_keyboard_input(ctx, Self::submit_keyboard_input)
-                    .arc(),
-            )?
-            .with_child(
-                Text::new()
-                    .with_key("status")
-                    .with_text(format!("Submitted {} times", self.submit_count))
-                    .arc(),
-            )?;
+        let mut layout = Block::vertical().with_children([
+            TextInput::new()
+                .with_key("name")
+                .bind_value(ctx, bind!(self.name))
+                .arc(),
+            TextInput::new().with_key("comment").arc(),
+            Button::new("Submit")
+                .with_key("submit")
+                .on_triggered(ctx, Self::submit_triggered)
+                .before_keyboard_input(ctx, Self::submit_keyboard_input)
+                .arc(),
+            Text::new()
+                .with_key("status")
+                .with_text(format!("Submitted {} times", self.submit_count))
+                .arc(),
+        ])?;
         if !self.name.is_empty() {
             let greeting = Text::new()
                 .with_key("greeting")

@@ -92,11 +92,9 @@ fn id(app: &App, at: &str) -> WidgetId {
 }
 
 fn layout(children: Vec<(&'static str, WidgetArc)>) -> Block {
-    let mut layout = Block::new();
-    for (key, child) in children {
-        layout = layout.with_child(keyed(key, child)).unwrap();
-    }
-    layout
+    Block::new()
+        .with_children(children.into_iter().map(|(key, child)| keyed(key, child)))
+        .unwrap()
 }
 
 /// Creates an application whose root widget is a `Proxy` that builds `content` at `.0`.

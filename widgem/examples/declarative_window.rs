@@ -148,10 +148,10 @@ impl Build for Root {
     fn build(&self, ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
         let mut layout = Block::new();
         if !self.closed {
-            let frame = Block::vertical()
-                .with_class("frame")
-                .with_child(Image::new(IMAGE.clone()).arc())?
-                .with_child(Text::new().with_text("Close the window to quit").arc())?;
+            let frame = Block::vertical().with_class("frame").with_children([
+                Image::new(IMAGE.clone()).arc(),
+                Text::new().with_text("Close the window to quit").arc(),
+            ])?;
             let name_label = ctx.new_ref();
             let color_group = RadioGroup::new(ctx, bind!(self.color)).with_ref(ctx.new_ref());
             let notes_label = ctx.new_ref();
@@ -160,119 +160,91 @@ impl Build for Root {
                 self.notes.lines().count(),
                 self.notes.chars().count()
             );
-            let content = Block::vertical()
-                .with_class("content")
-                .with_child(frame.arc())?
-                .with_child(Label::new("Name:").with_ref(name_label).arc())?
-                .with_child(
-                    TextInput::new()
-                        .with_labelled_by(name_label)
-                        .bind_value(ctx, bind!(self.name))
-                        .arc(),
-                )?
-                .with_child(Label::new(notes_text).with_ref(notes_label).arc())?
-                .with_child(
-                    TextArea::new()
-                        .with_labelled_by(notes_label)
-                        .bind_value(ctx, bind!(self.notes))
-                        .arc(),
-                )?
-                .with_child(
-                    Text::new()
-                        .with_text(if self.name.is_empty() {
-                            "Type a name, press Tab to move between the fields".into()
-                        } else {
-                            format!("Hello, {}!", self.name)
-                        })
-                        .arc(),
-                )?
-                .with_child(
-                    Button::new(if self.triggers > 0 {
-                        format!("Button clicked {} times!", self.triggers)
+            let content = Block::vertical().with_class("content").with_children([
+                frame.arc(),
+                Label::new("Name:").with_ref(name_label).arc(),
+                TextInput::new()
+                    .with_labelled_by(name_label)
+                    .bind_value(ctx, bind!(self.name))
+                    .arc(),
+                Label::new(notes_text).with_ref(notes_label).arc(),
+                TextArea::new()
+                    .with_labelled_by(notes_label)
+                    .bind_value(ctx, bind!(self.notes))
+                    .arc(),
+                Text::new()
+                    .with_text(if self.name.is_empty() {
+                        "Type a name, press Tab to move between the fields".into()
                     } else {
-                        "Button".into()
-                    })
-                    .on_triggered(ctx, |this: &mut Self, _| {
-                        this.triggers += 1;
-                        Ok(())
+                        format!("Hello, {}!", self.name)
                     })
                     .arc(),
-                )?
-                .with_child(MenuButton::new().arc())?
-                .with_child(
-                    Checkbox::new(if self.is_checked {
-                        "Checkbox is checked"
-                    } else {
-                        "Checkbox"
-                    })
-                    .bind_checked(ctx, bind!(self.is_checked))
+                Button::new(if self.triggers > 0 {
+                    format!("Button clicked {} times!", self.triggers)
+                } else {
+                    "Button".into()
+                })
+                .on_triggered(ctx, |this: &mut Self, _| {
+                    this.triggers += 1;
+                    Ok(())
+                })
+                .arc(),
+                MenuButton::new().arc(),
+                Checkbox::new(if self.is_checked {
+                    "Checkbox is checked"
+                } else {
+                    "Checkbox"
+                })
+                .bind_checked(ctx, bind!(self.is_checked))
+                .arc(),
+                RadioButton::new(&color_group, 0xFF0000, "Red").arc(),
+                RadioButton::new(&color_group, 0x00FF00, "Green").arc(),
+                RadioButton::new(&color_group, 0x0000FF, "Blue").arc(),
+                color_group.arc(),
+                Dropdown::new(ctx, bind!(self.color))
+                    .with_item(0xFF0000, "Red")
+                    .with_items([(0x00FF00, "Green"), (0x0000FF, "Blue")])
+                    .with_size_policy_x(SizePolicy::Fixed)
                     .arc(),
-                )?
-                .with_child(RadioButton::new(&color_group, 0xFF0000, "Red").arc())?
-                .with_child(RadioButton::new(&color_group, 0x00FF00, "Green").arc())?
-                .with_child(RadioButton::new(&color_group, 0x0000FF, "Blue").arc())?
-                .with_child(color_group.arc())?
-                .with_child(
-                    Dropdown::new(ctx, bind!(self.color))
-                        .with_item(0xFF0000, "Red")
-                        .with_items([(0x00FF00, "Green"), (0x0000FF, "Blue")])
-                        .with_size_policy_x(SizePolicy::Fixed)
-                        .arc(),
-                )?
-                .with_child(
-                    ScrollBar::new(Axis::X, 0..=1000)?
-                        .bind_value(ctx, bind!(self.scroll_value))?
-                        .arc(),
-                )?
-                .with_child(
-                    Text::new()
-                        .with_text(format!("Scroll bar value: {}", self.scroll_value))
-                        .arc(),
-                )?
-                .with_child(
-                    TabView::new()
-                        .with_item(
-                            "Summary",
-                            Text::new()
-                                .with_text(format!(
-                                    "Name: {}\nColor: #{:06X}",
-                                    self.name, self.color
-                                ))
-                                .arc(),
-                        )
-                        .with_item(
-                            "Counters",
-                            Text::new()
-                                .with_text(format!(
-                                    "The button was clicked {} times",
-                                    self.triggers
-                                ))
-                                .arc(),
-                        )
-                        .with_item(
-                            "Help",
-                            Text::new()
-                                .with_text("Click a tab or use the arrow keys to switch tabs")
-                                .arc(),
-                        )
-                        .bind_current_tab(ctx, bind_some!(self.tab))
-                        .arc(),
-                )?
-                .with_child(
-                    ListView::new()
-                        .with_items(
-                            ["Cheese", "Ham", "Mushrooms", "Olives", "Onion", "Tomato"]
-                                .map(|topping| (topping, topping)),
-                        )
-                        .with_multi_selection(true)
-                        .bind_selection(ctx, bind!(self.toppings))
-                        .arc(),
-                )?
-                .with_child(
-                    Text::new()
-                        .with_text(format!("Toppings: {}", self.toppings.join(", ")))
-                        .arc(),
-                )?;
+                ScrollBar::new(Axis::X, 0..=1000)?
+                    .bind_value(ctx, bind!(self.scroll_value))?
+                    .arc(),
+                Text::new()
+                    .with_text(format!("Scroll bar value: {}", self.scroll_value))
+                    .arc(),
+                TabView::new()
+                    .with_item(
+                        "Summary",
+                        Text::new()
+                            .with_text(format!("Name: {}\nColor: #{:06X}", self.name, self.color))
+                            .arc(),
+                    )
+                    .with_item(
+                        "Counters",
+                        Text::new()
+                            .with_text(format!("The button was clicked {} times", self.triggers))
+                            .arc(),
+                    )
+                    .with_item(
+                        "Help",
+                        Text::new()
+                            .with_text("Click a tab or use the arrow keys to switch tabs")
+                            .arc(),
+                    )
+                    .bind_current_tab(ctx, bind_some!(self.tab))
+                    .arc(),
+                ListView::new()
+                    .with_items(
+                        ["Cheese", "Ham", "Mushrooms", "Olives", "Onion", "Tomato"]
+                            .map(|topping| (topping, topping)),
+                    )
+                    .with_multi_selection(true)
+                    .bind_selection(ctx, bind!(self.toppings))
+                    .arc(),
+                Text::new()
+                    .with_text(format!("Toppings: {}", self.toppings.join(", ")))
+                    .arc(),
+            ])?;
             let window = Window::new("Declarative window")
                 .on_close_requested(ctx, Self::close_requested)
                 .with_child(ScrollArea::new(content.arc()).arc())?;

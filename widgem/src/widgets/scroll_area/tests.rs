@@ -1192,14 +1192,13 @@ fn widget_that_receives_focus_from_mouse_is_not_shown() {
 fn widget_that_receives_focus_automatically_is_not_shown() {
     // The only widget that can be focused is below the shown part.
     let content = Block::vertical()
-        .with_child(
+        .with_children([
             Block::new()
                 .with_style("height: 300px")
                 .with_key("above")
                 .arc(),
-        )
-        .unwrap()
-        .with_child(Button::new("button").with_key("button").arc())
+            Button::new("button").with_key("button").arc(),
+        ])
         .unwrap();
     let app = content_app(content.arc(), 200, 150);
     let button = id(&app, &part(&CONTENT).child("button"));
@@ -1249,14 +1248,13 @@ fn widget_in_nested_scroll_areas_is_shown() {
     // Its scroll bar leaves enough space for the width of the buttons.
     let inner = ScrollArea::new(rows(10)).with_style("width: 160px; height: 100px");
     let content = Block::vertical()
-        .with_child(
+        .with_children([
             Block::new()
                 .with_style("height: 300px")
                 .with_key("above")
                 .arc(),
-        )
-        .unwrap()
-        .with_child(inner.with_key("inner").arc())
+            inner.with_key("inner").arc(),
+        ])
         .unwrap();
     let mut app = content_app(content.arc(), 200, 150);
     let inner = part(&CONTENT).child("inner");

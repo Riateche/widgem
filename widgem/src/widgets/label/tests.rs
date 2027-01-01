@@ -193,10 +193,11 @@ impl Build for Form {
         let b = TextInput::new()
             .with_labelled_by(label_ref)
             .with_enabled(!self.is_target_disabled);
-        let form = Block::vertical()
-            .with_child(TextInput::new().with_key("a").arc())?
-            .with_child(label.with_key("label").arc())?
-            .with_child(b.with_key("b").arc())?;
+        let form = Block::vertical().with_children([
+            TextInput::new().with_key("a").arc(),
+            label.with_key("label").arc(),
+            b.with_key("b").arc(),
+        ])?;
         Ok(Window::new("window")
             .with_child(form.with_key("form").arc())?
             .arc()

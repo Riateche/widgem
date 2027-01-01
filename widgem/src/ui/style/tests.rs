@@ -93,11 +93,9 @@ fn app(content: impl Widget, css: &str) -> App {
 }
 
 fn layout(children: Vec<(&str, WidgetArc)>) -> Block {
-    let mut layout = Block::new();
-    for (key, child) in children {
-        layout = layout.with_child(keyed(key, child)).unwrap();
-    }
-    layout
+    Block::new()
+        .with_children(children.into_iter().map(|(key, child)| keyed(key, child)))
+        .unwrap()
 }
 
 fn inherited<'a>(app: &'a App, at: &str) -> &'a Arc<InheritedStyle> {
@@ -688,13 +686,15 @@ fn current_widget_has_current_pseudoclass() {
             .with_child(Text::new().with_text("c").with_key("c").arc())
             .unwrap()
             .with_current(current == "group");
-        let mut layout = Block::new()
+        Block::new()
             .with_child(group.with_key("group").arc())
-            .unwrap();
-        for (key, child) in [text("a"), text("b")] {
-            layout = layout.with_child(keyed(key, child)).unwrap();
-        }
-        layout
+            .unwrap()
+            .with_children(
+                [text("a"), text("b")]
+                    .into_iter()
+                    .map(|(key, child)| keyed(key, child)),
+            )
+            .unwrap()
     };
     let mut app = app(texts("a"), CSS);
     let ids = [id(&app, ".#0.a"), id(&app, ".#0.b")];

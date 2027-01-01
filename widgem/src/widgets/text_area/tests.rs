@@ -387,14 +387,13 @@ fn part_chosen_by_user_is_shown_until_text_is_used() {
 fn area_in_scroll_area_is_scrolled_to_cursor_by_both() {
     // The text area is below the part of the outer scroll area that is shown.
     let content = Block::vertical()
-        .with_child(
+        .with_children([
             Block::new()
                 .with_style("height: 300px")
                 .with_key("above")
                 .arc(),
-        )
-        .unwrap()
-        .with_child(TextArea::new().with_key("notes").arc())
+            TextArea::new().with_key("notes").arc(),
+        ])
         .unwrap();
     let outer = ScrollArea::new(content.arc())
         .with_style("size-policy-x: expanding; size-policy-y: expanding");

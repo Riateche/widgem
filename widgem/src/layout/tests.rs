@@ -33,11 +33,9 @@ fn window(children: Vec<(&'static str, WidgetArc)>) -> Window {
 }
 
 fn layout(children: Vec<(&'static str, WidgetArc)>) -> Block {
-    let mut layout = Block::new();
-    for (key, child) in children {
-        layout = layout.with_child(keyed(key, child)).unwrap();
-    }
-    layout
+    Block::new()
+        .with_children(children.into_iter().map(|(key, child)| keyed(key, child)))
+        .unwrap()
 }
 
 fn id(app: &App, path: &str) -> WidgetId {
@@ -343,9 +341,7 @@ fn horizontal_and_vertical_blocks() {
     let cell = || Block::new().with_class("cell").arc();
     let block = |block: Block| {
         block
-            .with_child(keyed("1", cell()))
-            .unwrap()
-            .with_child(keyed("2", cell()))
+            .with_children([keyed("1", cell()), keyed("2", cell())])
             .unwrap()
             .arc()
     };
@@ -378,10 +374,10 @@ fn horizontal_and_vertical_blocks() {
 fn row_with_collapsed_borders() {
     let cell = || Block::new().with_class("cell").arc();
     let row = |count: i32| {
-        let mut row = Block::horizontal().with_class("row");
-        for key in 1..=count {
-            row = row.with_child(keyed(key, cell())).unwrap();
-        }
+        let row = Block::horizontal()
+            .with_class("row")
+            .with_children((1..=count).map(|key| keyed(key, cell())))
+            .unwrap();
         row.arc()
     };
     let css = "
@@ -419,9 +415,7 @@ fn collapsed_borders_use_sides_between_cells() {
     let cells = |block: Block| {
         block
             .with_class("cells")
-            .with_child(cell())
-            .unwrap()
-            .with_child(cell())
+            .with_children([cell(), cell()])
             .unwrap()
             .arc()
     };

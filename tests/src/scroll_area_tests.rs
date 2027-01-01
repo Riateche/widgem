@@ -15,11 +15,7 @@ use {
 
 /// Creates a column of 20 labels.
 fn text_items() -> anyhow::Result<Block> {
-    let mut column = Block::vertical();
-    for i in 0..20 {
-        column = column.with_child(Label::new(format!("text item {i}")).arc())?;
-    }
-    Ok(column)
+    Block::vertical().with_children((0..20).map(|i| Label::new(format!("text item {i}")).arc()))
 }
 
 /// Builds a window with a scroll area, until the user requests to close the window.

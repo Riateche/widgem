@@ -40,9 +40,10 @@ fn horizontal_and_vertical_add_classes() {
 #[test]
 fn builders() {
     let layout = Block::new()
-        .with_child(Text::new().with_text("text").with_key("b").arc())
-        .unwrap()
-        .with_child(Image::new(test_pixmap()).with_key("a").arc())
+        .with_children([
+            Text::new().with_text("text").with_key("b").arc(),
+            Image::new(test_pixmap()).with_key("a").arc(),
+        ])
         .unwrap();
     // Ordered by key, not by insertion.
     assert_eq!(keys(&built_children(&layout)), ["a", "b"]);
@@ -68,16 +69,18 @@ fn nested_children_are_plain_values() {
 #[test]
 fn update_replaces_children() {
     let mut layout = Block::new()
-        .with_child(Text::new().with_text("old a").with_key("a").arc())
-        .unwrap()
-        .with_child(Text::new().with_text("old b").with_key("b").arc())
+        .with_children([
+            Text::new().with_text("old a").with_key("a").arc(),
+            Text::new().with_text("old b").with_key("b").arc(),
+        ])
         .unwrap();
     layout
         .update_for_tests(
             &Block::new()
-                .with_child(Text::new().with_text("new c").with_key("c").arc())
-                .unwrap()
-                .with_child(Image::new(test_pixmap()).with_key("a").arc())
+                .with_children([
+                    Text::new().with_text("new c").with_key("c").arc(),
+                    Image::new(test_pixmap()).with_key("a").arc(),
+                ])
                 .unwrap(),
         )
         .unwrap();
@@ -130,9 +133,10 @@ fn clone_box_copies_children() {
 #[test]
 fn with_child_rejects_duplicate_key() {
     let error = Block::new()
-        .with_child(Text::new().with_text("first").with_key("a").arc())
-        .unwrap()
-        .with_child(Text::new().with_text("second").with_key("a").arc())
+        .with_children([
+            Text::new().with_text("first").with_key("a").arc(),
+            Text::new().with_text("second").with_key("a").arc(),
+        ])
         .unwrap_err();
     assert_eq!(error.to_string(), "duplicate child key a");
 }
@@ -317,4 +321,43 @@ fn enabled_state_change_is_style_modification() {
         widget.update_for_tests(&Block::new()),
         Ok(UpdateFlags::empty())
     );
+}
+
+#[test]
+fn with_children_adds_children_in_order() {
+    let text = |text: &str| Text::new().with_text(text);
+    let layout = Block::new()
+        .with_child(text("first").arc())
+        .unwrap()
+        .with_children([
+            text("second").arc(),
+            text("keyed").with_key("k").arc(),
+            text("third").arc(),
+        ])
+        .unwrap()
+        .with_children(Vec::new())
+        .unwrap();
+    let children = built_children(&layout);
+    // The auto keys continue from the children that the block already has.
+    assert_eq!(keys(&children), ["#0", "#1", "#2", "k"]);
+    let texts: Vec<_> = children
+        .iter()
+        .map(|(_, widget)| widget.downcast_ref::<Text>().unwrap().text().to_owned())
+        .collect();
+    assert_eq!(texts, ["first", "second", "third", "keyed"]);
+}
+
+#[test]
+fn with_children_rejects_duplicate_key() {
+    let text = |key: &str| Text::new().with_key(key).arc();
+    let error = Block::new()
+        .with_children([text("a"), text("b"), text("a")])
+        .unwrap_err();
+    assert_eq!(error.to_string(), "duplicate child key a");
+    let error = Block::new()
+        .with_child(text("a"))
+        .unwrap()
+        .with_children([text("a")])
+        .unwrap_err();
+    assert_eq!(error.to_string(), "duplicate child key a");
 }

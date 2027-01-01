@@ -61,6 +61,19 @@ impl Block {
         Ok(self)
     }
 
+    /// Adds children after the ones that the block already has: each of them
+    /// is added like `with_child` does, in the order of the iterator.
+    /// Returns an error if a child with the key of one of them already exists.
+    pub fn with_children(
+        mut self,
+        widgets: impl IntoIterator<Item = WidgetArc>,
+    ) -> anyhow::Result<Self> {
+        for widget in widgets {
+            self.children.add(widget)?;
+        }
+        Ok(self)
+    }
+
     /// Adds a child with the specified key. Returns an error if a child
     /// with this key already exists. The key of `widget` has no effect
     /// (see `Children::add_with_key`).

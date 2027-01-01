@@ -222,11 +222,7 @@ impl TesterUi {
 
 /// Creates a block that arranges `widgets` in a single row, in this order.
 fn row(widgets: impl IntoIterator<Item = WidgetArc>) -> anyhow::Result<Block> {
-    let mut block = Block::horizontal();
-    for widget in widgets {
-        block = block.with_child(widget)?;
-    }
-    Ok(block)
+    Block::horizontal().with_children(widgets)
 }
 
 impl Build for TesterUi {

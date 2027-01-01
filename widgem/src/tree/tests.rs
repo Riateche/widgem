@@ -1198,19 +1198,16 @@ fn widgets_inside_removed_widget_are_removed_in_their_order() {
     let mut tree = new_tree(Block::new().boxed());
     let root = tree.root();
     let block = Block::new()
-        .with_child(
+        .with_children([
             Tracked::new("a", &log)
                 .with_sorting_key(2)
                 .with_key("a")
                 .arc(),
-        )
-        .unwrap()
-        .with_child(
             Tracked::new("b", &log)
                 .with_sorting_key(1)
                 .with_key("b")
                 .arc(),
-        )
+        ])
         .unwrap();
     let block = tree.reconcile_built(root, &block.arc()).unwrap();
     tree.expand(block).unwrap();

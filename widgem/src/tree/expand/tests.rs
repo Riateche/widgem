@@ -22,11 +22,9 @@ fn build(root: impl Widget) -> TestTree {
 }
 
 fn layout(children: Vec<(&str, WidgetArc)>) -> Block {
-    let mut layout = Block::new();
-    for (key, widget) in children {
-        layout = layout.with_child(keyed(key, widget)).unwrap();
-    }
-    layout
+    Block::new()
+        .with_children(children.into_iter().map(|(key, widget)| keyed(key, widget)))
+        .unwrap()
 }
 
 fn text(text: &str) -> WidgetArc {

@@ -868,8 +868,10 @@ pub(crate) struct Broken {
 impl Build for Broken {
     fn build(&self, _ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
         Ok(Block::new()
-            .with_child(Text::new().with_text("first").with_key("a").arc())?
-            .with_child(Text::new().with_text("second").with_key("a").arc())?
+            .with_children([
+                Text::new().with_text("first").with_key("a").arc(),
+                Text::new().with_text("second").with_key("a").arc(),
+            ])?
             .arc()
             .into())
     }

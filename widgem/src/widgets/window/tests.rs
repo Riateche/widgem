@@ -298,9 +298,10 @@ fn two_windows() -> App {
         .with_child(TextInput::new().with_key("input").arc())
         .unwrap();
     let windows = Block::new()
-        .with_child(first.with_key("first").arc())
-        .unwrap()
-        .with_child(second.with_key("second").arc())
+        .with_children([
+            first.with_key("first").arc(),
+            second.with_key("second").arc(),
+        ])
         .unwrap();
     test_app_with_font(Proxy::new(windows.arc()))
 }
@@ -838,9 +839,10 @@ fn shortcuts_are_replaced_when_window_is_built_again() {
 #[test]
 fn shortcuts_of_another_window_are_not_triggered() {
     let windows = Block::new()
-        .with_child(ShortcutHost::new().with_empty(true).with_key("host").arc())
-        .unwrap()
-        .with_child(Window::new("other").with_key("other").arc())
+        .with_children([
+            ShortcutHost::new().with_empty(true).with_key("host").arc(),
+            Window::new("other").with_key("other").arc(),
+        ])
         .unwrap();
     let mut app = test_app_with_font(Proxy::new(windows.arc()));
     let host = || {
@@ -923,9 +925,10 @@ impl Widget for Registrar {
 /// a `Registrar` at `.0.r`.
 fn app_shortcut_app(with_registrar: bool) -> App {
     let mut content = Block::new()
-        .with_child(Window::new("a").with_key("a").arc())
-        .unwrap()
-        .with_child(Window::new("b").with_key("b").arc())
+        .with_children([
+            Window::new("a").with_key("a").arc(),
+            Window::new("b").with_key("b").arc(),
+        ])
         .unwrap();
     if with_registrar {
         content = content
@@ -1014,14 +1017,13 @@ fn update_does_not_report_change_of_shortcuts() {
 #[test]
 fn theme_gives_padding_only_to_window_with_default_padding() {
     let windows = Block::new()
-        .with_child(Window::new("plain").with_key("plain").arc())
-        .unwrap()
-        .with_child(
+        .with_children([
+            Window::new("plain").with_key("plain").arc(),
             Window::new("padded")
                 .with_default_padding()
                 .with_key("padded")
                 .arc(),
-        )
+        ])
         .unwrap();
     let app = test_app_with_font(Proxy::new(windows.arc()));
     let style = |at| app.ui().common_style(id(&app, at)).unwrap();

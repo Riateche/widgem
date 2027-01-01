@@ -69,10 +69,8 @@ impl Build for RootWidget {
             .with_current_item(1)
             .with_selection(vec![1])
             .with_enabled(false);
-        let lists = Block::horizontal()
-            .with_child(fruits.arc())?
-            .with_child(cities.arc())?
-            .with_child(disabled.arc())?;
+        let lists =
+            Block::horizontal().with_children([fruits.arc(), cities.arc(), disabled.arc()])?;
         let selected = format!("Selected cities: {}", self.cities.len());
         let window = Window::new(module_path!())
             .with_default_padding()

@@ -322,11 +322,9 @@ fn window(children: Vec<(&'static str, WidgetArc)>) -> Window {
 }
 
 fn layout(children: Vec<(&'static str, WidgetArc)>) -> Block {
-    let mut layout = Block::new();
-    for (key, child) in children {
-        layout = layout.with_child(keyed(key, child)).unwrap();
-    }
-    layout
+    Block::new()
+        .with_children(children.into_iter().map(|(key, child)| keyed(key, child)))
+        .unwrap()
 }
 
 fn path(path: &str) -> KeyPath {

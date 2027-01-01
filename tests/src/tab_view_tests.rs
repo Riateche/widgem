@@ -34,15 +34,14 @@ impl Build for RootWidget {
             return Ok(output);
         }
         let general = Block::vertical()
-            .with_child(Label::new("File Name:").arc())?
-            .with_child(TextInput::new().arc())?;
-        let permissions = Block::vertical()
-            .with_child(Checkbox::new("Readable").arc())?
-            .with_child(Checkbox::new("Writable").arc())?
-            .with_child(Checkbox::new("Executable").arc())?;
+            .with_children([Label::new("File Name:").arc(), TextInput::new().arc()])?;
+        let permissions = Block::vertical().with_children([
+            Checkbox::new("Readable").arc(),
+            Checkbox::new("Writable").arc(),
+            Checkbox::new("Executable").arc(),
+        ])?;
         let applications = Block::vertical()
-            .with_child(Label::new("Open with:").arc())?
-            .with_child(Button::new("Choose").arc())?;
+            .with_children([Label::new("Open with:").arc(), Button::new("Choose").arc()])?;
         let tabs = TabView::new()
             .with_item("General", general.arc())
             .with_item("Permissions", permissions.arc())

@@ -81,12 +81,9 @@ impl Build for RootWidget {
             .with_focusable(self.focusable)
             .bind_value(ctx, bind!(self.value))?;
         let column = Block::vertical()
-            .with_child(scroll_bar.arc())?
-            .with_child(Label::new(self.value.to_string()).arc())?;
+            .with_children([scroll_bar.arc(), Label::new(self.value.to_string()).arc()])?;
         let placeholder = Label::new("placeholder").with_visible(self.placeholder_visible);
-        let row = Block::horizontal()
-            .with_child(placeholder.arc())?
-            .with_child(column.arc())?;
+        let row = Block::horizontal().with_children([placeholder.arc(), column.arc()])?;
 
         let shortcut = KeyCombinations::from_str_portable;
         let window = Window::new(module_path!())

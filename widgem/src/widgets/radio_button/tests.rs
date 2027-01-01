@@ -1170,11 +1170,7 @@ impl Build for Groups {
         let a3 = RadioButton::new(&a, 3, "A3").arc();
         let panel = |block: Block| Panel::new(block.arc()).arc();
         let block = |children: Vec<(&str, WidgetArc)>| -> anyhow::Result<Block> {
-            let mut block = Block::new();
-            for (key, child) in children {
-                block = block.with_child(keyed(key, child))?;
-            }
-            Ok(block)
+            Block::new().with_children(children.into_iter().map(|(key, child)| keyed(key, child)))
         };
         let mut window = Window::new("test")
             .with_child(a.with_key("x").arc())?
