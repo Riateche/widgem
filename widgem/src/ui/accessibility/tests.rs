@@ -9,7 +9,7 @@ use {
         input::{FocusEvent, FocusReason, KeyEvents, WidgetWithKeyEvents},
         key::{Key, KeyPath},
         style::{Style, Theme, WidgetWithStyle},
-        test_widgets::{accessibility_changes, accessibility_tree, test_app_builder},
+        test_widgets::{accessibility_changes, accessibility_tree, keyed, test_app_builder},
         types::PpxSuffix,
         widget::{Build, TypeMismatch, Widget, WidgetArc, WidgetBox, WidgetCommon, update_field},
         widget_ref::DynWidgetRef,
@@ -91,8 +91,8 @@ impl Item {
         }
     }
 
-    fn with_child(mut self, key: &'static str, widget: WidgetArc) -> Self {
-        self.content.add(key, widget).unwrap();
+    fn with_child(mut self, widget: WidgetArc) -> Self {
+        self.content.add(widget).unwrap();
         self
     }
 
@@ -316,7 +316,7 @@ fn app(root: impl Widget, css: &str) -> App {
 fn window(children: Vec<(&'static str, WidgetArc)>) -> Window {
     let mut window = Window::new("window");
     for (key, child) in children {
-        window = window.with_child(key, child).unwrap();
+        window = window.with_child(keyed(key, child)).unwrap();
     }
     window
 }
@@ -324,7 +324,7 @@ fn window(children: Vec<(&'static str, WidgetArc)>) -> Window {
 fn layout(children: Vec<(&'static str, WidgetArc)>) -> Block {
     let mut layout = Block::new();
     for (key, child) in children {
-        layout = layout.with_child(key, child).unwrap();
+        layout = layout.with_child(keyed(key, child)).unwrap();
     }
     layout
 }
@@ -462,7 +462,7 @@ fn tree_of_a_removed_window_is_forgotten() {
     let mut app = app(
         window(vec![(
             "p",
-            Item::new("P").with_child("n", inner.arc()).arc(),
+            Item::new("P").with_child(inner.with_key("n").arc()).arc(),
         )]),
         "",
     );
@@ -477,7 +477,7 @@ fn tree_of_a_removed_window_is_forgotten() {
 #[test]
 fn widget_without_a_node_is_skipped() {
     let c = Item::new("C").with_class("a").arc();
-    let p = Item::new("P").without_node().with_child("c", c);
+    let p = Item::new("P").without_node().with_child(keyed("c", c));
     let mut app = app(window(vec![("p", p.arc())]), "");
     assert_eq!(
         tree(&mut app, ROOT),
@@ -503,7 +503,7 @@ fn widget_with_accessibility_turned_off_is_not_asked() {
     let c = Item::new("C").with_class("a").arc();
     let p = Item::new("P")
         .with_accessibility_enabled(false)
-        .with_child("c", c);
+        .with_child(keyed("c", c));
     let mut app = app(window(vec![("p", p.arc())]), "");
     assert_eq!(
         tree(&mut app, ROOT),
@@ -585,7 +585,7 @@ fn added_and_removed_widgets_change_the_children() {
     tree(&mut app, ROOT);
     change(&mut app, ".p", |item| {
         let x = Item::new("X").with_class("a").arc();
-        item.content.add("x", x).unwrap();
+        item.content.add(keyed("x", x)).unwrap();
     });
     assert_eq!(
         changes(&mut app, ROOT),
@@ -615,8 +615,8 @@ fn nodes_follow_the_order_of_sorting_keys() {
             item.arc()
         };
         let mut content = Children::new();
-        content.add("x", item("X", x)).unwrap();
-        content.add("y", item("Y", y)).unwrap();
+        content.add(keyed("x", item("X", x))).unwrap();
+        content.add(keyed("y", item("Y", y))).unwrap();
         content
     };
     let mut p = Item::new("P");
@@ -743,7 +743,7 @@ fn bounds_follow_the_layout() {
 #[test]
 fn additional_nodes_are_the_first_children() {
     let c = Item::new("C").with_class("a").arc();
-    let a = Item::new("A").with_runs(2).with_child("c", c);
+    let a = Item::new("A").with_runs(2).with_child(keyed("c", c));
     let b = Item::new("B").with_class("b").arc();
     let mut app = app(window(vec![("b", b), ("p", a.arc())]), "");
     assert_eq!(
@@ -787,7 +787,7 @@ fn item_with_delegate() -> Window {
         .without_node()
         .with_class("big")
         .with_accessibility_delegate(".c")
-        .with_child("c", c);
+        .with_child(keyed("c", c));
     window(vec![
         ("b", Item::new("B").with_class("b").arc()),
         ("p", p.arc()),
@@ -864,12 +864,12 @@ fn delegate_of_a_delegate_has_the_bounds_of_the_first_owner() {
         .without_node()
         .with_class("big")
         .with_accessibility_delegate(".d")
-        .with_child("d", d);
+        .with_child(keyed("d", d));
     let p = Item::new("P")
         .without_node()
         .with_class("big")
         .with_accessibility_delegate(".c")
-        .with_child("c", c.arc());
+        .with_child(c.with_key("c").arc());
     let mut app = app(window(vec![("p", p.arc())]), BIG);
     assert_eq!(
         tree(&mut app, ROOT),
@@ -927,7 +927,7 @@ fn focusable_items() -> Window {
         .without_node()
         .with_focusable(true)
         .with_delegate("c")
-        .with_child("c", c);
+        .with_child(keyed("c", c));
     window(vec![
         ("a", Item::new("A").with_focusable(true).arc()),
         ("b", Item::new("B").with_focusable(true).arc()),
@@ -1166,7 +1166,7 @@ fn link_change_updates_only_the_labelled_node() {
 fn removed_label_clears_labelled_by() {
     let label_ref = DynWidgetRef::new();
     let label = Item::new("L").with_class("a").with_dyn_ref(label_ref);
-    let p = Item::new("P").with_child("label", label.arc());
+    let p = Item::new("P").with_child(label.with_key("label").arc());
     let b = Item::new("B").with_class("b").with_labelled_by(label_ref);
     let mut app = app(window(vec![("b", b.arc()), ("p", p.arc())]), "");
     let tree = tree(&mut app, ROOT);
@@ -1208,12 +1208,12 @@ fn label_of_owner_is_reported_by_its_delegate() {
     let labelled = Item::new("P")
         .without_node()
         .with_accessibility_delegate(".c")
-        .with_child("c", Item::new("C").with_class("a").arc())
+        .with_child(Item::new("C").with_class("a").with_key("c").arc())
         .with_labelled_by(label_ref);
     let label = Item::new("L")
         .without_node()
         .with_accessibility_delegate(".t")
-        .with_child("t", Item::new("T").with_class("b").arc())
+        .with_child(Item::new("T").with_class("b").with_key("t").arc())
         .with_dyn_ref(label_ref);
     let mut app = app(window(vec![("l", label.arc()), ("p", labelled.arc())]), "");
     assert_eq!(
@@ -1283,9 +1283,9 @@ impl Build for Watcher {
 
 /// Requests a click on the item of a `Watcher` and returns the log of the watcher.
 fn click_watched_item(app: &mut App) -> Vec<String> {
-    tree(app, ".0");
-    let action = request(app, ".0.a", Action::Click);
-    app.accessibility_action(id(app, ".0"), action).unwrap();
+    tree(app, ".#0");
+    let action = request(app, ".#0.a", Action::Click);
+    app.accessibility_action(id(app, ".#0"), action).unwrap();
     let watcher = app.ui().widget(id(app, ROOT)).unwrap();
     watcher.downcast_ref::<Watcher>().unwrap().log.clone()
 }
@@ -1297,9 +1297,9 @@ fn before_and_after_handlers_receive_action_requests() {
         click_watched_item(&mut app),
         ["before Click", "after Click"]
     );
-    assert_eq!(item(&app, ".0.a").requests.len(), 1);
+    assert_eq!(item(&app, ".#0.a").requests.len(), 1);
     // Registering the handlers doesn't modify the widget.
-    assert_eq!(item(&app, ".0.a").queries(), 1);
+    assert_eq!(item(&app, ".#0.a").queries(), 1);
 }
 
 #[test]
@@ -1310,7 +1310,7 @@ fn action_request_consumed_by_before_handler_is_not_delivered_to_the_widget() {
     };
     let mut app = app(watcher, "");
     assert_eq!(click_watched_item(&mut app), ["before Click"]);
-    assert_eq!(item(&app, ".0.a").requests, []);
+    assert_eq!(item(&app, ".#0.a").requests, []);
 }
 
 // Radio groups. The nodes of the groups in a window are tested with `RadioButton`.

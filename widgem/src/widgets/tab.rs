@@ -80,7 +80,7 @@ impl Build for Tab {
             .with_multiline(false)
             .with_wrap(Wrap::None)
             .with_accessibility_enabled(false);
-        BuildOutput::new().with_child("text", text.arc())
+        BuildOutput::new().with_child(text.with_key("text").arc())
     }
 }
 

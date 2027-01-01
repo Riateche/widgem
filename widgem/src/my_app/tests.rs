@@ -19,13 +19,13 @@ use {
     },
 };
 
-const FORM: &str = ".0.form";
-const NAME: &str = ".0.form.0.name";
-const COMMENT: &str = ".0.form.0.comment";
-const SUBMIT: &str = ".0.form.0.submit";
-const RESET: &str = ".0.form.0.reset";
-const GREETING: &str = ".0.form.0.greeting";
-const STATUS: &str = ".0.form.0.status";
+const FORM: &str = ".#0.form";
+const NAME: &str = ".#0.form.#0.name";
+const COMMENT: &str = ".#0.form.#0.comment";
+const SUBMIT: &str = ".#0.form.#0.submit";
+const RESET: &str = ".#0.form.#0.reset";
+const GREETING: &str = ".#0.form.#0.greeting";
+const STATUS: &str = ".#0.form.#0.status";
 
 fn new_app() -> App {
     test_app_with_font(MyApp::new())
@@ -60,7 +60,7 @@ fn form(app: &App) -> &MyForm {
 }
 
 fn title(app: &App) -> &str {
-    app.ui().widget_at::<Window>(&path(".0")).unwrap().title()
+    app.ui().widget_at::<Window>(&path(".#0")).unwrap().title()
 }
 
 /// Text of the `Text` widget at the path.
@@ -70,7 +70,7 @@ fn text<'a>(app: &'a App, at: &str) -> &'a str {
 
 /// Text displayed by the text input at the path.
 fn input_text<'a>(app: &'a App, input: &str) -> &'a str {
-    text(app, &format!("{input}.0"))
+    text(app, &format!("{input}.#0"))
 }
 
 /// Presses a key in the text input at the path.
@@ -109,24 +109,24 @@ fn initial_tree() {
         outline(&app),
         [
             "root MyApp",
-            ".0 Window",
-            ".0.form MyForm",
-            ".0.form.0 Block",
-            ".0.form.0.comment TextInput",
-            ".0.form.0.comment.0 Text",
-            ".0.form.0.name TextInput",
-            ".0.form.0.name.0 Text",
-            ".0.form.0.status Text",
-            ".0.form.0.submit Button",
-            ".0.form.0.submit.icon Image",
-            ".0.form.0.submit.text Text",
+            ".#0 Window",
+            ".#0.form MyForm",
+            ".#0.form.#0 Block",
+            ".#0.form.#0.comment TextInput",
+            ".#0.form.#0.comment.#0 Text",
+            ".#0.form.#0.name TextInput",
+            ".#0.form.#0.name.#0 Text",
+            ".#0.form.#0.status Text",
+            ".#0.form.#0.submit Button",
+            ".#0.form.#0.submit.icon Image",
+            ".#0.form.#0.submit.text Text",
         ]
     );
     assert_eq!(title(&app), "My app");
     assert_eq!(input_text(&app, NAME), "");
     assert_eq!(input_text(&app, COMMENT), "");
     assert_eq!(text(&app, STATUS), "Submitted 0 times");
-    assert_eq!(text(&app, ".0.form.0.submit.text"), "Submit");
+    assert_eq!(text(&app, ".#0.form.#0.submit.text"), "Submit");
 }
 
 #[test]
@@ -147,10 +147,10 @@ fn typing_name_updates_form_and_displayed_text() {
     // are built, once.
     let built = [
         FORM.to_string(),
-        format!("{FORM}.0"),
-        format!("{FORM}.0.greeting"),
+        format!("{FORM}.#0"),
+        format!("{FORM}.#0.greeting"),
         NAME.to_string(),
-        format!("{NAME}.0"),
+        format!("{NAME}.#0"),
     ];
     assert_eq!(builds.take(), built.map(|at| id(&app, &at)));
     // The widgets are the same persistent widgets.
@@ -200,7 +200,7 @@ fn typing_comment_changes_only_the_input() {
     // The input is built once more when its text asks it to show the cursor.
     let comment = id(&app, COMMENT);
     assert_eq!(events.take(), [comment, comment]);
-    let built = [comment, id(&app, &format!("{COMMENT}.0")), comment];
+    let built = [comment, id(&app, &format!("{COMMENT}.#0")), comment];
     assert_eq!(builds.take(), [built, built].concat());
     assert_eq!(form(&app).name(), "");
     assert_eq!(input_text(&app, NAME), "");
@@ -275,11 +275,11 @@ fn reset_button_appears_after_submit_and_disappears_after_reset() {
     assert_eq!(app.ui().len(), 13);
 
     click(&mut app, SUBMIT);
-    assert_eq!(text(&app, ".0.form.0.reset.text"), "Reset");
+    assert_eq!(text(&app, ".#0.form.#0.reset.text"), "Reset");
     // The button, its icon and its text.
     assert_eq!(app.ui().len(), 16);
     let reset = id(&app, RESET);
-    let reset_text = id(&app, ".0.form.0.reset.text");
+    let reset_text = id(&app, ".#0.form.#0.reset.text");
     click(&mut app, SUBMIT);
     assert_eq!(id(&app, RESET), reset);
 
@@ -320,7 +320,7 @@ fn input_sent_to_other_widgets_is_rejected_or_ignored() {
     let events = log_events(app.ui_mut());
     let key = key_input(KeyCode::Char('a'), ElementState::Pressed);
     // Composite widgets and containers do not take keyboard input.
-    for at in ["root", ".0", FORM, ".0.form.0"] {
+    for at in ["root", ".#0", FORM, ".#0.form.#0"] {
         assert!(app.keyboard_input(&path(at), key.clone()).is_err(), "{at}");
     }
     // A text that is not editable ignores it.
@@ -349,7 +349,7 @@ fn common_style<'a>(app: &'a App, at: &str) -> &'a CommonStyle {
 }
 
 fn window_background(app: &App) -> Option<Background> {
-    common_style(app, ".0").background.clone()
+    common_style(app, ".#0").background.clone()
 }
 
 #[test]
@@ -365,7 +365,7 @@ fn styles_come_from_theme_added_css_and_handlers() {
         .unwrap()
         .build()
         .unwrap();
-    let submit_text = ".0.form.0.submit.text";
+    let submit_text = ".#0.form.#0.submit.text";
     let white = rgb(255, 255, 255);
     let black = rgb(0, 0, 0);
 
@@ -393,8 +393,8 @@ fn styles_come_from_theme_added_css_and_handlers() {
     assert_eq!(selection.selection_color, Some(white));
 
     // Stylesheet added to the application.
-    assert_eq!(common_style(&app, ".0.form.0").padding.left, 5.ppx());
-    assert_eq!(common_style(&app, ".0.form.0").gap.row, 7.ppx());
+    assert_eq!(common_style(&app, ".#0.form.#0").padding.left, 5.ppx());
+    assert_eq!(common_style(&app, ".#0.form.#0").gap.row, 7.ppx());
     assert_eq!(inherited(&app, STATUS).color, rgb(0, 0, 255));
     assert_eq!(inherited(&app, submit_text).color, rgb(0, 128, 0));
 
@@ -426,7 +426,7 @@ fn styles_come_from_theme_added_css_and_handlers() {
     assert_eq!(inherited(&app, FORM).color, white);
     // Rules that don't use the variables are not affected.
     assert_eq!(inherited(&app, STATUS).color, rgb(0, 0, 255));
-    assert_eq!(common_style(&app, ".0.form.0").padding.left, 5.ppx());
+    assert_eq!(common_style(&app, ".#0.form.#0").padding.left, 5.ppx());
     // Widgets created later get the new styles too.
     assert!(exists(&app, RESET));
     assert_eq!(inherited(&app, RESET).color, white);
@@ -438,13 +438,13 @@ fn styles_come_from_theme_added_css_and_handlers() {
 
 /// Path of the widget that has the keyboard focus of the window.
 fn focused(app: &App) -> Option<String> {
-    let focused = app.ui().focused_widget(id(app, ".0"))?;
+    let focused = app.ui().focused_widget(id(app, ".#0"))?;
     Some(app.ui().path_of(focused).unwrap().to_string())
 }
 
 /// Sends a key press to the window: the focused widget receives it.
 fn press_in_window(app: &mut App, input: KeyboardInput) {
-    let window = id(app, ".0");
+    let window = id(app, ".#0");
     app.window_keyboard_input(window, input).unwrap();
 }
 

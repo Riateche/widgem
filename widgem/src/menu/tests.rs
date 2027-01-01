@@ -102,7 +102,7 @@ fn path(path: &str) -> KeyPath {
 
 /// Events of the item built by the host.
 fn events(app: &App) -> &MenuItemEvents {
-    let item = app.ui().widget_at::<Item>(&path(".0")).unwrap();
+    let item = app.ui().widget_at::<Item>(&path(".#0")).unwrap();
     item.as_ref()
 }
 

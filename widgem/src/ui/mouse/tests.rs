@@ -86,8 +86,8 @@ impl Probe {
         .with_focusable(scene.focusable.contains(&name))
     }
 
-    fn with_child(mut self, key: impl Into<Key>, widget: WidgetArc) -> Self {
-        self.children.add(key, widget).unwrap();
+    fn with_child(mut self, widget: WidgetArc) -> Self {
+        self.children.add(widget).unwrap();
         self
     }
 
@@ -436,7 +436,7 @@ fn describe_input(data: &MouseInputEvent) -> String {
 impl Build for Scene {
     fn build(&self, ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
         let mut a = Probe::new("a", self)
-            .with_child("x", Probe::new("x", self).arc())
+            .with_child(Probe::new("x", self).with_key("x").arc())
             .after_mouse_input(ctx, Self::after_a_input)
             .after_mouse_scroll(ctx, Self::after_a_scroll)
             .after_mouse_enter(ctx, Self::after_a_enter)
@@ -454,11 +454,11 @@ impl Build for Scene {
                 .before_mouse_grab_lost(ctx, Self::before_a_grab_lost);
         }
         let mut d = Probe::new("d", self)
-            .with_child("y", Probe::new("y", self).arc())
+            .with_child(Probe::new("y", self).with_key("y").arc())
             .with_enabled(false);
         let mut nested = Window::new("nested")
             .with_mouse_popup(self.nested_is_mouse_popup)
-            .with_child("n", Probe::new("n", self).arc())?;
+            .with_child(Probe::new("n", self).with_key("n").arc())?;
         let mut c = Probe::new("c", self);
         let sorting_key = self.b_is_first.then(|| Key::from(1));
         a.common_mut().set_sorting_key(sorting_key.clone());
@@ -466,12 +466,12 @@ impl Build for Scene {
         d.common_mut().set_sorting_key(sorting_key.clone());
         nested.common_mut().set_sorting_key(sorting_key);
         let mut window = Window::new("main")
-            .with_child("a", a.arc())?
-            .with_child("b", Probe::new("b", self).arc())?
-            .with_child("d", d.arc())?
-            .with_child("w", nested.arc())?;
+            .with_child(a.with_key("a").arc())?
+            .with_child(Probe::new("b", self).with_key("b").arc())?
+            .with_child(d.with_key("d").arc())?
+            .with_child(nested.with_key("w").arc())?;
         if !self.without_c {
-            window = window.with_child("c", c.arc())?;
+            window = window.with_child(c.with_key("c").arc())?;
         }
         Ok(window.arc().into())
     }
@@ -517,7 +517,7 @@ impl Fixture {
             .unwrap()
             .build()
             .unwrap();
-        let window = app.ui().find(&path(".0")).unwrap();
+        let window = app.ui().find(&path(".#0")).unwrap();
         Self { app, log, window }
     }
 
@@ -578,7 +578,7 @@ impl Fixture {
     /// Returns the paths of the widgets that have the `:hover` pseudo-class.
     fn hovered(&self) -> Vec<&'static str> {
         let paths = [
-            ".0", ".0.a", ".0.a.x", ".0.b", ".0.c", ".0.d", ".0.d.y", ".0.w", ".0.w.n",
+            ".#0", ".#0.a", ".#0.a.x", ".#0.b", ".#0.c", ".#0.d", ".#0.d.y", ".#0.w", ".#0.w.n",
         ];
         let is_hovered = |at: &&str| {
             let id = self.app.ui().find(&path(at));
@@ -602,15 +602,15 @@ fn scene_layout() {
     assert_eq!(
         fixture.app.ui().layout_dump(),
         "\
-        .0 0,0 100x100\n\
-        .0.a 0,0 100x50\n\
-        .0.a.x 0,0 40x20\n\
-        .0.b 20,10 30x30\n\
-        .0.c 0,50 100x30\n\
-        .0.d 0,80 100x20\n\
-        .0.d.y 0,0 50x20\n\
-        .0.w 0,0 60x40\n\
-        .0.w.n 0,0 60x40\n"
+        .#0 0,0 100x100\n\
+        .#0.a 0,0 100x50\n\
+        .#0.a.x 0,0 40x20\n\
+        .#0.b 20,10 30x30\n\
+        .#0.c 0,50 100x30\n\
+        .#0.d 0,80 100x20\n\
+        .#0.d.y 0,0 50x20\n\
+        .#0.w 0,0 60x40\n\
+        .#0.w.n 0,0 60x40\n"
     );
 }
 
@@ -725,7 +725,7 @@ fn consumed_input_is_not_propagated() {
             "x input Pressed Left 30,15 inside clicks=1",
         ]
     );
-    assert_eq!(fixture.grabber(), Some(fixture.id(".0.a.x")));
+    assert_eq!(fixture.grabber(), Some(fixture.id(".#0.a.x")));
 }
 
 #[traced_test]
@@ -758,7 +758,7 @@ fn disabled_widgets_do_not_receive_events() {
     assert_eq!(fixture.release(), [""; 0]);
     assert_eq!(fixture.scroll(), [""; 0]);
     // Only the window is entered.
-    assert_eq!(fixture.hovered(), [".0"]);
+    assert_eq!(fixture.hovered(), [".#0"]);
 }
 
 #[test]
@@ -775,15 +775,15 @@ fn nested_window_does_not_receive_events_of_outer_window() {
         ]
     );
 
-    let nested = fixture.id(".0.w");
+    let nested = fixture.id(".#0.w");
     let pos = Point::new(55.ppx(), 30.ppx());
     fixture.app.cursor_moved(nested, device(), pos).unwrap();
     assert_eq!(fixture.log.take(), ["n enter 55,30", "n move 55,30 inside"]);
-    assert_eq!(fixture.hovered(), [".0", ".0.a", ".0.w", ".0.w.n"]);
+    assert_eq!(fixture.hovered(), [".#0", ".#0.a", ".#0.w", ".#0.w.n"]);
     // Each window has its own state.
     fixture.app.cursor_left(nested).unwrap();
     assert_eq!(fixture.log.take(), ["n leave"]);
-    assert_eq!(fixture.hovered(), [".0", ".0.a"]);
+    assert_eq!(fixture.hovered(), [".#0", ".#0.a"]);
 }
 
 #[test]
@@ -803,7 +803,7 @@ fn pointer_enters_and_leaves_widgets() {
             "after a move 30,15"
         ]
     );
-    assert_eq!(fixture.hovered(), [".0", ".0.a", ".0.a.x", ".0.b"]);
+    assert_eq!(fixture.hovered(), [".#0", ".#0.a", ".#0.a.x", ".#0.b"]);
 
     // No widget is entered twice.
     assert_eq!(
@@ -826,7 +826,7 @@ fn pointer_enters_and_leaves_widgets() {
             "after a move 70,45"
         ]
     );
-    assert_eq!(fixture.hovered(), [".0", ".0.a"]);
+    assert_eq!(fixture.hovered(), [".#0", ".#0.a"]);
 
     assert_eq!(
         fixture.move_to(10, 60),
@@ -837,7 +837,7 @@ fn pointer_enters_and_leaves_widgets() {
             "c move 10,10 inside"
         ]
     );
-    assert_eq!(fixture.hovered(), [".0", ".0.c"]);
+    assert_eq!(fixture.hovered(), [".#0", ".#0.c"]);
 
     assert_eq!(fixture.leave_window(), ["c leave"]);
     assert_eq!(fixture.hovered(), [""; 0]);
@@ -857,7 +857,7 @@ fn unchanged_position_is_ignored() {
 fn consumed_move_is_not_propagated_and_parent_is_not_entered() {
     let mut fixture = Fixture::new(Scene::default().consuming("x", "move"));
     assert_eq!(fixture.move_to(5, 5), ["x enter 5,5", "x move 5,5 inside"]);
-    assert_eq!(fixture.hovered(), [".0.a.x"]);
+    assert_eq!(fixture.hovered(), [".#0.a.x"]);
     // The parent is entered when the pointer moves over a part of it
     // that is not covered by the child.
     assert_eq!(
@@ -872,13 +872,13 @@ fn consumed_move_is_not_propagated_and_parent_is_not_entered() {
     );
     // Moving over the child doesn't make the pointer leave the parent.
     assert_eq!(fixture.move_to(5, 5), ["x enter 5,5", "x move 5,5 inside"]);
-    assert_eq!(fixture.hovered(), [".0", ".0.a", ".0.a.x"]);
+    assert_eq!(fixture.hovered(), [".#0", ".#0.a", ".#0.a.x"]);
 }
 
 #[test]
 fn hover_pseudoclass_changes_style() {
     let mut fixture = Fixture::new(Scene::default());
-    let c = fixture.id(".0.c");
+    let c = fixture.id(".#0.c");
     let padding = |fixture: &Fixture| fixture.app.ui().common_style(c).unwrap().padding.top;
     assert_eq!(padding(&fixture), 0.ppx());
     fixture.move_to(10, 60);
@@ -914,7 +914,7 @@ fn scroll_is_propagated_until_consumed() {
 #[test]
 fn widget_that_consumes_press_grabs_mouse_until_all_buttons_are_released() {
     let mut fixture = Fixture::new(Scene::default().consuming("c", "input"));
-    let c = fixture.id(".0.c");
+    let c = fixture.id(".#0.c");
     fixture.move_to(10, 60);
     assert_eq!(
         fixture.press(),
@@ -925,7 +925,7 @@ fn widget_that_consumes_press_grabs_mouse_until_all_buttons_are_released() {
     // All events are sent to the grabber. Other widgets are not entered,
     // and the grabber is not left.
     assert_eq!(fixture.move_to(30, 15), ["c move 30,-35 outside"]);
-    assert_eq!(fixture.hovered(), [".0", ".0.c"]);
+    assert_eq!(fixture.hovered(), [".#0", ".#0.c"]);
     assert_eq!(
         fixture.scroll(),
         ["c scroll LineDelta(0.0, 1.0) Moved 30,-35"]
@@ -950,7 +950,7 @@ fn widget_that_consumes_press_grabs_mouse_until_all_buttons_are_released() {
         ]
     );
     assert_eq!(fixture.grabber(), None);
-    assert_eq!(fixture.hovered(), [".0"]);
+    assert_eq!(fixture.hovered(), [".#0"]);
 
     // The widgets under the pointer are entered when it moves.
     assert_eq!(fixture.move_to(30, 16)[0], "b enter 10,6");
@@ -982,7 +982,7 @@ fn grabber_offers_events_to_its_children() {
     let mut fixture = Fixture::new(Scene::default().consuming("a", "input"));
     fixture.move_to(70, 45);
     fixture.press();
-    assert_eq!(fixture.grabber(), Some(fixture.id(".0.a")));
+    assert_eq!(fixture.grabber(), Some(fixture.id(".#0.a")));
     assert_eq!(
         fixture.move_to(5, 5),
         [
@@ -1012,7 +1012,7 @@ fn scroll_ends_grab_when_no_buttons_are_pressed() {
     // The release is not delivered while the pointer is outside of the window.
     fixture.leave_window();
     assert_eq!(fixture.release(), [""; 0]);
-    assert_eq!(fixture.grabber(), Some(fixture.id(".0.c")));
+    assert_eq!(fixture.grabber(), Some(fixture.id(".#0.c")));
 
     fixture.move_to(10, 10);
     assert_eq!(
@@ -1034,7 +1034,7 @@ fn losing_window_focus_ends_grab() {
     // The pointer is still over the grabber.
     assert_eq!(fixture.lose_focus(), ["c grab lost"]);
     assert_eq!(fixture.grabber(), None);
-    assert_eq!(fixture.hovered(), [".0", ".0.c"]);
+    assert_eq!(fixture.hovered(), [".#0", ".#0.c"]);
     fixture.release();
 
     fixture.press();
@@ -1055,7 +1055,7 @@ fn disabling_grabber_ends_grab() {
     let mut fixture = Fixture::new(Scene::default().consuming("a", "input"));
     fixture.move_to(70, 45);
     fixture.press();
-    assert_eq!(fixture.grabber(), Some(fixture.id(".0.a")));
+    assert_eq!(fixture.grabber(), Some(fixture.id(".#0.a")));
     fixture.move_to(10, 60);
 
     let (tree, system) = fixture.app.ui_and_system_mut();
@@ -1107,7 +1107,7 @@ fn change_of_other_widgets_keeps_grab() {
     fixture.app.system_mut().add_style_sheet(Arc::new(sheet));
     fixture.app.process_events().unwrap();
     assert_eq!(fixture.log.take(), [""; 0]);
-    assert_eq!(fixture.grabber(), Some(fixture.id(".0.c")));
+    assert_eq!(fixture.grabber(), Some(fixture.id(".#0.c")));
 }
 
 #[test]
@@ -1115,7 +1115,7 @@ fn events_for_removed_grabber_are_dropped() {
     let mut fixture = Fixture::new(Scene::default().consuming("c", "input"));
     fixture.move_to(10, 60);
     fixture.press();
-    let c = fixture.id(".0.c");
+    let c = fixture.id(".#0.c");
     assert_eq!(fixture.grabber(), Some(c));
 
     let (tree, system) = fixture.app.ui_and_system_mut();
@@ -1170,7 +1170,7 @@ fn presses_of_same_button_are_counted() {
 #[test]
 fn widgets_that_received_events_are_built_again() {
     let mut fixture = Fixture::new(Scene::default());
-    let (a, x, window) = (fixture.id(".0.a"), fixture.id(".0.a.x"), fixture.window);
+    let (a, x, window) = (fixture.id(".#0.a"), fixture.id(".#0.a.x"), fixture.window);
     let builds = log_builds(fixture.app.ui_mut());
     fixture.move_to(5, 5);
     // The scene handles the events of `a` with its after handlers, so it's built too.
@@ -1184,7 +1184,7 @@ fn widgets_that_received_events_are_built_again() {
 #[test]
 fn mouse_events_require_window() {
     let mut fixture = Fixture::new(Scene::default());
-    let a = fixture.id(".0.a");
+    let a = fixture.id(".#0.a");
     let app = &mut fixture.app;
     let pos = Point::default();
     let (pressed, left) = (ElementState::Pressed, MouseButton::Left);
@@ -1226,7 +1226,7 @@ fn popup_fixture(is_mouse_popup: bool) -> Fixture {
         ..Scene::default().consuming("c", "input")
     };
     let mut fixture = Fixture::new(scene);
-    let (main, nested) = (fixture.window, fixture.id(".0.w"));
+    let (main, nested) = (fixture.window, fixture.id(".#0.w"));
     let main_pos = Some(Point::new(100.ppx(), 100.ppx()));
     fixture.app.window_moved(main, main_pos).unwrap();
     let nested_pos = Some(Point::new(300.ppx(), 100.ppx()));
@@ -1238,17 +1238,17 @@ fn popup_fixture(is_mouse_popup: bool) -> Fixture {
 #[test]
 fn drag_over_mouse_popup_is_dispatched_to_it() {
     let mut fixture = popup_fixture(true);
-    let nested = fixture.id(".0.w");
+    let nested = fixture.id(".#0.w");
     fixture.move_to(10, 60);
     fixture.press();
     let grabber = fixture.grabber();
-    assert_eq!(grabber, Some(fixture.id(".0.c")));
+    assert_eq!(grabber, Some(fixture.id(".#0.c")));
     // 310,110 on the desktop is 10,10 in the nested window.
     assert_eq!(
         fixture.move_to(210, 10),
         ["n enter 10,10", "n move 10,10 inside"]
     );
-    assert_eq!(fixture.hovered(), [".0", ".0.c", ".0.w", ".0.w.n"]);
+    assert_eq!(fixture.hovered(), [".#0", ".#0.c", ".#0.w", ".#0.w.n"]);
     assert_eq!(fixture.move_to(215, 12), ["n move 15,12 inside"]);
     // The grab of the main window goes on.
     assert_eq!(fixture.grabber(), grabber);
@@ -1259,7 +1259,7 @@ fn drag_over_mouse_popup_is_dispatched_to_it() {
         fixture.move_to(150, 10),
         ["n leave", "c move 150,-40 outside"]
     );
-    assert_eq!(fixture.hovered(), [".0.c"]);
+    assert_eq!(fixture.hovered(), [".#0.c"]);
     assert_eq!(
         fixture.move_to(259, 39),
         ["n enter 59,39", "n move 59,39 inside"]
@@ -1284,10 +1284,10 @@ fn release_over_mouse_popup_is_dispatched_to_it_and_ends_grab() {
     );
     assert_eq!(fixture.grabber(), None);
     assert!(fixture.app.ui().mouse.cross_window_drag.is_none());
-    assert_eq!(fixture.hovered(), [".0", ".0.c", ".0.w", ".0.w.n"]);
+    assert_eq!(fixture.hovered(), [".#0", ".#0.c", ".#0.w", ".#0.w.n"]);
     // The main window doesn't have pressed buttons: the next movement is its own.
     assert_eq!(fixture.move_to(212, 10), ["c leave"]);
-    assert_eq!(fixture.hovered(), [".0", ".0.w", ".0.w.n"]);
+    assert_eq!(fixture.hovered(), [".#0", ".#0.w", ".#0.w.n"]);
 }
 
 #[test]
@@ -1301,7 +1301,7 @@ fn release_of_one_of_two_buttons_over_mouse_popup_keeps_grab() {
         fixture.input(ElementState::Released, MouseButton::Right),
         ["n input Released Right 10,10 inside clicks=0"]
     );
-    assert_eq!(fixture.grabber(), Some(fixture.id(".0.c")));
+    assert_eq!(fixture.grabber(), Some(fixture.id(".#0.c")));
     assert!(fixture.app.ui().mouse.cross_window_drag.is_some());
     assert_eq!(
         fixture.release(),
@@ -1314,7 +1314,7 @@ fn release_of_one_of_two_buttons_over_mouse_popup_keeps_grab() {
 fn small_movement_is_not_dispatched_to_mouse_popup() {
     let mut fixture = popup_fixture(true);
     // The popup is over the main window: 12,58 in it.
-    let nested = fixture.id(".0.w");
+    let nested = fixture.id(".#0.w");
     let nested_pos = Some(Point::new(112.ppx(), 158.ppx()));
     fixture.app.window_moved(nested, nested_pos).unwrap();
     fixture.move_to(10, 60);
@@ -1334,7 +1334,7 @@ fn movement_without_pressed_buttons_is_not_dispatched_to_mouse_popup() {
     let mut fixture = popup_fixture(true);
     fixture.move_to(10, 60);
     assert_eq!(fixture.move_to(210, 10), ["c leave"]);
-    assert_eq!(fixture.hovered(), [".0"]);
+    assert_eq!(fixture.hovered(), [".#0"]);
 }
 
 #[test]
@@ -1357,7 +1357,7 @@ fn drag_is_not_dispatched_to_window_that_is_not_mouse_popup() {
 fn drag_is_not_dispatched_to_mouse_popup_without_known_positions() {
     // The position of the popup is not known.
     let mut fixture = popup_fixture(true);
-    let nested = fixture.id(".0.w");
+    let nested = fixture.id(".#0.w");
     fixture.app.window_moved(nested, None).unwrap();
     fixture.move_to(10, 60);
     fixture.press();
@@ -1426,14 +1426,14 @@ fn before_handlers_are_called_before_the_widget() {
 #[test]
 fn event_consumed_by_before_handler_is_not_delivered_to_the_widget() {
     let mut fixture = Fixture::new(Scene::default().with_before_a(true));
-    let a = fixture.id(".0.a");
+    let a = fixture.id(".#0.a");
     // Neither `a`, nor the after handlers, nor the window receive the events.
     assert_eq!(
         fixture.move_to(70, 45),
         ["before a enter 70,45", "before a move 70,45"]
     );
     // The widget is still entered.
-    assert_eq!(fixture.hovered(), [".0.a"]);
+    assert_eq!(fixture.hovered(), [".#0.a"]);
     assert_eq!(fixture.scroll(), ["before a scroll 70,45"]);
 
     // The widget whose press is consumed becomes the mouse grabber.
@@ -1518,7 +1518,7 @@ fn press_focuses_topmost_widget_under_pointer() {
             "c focus In(Mouse)",
         ]
     );
-    assert_eq!(fixture.focused().as_deref(), Some(".0.c"));
+    assert_eq!(fixture.focused().as_deref(), Some(".#0.c"));
     // A release doesn't change the focus, and neither does a press
     // on the focused widget.
     assert_eq!(
@@ -1527,13 +1527,13 @@ fn press_focuses_topmost_widget_under_pointer() {
     );
     fixture.press();
     fixture.release();
-    assert_eq!(fixture.focused().as_deref(), Some(".0.c"));
+    assert_eq!(fixture.focused().as_deref(), Some(".#0.c"));
 
     // `b` is over `a` and `x`.
     fixture.move_to(30, 15);
     let reports = fixture.press();
     assert_eq!(reports[4..6], ["c focus Out", "b focus In(Mouse)"]);
-    assert_eq!(fixture.focused().as_deref(), Some(".0.b"));
+    assert_eq!(fixture.focused().as_deref(), Some(".#0.b"));
 }
 
 #[test]
@@ -1545,7 +1545,7 @@ fn press_focuses_widget_that_consumes_it() {
     fixture.move_to(10, 60);
     fixture.press();
     fixture.release();
-    assert_eq!(fixture.focused().as_deref(), Some(".0.c"));
+    assert_eq!(fixture.focused().as_deref(), Some(".#0.c"));
 
     // `b` is the topmost widget, but it doesn't consume the press.
     fixture.move_to(30, 15);
@@ -1559,7 +1559,7 @@ fn press_focuses_widget_that_consumes_it() {
             "a focus In(Mouse)"
         ]
     );
-    assert_eq!(fixture.focused().as_deref(), Some(".0.a"));
+    assert_eq!(fixture.focused().as_deref(), Some(".#0.a"));
 }
 
 #[test]
@@ -1574,7 +1574,7 @@ fn press_focuses_closest_focusable_ancestor() {
     fixture.move_to(5, 5);
     let reports = fixture.press();
     assert_eq!(reports[3..5], ["c focus Out", "a focus In(Mouse)"]);
-    assert_eq!(fixture.focused().as_deref(), Some(".0.a"));
+    assert_eq!(fixture.focused().as_deref(), Some(".#0.a"));
     fixture.release();
 
     // The same if the widget that cannot receive the focus consumes the press.
@@ -1613,7 +1613,7 @@ fn press_elsewhere_keeps_focus() {
     fixture.move_to(10, 85);
     assert_eq!(fixture.press(), [""; 0]);
     assert_eq!(fixture.release(), [""; 0]);
-    assert_eq!(fixture.focused().as_deref(), Some(".0.c"));
+    assert_eq!(fixture.focused().as_deref(), Some(".#0.c"));
 }
 
 #[test]
@@ -1624,8 +1624,8 @@ fn press_during_grab_keeps_focus() {
     let mut fixture = Fixture::new(scene);
     fixture.move_to(10, 60);
     fixture.press();
-    assert_eq!(fixture.focused().as_deref(), Some(".0.c"));
-    assert_eq!(fixture.grabber(), Some(fixture.id(".0.c")));
+    assert_eq!(fixture.focused().as_deref(), Some(".#0.c"));
+    assert_eq!(fixture.grabber(), Some(fixture.id(".#0.c")));
 
     // The grabber receives the press of another button over `a`.
     fixture.move_to(5, 30);
@@ -1634,7 +1634,7 @@ fn press_during_grab_keeps_focus() {
         fixture.input(ElementState::Pressed, MouseButton::Right),
         ["c input Pressed Right 5,-20 outside clicks=1"]
     );
-    assert_eq!(fixture.focused().as_deref(), Some(".0.c"));
+    assert_eq!(fixture.focused().as_deref(), Some(".#0.c"));
 }
 
 #[test]

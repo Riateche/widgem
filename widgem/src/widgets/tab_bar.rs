@@ -212,7 +212,7 @@ impl<T: ItemValue> Build for TabBar<T> {
             if index > 0 && current == Some(index - 1) {
                 tab = tab.with_class(AFTER_CURRENT_CLASS);
             }
-            output = output.with_child(index, tab.arc())?;
+            output = output.with_child(tab.with_key(index).arc())?;
         }
         Ok(output)
     }

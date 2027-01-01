@@ -353,8 +353,8 @@ pub trait WidgetWithAccessibility: Widget + AsRef<Accessibility> + AsMut<Accessi
     /// ```ignore
     /// let username_label_ref = ctx.new_ref();
     /// BuildOutput::new()
-    ///     .with_child("username_label", Label::new("Username").with_ref(username_label_ref).arc())?
-    ///     .with_child("username", TextInput::new().with_labelled_by(username_label_ref).arc())
+    ///     .with_child(Label::new("Username").with_ref(username_label_ref).arc())?
+    ///     .with_child(TextInput::new().with_labelled_by(username_label_ref).arc())
     /// ```
     ///
     /// The node of this widget (or of its `accessibility_delegate`) reports the node

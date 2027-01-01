@@ -10,7 +10,7 @@ use {
         property::Property,
         style::{Style, Theme, WidgetWithStyle},
         test_widgets::{
-            Group, IdLog, Nest, Proxy, SizeHintLog, log_layouts, log_size_hints, new_tree,
+            Group, IdLog, Nest, Proxy, SizeHintLog, keyed, log_layouts, log_size_hints, new_tree,
             test_app_builder, test_font_path,
         },
         types::PpxSuffix,
@@ -50,7 +50,7 @@ fn sized(class: &'static str) -> WidgetArc {
 fn layout(children: Vec<(&'static str, WidgetArc)>) -> Block {
     let mut layout = Block::new();
     for (key, child) in children {
-        layout = layout.with_child(key, child).unwrap();
+        layout = layout.with_child(keyed(key, child)).unwrap();
     }
     layout
 }
@@ -58,7 +58,7 @@ fn layout(children: Vec<(&'static str, WidgetArc)>) -> Block {
 fn window(children: Vec<(&'static str, WidgetArc)>) -> Window {
     let mut window = Window::new("window");
     for (key, child) in children {
-        window = window.with_child(key, child).unwrap();
+        window = window.with_child(keyed(key, child)).unwrap();
     }
     window
 }
@@ -519,18 +519,18 @@ fn widget_joins_and_leaves_the_grid_when_its_content_changes() {
     };
     let css = ".row { grid-auto-flow: column; gap: 5px }";
     let mut app = app(Proxy::new(window(vec![("p", items(None))]).arc()), css);
-    assert_eq!(geometry_size(&app, ".0"), size(85, 20));
+    assert_eq!(geometry_size(&app, ".#0"), size(85, 20));
 
     let pixmap = tiny_skia::Pixmap::new(7, 8).unwrap();
     let content = window(vec![("p", items(Some(pixmap.into())))]).arc();
     build_content(&mut app, content);
     app.process_events().unwrap();
-    assert_eq!(geometry_size(&app, ".0"), size(97, 20));
+    assert_eq!(geometry_size(&app, ".#0"), size(97, 20));
     assert_same_as_full_layout(&mut app, "with a pixmap");
 
     build_content(&mut app, window(vec![("p", items(None))]).arc());
     app.process_events().unwrap();
-    assert_eq!(geometry_size(&app, ".0"), size(85, 20));
+    assert_eq!(geometry_size(&app, ".#0"), size(85, 20));
     assert_same_as_full_layout(&mut app, "without a pixmap");
 }
 
@@ -559,7 +559,7 @@ fn composite_contains_the_widget_it_builds() {
         "\
         root 0,0 30x10\n\
         .p 0,0 30x10\n\
-        .p.0 0,0 30x10\n"
+        .p.#0 0,0 30x10\n"
     );
     // Nothing is expanding.
     resize(&mut app, "root", 100, 50);
@@ -568,7 +568,7 @@ fn composite_contains_the_widget_it_builds() {
         "\
         root 0,0 100x50\n\
         .p 0,0 30x10\n\
-        .p.0 0,0 30x10\n"
+        .p.#0 0,0 30x10\n"
     );
 }
 
@@ -579,7 +579,7 @@ fn expanding_widget_makes_its_ancestors_expanding() {
         window(vec![("p", Proxy::new(inner).arc())]),
         ".a { size-policy-x: expanding }",
     );
-    for path in [".p.0.i", ".p.0", ".p", "root"] {
+    for path in [".p.#0.i", ".p.#0", ".p", "root"] {
         let hints = hints(&mut app, path, None);
         assert!(hints.expanding_x, "{path}");
         assert!(!hints.expanding_y, "{path}");
@@ -590,8 +590,8 @@ fn expanding_widget_makes_its_ancestors_expanding() {
         "\
         root 0,0 100x50\n\
         .p 0,0 100x10\n\
-        .p.0 0,0 100x10\n\
-        .p.0.i 0,0 100x10\n"
+        .p.#0 0,0 100x10\n\
+        .p.#0.i 0,0 100x10\n"
     );
 }
 
@@ -604,7 +604,7 @@ fn fixed_policy_of_container_overrides_expanding_content() {
         Proxy { size-policy-x: fixed }
         ",
     );
-    assert!(hints(&mut app, ".p.0", None).expanding_x);
+    assert!(hints(&mut app, ".p.#0", None).expanding_x);
     assert!(!hints(&mut app, ".p", None).expanding_x);
     assert!(!hints(&mut app, "root", None).expanding_x);
     resize(&mut app, "root", 100, 50);
@@ -613,14 +613,19 @@ fn fixed_policy_of_container_overrides_expanding_content() {
         "\
         root 0,0 100x50\n\
         .p 0,0 30x10\n\
-        .p.0 0,0 30x10\n"
+        .p.#0 0,0 30x10\n"
     );
 }
 
 #[test]
 fn container_arranges_all_widgets_it_builds() {
-    let nested = Group::new([("c", sized("a"))]).arc();
-    let group = Group::new([("a", sized("a")), ("b", sized("b")), ("n", nested)]).arc();
+    let nested = Group::new([keyed("c", sized("a"))]).arc();
+    let group = Group::new([
+        keyed("a", sized("a")),
+        keyed("b", sized("b")),
+        keyed("n", nested),
+    ])
+    .arc();
     let mut app = app(
         window(vec![("v", group), ("w", sized("b"))]),
         "Window { padding: 1px }",
@@ -880,11 +885,11 @@ fn layout_follows_the_tree() {
     assert_eq!(
         app.ui().layout_dump(),
         "\
-        .0 0,0 30x10\n\
-        .0.a 0,0 30x10\n"
+        .#0 0,0 30x10\n\
+        .#0.a 0,0 30x10\n"
     );
-    let window = id(&app, ".0");
-    resize(&mut app, ".0", 40, 40);
+    let window = id(&app, ".#0");
+    resize(&mut app, ".#0", 40, 40);
 
     let content = self::window(vec![("b", sized("b")), ("c", sized("a"))]).arc();
     let (tree, system) = app.ui_and_system_mut();
@@ -895,13 +900,13 @@ fn layout_follows_the_tree() {
     app.update_styles();
     app.update_layout();
     // The window is the same widget, so it keeps its size.
-    assert_eq!(id(&app, ".0"), window);
+    assert_eq!(id(&app, ".#0"), window);
     assert_eq!(
         app.ui().layout_dump(),
         "\
-        .0 0,0 40x40\n\
-        .0.b 0,0 50x20 (shown: 0,0 40x20)\n\
-        .0.c 0,20 30x10\n"
+        .#0 0,0 40x40\n\
+        .#0.b 0,0 50x20 (shown: 0,0 40x20)\n\
+        .#0.c 0,20 30x10\n"
     );
 }
 
@@ -1084,9 +1089,9 @@ fn text_change_with_the_same_size_stops_at_the_text() {
     let dump = app.ui().layout_dump();
     let (hints, layouts) = logs(&mut app);
     set_content(&mut app, content("World"));
-    assert_eq!(hint_paths(&app, &hints), [".0.t"]);
+    assert_eq!(hint_paths(&app, &hints), [".#0.t"]);
     // The text is told about its size again, nothing else is arranged.
-    assert_eq!(layout_paths(&app, &layouts), [".0.t"]);
+    assert_eq!(layout_paths(&app, &layouts), [".#0.t"]);
     assert_eq!(app.ui().layout_dump(), dump);
 }
 
@@ -1103,12 +1108,12 @@ fn text_change_with_another_size_updates_only_its_ancestors() {
         .arc()
     };
     let mut app = app(Proxy::new(content("Hello")), "");
-    let old_width = hints(&mut app, ".0", None).preferred.x();
+    let old_width = hints(&mut app, ".#0", None).preferred.x();
     let (hint_log, layouts) = logs(&mut app);
     set_content(&mut app, content("Hello world hello world"));
-    assert_eq!(hint_paths(&app, &hint_log), [".0", ".0.x", ".0.x.t"]);
-    assert_eq!(layout_paths(&app, &layouts), [".0", ".0.x", ".0.x.t"]);
-    assert!(hints(&mut app, ".0", None).preferred.x() > old_width);
+    assert_eq!(hint_paths(&app, &hint_log), [".#0", ".#0.x", ".#0.x.t"]);
+    assert_eq!(layout_paths(&app, &layouts), [".#0", ".#0.x", ".#0.x.t"]);
+    assert!(hints(&mut app, ".#0", None).preferred.x() > old_width);
     assert_same_as_full_layout(&mut app, "");
 }
 
@@ -1225,20 +1230,20 @@ fn hidden_widget_is_arranged_again_when_it_is_shown() {
     };
     let mut app = app(Proxy::new(content("shown")), ".hidden { display: none }");
     let shown = "\
-        .0 0,0 50x40\n\
-        .0.a 0,0 30x10\n\
-        .0.o 0,10 50x20\n\
-        .0.o.x 0,0 50x20\n\
-        .0.z 0,30 30x10\n";
+        .#0 0,0 50x40\n\
+        .#0.a 0,0 30x10\n\
+        .#0.o 0,10 50x20\n\
+        .#0.o.x 0,0 50x20\n\
+        .#0.z 0,30 30x10\n";
     assert_eq!(app.ui().layout_dump(), shown);
 
     set_content(&mut app, content("hidden"));
     assert_eq!(
         app.ui().layout_dump(),
         "\
-        .0 0,0 30x20\n\
-        .0.a 0,0 30x10\n\
-        .0.z 0,10 30x10\n"
+        .#0 0,0 30x20\n\
+        .#0.a 0,0 30x10\n\
+        .#0.z 0,10 30x10\n"
     );
     assert_same_as_full_layout(&mut app, "hidden");
 
@@ -1259,44 +1264,44 @@ fn added_and_removed_widgets_update_the_layout() {
     assert_eq!(
         app.ui().layout_dump(),
         "\
-        .0 0,0 50x30\n\
-        .0.a 0,0 30x10\n\
-        .0.b 0,10 50x20\n"
+        .#0 0,0 50x30\n\
+        .#0.a 0,0 30x10\n\
+        .#0.b 0,10 50x20\n"
     );
-    assert_eq!(layout_paths(&app, &layouts), [".0", ".0.b"]);
+    assert_eq!(layout_paths(&app, &layouts), [".#0", ".#0.b"]);
 
     set_content(&mut app, window(vec![("b", sized("b"))]).arc());
     assert_eq!(
         app.ui().layout_dump(),
         "\
-        .0 0,0 50x20\n\
-        .0.b 0,0 50x20\n"
+        .#0 0,0 50x20\n\
+        .#0.b 0,0 50x20\n"
     );
-    assert_eq!(layout_paths(&app, &layouts), [".0"]);
+    assert_eq!(layout_paths(&app, &layouts), [".#0"]);
 
     // A widget built by a widget that builds several widgets.
     let vec = |keys: &[&'static str]| {
-        let group = Group::new(keys.iter().map(|key| (*key, sized("a"))));
+        let group = Group::new(keys.iter().map(|key| keyed(*key, sized("a"))));
         window(vec![("b", sized("b")), ("v", group.arc())]).arc()
     };
     set_content(&mut app, vec(&["x", "y"]));
     assert_eq!(
         app.ui().layout_dump(),
         "\
-        .0 0,0 50x40\n\
-        .0.b 0,0 50x20\n\
-        .0.v 0,20 30x20\n\
-        .0.v.x 0,0 30x10\n\
-        .0.v.y 0,10 30x10\n"
+        .#0 0,0 50x40\n\
+        .#0.b 0,0 50x20\n\
+        .#0.v 0,20 30x20\n\
+        .#0.v.x 0,0 30x10\n\
+        .#0.v.y 0,10 30x10\n"
     );
     set_content(&mut app, vec(&["y"]));
     assert_eq!(
         app.ui().layout_dump(),
         "\
-        .0 0,0 50x30\n\
-        .0.b 0,0 50x20\n\
-        .0.v 0,20 30x10\n\
-        .0.v.y 0,0 30x10\n"
+        .#0 0,0 50x30\n\
+        .#0.b 0,0 50x20\n\
+        .#0.v 0,20 30x10\n\
+        .#0.v.y 0,0 30x10\n"
     );
     assert_same_as_full_layout(&mut app, "");
 }
@@ -1317,11 +1322,11 @@ fn widgets_are_arranged_in_the_order_of_sorting_keys() {
     assert_eq!(
         app.ui().layout_dump(),
         "\
-        .0 0,0 50x30\n\
-        .0.b 0,0 50x20\n\
-        .0.a 0,20 30x10\n"
+        .#0 0,0 50x30\n\
+        .#0.b 0,0 50x20\n\
+        .#0.a 0,20 30x10\n"
     );
-    let (a, b) = (id(&app, ".0.a"), id(&app, ".0.b"));
+    let (a, b) = (id(&app, ".#0.a"), id(&app, ".#0.b"));
     let (_, layouts) = logs(&mut app);
 
     // A widget whose sorting key is changed is moved: it's the same widget.
@@ -1329,12 +1334,12 @@ fn widgets_are_arranged_in_the_order_of_sorting_keys() {
     assert_eq!(
         app.ui().layout_dump(),
         "\
-        .0 0,0 50x30\n\
-        .0.a 0,0 30x10\n\
-        .0.b 0,10 50x20\n"
+        .#0 0,0 50x30\n\
+        .#0.a 0,0 30x10\n\
+        .#0.b 0,10 50x20\n"
     );
-    assert_eq!((id(&app, ".0.a"), id(&app, ".0.b")), (a, b));
-    assert_eq!(layout_paths(&app, &layouts), [".0"]);
+    assert_eq!((id(&app, ".#0.a"), id(&app, ".#0.b")), (a, b));
+    assert_eq!(layout_paths(&app, &layouts), [".#0"]);
     assert_same_as_full_layout(&mut app, "moved");
 
     // Nothing is arranged when the sorting keys stay the same.
@@ -1346,9 +1351,9 @@ fn widgets_are_arranged_in_the_order_of_sorting_keys() {
     assert_eq!(
         app.ui().layout_dump(),
         "\
-        .0 0,0 50x30\n\
-        .0.b 0,0 50x20\n\
-        .0.a 0,20 30x10\n"
+        .#0 0,0 50x30\n\
+        .#0.b 0,0 50x20\n\
+        .#0.a 0,20 30x10\n"
     );
     assert_same_as_full_layout(&mut app, "moved back");
 }
@@ -1357,12 +1362,12 @@ fn widgets_are_arranged_in_the_order_of_sorting_keys() {
 fn size_hint_is_up_to_date_before_layout_is_updated() {
     let content = |class: &'static str| window(vec![("x", sized(class))]).arc();
     let mut app = app(Proxy::new(content("a")), "");
-    assert_eq!(hints(&mut app, ".0", None), fixed_hints(30, 10));
+    assert_eq!(hints(&mut app, ".#0", None), fixed_hints(30, 10));
     build_content(&mut app, content("b"));
-    assert_eq!(hints(&mut app, ".0", None), fixed_hints(50, 20));
-    assert_eq!(hints(&mut app, ".0.x", None), fixed_hints(50, 20));
+    assert_eq!(hints(&mut app, ".#0", None), fixed_hints(50, 20));
+    assert_eq!(hints(&mut app, ".#0.x", None), fixed_hints(50, 20));
     // The geometry is not updated yet.
-    let window = id(&app, ".0");
+    let window = id(&app, ".#0");
     assert_eq!(
         app.ui().geometry(window).unwrap().unwrap().size,
         size(30, 10)
@@ -1420,7 +1425,7 @@ fn incremental_layout_is_the_same_as_full_layout() {
             } else {
                 sized("b")
             };
-            (format!("{index}"), widget)
+            keyed(format!("{index}"), widget)
         }));
         let form = layout(vec![
             ("label", Text::new().with_text(texts[0]).arc()),
@@ -1455,8 +1460,8 @@ fn incremental_layout_is_the_same_as_full_layout() {
     );
     assert_same_as_full_layout(&mut app, "initial");
 
-    let main = ".0";
-    let popup = ".0.popup";
+    let main = ".#0";
+    let popup = ".#0.popup";
     type Step = Box<dyn Fn(&mut App)>;
     let steps: Vec<(&str, Step)> = vec![
         ("resize", Box::new(|app| resize(app, main, 300, 200))),
@@ -1734,9 +1739,15 @@ struct Custom {
 impl Build for Custom {
     fn build(&self, _ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
         BuildOutput::new()
-            .with_child("a", sized("a"))?
-            .with_child("b", sized("b"))?
-            .with_child("c", Block::new().with_class("a").with_class("c").arc())
+            .with_child(keyed("a", sized("a")))?
+            .with_child(keyed("b", sized("b")))?
+            .with_child(
+                Block::new()
+                    .with_class("a")
+                    .with_class("c")
+                    .with_key("c")
+                    .arc(),
+            )
     }
 }
 
@@ -1774,7 +1785,7 @@ fn custom_app(shift: i32, fail: bool) -> App {
 }
 
 fn arranged(app: &App) -> Arranged {
-    let custom = app.ui().widget_at::<Custom>(&".p.0".parse().unwrap());
+    let custom = app.ui().widget_at::<Custom>(&".p.#0".parse().unwrap());
     custom.unwrap().arranged.lock().unwrap().unwrap()
 }
 
@@ -1786,13 +1797,13 @@ fn widget_changes_rects_of_its_children() {
         "\
         root 0,0 50x30\n\
         .p 0,0 50x30\n\
-        .p.0 0,0 50x30\n\
-        .p.0.a 0,0 30x10\n\
-        .p.0.b 5,10 50x20 (shown: 5,10 45x20)\n\
-        .p.0.c 6,2 30x10\n"
+        .p.#0 0,0 50x30\n\
+        .p.#0.a 0,0 30x10\n\
+        .p.#0.b 5,10 50x20 (shown: 5,10 45x20)\n\
+        .p.#0.c 6,2 30x10\n"
     );
     // The size hint is not affected.
-    assert_eq!(hints(&mut app, ".p.0", None), fixed_hints(50, 30));
+    assert_eq!(hints(&mut app, ".p.#0", None), fixed_hints(50, 30));
     assert_eq!(
         arranged(&app),
         Arranged {
@@ -1807,7 +1818,7 @@ fn widget_changes_rects_of_its_children() {
 #[test]
 fn moved_child_is_clipped() {
     let app = custom_app(20, false);
-    let geometry = *app.ui().geometry(id(&app, ".p.0.b")).unwrap().unwrap();
+    let geometry = *app.ui().geometry(id(&app, ".p.#0.b")).unwrap().unwrap();
     assert_eq!(geometry.rect(), rect(20, 10, 50, 20));
     assert_eq!(geometry.clip, rect(20, 10, 30, 20));
 }
@@ -1823,17 +1834,17 @@ fn failed_arrange_keeps_grid() {
         "\
         root 0,0 50x30\n\
         .p 0,0 50x30\n\
-        .p.0 0,0 50x30\n\
-        .p.0.a 0,0 30x10\n\
-        .p.0.b 0,10 50x20\n\
-        .p.0.c 1,2 30x10\n"
+        .p.#0 0,0 50x30\n\
+        .p.#0.a 0,0 30x10\n\
+        .p.#0.b 0,10 50x20\n\
+        .p.#0.c 1,2 30x10\n"
     );
 }
 
 #[test]
 fn modified_widget_arranges_its_children_again() {
     let mut app = custom_app(5, false);
-    let (proxy, custom) = (id(&app, ".p"), id(&app, ".p.0"));
+    let (proxy, custom) = (id(&app, ".p"), id(&app, ".p.#0"));
     let layouts = log_layouts(app.ui_mut());
     let set_content = |app: &mut App, content: Custom| {
         let widget = app.ui_mut().widget_mut(proxy).unwrap();
@@ -1843,7 +1854,7 @@ fn modified_widget_arranges_its_children_again() {
         app.process_events().unwrap();
         layouts.take()
     };
-    let b = id(&app, ".p.0.b");
+    let b = id(&app, ".p.#0.b");
     // A different part of `b` is shown now.
     assert_eq!(set_content(&mut app, Custom::new(7, false)), [custom, b]);
     let origin = app.ui().geometry(b).unwrap().unwrap().origin;
@@ -1867,7 +1878,7 @@ fn only_widget_with_layout_arranges_its_children_when_font_size_changes() {
     let other = layout(vec![("a", sized("a"))]).arc();
     let proxy = Proxy::new(Custom::new(0, false).arc()).arc();
     let mut app = app(window(vec![("o", other), ("p", proxy)]), CUSTOM_CSS);
-    let (root, custom) = (app.ui().root(), id(&app, ".p.0"));
+    let (root, custom) = (app.ui().root(), id(&app, ".p.#0"));
     let layouts = log_layouts(app.ui_mut());
     let window = app.ui_mut().widget_mut(root).unwrap();
     let window = window.downcast_mut::<Window>().unwrap();
@@ -1939,7 +1950,7 @@ fn leaf_app(leaf: Leaf) -> App {
 
 /// Sizes that the `Leaf` has been arranged with since the previous call.
 fn take_arranged(app: &App) -> Vec<Size> {
-    let leaf = app.ui().widget_at::<Leaf>(&".p.0".parse().unwrap());
+    let leaf = app.ui().widget_at::<Leaf>(&".p.#0".parse().unwrap());
     mem::take(&mut *leaf.unwrap().arranged.lock().unwrap())
 }
 
@@ -1964,7 +1975,7 @@ fn widget_with_content_is_told_its_size() {
     set_leaf(&mut app, Leaf::new((40, 10), None, false));
     assert_eq!(take_arranged(&app), [size(40, 10)]);
     // The size hint is the size of the content.
-    assert_eq!(hints(&mut app, ".p.0", None), fixed_hints(40, 10));
+    assert_eq!(hints(&mut app, ".p.#0", None), fixed_hints(40, 10));
 }
 
 #[test]
@@ -1972,7 +1983,7 @@ fn widget_with_content_is_arranged_again_when_it_could_have_changed() {
     let mut app = leaf_app(Leaf::new((30, 10), None, false));
     take_arranged(&app);
     // A handler of the widget could have changed what `arrange` depends on.
-    let leaf = id(&app, ".p.0");
+    let leaf = id(&app, ".p.#0");
     app.ui_mut().widget_mut(leaf).unwrap();
     app.update_layout();
     assert_eq!(take_arranged(&app), [size(30, 10)]);
@@ -1983,7 +1994,7 @@ fn widget_with_content_is_arranged_again_when_another_part_of_it_is_shown() {
     let mut app = leaf_app(Leaf::new((30, 10), None, false));
     take_arranged(&app);
     resize(&mut app, "root", 20, 10);
-    let geometry = *app.ui().geometry(id(&app, ".p.0")).unwrap().unwrap();
+    let geometry = *app.ui().geometry(id(&app, ".p.#0")).unwrap().unwrap();
     assert_eq!(geometry.rect(), rect(0, 0, 30, 10));
     assert_eq!(geometry.clip, rect(0, 0, 20, 10));
     assert_eq!(take_arranged(&app), [size(30, 10)]);
@@ -1996,7 +2007,7 @@ fn widget_asks_to_show_its_part_when_it_is_arranged() {
 
     set_leaf(&mut app, Leaf::new((30, 10), Some((5, 2, 1, 8)), false));
     let request = ScrollRequest {
-        widget: id(&app, ".p.0"),
+        widget: id(&app, ".p.#0"),
         rect: Some(rect(5, 2, 1, 8)),
         only_closest: false,
     };
@@ -2049,8 +2060,8 @@ struct Peephole {
 impl Build for Peephole {
     fn build(&self, _ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
         let text = Text::new().with_text(self.text()).arc();
-        let content = Block::new().with_class("c").with_child("t", text)?;
-        BuildOutput::new().with_child("c", content.arc())
+        let content = Block::new().with_class("c").with_child(keyed("t", text))?;
+        BuildOutput::new().with_child(content.with_key("c").arc())
     }
 }
 
@@ -2090,7 +2101,7 @@ fn peephole_app(peephole: Peephole, css: &str) -> App {
 }
 
 fn probed(app: &App) -> Probed {
-    let peephole = app.ui().widget_at::<Peephole>(&".p.0".parse().unwrap());
+    let peephole = app.ui().widget_at::<Peephole>(&".p.#0".parse().unwrap());
     peephole.unwrap().probed.lock().unwrap().unwrap()
 }
 
@@ -2104,12 +2115,12 @@ fn widget_restricts_shown_part_of_its_child() {
         Peephole::new(5, 100, "Hello"),
         ".c { width: 60px; height: 40px }",
     );
-    let c = geometry(&app, ".p.0.c");
+    let c = geometry(&app, ".p.#0.c");
     assert_eq!(c.rect(), rect(0, 0, 60, 40));
     assert_eq!(c.clip, rect(5, 5, 50, 30));
     let dump = app.ui().layout_dump();
     assert!(
-        dump.contains(".p.0.c 0,0 60x40 (shown: 5,5 50x30)\n"),
+        dump.contains(".p.#0.c 0,0 60x40 (shown: 5,5 50x30)\n"),
         "{dump}"
     );
 }
@@ -2120,7 +2131,7 @@ fn restriction_applies_to_content_of_child() {
         Peephole::new(5, 100, "Hello"),
         ".c { width: 60px; height: 40px }",
     );
-    let t = geometry(&app, ".p.0.c.t");
+    let t = geometry(&app, ".p.#0.c.t");
     let (x, y) = (t.origin.x().to_i32(), t.origin.y().to_i32());
     let (width, height) = (t.size.x().to_i32(), t.size.y().to_i32());
     // The part of the text that is in the shown part of `c`, in the coordinates of `c`.
@@ -2138,8 +2149,8 @@ fn child_is_not_shown_when_restriction_is_empty() {
         ".c { width: 60px; height: 40px }",
     );
     let dump = app.ui().layout_dump();
-    assert!(dump.contains(".p.0.c 0,0 60x40 (not shown)\n"), "{dump}");
-    assert!(geometry(&app, ".p.0.c.t").clip.is_empty());
+    assert!(dump.contains(".p.#0.c 0,0 60x40 (not shown)\n"), "{dump}");
+    assert!(geometry(&app, ".p.#0.c.t").clip.is_empty());
 }
 
 #[test]
@@ -2148,7 +2159,7 @@ fn child_without_restriction_is_cut_off_by_widget() {
         Peephole::new(-1, 100, "Hello"),
         ".c { width: 60px; height: 40px }",
     );
-    assert_eq!(geometry(&app, ".p.0.c").clip, rect(0, 0, 60, 40));
+    assert_eq!(geometry(&app, ".p.#0.c").clip, rect(0, 0, 60, 40));
 }
 
 #[test]
@@ -2167,9 +2178,9 @@ fn restriction_changes_when_widget_is_modified() {
         app.process_events().unwrap();
     };
     set_inset(&mut app, 10);
-    assert_eq!(geometry(&app, ".p.0.c").clip, rect(10, 10, 40, 20));
+    assert_eq!(geometry(&app, ".p.#0.c").clip, rect(10, 10, 40, 20));
     set_inset(&mut app, -1);
-    assert_eq!(geometry(&app, ".p.0.c").clip, rect(0, 0, 60, 40));
+    assert_eq!(geometry(&app, ".p.#0.c").clip, rect(0, 0, 60, 40));
 }
 
 #[test]
@@ -2177,9 +2188,9 @@ fn widget_gets_height_of_child_for_any_width() {
     let mut app = peephole_app(Peephole::new(-1, 80, LONG_TEXT), WRAPPING);
     let wrapped = probed(&app).height;
     assert!(wrapped >= 32.ppx(), "{wrapped:?}");
-    assert_eq!(hints(&mut app, ".p.0.c", Some(80)).preferred.y(), wrapped);
+    assert_eq!(hints(&mut app, ".p.#0.c", Some(80)).preferred.y(), wrapped);
     // The child has its preferred width in the grid, so the text is not wrapped there.
-    assert_eq!(geometry(&app, ".p.0.c").size.y(), 16.ppx());
+    assert_eq!(geometry(&app, ".p.#0.c").size.y(), 16.ppx());
 
     let app = peephole_app(Peephole::new(-1, 1000, LONG_TEXT), WRAPPING);
     assert_eq!(probed(&app).height, 16.ppx());
@@ -2188,7 +2199,7 @@ fn widget_gets_height_of_child_for_any_width() {
 #[test]
 fn widget_is_arranged_again_when_height_of_child_changes() {
     let mut app = peephole_app(Peephole::new(-1, 80, LONG_TEXT), WRAPPING);
-    let (proxy, peephole) = (id(&app, ".p"), id(&app, ".p.0"));
+    let (proxy, peephole) = (id(&app, ".p"), id(&app, ".p.#0"));
     assert!(probed(&app).height >= 32.ppx());
 
     let layouts = log_layouts(app.ui_mut());
@@ -2225,9 +2236,9 @@ fn widget_knows_its_area_inside_padding_and_border() {
         Peephole { padding: 3px 7px; border: 1px solid #000000 }
         ",
     );
-    assert_eq!(geometry(&app, ".p.0").size, size(76, 48));
+    assert_eq!(geometry(&app, ".p.#0").size, size(76, 48));
     assert_eq!(probed(&app).content_rect, rect(8, 4, 60, 40));
-    assert_eq!(geometry(&app, ".p.0.c").rect(), rect(8, 4, 60, 40));
+    assert_eq!(geometry(&app, ".p.#0.c").rect(), rect(8, 4, 60, 40));
 }
 
 // Widgets that contain other widgets and replace their size hints.
@@ -2254,8 +2265,8 @@ struct Frame {
 impl Build for Frame {
     fn build(&self, _ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
         BuildOutput::new()
-            .with_child("a", sized("a"))?
-            .with_child("b", sized("b"))
+            .with_child(keyed("a", sized("a")))?
+            .with_child(keyed("b", sized("b")))
     }
 }
 
@@ -2302,7 +2313,7 @@ fn frame_app(frame: Frame, css: &str) -> App {
 
 /// What the `Frame` has been asked for since the previous call, without repetitions.
 fn take_frame_requests(app: &App) -> Vec<FrameRequest> {
-    let frame = app.ui().widget_at::<Frame>(&".p.0".parse().unwrap());
+    let frame = app.ui().widget_at::<Frame>(&".p.#0".parse().unwrap());
     let mut requests = mem::take(&mut *frame.unwrap().requests.lock().unwrap());
     requests.dedup();
     requests
@@ -2322,15 +2333,15 @@ fn container_replaces_its_size_hints() {
     let mut app = frame_app(Frame::new(5, false), "");
     // Without the widget, the hints would be 30x18 and 50x30.
     assert_eq!(
-        hints(&mut app, ".p.0", None),
+        hints(&mut app, ".p.#0", None),
         frame_hints((20, 8), (55, 35))
     );
     assert_eq!(hints(&mut app, "root", None).preferred, size(55, 35));
     // The widgets are arranged in the grid as usual.
     let dump = app.ui().layout_dump();
-    assert!(dump.contains(".p.0 0,0 55x35\n"), "{dump}");
-    assert!(dump.contains(".p.0.a 0,0 30x10\n"), "{dump}");
-    assert!(dump.contains(".p.0.b 0,10 50x20\n"), "{dump}");
+    assert!(dump.contains(".p.#0 0,0 55x35\n"), "{dump}");
+    assert!(dump.contains(".p.#0.a 0,0 30x10\n"), "{dump}");
+    assert!(dump.contains(".p.#0.b 0,10 50x20\n"), "{dump}");
 }
 
 #[test]
@@ -2348,7 +2359,7 @@ fn container_is_given_hint_of_its_grid_along_requested_axis() {
         take_frame_requests(&app),
         [(None, horizontal), (Some(55), vertical)]
     );
-    hints(&mut app, ".p.0", Some(70));
+    hints(&mut app, ".p.#0", Some(70));
     assert_eq!(take_frame_requests(&app), [(Some(70), vertical)]);
 }
 
@@ -2360,7 +2371,7 @@ fn padding_and_border_of_container_are_added_to_its_size_hints() {
     ";
     let mut app = frame_app(Frame::new(5, false), css);
     assert_eq!(
-        hints(&mut app, ".p.0", None),
+        hints(&mut app, ".p.#0", None),
         frame_hints((20 + 6, 8 + 4), (55 + 16, 35 + 8))
     );
     // The widget deals with what is inside its paddings and its border.
@@ -2382,7 +2393,7 @@ fn padding_and_border_of_container_are_added_to_its_size_hints() {
 fn container_knows_hints_of_child_that_is_not_in_grid() {
     let mut app = frame_app(Frame::new(5, false), ".b { position: absolute }");
     assert_eq!(
-        hints(&mut app, ".p.0", None),
+        hints(&mut app, ".p.#0", None),
         frame_hints((20, 8), (35, 15))
     );
 }
@@ -2392,7 +2403,7 @@ fn size_hints_of_container_follow_its_children() {
     let mut app = frame_app(Frame::new(5, false), "");
     add_css(&mut app, ".b:min { width: 25px; height: 9px }");
     assert_eq!(
-        hints(&mut app, ".p.0", None),
+        hints(&mut app, ".p.#0", None),
         frame_hints((25, 9), (55, 35))
     );
 }
@@ -2400,12 +2411,12 @@ fn size_hints_of_container_follow_its_children() {
 #[test]
 fn size_hints_of_container_are_calculated_again_when_it_could_have_changed() {
     let mut app = frame_app(Frame::new(5, false), "");
-    let frame = id(&app, ".p.0");
+    let frame = id(&app, ".p.#0");
     let widget = app.ui_mut().widget_mut(frame).unwrap();
     widget.downcast_mut::<Frame>().unwrap().extra.specify(8);
     app.update_layout();
     assert_eq!(
-        hints(&mut app, ".p.0", None),
+        hints(&mut app, ".p.#0", None),
         frame_hints((20, 8), (58, 38))
     );
     assert_eq!(hints(&mut app, "root", None).preferred, size(58, 38));
@@ -2416,7 +2427,7 @@ fn size_hints_of_container_are_calculated_again_when_it_could_have_changed() {
 fn container_that_fails_has_size_hints_of_its_grid() {
     let mut app = frame_app(Frame::new(5, true), "");
     assert_eq!(
-        hints(&mut app, ".p.0", None),
+        hints(&mut app, ".p.#0", None),
         frame_hints((30, 18), (50, 30))
     );
     assert!(logs_contain("failed to calculate size hint: no size"));
@@ -2649,7 +2660,7 @@ struct Wrapper {
 
 impl Build for Wrapper {
     fn build(&self, _ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
-        BuildOutput::new().with_child("s", squeezed())
+        BuildOutput::new().with_child(keyed("s", squeezed()))
     }
 }
 
@@ -2699,28 +2710,28 @@ fn width_for_height_follows_changes_of_widget() {
         window(vec![("s", inner.arc()), ("z", sized("b"))]).arc()
     };
     let mut app = app(Proxy::new(content(60, 10)), ROW_CSS);
-    resize(&mut app, ".0", 120, 30);
+    resize(&mut app, ".#0", 120, 30);
     let dump = app.ui().layout_dump();
-    assert!(dump.contains(".0.s.s 0,0 50x30\n"), "{dump}");
-    assert!(dump.contains(".0.z 50,0 50x20\n"), "{dump}");
+    assert!(dump.contains(".#0.s.s 0,0 50x30\n"), "{dump}");
+    assert!(dump.contains(".#0.z 50,0 50x20\n"), "{dump}");
 
     // The width for the height changes, and the other hints stay.
     set_content(&mut app, content(60, 25));
     let dump = app.ui().layout_dump();
-    assert!(dump.contains(".0.s.s 0,0 65x30\n"), "{dump}");
-    assert!(dump.contains(".0.z 65,0 50x20\n"), "{dump}");
+    assert!(dump.contains(".#0.s.s 0,0 65x30\n"), "{dump}");
+    assert!(dump.contains(".#0.z 65,0 50x20\n"), "{dump}");
     assert_same_as_full_layout(&mut app, "extra");
 
     // The height doesn't restrict the widget anymore.
     set_content(&mut app, content(20, 25));
     let dump = app.ui().layout_dump();
-    assert!(dump.contains(".0.s.s 0,0 40x20\n"), "{dump}");
-    assert!(dump.contains(".0.z 40,0 50x20\n"), "{dump}");
+    assert!(dump.contains(".#0.s.s 0,0 40x20\n"), "{dump}");
+    assert!(dump.contains(".#0.z 40,0 50x20\n"), "{dump}");
     assert_same_as_full_layout(&mut app, "not restricted");
 
     set_content(&mut app, content(60, 25));
     let dump = app.ui().layout_dump();
-    assert!(dump.contains(".0.s.s 0,0 65x30\n"), "{dump}");
+    assert!(dump.contains(".#0.s.s 0,0 65x30\n"), "{dump}");
     assert_same_as_full_layout(&mut app, "restricted again");
 }
 

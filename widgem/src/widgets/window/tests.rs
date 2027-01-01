@@ -5,7 +5,7 @@ use {
         build_context::BuildContext,
         event::{Event, event_queue},
         input::{FocusReason, MouseInputEvent},
-        key::KeyPath,
+        key::{Key, KeyPath},
         style::computed::Padding,
         system::Shortcut,
         test_widgets::{
@@ -33,9 +33,9 @@ fn builders() {
     assert!(built_children(&window).is_empty());
 
     let window = window
-        .with_child("content", Block::new().arc())
+        .with_child(Block::new().with_key("content").arc())
         .unwrap()
-        .with_child("status", Text::new().with_text("ready").arc())
+        .with_child(Text::new().with_text("ready").with_key("status").arc())
         .unwrap();
     assert_eq!(keys(&built_children(&window)), ["content", "status"]);
 }
@@ -43,12 +43,12 @@ fn builders() {
 #[test]
 fn update_overwrites_title_and_children() {
     let mut window = Window::new("old")
-        .with_child("a", Text::new().with_text("a").arc())
+        .with_child(Text::new().with_text("a").with_key("a").arc())
         .unwrap();
     window
         .update_for_tests(
             &Window::new("new")
-                .with_child("b", Text::new().with_text("b").arc())
+                .with_child(Text::new().with_text("b").with_key("b").arc())
                 .unwrap(),
         )
         .unwrap();
@@ -59,7 +59,7 @@ fn update_overwrites_title_and_children() {
 #[test]
 fn update_rejects_other_type() {
     let mut window = Window::new("old")
-        .with_child("a", Text::new().with_text("a").arc())
+        .with_child(Text::new().with_text("a").with_key("a").arc())
         .unwrap();
     assert_eq!(window.update_for_tests(&Block::new()), Err(TypeMismatch));
     assert_eq!(window.title(), "old");
@@ -69,7 +69,7 @@ fn update_rejects_other_type() {
 #[test]
 fn children_returns_shared_copy() {
     let widget = Window::new("title")
-        .with_child("a", Text::new().with_text("a").arc())
+        .with_child(Text::new().with_text("a").with_key("a").arc())
         .unwrap();
     let first = built_children(&widget);
     let second = built_children(&widget);
@@ -84,7 +84,7 @@ fn children_returns_shared_copy() {
 #[test]
 fn clone_box_copies_children() {
     let copy = Window::new("title")
-        .with_child("a", Text::new().with_text("a").arc())
+        .with_child(Text::new().with_text("a").with_key("a").arc())
         .unwrap()
         .clone_box();
     let copy = copy.downcast_ref::<Window>().unwrap();
@@ -95,9 +95,9 @@ fn clone_box_copies_children() {
 #[test]
 fn with_child_rejects_duplicate_key() {
     let error = Window::new("title")
-        .with_child("a", Text::new().with_text("first").arc())
+        .with_child(Text::new().with_text("first").with_key("a").arc())
         .unwrap()
-        .with_child("a", Text::new().with_text("second").arc())
+        .with_child(Text::new().with_text("second").with_key("a").arc())
         .unwrap_err();
     assert_eq!(error.to_string(), "duplicate child key a");
 }
@@ -176,7 +176,7 @@ fn update_reports_modification() {
             .contains(UpdateFlags::data_modified)
     );
     let new = Window::new("b")
-        .with_child("a", Text::new().with_text("a").arc())
+        .with_child(Text::new().with_text("a").with_key("a").arc())
         .unwrap();
     assert!(
         window
@@ -290,17 +290,17 @@ fn update_keeps_active_state() {
 /// ```
 fn two_windows() -> App {
     let first = Window::new("first")
-        .with_child("input", TextInput::new().arc())
+        .with_child(TextInput::new().with_key("input").arc())
         .unwrap()
-        .with_child("notes", TextArea::new().arc())
+        .with_child(TextArea::new().with_key("notes").arc())
         .unwrap();
     let second = Window::new("second")
-        .with_child("input", TextInput::new().arc())
+        .with_child(TextInput::new().with_key("input").arc())
         .unwrap();
     let windows = Block::new()
-        .with_child("first", first.arc())
+        .with_child(first.with_key("first").arc())
         .unwrap()
-        .with_child("second", second.arc())
+        .with_child(second.with_key("second").arc())
         .unwrap();
     test_app_with_font(Proxy::new(windows.arc()))
 }
@@ -321,7 +321,7 @@ fn border_color(app: &App, at: &str) -> tiny_skia::Color {
 #[test]
 fn window_is_built_again_when_it_becomes_active() {
     let mut app = two_windows();
-    let (first, second) = (id(&app, ".0.first"), id(&app, ".0.second"));
+    let (first, second) = (id(&app, ".#0.first"), id(&app, ".#0.second"));
     let builds = log_builds(app.ui_mut());
     // The change of the widget is not missed: it's handled like a change
     // made by an event handler.
@@ -337,52 +337,52 @@ fn window_is_built_again_when_it_becomes_active() {
 #[test]
 fn window_is_active_while_os_window_is_active() {
     let mut app = two_windows();
-    let (first, second) = (id(&app, ".0.first"), id(&app, ".0.second"));
-    assert!(!is_active(&app, ".0.first"));
-    assert!(!is_active(&app, ".0.second"));
+    let (first, second) = (id(&app, ".#0.first"), id(&app, ".#0.second"));
+    assert!(!is_active(&app, ".#0.first"));
+    assert!(!is_active(&app, ".#0.second"));
 
     app.window_focus_changed(first, true).unwrap();
-    assert!(is_active(&app, ".0.first"));
-    assert!(!is_active(&app, ".0.second"));
+    assert!(is_active(&app, ".#0.first"));
+    assert!(!is_active(&app, ".#0.second"));
 
     app.window_focus_changed(first, false).unwrap();
     app.window_focus_changed(second, true).unwrap();
-    assert!(!is_active(&app, ".0.first"));
-    assert!(is_active(&app, ".0.second"));
+    assert!(!is_active(&app, ".#0.first"));
+    assert!(is_active(&app, ".#0.second"));
 }
 
 #[test]
 fn theme_marks_focused_text_input_only_in_active_window() {
     let mut app = two_windows();
-    let (first, second) = (id(&app, ".0.first"), id(&app, ".0.second"));
+    let (first, second) = (id(&app, ".#0.first"), id(&app, ".#0.second"));
     // The first focusable widget of each window has the focus from the start.
-    assert!(app.ui().is_focused(id(&app, ".0.first.input")).unwrap());
-    assert!(app.ui().is_focused(id(&app, ".0.second.input")).unwrap());
-    let normal = border_color(&app, ".0.first.notes");
-    assert_eq!(border_color(&app, ".0.first.input"), normal);
-    assert_eq!(border_color(&app, ".0.second.input"), normal);
+    assert!(app.ui().is_focused(id(&app, ".#0.first.input")).unwrap());
+    assert!(app.ui().is_focused(id(&app, ".#0.second.input")).unwrap());
+    let normal = border_color(&app, ".#0.first.notes");
+    assert_eq!(border_color(&app, ".#0.first.input"), normal);
+    assert_eq!(border_color(&app, ".#0.second.input"), normal);
 
     app.window_focus_changed(first, true).unwrap();
-    let focused = border_color(&app, ".0.first.input");
+    let focused = border_color(&app, ".#0.first.input");
     assert_ne!(focused, normal);
-    assert_eq!(border_color(&app, ".0.first.notes"), normal);
-    assert_eq!(border_color(&app, ".0.second.input"), normal);
+    assert_eq!(border_color(&app, ".#0.first.notes"), normal);
+    assert_eq!(border_color(&app, ".#0.second.input"), normal);
 
     // The widget keeps the focus in the inactive window, but it's not marked.
     app.window_focus_changed(first, false).unwrap();
     app.window_focus_changed(second, true).unwrap();
-    assert!(app.ui().is_focused(id(&app, ".0.first.input")).unwrap());
-    assert_eq!(border_color(&app, ".0.first.input"), normal);
-    assert_eq!(border_color(&app, ".0.second.input"), focused);
+    assert!(app.ui().is_focused(id(&app, ".#0.first.input")).unwrap());
+    assert_eq!(border_color(&app, ".#0.first.input"), normal);
+    assert_eq!(border_color(&app, ".#0.second.input"), focused);
 
     // The same applies to a text area.
-    let area = id(&app, ".0.first.notes");
+    let area = id(&app, ".#0.first.notes");
     app.set_focus(area, FocusReason::Keyboard).unwrap();
-    assert_eq!(border_color(&app, ".0.first.notes"), normal);
+    assert_eq!(border_color(&app, ".#0.first.notes"), normal);
     app.window_focus_changed(second, false).unwrap();
     app.window_focus_changed(first, true).unwrap();
-    assert_eq!(border_color(&app, ".0.first.notes"), focused);
-    assert_eq!(border_color(&app, ".0.first.input"), normal);
+    assert_eq!(border_color(&app, ".#0.first.notes"), focused);
+    assert_eq!(border_color(&app, ".#0.first.input"), normal);
 }
 
 #[test]
@@ -704,7 +704,7 @@ fn update_keeps_position_of_os_window() {
 // Shortcuts.
 
 /// Path of the text input built by `ShortcutHost`.
-const SHORTCUT_INPUT: &str = ".0.input";
+const SHORTCUT_INPUT: &str = ".#0.input";
 
 /// Builds a window with the shortcuts "A" and "B or 1" and counts how many times
 /// each of them was triggered. The window has a text input, unless `empty` is set.
@@ -734,7 +734,7 @@ impl Build for ShortcutHost {
             });
         }
         if !self.is_empty() {
-            window = window.with_child("input", TextInput::new().arc())?;
+            window = window.with_child(TextInput::new().with_key("input").arc())?;
         }
         Ok(window.arc().into())
     }
@@ -742,7 +742,7 @@ impl Build for ShortcutHost {
 
 /// Sends a key event of the key that produces `char` to the window of `ShortcutHost`.
 fn send_key(app: &mut App, char: char, state: ElementState) {
-    let window = id(app, ".0");
+    let window = id(app, ".#0");
     app.window_keyboard_input(window, key_input(KeyCode::Char(char), state))
         .unwrap();
 }
@@ -788,7 +788,7 @@ fn shortcut_is_triggered_by_press_of_any_of_its_combinations() {
 #[test]
 fn shortcut_is_triggered_on_each_repeat_of_press() {
     let mut app = test_app_with_font(ShortcutHost::new().with_empty(true));
-    let window = id(&app, ".0");
+    let window = id(&app, ".#0");
     let repeat = key_input(KeyCode::Char('a'), ElementState::Pressed).with_repeat(true);
     app.window_keyboard_input(window, repeat.clone()).unwrap();
     app.window_keyboard_input(window, repeat).unwrap();
@@ -798,7 +798,7 @@ fn shortcut_is_triggered_on_each_repeat_of_press() {
 #[test]
 fn shortcut_with_modifiers_requires_them() {
     let mut app = test_app_with_font(ShortcutHost::new().with_empty(true));
-    let window = id(&app, ".0");
+    let window = id(&app, ".#0");
     let input =
         key_input(KeyCode::Char('a'), ElementState::Pressed).with_modifiers(ModifiersState::SHIFT);
     app.window_keyboard_input(window, input).unwrap();
@@ -808,7 +808,7 @@ fn shortcut_with_modifiers_requires_them() {
 #[test]
 fn shortcut_is_triggered_when_focused_widget_consumes_key() {
     let mut app = test_app_with_font(ShortcutHost::new());
-    let (window, input) = (id(&app, ".0"), id(&app, SHORTCUT_INPUT));
+    let (window, input) = (id(&app, ".#0"), id(&app, SHORTCUT_INPUT));
     assert_eq!(app.ui().focused_widget(window), Some(input));
 
     press_key(&mut app, 'a');
@@ -838,31 +838,31 @@ fn shortcuts_are_replaced_when_window_is_built_again() {
 #[test]
 fn shortcuts_of_another_window_are_not_triggered() {
     let windows = Block::new()
-        .with_child("host", ShortcutHost::new().with_empty(true).arc())
+        .with_child(ShortcutHost::new().with_empty(true).with_key("host").arc())
         .unwrap()
-        .with_child("other", Window::new("other").arc())
+        .with_child(Window::new("other").with_key("other").arc())
         .unwrap();
     let mut app = test_app_with_font(Proxy::new(windows.arc()));
     let host = || {
         app.ui()
-            .widget_at::<ShortcutHost>(&".0.host".parse().unwrap())
+            .widget_at::<ShortcutHost>(&".#0.host".parse().unwrap())
     };
     assert_eq!(host().unwrap().a_count, 0);
 
-    let other = id(&app, ".0.other");
+    let other = id(&app, ".#0.other");
     let press = key_input(KeyCode::Char('a'), ElementState::Pressed);
     app.window_keyboard_input(other, press.clone()).unwrap();
     let host = || {
         app.ui()
-            .widget_at::<ShortcutHost>(&".0.host".parse().unwrap())
+            .widget_at::<ShortcutHost>(&".#0.host".parse().unwrap())
     };
     assert_eq!(host().unwrap().a_count, 0);
 
-    let window = id(&app, ".0.host.0");
+    let window = id(&app, ".#0.host.#0");
     app.window_keyboard_input(window, press).unwrap();
     let host = app
         .ui()
-        .widget_at::<ShortcutHost>(&".0.host".parse().unwrap());
+        .widget_at::<ShortcutHost>(&".#0.host".parse().unwrap());
     assert_eq!(host.unwrap().a_count, 1);
 }
 
@@ -923,18 +923,20 @@ impl Widget for Registrar {
 /// a `Registrar` at `.0.r`.
 fn app_shortcut_app(with_registrar: bool) -> App {
     let mut content = Block::new()
-        .with_child("a", Window::new("a").arc())
+        .with_child(Window::new("a").with_key("a").arc())
         .unwrap()
-        .with_child("b", Window::new("b").arc())
+        .with_child(Window::new("b").with_key("b").arc())
         .unwrap();
     if with_registrar {
-        content = content.with_child("r", Registrar::default().arc()).unwrap();
+        content = content
+            .with_child(Registrar::default().with_key("r").arc())
+            .unwrap();
     }
     test_app_with_font(Proxy::new(content.arc()))
 }
 
 fn registrar_count(app: &App) -> usize {
-    let registrar = app.ui().widget_at::<Registrar>(&".0.r".parse().unwrap());
+    let registrar = app.ui().widget_at::<Registrar>(&".#0.r".parse().unwrap());
     registrar.unwrap().count
 }
 
@@ -943,7 +945,7 @@ fn shortcut_of_application_is_triggered_in_any_window() {
     let mut app = app_shortcut_app(true);
     assert_eq!(app.system().shortcut_count(), 1);
     let press = |char| key_input(KeyCode::Char(char), ElementState::Pressed);
-    for (window, expected) in [(".0.a", 1), (".0.b", 2)] {
+    for (window, expected) in [(".#0.a", 1), (".#0.b", 2)] {
         let window = id(&app, window);
         app.window_keyboard_input(window, press('a')).unwrap();
         assert_eq!(registrar_count(&app), expected);
@@ -958,14 +960,14 @@ fn shortcut_of_application_is_triggered_in_any_window() {
 #[test]
 fn shortcut_of_application_can_be_removed() {
     let mut app = app_shortcut_app(true);
-    let registrar = app.ui().widget_at::<Registrar>(&".0.r".parse().unwrap());
+    let registrar = app.ui().widget_at::<Registrar>(&".#0.r".parse().unwrap());
     let shortcut = registrar.unwrap().shortcut.unwrap();
     app.system_mut().remove_shortcut(shortcut);
     assert_eq!(app.system().shortcut_count(), 0);
     // Removing it again does nothing.
     app.system_mut().remove_shortcut(shortcut);
 
-    let window = id(&app, ".0.a");
+    let window = id(&app, ".#0.a");
     let press = key_input(KeyCode::Char('a'), ElementState::Pressed);
     app.window_keyboard_input(window, press).unwrap();
     assert_eq!(registrar_count(&app), 0);
@@ -983,10 +985,10 @@ fn shortcut_of_application_is_removed_with_its_widget() {
     ui.widget_mut(root).unwrap().clone_from(&new_root);
     ui.expand(system, root).unwrap();
     app.process_events().unwrap();
-    assert!(app.ui().find(&".0.r".parse().unwrap()).is_none());
+    assert!(app.ui().find(&".#0.r".parse().unwrap()).is_none());
     assert_eq!(app.system().shortcut_count(), 0);
 
-    let window = id(&app, ".0.a");
+    let window = id(&app, ".#0.a");
     let press = key_input(KeyCode::Char('a'), ElementState::Pressed);
     app.window_keyboard_input(window, press).unwrap();
 }
@@ -997,7 +999,7 @@ fn update_does_not_report_change_of_shortcuts() {
     let mut window = Window::new("test");
     assert_eq!(window.shortcuts.len(), 0);
     let app = test_app_with_font(ShortcutHost::new().with_empty(true));
-    let built = app.ui().widget_at::<Window>(&".0".parse().unwrap());
+    let built = app.ui().widget_at::<Window>(&".#0".parse().unwrap());
     let built = built.unwrap().clone();
     assert_eq!(built.shortcuts.len(), 2);
     assert_eq!(
@@ -1012,9 +1014,14 @@ fn update_does_not_report_change_of_shortcuts() {
 #[test]
 fn theme_gives_padding_only_to_window_with_default_padding() {
     let windows = Block::new()
-        .with_child("plain", Window::new("plain").arc())
+        .with_child(Window::new("plain").with_key("plain").arc())
         .unwrap()
-        .with_child("padded", Window::new("padded").with_default_padding().arc())
+        .with_child(
+            Window::new("padded")
+                .with_default_padding()
+                .with_key("padded")
+                .arc(),
+        )
         .unwrap();
     let app = test_app_with_font(Proxy::new(windows.arc()));
     let style = |at| app.ui().common_style(id(&app, at)).unwrap();
@@ -1024,10 +1031,10 @@ fn theme_gives_padding_only_to_window_with_default_padding() {
         bottom: size.ppx(),
         left: size.ppx(),
     };
-    assert_eq!(style(".0.plain").padding, padding(0));
-    assert_eq!(style(".0.plain").min_padding, padding(0));
-    assert_eq!(style(".0.padded").padding, padding(11));
-    assert_eq!(style(".0.padded").min_padding, padding(1));
+    assert_eq!(style(".#0.plain").padding, padding(0));
+    assert_eq!(style(".#0.plain").min_padding, padding(0));
+    assert_eq!(style(".#0.padded").padding, padding(11));
+    assert_eq!(style(".#0.padded").min_padding, padding(1));
 }
 
 #[test]
@@ -1058,24 +1065,24 @@ fn window_is_not_asked_for_min_size_after_larger_size_is_requested() {
 #[test]
 fn theme_marks_focused_button_only_in_active_window() {
     let window = Window::new("window")
-        .with_child("first", Button::new("first").arc())
+        .with_child(Button::new("first").with_key("first").arc())
         .unwrap()
-        .with_child("second", Button::new("second").arc())
+        .with_child(Button::new("second").with_key("second").arc())
         .unwrap();
     let mut app = test_app_with_font(Proxy::new(window.arc()));
-    let window = id(&app, ".0");
-    assert!(app.ui().is_focused(id(&app, ".0.first")).unwrap());
-    let normal = border_color(&app, ".0.second");
-    assert_eq!(border_color(&app, ".0.first"), normal);
+    let window = id(&app, ".#0");
+    assert!(app.ui().is_focused(id(&app, ".#0.first")).unwrap());
+    let normal = border_color(&app, ".#0.second");
+    assert_eq!(border_color(&app, ".#0.first"), normal);
 
     app.window_focus_changed(window, true).unwrap();
-    assert_ne!(border_color(&app, ".0.first"), normal);
-    assert_eq!(border_color(&app, ".0.second"), normal);
+    assert_ne!(border_color(&app, ".#0.first"), normal);
+    assert_eq!(border_color(&app, ".#0.second"), normal);
 
     // For example, a menu of the window has been opened.
     app.window_focus_changed(window, false).unwrap();
-    assert!(app.ui().is_focused(id(&app, ".0.first")).unwrap());
-    assert_eq!(border_color(&app, ".0.first"), normal);
+    assert!(app.ui().is_focused(id(&app, ".#0.first")).unwrap());
+    assert_eq!(border_color(&app, ".#0.first"), normal);
 }
 
 #[test]

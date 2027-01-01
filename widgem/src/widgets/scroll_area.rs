@@ -318,6 +318,9 @@ fn plan(
 
 impl ScrollArea {
     /// Creates a new `ScrollArea` that shows `content`.
+    ///
+    /// The key of `content` (see `Widget::with_key`) has no effect: the content
+    /// is always built with `content_key`. A warning is logged if it has a key.
     pub fn new(content: WidgetArc) -> Self {
         Self {
             content,
@@ -332,7 +335,7 @@ impl ScrollArea {
         }
     }
 
-    /// The widget that is scrolled.
+    /// The widget that is scrolled. Its key has no effect (see `new`).
     pub fn content(&self) -> &WidgetArc {
         &self.content
     }
@@ -469,16 +472,17 @@ impl Build for ScrollArea {
     /// when they change (see `BuildContext::geometry`).
     fn build(&self, ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
         let (limit_x, limit_y) = scroll_limits(ctx.geometry());
-        let mut output = BuildOutput::new().with_child(CONTENT.clone(), self.content.clone())?;
+        let mut output =
+            BuildOutput::new().with_key_child(CONTENT.clone(), self.content.clone())?;
         let bar_x = Self::bar(Axis::X, self.effective_x_policy(), limit_x, self.scroll_x())?;
         if let Some(bar) = bar_x {
             let bar = bar.on_value_change_requested(ctx, Self::bar_x_change_requested);
-            output = output.with_child(BAR_X.clone(), bar.arc())?;
+            output = output.with_child(bar.with_key(&*BAR_X).arc())?;
         }
         let bar_y = Self::bar(Axis::Y, self.y_policy(), limit_y, self.scroll_y())?;
         if let Some(bar) = bar_y {
             let bar = bar.on_value_change_requested(ctx, Self::bar_y_change_requested);
-            output = output.with_child(BAR_Y.clone(), bar.arc())?;
+            output = output.with_child(bar.with_key(BAR_Y.clone()).arc())?;
         }
         Ok(output)
     }

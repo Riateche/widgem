@@ -40,12 +40,15 @@ pub use widgem_macros::Widget;
 /// The content is set by the parent of the widget. Except for the sorting key
 /// (see `sorting_key`), a change of the content doesn't cause the widget
 /// to be built again, so the output of `build` must not depend on it.
+/// The key (see `key`) never changes in a persistent widget.
 /// The widget can also read whether it's current (see `is_current`),
 /// to use it in its event handlers.
 #[derive(Clone)]
 pub struct WidgetCommon {
     is_enabled: bool,
     is_current: bool,
+    /// See `Widget::with_key`.
+    key: Option<Key>,
     /// See `Widget::with_sorting_key`.
     sorting_key: Option<Key>,
     /// The references attached to the widget (see `add_ref`).
@@ -70,6 +73,24 @@ impl WidgetCommon {
     /// when it changes.
     pub fn is_current(&self) -> bool {
         self.is_current
+    }
+
+    /// Sets the key of the widget, or removes it. See `Widget::with_key`.
+    ///
+    /// This is for a built widget of an unknown type (see `Widget::with_current`).
+    /// Changing it in a persistent widget has no effect: the key of the widget
+    /// is set by what `build` of its parent returns.
+    pub fn set_key(&mut self, key: Option<Key>) {
+        self.key = key;
+    }
+
+    /// The key that was set for the widget, if any. See `Widget::with_key`.
+    ///
+    /// `None` doesn't mean that the widget has no key among the children
+    /// of its parent: a widget that is added without a key gets an auto key,
+    /// which is not available here.
+    pub fn key(&self) -> Option<&Key> {
+        self.key.as_ref()
     }
 
     /// Sets the sorting key of the widget, or removes it. See `Widget::with_sorting_key`.
@@ -112,11 +133,15 @@ impl WidgetCommon {
     /// the widget can read it in `build`. The tree moves the widget and reports
     /// that itself (see `Change::Moved`).
     ///
+    /// The key is left as it is: a persistent widget is only updated from a widget
+    /// that has the same key among the children of its parent.
+    ///
     /// To be called from `Widget::update`, which must include the result in its own result.
     pub fn update(&mut self, new: &Self) -> UpdateFlags {
         let Self {
             is_enabled,
             is_current,
+            key: _,
             sorting_key,
             refs,
         } = new;
@@ -147,12 +172,13 @@ impl WidgetCommon {
 }
 
 impl Default for WidgetCommon {
-    /// The widget is enabled and not current, it has no sorting key,
+    /// The widget is enabled and not current, it has no key and no sorting key,
     /// and no references are attached to it.
     fn default() -> Self {
         Self {
             is_enabled: true,
             is_current: false,
+            key: None,
             sorting_key: None,
             refs: Vec::new(),
         }
@@ -203,6 +229,7 @@ pub trait Build {
     /// Returns the content of this widget: the widgets that become its children.
     ///
     /// A single widget converts into the output: `Ok(widget.arc().into())`.
+    /// The children are identified by their keys (see `Widget::with_key`).
     ///
     /// The implementation should be deterministic
     /// and should only use the widget's fields and the context.
@@ -476,6 +503,33 @@ pub trait Widget: Build + Any + Debug + Send + Sync {
         Self: Sized,
     {
         self.common_mut().set_current(current);
+        self
+    }
+
+    /// Sets the key of the widget. The key defines the correspondence between the widgets
+    /// when the `build()` output of the parent changes. The widgets with the same keys
+    /// are kept, so they retain their full state. Widgets with keys that are no longer present
+    /// are deleted. The keys of the children of a widget must be unique.
+    ///
+    /// If the number or order of the widget's children returned from the output
+    /// of your `build()` function changes over time, assign a stable key to each
+    /// of the widgets to reduce the cost of the update and ensure that the widgets
+    /// don't lose their state. It's recommended to assign the key in accordance
+    /// with the semantics of the widget.
+    /// For example, in forms, you can use the field names ("username", "password").
+    /// In a list of users, use the user ID or another unique identifier as the key.
+    ///
+    /// You may omit the keys in cases where the set of the children is static.
+    /// Widgets without an explicit key get an auto key based on the insertion order.
+    /// Auto keys are sorted before all other keys.
+    ///
+    /// If you need to change the ordering of the children without affecting how they
+    /// are created and deleted, use [`with_sorting_key`](Self::with_sorting_key).
+    fn with_key(mut self, key: impl Into<Key>) -> Self
+    where
+        Self: Sized,
+    {
+        self.common_mut().set_key(Some(key.into()));
         self
     }
 

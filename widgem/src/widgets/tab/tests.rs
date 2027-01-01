@@ -18,11 +18,11 @@ use {
 };
 
 /// Path of the window built by `Host`.
-const WINDOW: &str = ".0";
+const WINDOW: &str = ".#0";
 /// Path of the tab built by `Host`.
-const TAB: &str = ".0.tab";
+const TAB: &str = ".#0.tab";
 /// Path of the text of the tab built by `Host`.
-const TEXT: &str = ".0.tab.text";
+const TEXT: &str = ".#0.tab.text";
 
 /// Builds a window with a tab and counts its `pressed` events.
 #[derive(Debug, Clone, Widget)]
@@ -62,7 +62,7 @@ impl Build for Host {
             .with_selected(self.selected)
             .with_enabled(!self.disabled)
             .on_pressed(ctx, Self::tab_pressed);
-        let window = Window::new("test").with_child("tab", tab.arc())?;
+        let window = Window::new("test").with_child(tab.with_key("tab").arc())?;
         Ok(window.arc().into())
     }
 }
@@ -237,15 +237,15 @@ fn tab_is_one_accessibility_node() {
     let [root, window, tab, focus] = lines.as_slice() else {
         panic!("{tree}");
     };
-    assert_eq!(*root, "tree root=.0");
-    assert!(window.ends_with("children=[.0.tab]"), "{window}");
+    assert_eq!(*root, "tree root=.#0");
+    assert!(window.ends_with("children=[.#0.tab]"), "{window}");
     // The text has no node.
     assert!(
-        tab.starts_with(".0.tab: Tab label=\"General\" bounds=")
+        tab.starts_with(".#0.tab: Tab label=\"General\" bounds=")
             && tab.ends_with(" selectable actions=[Click]"),
         "{tab}"
     );
-    assert_eq!(*focus, "focus=.0");
+    assert_eq!(*focus, "focus=.#0");
 }
 
 #[test]
@@ -258,7 +258,7 @@ fn accessibility_node_follows_tab() {
     change_host(&mut app, |host| host.title = "Advanced");
     let changes = accessibility_changes(&mut app, &path(WINDOW));
     assert!(
-        changes.contains(".0.tab: Tab label=\"Advanced\""),
+        changes.contains(".#0.tab: Tab label=\"Advanced\""),
         "{changes}"
     );
     change_host(&mut app, |host| host.disabled = true);

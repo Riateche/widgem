@@ -116,9 +116,9 @@ fn cursor_at_position() {
 
 // Nodes of `Text`.
 
-const TEXT: &str = ".0.text";
+const TEXT: &str = ".#0.text";
 
-const WINDOW: &str = ".0";
+const WINDOW: &str = ".#0";
 
 /// Builds a window with a focusable `Text` at `.0.text` that is 60px wide.
 /// Stores the texts reported by `text_change_requested` in `edits` and in `value`.
@@ -169,7 +169,7 @@ impl Build for Host {
             .with_focusable(true)
             .on_text_change_requested(ctx, Self::text_change_requested);
         Ok(Window::new("window")
-            .with_child("text", text.arc())?
+            .with_child(text.with_key("text").arc())?
             .arc()
             .into())
     }
@@ -258,14 +258,14 @@ fn text_is_a_label_with_a_run_for_each_row() {
     let mut app = app(Host::new("Hello big world\nab").label());
     assert_eq!(
         accessibility_tree(&mut app, &path(WINDOW)),
-        "tree root=.0\n\
-         .0: Window label=\"window\" children=[.0.text]\n\
-         .0.text: Label value=\"Hello big world\\nab\" bounds=0,0 60x48 actions=[Focus] \
+        "tree root=.#0\n\
+         .#0: Window label=\"window\" children=[.#0.text]\n\
+         .#0.text: Label value=\"Hello big world\\nab\" bounds=0,0 60x48 actions=[Focus] \
          children=[+1, +2, +3]\n\
          +1: TextRun value=\"Hello big\" bounds=0,0 60x16\n\
          +2: TextRun value=\"world\\n\" bounds=0,16 60x16\n\
          +3: TextRun value=\"ab\" bounds=0,32 60x16\n\
-         focus=.0.text\n"
+         focus=.#0.text\n"
     );
 }
 
@@ -336,12 +336,12 @@ fn empty_text_has_an_empty_run() {
     let mut app = app(Host::new(""));
     assert_eq!(
         accessibility_tree(&mut app, &path(WINDOW)),
-        "tree root=.0\n\
-         .0: Window label=\"window\" children=[.0.text]\n\
-         .0.text: MultilineTextInput value=\"\" bounds=0,0 60x16 \
+        "tree root=.#0\n\
+         .#0: Window label=\"window\" children=[.#0.text]\n\
+         .#0.text: MultilineTextInput value=\"\" bounds=0,0 60x16 \
          actions=[Focus, SetValue, SetTextSelection] selection=+1:0..+1:0 children=[+1]\n\
          +1: TextRun value=\"\" bounds=0,0 60x16\n\
-         focus=.0.text\n"
+         focus=.#0.text\n"
     );
 }
 
@@ -353,10 +353,10 @@ fn runs_follow_the_width() {
     app.process_events().unwrap();
     assert_eq!(
         accessibility_changes(&mut app, &path(WINDOW)),
-        ".0.text: Label value=\"Hello big world\" bounds=0,0 300x16 actions=[Focus] \
+        ".#0.text: Label value=\"Hello big world\" bounds=0,0 300x16 actions=[Focus] \
          children=[+1]\n\
          +1: TextRun value=\"Hello big world\" bounds=0,0 300x16\n\
-         focus=.0.text\n"
+         focus=.#0.text\n"
     );
 }
 
@@ -370,11 +370,11 @@ fn text_without_fonts_has_no_runs() {
         .unwrap();
     assert_eq!(
         accessibility_tree(&mut app, &path(WINDOW)),
-        "tree root=.0\n\
-         .0: Window label=\"window\" children=[.0.text]\n\
-         .0.text: MultilineTextInput value=\"Hello\" bounds=0,0 60x20 \
+        "tree root=.#0\n\
+         .#0: Window label=\"window\" children=[.#0.text]\n\
+         .#0.text: MultilineTextInput value=\"Hello\" bounds=0,0 60x20 \
          actions=[Focus, SetValue, SetTextSelection]\n\
-         focus=.0.text\n"
+         focus=.#0.text\n"
     );
 }
 
@@ -385,12 +385,12 @@ fn single_line_text_is_a_text_input() {
     let mut app = app(Host::new("one").single_line());
     assert_eq!(
         accessibility_tree(&mut app, &path(WINDOW)),
-        "tree root=.0\n\
-         .0: Window label=\"window\" children=[.0.text]\n\
-         .0.text: TextInput value=\"one\" bounds=0,0 60x16 \
+        "tree root=.#0\n\
+         .#0: Window label=\"window\" children=[.#0.text]\n\
+         .#0.text: TextInput value=\"one\" bounds=0,0 60x16 \
          actions=[Focus, SetValue, SetTextSelection] selection=+1:0..+1:0 children=[+1]\n\
          +1: TextRun value=\"one\" bounds=0,0 60x16\n\
-         focus=.0.text\n"
+         focus=.#0.text\n"
     );
 }
 
@@ -401,19 +401,19 @@ fn selection_follows_the_cursor_and_the_text() {
     press(&mut app, KeyCode::Char('x'));
     assert_eq!(
         accessibility_changes(&mut app, &path(WINDOW)),
-        ".0.text: TextInput value=\"xone\" bounds=0,0 60x16 \
+        ".#0.text: TextInput value=\"xone\" bounds=0,0 60x16 \
          actions=[Focus, SetValue, SetTextSelection] selection=+1:1..+1:1 children=[+1]\n\
          +1: TextRun value=\"xone\" bounds=0,0 60x16\n\
-         focus=.0.text\n"
+         focus=.#0.text\n"
     );
     let to_start = shortcut_press(&standard_shortcuts().move_to_start_of_line);
     app.window_keyboard_input(id(&app, WINDOW), to_start)
         .unwrap();
     assert_eq!(
         accessibility_changes(&mut app, &path(WINDOW)),
-        ".0.text: TextInput value=\"xone\" bounds=0,0 60x16 \
+        ".#0.text: TextInput value=\"xone\" bounds=0,0 60x16 \
          actions=[Focus, SetValue, SetTextSelection] selection=+1:0..+1:0 children=[+1]\n\
-         focus=.0.text\n"
+         focus=.#0.text\n"
     );
 }
 
@@ -427,7 +427,7 @@ fn set_value_edits_the_text() {
     assert_eq!(text(&app).text(), "two\nthree");
     let changes = accessibility_changes(&mut app, &path(WINDOW));
     assert!(
-        changes.contains(".0.text: MultilineTextInput value=\"two\\nthree\""),
+        changes.contains(".#0.text: MultilineTextInput value=\"two\\nthree\""),
         "{changes}"
     );
     assert!(changes.contains("TextRun value=\"three\""), "{changes}");
@@ -558,32 +558,32 @@ fn action_with_unexpected_data_is_logged() {
 #[test]
 fn text_input_is_the_node_of_its_text() {
     let window = Window::new("window")
-        .with_child("a", TextInput::new().with_value("one").arc())
+        .with_child(TextInput::new().with_value("one").with_key("a").arc())
         .unwrap()
-        .with_child("b", TextInput::new().arc())
+        .with_child(TextInput::new().with_key("b").arc())
         .unwrap();
     let mut app = app(window);
     let root = path("root");
     let tree = accessibility_tree(&mut app, &root);
     assert!(
-        tree.contains("root: Window label=\"window\" children=[.a.0, .b.0]"),
+        tree.contains("root: Window label=\"window\" children=[.a.#0, .b.#0]"),
         "{tree}"
     );
     assert!(
-        tree.contains(".a.0: TextInput value=\"one\" bounds=0,0 60x16 actions=[Focus, SetValue, SetTextSelection]"),
+        tree.contains(".a.#0: TextInput value=\"one\" bounds=0,0 60x16 actions=[Focus, SetValue, SetTextSelection]"),
         "{tree}"
     );
-    assert!(tree.ends_with("focus=.a.0\n"), "{tree}");
+    assert!(tree.ends_with("focus=.a.#0\n"), "{tree}");
 
     // Focusing the node of the text focuses the input.
     let request = accesskit::ActionRequest {
         action: accesskit::Action::Focus,
         target_tree: accesskit::TreeId::ROOT,
-        target_node: NodeId(id(&app, ".b.0").as_u64()),
+        target_node: NodeId(id(&app, ".b.#0").as_u64()),
         data: None,
     };
     let window = app.ui().root();
     app.accessibility_action(window, request).unwrap();
     assert_eq!(app.ui().focused_widget(window), Some(id(&app, ".b")));
-    assert_eq!(accessibility_changes(&mut app, &root), "focus=.b.0\n");
+    assert_eq!(accessibility_changes(&mut app, &root), "focus=.b.#0\n");
 }

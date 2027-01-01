@@ -6,7 +6,7 @@ use {
         menu::MenuItem,
         test_widgets::{
             KeyCode, Proxy, UpdateForTests, accessibility_changes, accessibility_tree,
-            advance_time, key_input, mouse_button, move_mouse_to, test_app_with_font,
+            advance_time, key_input, keyed, mouse_button, move_mouse_to, test_app_with_font,
         },
         tree::WidgetId,
         types::{PpxSuffix, Rect, Size},
@@ -21,10 +21,10 @@ use {
 };
 
 /// Path of the window of the menu built by `Host`.
-const WINDOW: &str = ".0.0";
-const SCROLL_AREA: &str = ".0.0.scroll_area";
+const WINDOW: &str = ".#0.#0";
+const SCROLL_AREA: &str = ".#0.#0.scroll_area";
 /// Path of the widget that contains the items.
-const CONTENT: &str = ".0.0.scroll_area.0";
+const CONTENT: &str = ".#0.#0.scroll_area.0";
 
 /// Builds a menu and lists its events and the events of its items:
 ///
@@ -40,6 +40,8 @@ struct Host {
     disabled: Vec<&'static str>,
     /// Keys of the items that are not built.
     removed: Vec<&'static str>,
+    /// The items are added without keys, so they have auto keys.
+    unkeyed: bool,
     /// Sorting keys of the items that have them (see `Widget::with_sorting_key`).
     sorting_keys: Vec<(&'static str, i32)>,
     /// Key of the item that is current when the menu opens, if any.
@@ -108,7 +110,8 @@ impl Build for Host {
             } else {
                 self.action(ctx, key)
             };
-            menu = menu.with_item(key, item)?;
+            let item = if self.unkeyed { item } else { keyed(key, item) };
+            menu = menu.with_item(item)?;
         }
         Ok(menu.arc().into())
     }
@@ -234,22 +237,22 @@ fn new_menu_has_position_and_no_items() {
 #[test]
 fn with_item_adds_items_in_order_of_keys() {
     let menu = Menu::new(point(0, 0))
-        .with_item(2, MenuAction::new("second").arc())
+        .with_item(MenuAction::new("second").with_key(2).arc())
         .unwrap()
-        .with_item(1, MenuAction::new("first").arc())
+        .with_item(MenuAction::new("first").with_key(1).arc())
         .unwrap();
     let keys: Vec<String> = menu.items.keys().map(ToString::to_string).collect();
     assert_eq!(keys, ["1", "2"]);
-    assert!(menu.with_item(1, Block::new().arc()).is_err());
+    assert!(menu.with_item(Block::new().with_key(1).arc()).is_err());
 }
 
 #[test]
 fn update_overwrites_position_and_items() {
     let mut menu = Menu::new(point(3, 4))
-        .with_item("a", MenuAction::new("a").arc())
+        .with_item(MenuAction::new("a").with_key("a").arc())
         .unwrap();
     let new = Menu::new(point(5, 6))
-        .with_item("b", MenuAction::new("b").arc())
+        .with_item(MenuAction::new("b").with_key("b").arc())
         .unwrap();
     menu.update_for_tests(&new).unwrap();
     assert_eq!(menu.position(), point(5, 6).into());
@@ -596,6 +599,51 @@ fn click_triggers_item_then_menu() {
 }
 
 #[test]
+fn items_without_keys_have_auto_keys() {
+    let mut app = test_app_with_font(Host {
+        unkeyed: true,
+        ..Host::default()
+    });
+    let keys = |app: &App| -> Vec<String> {
+        let content = app.ui().node(id(app, CONTENT)).unwrap();
+        content.children().keys().map(Key::to_string).collect()
+    };
+    // The items are in the order in which they were added.
+    assert_eq!(keys(&app), ["#0", "#1", "#2", "#3"]);
+    down(&mut app);
+    assert_current(&app, "#0");
+    click(&mut app, "#1");
+    assert_eq!(reports(&mut app), ["b triggered", "item #1", "close"]);
+
+    // An item that is moved by its sorting key keeps its key and its widget.
+    let b = id(&app, &item("#1"));
+    change(&mut app, |host| host.sorting_keys = vec![("b", 1)]);
+    assert_eq!(keys(&app), ["#0", "#2", "#3", "#1"]);
+    assert_eq!(id(&app, &item("#1")), b);
+    click(&mut app, "#1");
+    assert_eq!(reports(&mut app), ["b triggered", "item #1", "close"]);
+    click(&mut app, "#3");
+    assert_eq!(reports(&mut app), ["d triggered", "item #3", "close"]);
+}
+
+#[test]
+fn item_with_key_between_items_without_keys_keeps_its_key() {
+    let menu = Menu::new(point(0, 0))
+        .with_item(MenuAction::new("first").arc())
+        .unwrap()
+        .with_item(MenuAction::new("keyed").with_key("k").arc())
+        .unwrap()
+        .with_item(MenuAction::new("second").arc())
+        .unwrap();
+    let keys: Vec<String> = menu.items.keys().map(ToString::to_string).collect();
+    assert_eq!(keys, ["#0", "#1", "k"]);
+    let content = MenuContent::new(menu.items.clone(), None);
+    let built = crate::test_widgets::built_children(&content);
+    let built_keys: Vec<String> = built.keys().map(ToString::to_string).collect();
+    assert_eq!(built_keys, keys);
+}
+
+#[test]
 fn release_over_another_item_triggers_it() {
     let mut app = menu_app();
     hover(&mut app, "a");
@@ -724,9 +772,9 @@ impl Build for Eager {
 #[test]
 fn any_menu_item_reports_to_menu() {
     let menu = Menu::new(point(0, 0))
-        .with_item("x", Eager::new().arc())
+        .with_item(Eager::new().with_key("x").arc())
         .unwrap()
-        .with_item("y", Eager::new().arc())
+        .with_item(Eager::new().with_key("y").arc())
         .unwrap();
     let mut app = test_app_with_font(Proxy::new(menu.arc()));
     let events = |app: &App, key: &str| -> MenuItemEvents {
@@ -774,12 +822,12 @@ impl Opener {
 impl Build for Opener {
     fn build(&self, ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
         let button = Button::new("Menu").on_triggered(ctx, Self::open);
-        let mut output = BuildOutput::new().with_child("button", button.arc())?;
+        let mut output = BuildOutput::new().with_child(button.with_key("button").arc())?;
         if let Some(position) = self.menu_position {
             let menu = Menu::new(position)
-                .with_item("a", MenuAction::new("A").arc())?
+                .with_item(MenuAction::new("A").with_key("a").arc())?
                 .on_close_requested(ctx, Self::close);
-            output = output.with_child("menu", menu.arc())?;
+            output = output.with_child(menu.with_key("menu").arc())?;
         }
         Ok(output)
     }
@@ -787,21 +835,21 @@ impl Build for Opener {
 
 #[test]
 fn widget_in_window_opens_menu_below_itself() {
-    const OPENER: &str = ".0.opener";
-    const MENU_WINDOW: &str = ".0.opener.menu.0";
+    const OPENER: &str = ".#0.opener";
+    const MENU_WINDOW: &str = ".#0.opener.menu.#0";
     let main = Window::new("main")
-        .with_child("above", Text::new().with_text("above").arc())
+        .with_child(Text::new().with_text("above").with_key("above").arc())
         .unwrap()
-        .with_child("opener", Opener::new().arc())
+        .with_child(Opener::new().with_key("opener").arc())
         .unwrap();
     let mut app = test_app_with_font(Proxy::new(main.arc()));
-    let main = id(&app, ".0");
+    let main = id(&app, ".#0");
     app.window_moved(main, Some(point(100, 200))).unwrap();
     let opener = app.ui().rect_in_window(id(&app, OPENER)).unwrap().unwrap();
     assert!(opener.top().to_i32() > 0 && opener.size_y().to_i32() > 0);
     assert!(app.ui().find(&path(MENU_WINDOW)).is_none());
 
-    let button = path(".0.opener.button");
+    let button = path(".#0.opener.button");
     move_mouse_to(&mut app, &button);
     mouse_button(&mut app, &button, ElementState::Pressed, MouseButton::Left);
     mouse_button(&mut app, &button, ElementState::Released, MouseButton::Left);
@@ -813,11 +861,11 @@ fn widget_in_window_opens_menu_below_itself() {
     assert_eq!(rect, opener);
     // Each window has its own focus.
     let menu_window = id(&app, MENU_WINDOW);
-    let content = id(&app, ".0.opener.menu.0.scroll_area.0");
+    let content = id(&app, ".#0.opener.menu.#0.scroll_area.0");
     assert_eq!(app.ui().focused_widget(menu_window), Some(content));
     assert_eq!(
         app.ui().focused_widget(main),
-        Some(id(&app, ".0.opener.button"))
+        Some(id(&app, ".#0.opener.button"))
     );
 
     // The menu is closed when it asks for that.

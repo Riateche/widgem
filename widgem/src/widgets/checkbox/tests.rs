@@ -27,11 +27,11 @@ use {
 };
 
 /// Path of the checkbox built by `Host`.
-const CHECKBOX: &str = ".0.checkbox";
+const CHECKBOX: &str = ".#0.checkbox";
 /// Path of the image of the checkbox built by `Host`.
-const INDICATOR: &str = ".0.checkbox.indicator";
+const INDICATOR: &str = ".#0.checkbox.indicator";
 /// Path of the text of the checkbox built by `Host`.
-const TEXT: &str = ".0.checkbox.text";
+const TEXT: &str = ".#0.checkbox.text";
 
 /// How `Host` provides `is_checked` of its checkbox.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -110,7 +110,7 @@ impl Build for Host {
             }
             Mode::Bound => checkbox = checkbox.bind_checked(ctx, bind!(self.value)),
         }
-        let window = Window::new("test").with_child("checkbox", checkbox.arc())?;
+        let window = Window::new("test").with_child(checkbox.with_key("checkbox").arc())?;
         Ok(window.arc().into())
     }
 }
@@ -344,12 +344,12 @@ fn tree_shape() {
         lines,
         [
             concat!(
-                ".0.checkbox Checkbox { name: Specified(\"Option\"), is_checked: Unspecified(false), ",
+                ".#0.checkbox Checkbox { name: Specified(\"Option\"), is_checked: Unspecified(false), ",
                 "is_active: false, press: PressState { is_pressed: false, is_pressed_by_key: false, ",
                 "was_pressed_but_moved_out: false }, .. }",
             ),
-            ".0.checkbox.indicator Image { pixmap: Unspecified(None), is_prescaled: Unspecified(false), .. }",
-            ".0.checkbox.text Text { text: Specified(\"Option\"), is_editable: Unspecified(false), is_multiline: Unspecified(true), wrap: Unspecified(WordOrGlyph), .. }",
+            ".#0.checkbox.indicator Image { pixmap: Unspecified(None), is_prescaled: Unspecified(false), .. }",
+            ".#0.checkbox.text Text { text: Specified(\"Option\"), is_editable: Unspecified(false), is_multiline: Unspecified(true), wrap: Unspecified(WordOrGlyph), .. }",
         ]
     );
 }
@@ -666,7 +666,7 @@ fn held_down_changed_is_emitted_when_window_loses_focus() {
 #[test]
 fn events_without_handlers_do_nothing() {
     let window = Window::new("test")
-        .with_child("checkbox", Checkbox::new("Option").arc())
+        .with_child(Checkbox::new("Option").with_key("checkbox").arc())
         .unwrap();
     let mut app = test_app(window).unwrap();
     let events = log_events(app.ui_mut());
@@ -881,7 +881,7 @@ fn style_follows_value_changed_by_host() {
 #[test]
 fn checkbox_has_size_of_indicator_without_name() {
     let window = Window::new("test")
-        .with_child("checkbox", Checkbox::new("").arc())
+        .with_child(Checkbox::new("").with_key("checkbox").arc())
         .unwrap();
     let app = test_app(window).unwrap();
     let size = app
@@ -929,34 +929,34 @@ fn accessibility_action(
 #[test]
 fn checkbox_is_one_accessibility_node() {
     let mut app = test_app(Host::default()).unwrap();
-    let tree = accessibility_tree(&mut app, &path(".0"));
+    let tree = accessibility_tree(&mut app, &path(".#0"));
     let lines: Vec<&str> = tree.lines().collect();
     let [root, window, checkbox, focus] = lines.as_slice() else {
         panic!("{tree}");
     };
-    assert_eq!(*root, "tree root=.0");
+    assert_eq!(*root, "tree root=.#0");
     assert!(
-        window.starts_with(".0: Window label=\"test\"")
-            && window.ends_with("children=[.0.checkbox]"),
+        window.starts_with(".#0: Window label=\"test\"")
+            && window.ends_with("children=[.#0.checkbox]"),
         "{window}"
     );
     // The text and the image have no nodes.
     assert!(
-        checkbox.starts_with(".0.checkbox: CheckBox label=\"Option\" bounds=")
+        checkbox.starts_with(".#0.checkbox: CheckBox label=\"Option\" bounds=")
             && checkbox.ends_with(" toggled=False actions=[Focus, Click]"),
         "{checkbox}"
     );
-    assert_eq!(*focus, "focus=.0.checkbox");
+    assert_eq!(*focus, "focus=.#0.checkbox");
 }
 
 #[test]
 fn accessibility_node_follows_value() {
     let mut app = test_app(Host::default()).unwrap();
-    accessibility_tree(&mut app, &path(".0"));
+    accessibility_tree(&mut app, &path(".#0"));
     click_at(&mut app, &path(CHECKBOX));
-    let changes = accessibility_changes(&mut app, &path(".0"));
+    let changes = accessibility_changes(&mut app, &path(".#0"));
     assert!(
-        changes.contains(".0.checkbox: CheckBox label=\"Option\"")
+        changes.contains(".#0.checkbox: CheckBox label=\"Option\"")
             && changes.contains(" toggled=True "),
         "{changes}"
     );
@@ -965,20 +965,20 @@ fn accessibility_node_follows_value() {
 #[test]
 fn accessibility_node_follows_value_changed_by_host() {
     let mut app = test_app(Host::with_mode(Mode::Specified)).unwrap();
-    accessibility_tree(&mut app, &path(".0"));
+    accessibility_tree(&mut app, &path(".#0"));
     change_host(&mut app, |host| host.value = true);
-    let changes = accessibility_changes(&mut app, &path(".0"));
+    let changes = accessibility_changes(&mut app, &path(".#0"));
     assert!(changes.contains(" toggled=True "), "{changes}");
 }
 
 #[test]
 fn accessibility_node_follows_enabled_state() {
     let mut app = test_app(Host::default()).unwrap();
-    accessibility_tree(&mut app, &path(".0"));
+    accessibility_tree(&mut app, &path(".#0"));
     change_host(&mut app, |host| host.disabled = true);
-    let changes = accessibility_changes(&mut app, &path(".0"));
+    let changes = accessibility_changes(&mut app, &path(".#0"));
     assert!(
-        changes.contains(".0.checkbox: CheckBox label=\"Option\"")
+        changes.contains(".#0.checkbox: CheckBox label=\"Option\"")
             && changes.contains(" disabled "),
         "{changes}"
     );
@@ -987,7 +987,7 @@ fn accessibility_node_follows_enabled_state() {
 #[test]
 fn accessibility_click_toggles() {
     let mut app = test_app(Host::default()).unwrap();
-    accessibility_tree(&mut app, &path(".0"));
+    accessibility_tree(&mut app, &path(".#0"));
     accessibility_action(&mut app, accesskit::Action::Click, None);
     assert!(is_checked(&app));
     accessibility_action(&mut app, accesskit::Action::Click, None);
@@ -1004,7 +1004,7 @@ fn accessibility_click_requests_change_of_specified_value() {
         ..Host::with_mode(Mode::Specified)
     };
     let mut app = test_app(host).unwrap();
-    accessibility_tree(&mut app, &path(".0"));
+    accessibility_tree(&mut app, &path(".#0"));
     accessibility_action(&mut app, accesskit::Action::Click, None);
     assert_eq!(self::host(&app).requested, [true]);
     assert!(!is_checked(&app));
@@ -1014,7 +1014,7 @@ fn accessibility_click_requests_change_of_specified_value() {
 #[test]
 fn accessibility_action_that_is_not_a_click_is_rejected() {
     let mut app = test_app(Host::default()).unwrap();
-    accessibility_tree(&mut app, &path(".0"));
+    accessibility_tree(&mut app, &path(".#0"));
     accessibility_action(&mut app, accesskit::Action::Expand, None);
     assert!(logs_contain("unsupported action of a checkbox: Expand"));
     let data = accesskit::ActionData::Value("text".into());
@@ -1030,7 +1030,7 @@ fn accessibility_click_does_not_toggle_disabled_checkbox() {
         ..Host::default()
     };
     let mut app = test_app(host).unwrap();
-    accessibility_tree(&mut app, &path(".0"));
+    accessibility_tree(&mut app, &path(".#0"));
     accessibility_action(&mut app, accesskit::Action::Click, None);
     assert!(!is_checked(&app));
 }

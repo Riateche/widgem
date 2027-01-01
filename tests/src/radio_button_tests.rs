@@ -49,24 +49,22 @@ impl Build for RootWidget {
         let window = Window::new(module_path!())
             .with_default_padding()
             .on_close_requested(ctx, Self::close_requested)
-            .with_child(0, RadioButton::new(&choice, 1, "First option").arc())?
-            .with_child(1, RadioButton::new(&choice, 2, "Second option").arc())?
-            .with_child(2, RadioButton::new(&choice, 3, "Third option").arc())?
-            .with_child(3, choice.arc())?
+            .with_child(RadioButton::new(&choice, 1, "First option").arc())?
+            .with_child(RadioButton::new(&choice, 2, "Second option").arc())?
+            .with_child(RadioButton::new(&choice, 3, "Third option").arc())?
+            .with_child(choice.arc())?
             .with_child(
-                4,
                 RadioButton::new(&disabled, 1, "Disabled option")
                     .with_enabled(false)
                     .arc(),
             )?
             .with_child(
-                5,
                 RadioButton::new(&disabled, 2, "Disabled checked option")
                     .with_enabled(false)
                     .arc(),
             )?
-            .with_child(6, disabled.arc())?;
-        output = output.with_child("window", window.arc())?;
+            .with_child(disabled.arc())?;
+        output = output.with_child(window.arc())?;
         Ok(output)
     }
 }

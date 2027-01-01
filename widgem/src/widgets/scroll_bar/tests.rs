@@ -23,7 +23,7 @@ use {
 };
 
 /// Path of the scroll bar built by `Host`.
-const BAR: &str = ".0.bar";
+const BAR: &str = ".#0.bar";
 
 /// Builds a window with a scroll bar and a widget next to it.
 #[derive(Debug, Clone, Default, Widget)]
@@ -74,7 +74,7 @@ impl Build for Host {
             bar = bar.with_value(value)?;
         }
         Ok(Window::new("test")
-            .with_child("bar", bar.arc())?
+            .with_child(bar.with_key("bar").arc())?
             .arc()
             .into())
     }
@@ -317,7 +317,7 @@ fn parts_follow_size_of_scroll_bar() {
 
 #[test]
 fn scroll_bar_does_not_take_extra_space_across_the_axis() {
-    let window = Window::new("window").with_child("bar", horizontal_bar().arc());
+    let window = Window::new("window").with_child(horizontal_bar().with_key("bar").arc());
     let mut app = test_app(window.unwrap()).unwrap();
     let root = app.ui().root();
     let size = Size::new(100.ppx(), 80.ppx());
@@ -368,7 +368,7 @@ fn part_hidden_by_stylesheet_takes_no_space() {
 
 #[test]
 fn works_without_theme() {
-    let window = Window::new("window").with_child("bar", horizontal_bar().arc());
+    let window = Window::new("window").with_child(horizontal_bar().with_key("bar").arc());
     let app = test_app_builder(window.unwrap())
         .with_theme(Theme::empty())
         .build()
@@ -971,9 +971,9 @@ fn press_on_any_part_gives_focus() {
     for part in [DECREASE, PAGER, GRIP, INCREASE] {
         let bar = horizontal_bar().with_value(50).unwrap();
         let window = Window::new("window")
-            .with_child("a", other.clone().arc())
+            .with_child(other.clone().with_key("a").arc())
             .unwrap()
-            .with_child("bar", bar.arc())
+            .with_child(bar.with_key("bar").arc())
             .unwrap();
         let mut app = test_app(window).unwrap();
         let root = app.ui().root();
@@ -1044,9 +1044,9 @@ fn border_of_focused_grip_is_not_covered_by_other_parts() {
 #[test]
 fn change_of_value_only_arranges_scroll_bar() {
     let window = Window::new("window")
-        .with_child("bar", horizontal_bar().arc())
+        .with_child(horizontal_bar().with_key("bar").arc())
         .unwrap()
-        .with_child("other", Block::new().arc())
+        .with_child(Block::new().with_key("other").arc())
         .unwrap();
     let mut app = test_app(window).unwrap();
     let log = log_layouts(app.ui_mut());
@@ -1105,7 +1105,7 @@ fn accessibility_node() {
     assert_eq!(node.numeric_value_step(), Some(5.0));
     // The parts have no nodes.
     assert!(node.children().is_empty());
-    let tree = accessibility_tree(&mut app, &path(".0"));
+    let tree = accessibility_tree(&mut app, &path(".#0"));
     assert!(!tree.contains("Button"), "{tree}");
 }
 
@@ -1129,7 +1129,7 @@ fn accessibility_update_is_sent_when_value_changes() {
 fn accessibility_actions() {
     let number = |value| Some(accesskit::ActionData::NumericValue(value));
     let mut app = app(Host::default());
-    accessibility_tree(&mut app, &path(".0"));
+    accessibility_tree(&mut app, &path(".#0"));
     action(&mut app, accesskit::Action::Increment, None);
     assert_eq!(value(&app), 5);
     action(&mut app, accesskit::Action::SetValue, number(41.6));
@@ -1165,7 +1165,7 @@ impl Build for Bound {
     fn build(&self, ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
         let bar = horizontal_bar().bind_value(ctx, bind!(self.value))?;
         Ok(Window::new("test")
-            .with_child("bar", bar.arc())?
+            .with_child(bar.with_key("bar").arc())?
             .arc()
             .into())
     }

@@ -100,7 +100,7 @@ impl Build for MenuButton {
             None => "Menu".into(),
         };
         let button = Button::new(text).on_triggered(ctx, Self::open);
-        let mut output = BuildOutput::new().with_child("button", button.arc())?;
+        let mut output = BuildOutput::new().with_child(button.arc())?;
         if let Some(position) = self.menu_position {
             let action = |text: &'static str| {
                 MenuAction::new(text).on_triggered(ctx, move |this: &mut Self, _| {
@@ -109,12 +109,12 @@ impl Build for MenuButton {
                 })
             };
             let menu = Menu::new(position)
-                .with_item(1, action("Open").arc())?
-                .with_item(2, action("Save").arc())?
-                .with_item(3, action("Export").with_enabled(false).arc())?
-                .with_item(4, action("Print").arc())?
+                .with_item(action("Open").arc())?
+                .with_item(action("Save").arc())?
+                .with_item(action("Export").with_enabled(false).arc())?
+                .with_item(action("Print").arc())?
                 .on_close_requested(ctx, Self::close);
-            output = output.with_child("menu", menu.arc())?;
+            output = output.with_child(menu.arc())?;
         }
         Ok(output)
     }
@@ -150,11 +150,8 @@ impl Build for Root {
         if !self.closed {
             let frame = Block::vertical()
                 .with_class("frame")
-                .with_child("image", Image::new(IMAGE.clone()).arc())?
-                .with_child(
-                    "text",
-                    Text::new().with_text("Close the window to quit").arc(),
-                )?;
+                .with_child(Image::new(IMAGE.clone()).arc())?
+                .with_child(Text::new().with_text("Close the window to quit").arc())?;
             let name_label = ctx.new_ref();
             let color_group = RadioGroup::new(ctx, bind!(self.color)).with_ref(ctx.new_ref());
             let notes_label = ctx.new_ref();
@@ -165,31 +162,22 @@ impl Build for Root {
             );
             let content = Block::vertical()
                 .with_class("content")
-                .with_child("1 frame", frame.arc())?
+                .with_child(frame.arc())?
+                .with_child(Label::new("Name:").with_ref(name_label).arc())?
                 .with_child(
-                    "2 name label",
-                    Label::new("Name:").with_ref(name_label).arc(),
-                )?
-                .with_child(
-                    "3 name",
                     TextInput::new()
                         .with_labelled_by(name_label)
                         .bind_value(ctx, bind!(self.name))
                         .arc(),
                 )?
+                .with_child(Label::new(notes_text).with_ref(notes_label).arc())?
                 .with_child(
-                    "4 notes label",
-                    Label::new(notes_text).with_ref(notes_label).arc(),
-                )?
-                .with_child(
-                    "5 notes",
                     TextArea::new()
                         .with_labelled_by(notes_label)
                         .bind_value(ctx, bind!(self.notes))
                         .arc(),
                 )?
                 .with_child(
-                    "6 greeting",
                     Text::new()
                         .with_text(if self.name.is_empty() {
                             "Type a name, press Tab to move between the fields".into()
@@ -199,7 +187,6 @@ impl Build for Root {
                         .arc(),
                 )?
                 .with_child(
-                    "7 button",
                     Button::new(if self.triggers > 0 {
                         format!("Button clicked {} times!", self.triggers)
                     } else {
@@ -211,9 +198,8 @@ impl Build for Root {
                     })
                     .arc(),
                 )?
-                .with_child("7b menu", MenuButton::new().arc())?
+                .with_child(MenuButton::new().arc())?
                 .with_child(
-                    "7c checkbox",
                     Checkbox::new(if self.is_checked {
                         "Checkbox is checked"
                     } else {
@@ -222,21 +208,11 @@ impl Build for Root {
                     .bind_checked(ctx, bind!(self.is_checked))
                     .arc(),
                 )?
+                .with_child(RadioButton::new(&color_group, 0xFF0000, "Red").arc())?
+                .with_child(RadioButton::new(&color_group, 0x00FF00, "Green").arc())?
+                .with_child(RadioButton::new(&color_group, 0x0000FF, "Blue").arc())?
+                .with_child(color_group.arc())?
                 .with_child(
-                    "7d red",
-                    RadioButton::new(&color_group, 0xFF0000, "Red").arc(),
-                )?
-                .with_child(
-                    "7e green",
-                    RadioButton::new(&color_group, 0x00FF00, "Green").arc(),
-                )?
-                .with_child(
-                    "7f blue",
-                    RadioButton::new(&color_group, 0x0000FF, "Blue").arc(),
-                )?
-                .with_child("7g color", color_group.arc())?
-                .with_child(
-                    "7h color dropdown",
                     Dropdown::new(ctx, bind!(self.color))
                         .with_item(0xFF0000, "Red")
                         .with_items([(0x00FF00, "Green"), (0x0000FF, "Blue")])
@@ -244,19 +220,16 @@ impl Build for Root {
                         .arc(),
                 )?
                 .with_child(
-                    "8 scroll bar",
                     ScrollBar::new(Axis::X, 0..=1000)?
                         .bind_value(ctx, bind!(self.scroll_value))?
                         .arc(),
                 )?
                 .with_child(
-                    "9 scroll value",
                     Text::new()
                         .with_text(format!("Scroll bar value: {}", self.scroll_value))
                         .arc(),
                 )?
                 .with_child(
-                    "9b tabs",
                     TabView::new()
                         .with_item(
                             "Summary",
@@ -286,7 +259,6 @@ impl Build for Root {
                         .arc(),
                 )?
                 .with_child(
-                    "9c list",
                     ListView::new()
                         .with_items(
                             ["Cheese", "Ham", "Mushrooms", "Olives", "Onion", "Tomato"]
@@ -297,15 +269,14 @@ impl Build for Root {
                         .arc(),
                 )?
                 .with_child(
-                    "9d toppings",
                     Text::new()
                         .with_text(format!("Toppings: {}", self.toppings.join(", ")))
                         .arc(),
                 )?;
             let window = Window::new("Declarative window")
                 .on_close_requested(ctx, Self::close_requested)
-                .with_child("content", ScrollArea::new(content.arc()).arc())?;
-            layout = layout.with_child("window", window.arc())?;
+                .with_child(ScrollArea::new(content.arc()).arc())?;
+            layout = layout.with_child(window.arc())?;
         }
         Ok(layout.arc().into())
     }

@@ -5,7 +5,7 @@ use {
         app::App,
         input::FocusReason,
         key::KeyPath,
-        test_widgets::{Proxy, accessibility_tree, click_at, test_app_with_font},
+        test_widgets::{Proxy, accessibility_tree, click_at, keyed, test_app_with_font},
         widget::{Widget, WidgetArc},
         widget_ref::DynWidgetRef,
         widgets::{Block, Label, TextInput, Window},
@@ -25,7 +25,7 @@ fn id(app: &App, at: &str) -> WidgetId {
 fn window(children: Vec<(&'static str, WidgetArc)>) -> Window {
     let mut window = Window::new("window");
     for (key, child) in children {
-        window = window.with_child(key, child).unwrap();
+        window = window.with_child(keyed(key, child)).unwrap();
     }
     window
 }
@@ -33,7 +33,7 @@ fn window(children: Vec<(&'static str, WidgetArc)>) -> Window {
 fn layout(children: Vec<(&'static str, WidgetArc)>) -> Block {
     let mut layout = Block::new();
     for (key, child) in children {
-        layout = layout.with_child(key, child).unwrap();
+        layout = layout.with_child(keyed(key, child)).unwrap();
     }
     layout
 }
@@ -100,13 +100,13 @@ fn nested_form() -> Window {
 #[test]
 fn link_is_found_at_different_depths() {
     let app = app(nested_form());
-    assert_eq!(labels_of(&app, ".0.g.h.input"), [".0.label"]);
-    assert_eq!(targets_of(&app, ".0.label"), [".0.g.h.input"]);
+    assert_eq!(labels_of(&app, ".#0.g.h.input"), [".#0.label"]);
+    assert_eq!(targets_of(&app, ".#0.label"), [".#0.g.h.input"]);
     // The link has a direction, and the other widgets are not part of it.
-    assert_eq!(labels_of(&app, ".0.label"), [""; 0]);
-    assert_eq!(targets_of(&app, ".0.g.h.input"), [""; 0]);
-    assert_eq!(targets_of(&app, ".0.label.text"), [""; 0]);
-    assert_eq!(labels_of(&app, ".0.g.h.input.0"), [""; 0]);
+    assert_eq!(labels_of(&app, ".#0.label"), [""; 0]);
+    assert_eq!(targets_of(&app, ".#0.g.h.input"), [""; 0]);
+    assert_eq!(targets_of(&app, ".#0.label.text"), [""; 0]);
+    assert_eq!(labels_of(&app, ".#0.g.h.input.#0"), [""; 0]);
     assert_eq!(sizes(&app), (2, 1, 1));
 }
 
@@ -119,7 +119,12 @@ fn unmatched_label_and_input_are_not_linked() {
         ("plain_label", Label::new("C").arc()),
         ("plain_input", TextInput::new().arc()),
     ]));
-    for at in [".0.label", ".0.input", ".0.plain_label", ".0.plain_input"] {
+    for at in [
+        ".#0.label",
+        ".#0.input",
+        ".#0.plain_label",
+        ".#0.plain_input",
+    ] {
         assert_eq!(labels_of(&app, at), [""; 0], "{at}");
         assert_eq!(targets_of(&app, at), [""; 0], "{at}");
     }
@@ -133,34 +138,34 @@ fn removing_either_side_removes_link() {
     let label = || ("label", name_label(label_ref));
     let input = || ("input", TextInput::new().with_labelled_by(label_ref).arc());
     let mut app = app(window(vec![label(), input()]));
-    assert_eq!(targets_of(&app, ".0.label"), [".0.input"]);
+    assert_eq!(targets_of(&app, ".#0.label"), [".#0.input"]);
 
     set_content(&mut app, window(vec![label()]));
-    assert_eq!(targets_of(&app, ".0.label"), [""; 0]);
+    assert_eq!(targets_of(&app, ".#0.label"), [""; 0]);
     assert_eq!(sizes(&app), (1, 1, 0));
 
     set_content(&mut app, window(vec![label(), input()]));
-    assert_eq!(targets_of(&app, ".0.label"), [".0.input"]);
-    assert_eq!(labels_of(&app, ".0.input"), [".0.label"]);
+    assert_eq!(targets_of(&app, ".#0.label"), [".#0.input"]);
+    assert_eq!(labels_of(&app, ".#0.input"), [".#0.label"]);
 
     set_content(&mut app, window(vec![input()]));
-    assert_eq!(labels_of(&app, ".0.input"), [""; 0]);
+    assert_eq!(labels_of(&app, ".#0.input"), [""; 0]);
     assert_eq!(sizes(&app), (1, 0, 1));
 }
 
 #[test]
 fn refs_of_removed_and_updated_widgets_are_forgotten() {
     let mut app = app(nested_form());
-    let (label, input) = (id(&app, ".0.label"), id(&app, ".0.g.h.input"));
+    let (label, input) = (id(&app, ".#0.label"), id(&app, ".#0.g.h.input"));
     for _ in 0..3 {
         // The reference has a new id each time, and the widgets stay the same.
         set_content(&mut app, nested_form());
         assert_eq!(sizes(&app), (2, 1, 1));
         assert_eq!(
-            (id(&app, ".0.label"), id(&app, ".0.g.h.input")),
+            (id(&app, ".#0.label"), id(&app, ".#0.g.h.input")),
             (label, input)
         );
-        assert_eq!(targets_of(&app, ".0.label"), [".0.g.h.input"]);
+        assert_eq!(targets_of(&app, ".#0.label"), [".#0.g.h.input"]);
     }
 
     // A widget that no longer has a reference is forgotten.
@@ -169,7 +174,7 @@ fn refs_of_removed_and_updated_widgets_are_forgotten() {
         ("g", layout(vec![]).arc()),
     ]);
     set_content(&mut app, unlinked);
-    assert_eq!(id(&app, ".0.label"), label);
+    assert_eq!(id(&app, ".#0.label"), label);
     assert_eq!(sizes(&app), (0, 0, 0));
 
     set_content(&mut app, nested_form());
@@ -186,10 +191,10 @@ fn two_labels_label_one_input() {
         ("input", TextInput::new().with_labelled_by(label_ref).arc()),
         ("second", name_label(label_ref)),
     ]));
-    assert_eq!(labels_of(&app, ".0.input"), [".0.first", ".0.second"]);
+    assert_eq!(labels_of(&app, ".#0.input"), [".#0.first", ".#0.second"]);
     assert_eq!(sizes(&app), (3, 1, 1));
-    let tree = accessibility_tree(&mut app, &path(".0"));
-    assert!(tree.contains(" labelled_by=[.0.first.text, .0.second.text] "));
+    let tree = accessibility_tree(&mut app, &path(".#0"));
+    assert!(tree.contains(" labelled_by=[.#0.first.text, .#0.second.text] "));
 }
 
 #[test]
@@ -208,15 +213,15 @@ fn one_input_is_labelled_by_two_references() {
     ]));
     // The labels go in the order of the references, without duplicates.
     assert_eq!(
-        labels_of(&app, ".0.input"),
-        [".0.second", ".0.third", ".0.first"]
+        labels_of(&app, ".#0.input"),
+        [".#0.second", ".#0.third", ".#0.first"]
     );
-    for at in [".0.first", ".0.second", ".0.third"] {
-        assert_eq!(targets_of(&app, at), [".0.input"], "{at}");
+    for at in [".#0.first", ".#0.second", ".#0.third"] {
+        assert_eq!(targets_of(&app, at), [".#0.input"], "{at}");
     }
     assert_eq!(sizes(&app), (4, 2, 2));
-    let tree = accessibility_tree(&mut app, &path(".0"));
-    assert!(tree.contains(" labelled_by=[.0.second.text, .0.third.text, .0.first.text] "));
+    let tree = accessibility_tree(&mut app, &path(".#0"));
+    assert!(tree.contains(" labelled_by=[.#0.second.text, .#0.third.text, .#0.first.text] "));
 }
 
 #[test]
@@ -227,10 +232,10 @@ fn any_widget_can_be_a_label() {
         ("group", layout(vec![]).with_dyn_ref(label_ref).arc()),
         ("input", TextInput::new().with_labelled_by(label_ref).arc()),
     ]));
-    assert_eq!(labels_of(&app, ".0.input"), [".0.group"]);
-    assert_eq!(targets_of(&app, ".0.group"), [".0.input"]);
+    assert_eq!(labels_of(&app, ".#0.input"), [".#0.group"]);
+    assert_eq!(targets_of(&app, ".#0.group"), [".#0.input"]);
     // A widget that is not visible to assistive technologies is not reported.
-    let tree = accessibility_tree(&mut app, &path(".0"));
+    let tree = accessibility_tree(&mut app, &path(".#0"));
     assert!(!tree.contains("labelled_by"));
 }
 
@@ -249,18 +254,21 @@ fn label_of_two_inputs_focuses_first_focusable() {
         ])
     };
     let mut app = app(form(true));
-    let window = id(&app, ".0");
-    assert_eq!(targets_of(&app, ".0.label"), [".0.first", ".0.second"]);
-    assert_eq!(app.ui().focused_widget(window), Some(id(&app, ".0.a")));
-    click_at(&mut app, &path(".0.label"));
-    assert_eq!(app.ui().focused_widget(window), Some(id(&app, ".0.first")));
+    let window = id(&app, ".#0");
+    assert_eq!(targets_of(&app, ".#0.label"), [".#0.first", ".#0.second"]);
+    assert_eq!(app.ui().focused_widget(window), Some(id(&app, ".#0.a")));
+    click_at(&mut app, &path(".#0.label"));
+    assert_eq!(app.ui().focused_widget(window), Some(id(&app, ".#0.first")));
 
     // A widget that cannot receive the focus is skipped.
     set_content(&mut app, form(false));
-    app.set_focus(id(&app, ".0.a"), FocusReason::Keyboard)
+    app.set_focus(id(&app, ".#0.a"), FocusReason::Keyboard)
         .unwrap();
-    click_at(&mut app, &path(".0.label"));
-    assert_eq!(app.ui().focused_widget(window), Some(id(&app, ".0.second")));
+    click_at(&mut app, &path(".#0.label"));
+    assert_eq!(
+        app.ui().focused_widget(window),
+        Some(id(&app, ".#0.second"))
+    );
 }
 
 /// Two windows inside a layout: `inputs` with the inputs `a` and `input`,
@@ -321,16 +329,16 @@ fn link_across_windows_is_warned_about_once() {
 #[test]
 fn link_across_windows_is_ignored() {
     let mut app = app(two_windows());
-    let (inputs, labels) = (id(&app, ".0.inputs"), id(&app, ".0.labels"));
+    let (inputs, labels) = (id(&app, ".#0.inputs"), id(&app, ".#0.labels"));
     // The link is known, but nothing uses it.
-    assert_eq!(targets_of(&app, ".0.labels.label"), [".0.inputs.input"]);
+    assert_eq!(targets_of(&app, ".#0.labels.label"), [".#0.inputs.input"]);
 
-    click_at(&mut app, &path(".0.labels.label"));
+    click_at(&mut app, &path(".#0.labels.label"));
     let focused = |app: &App, window| app.ui().focused_widget(window);
-    assert_eq!(focused(&app, inputs), Some(id(&app, ".0.inputs.a")));
-    assert_eq!(focused(&app, labels), Some(id(&app, ".0.labels.b")));
+    assert_eq!(focused(&app, inputs), Some(id(&app, ".#0.inputs.a")));
+    assert_eq!(focused(&app, labels), Some(id(&app, ".#0.labels.b")));
 
-    let tree = accessibility_tree(&mut app, &path(".0.inputs"));
-    assert!(tree.contains(".0.inputs.input.0: TextInput value="));
+    let tree = accessibility_tree(&mut app, &path(".#0.inputs"));
+    assert!(tree.contains(".#0.inputs.input.#0: TextInput value="));
     assert!(!tree.contains("labelled_by"));
 }

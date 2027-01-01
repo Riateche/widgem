@@ -3,7 +3,7 @@ use {
     crate::{
         app::App,
         style::{Theme, WidgetWithStyle},
-        test_widgets::{test_app_builder, test_font_path},
+        test_widgets::{keyed, test_app_builder, test_font_path},
         widget::{Widget, WidgetArc},
         widgets::{Block, Image, Text, Window},
     },
@@ -43,7 +43,7 @@ fn sized(class: &'static str) -> Block {
 fn layout(children: Vec<(&'static str, WidgetArc)>) -> Block {
     let mut layout = Block::new();
     for (key, child) in children {
-        layout = layout.with_child(key, child).unwrap();
+        layout = layout.with_child(keyed(key, child)).unwrap();
     }
     layout
 }
@@ -51,7 +51,7 @@ fn layout(children: Vec<(&'static str, WidgetArc)>) -> Block {
 fn window(children: Vec<(&'static str, WidgetArc)>) -> Window {
     let mut window = Window::new("window");
     for (key, child) in children {
-        window = window.with_child(key, child).unwrap();
+        window = window.with_child(keyed(key, child)).unwrap();
     }
     window
 }

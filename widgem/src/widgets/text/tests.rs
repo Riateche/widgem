@@ -44,7 +44,7 @@ fn app(text: &str, css: &str) -> App {
 }
 
 fn text_id(app: &App) -> WidgetId {
-    app.ui().find(&".0".parse().unwrap()).unwrap()
+    app.ui().find(&".#0".parse().unwrap()).unwrap()
 }
 
 /// Size of the text of the application when it's wrapped at `width`.
@@ -473,7 +473,7 @@ const TAMPERED: [u8; 4] = [0, 0, 255, 255];
 /// that contains a `Text` at `.text`.
 fn window_app(text: &str, css: &str) -> App {
     let window = Window::new("window")
-        .with_child("text", Text::new().with_text(text).arc())
+        .with_child(Text::new().with_text(text).with_key("text").arc())
         .unwrap();
     test_app_builder(window)
         .with_font(test_font_path())
@@ -744,8 +744,8 @@ impl Build for Host {
             .on_text_change_requested(ctx, Self::text_change_requested);
         let other = Text::new().with_text("other").with_focusable(true);
         Ok(Window::new("window")
-            .with_child("text", text.arc())?
-            .with_child("z", other.arc())?
+            .with_child(text.with_key("text").arc())?
+            .with_child(other.with_key("z").arc())?
             .arc()
             .into())
     }
@@ -775,7 +775,7 @@ impl Widget for Host {
     }
 }
 
-const EDITED: &str = ".0.text";
+const EDITED: &str = ".#0.text";
 
 fn key_path(path: &str) -> KeyPath {
     path.parse().unwrap()
@@ -808,7 +808,7 @@ impl Editing {
             builder = builder.with_font(test_font_path());
         }
         let app = builder.build().unwrap();
-        let window = app.ui().find(&key_path(".0")).unwrap();
+        let window = app.ui().find(&key_path(".#0")).unwrap();
         let mut editing = Self { app, edits, window };
         if *editing.widget().is_editable.get() {
             editing.move_cursor_to_end();
@@ -1413,7 +1413,7 @@ fn composed_text_is_committed_when_focus_is_lost() {
     assert_eq!(editing.focused(), EDITED);
     editing.ime(Ime::Preedit("ka".into(), Some((2, 2))));
     editing.tab();
-    assert_eq!(editing.focused(), ".0.z");
+    assert_eq!(editing.focused(), ".#0.z");
     assert_eq!(editing.first_line(), "abka");
     assert_eq!(editing.text(), "abka");
     assert_eq!(editing.value(), "abka");
@@ -1797,7 +1797,7 @@ fn double_click_selects_word_and_triple_click_selects_line() {
 fn press_gives_focus_without_selecting_text() {
     let mut editing = Editing::new(Host::new("abcd"));
     editing.tab();
-    assert_eq!(editing.focused(), ".0.z");
+    assert_eq!(editing.focused(), ".#0.z");
     editing.move_mouse_to(0, 1);
     editing.mouse_press();
     assert_eq!(editing.focused(), EDITED);
@@ -1857,7 +1857,7 @@ fn selecting_with_mouse_stops_when_focus_is_lost() {
     editing.move_mouse_to(0, 1);
     editing.mouse_press();
     editing.tab();
-    assert_eq!(editing.focused(), ".0.z");
+    assert_eq!(editing.focused(), ".#0.z");
     editing.move_mouse_to(0, 3);
     assert_eq!(editing.selected(), None);
     editing.mouse_release();
@@ -2193,8 +2193,8 @@ impl Build for Owner {
             .with_editable(true)
             .with_focusable(true);
         Ok(Window::new("window")
-            .with_child("bound", bound.arc())?
-            .with_child("own", own.arc())?
+            .with_child(bound.with_key("bound").arc())?
+            .with_child(own.with_key("own").arc())?
             .arc()
             .into())
     }
@@ -2226,7 +2226,7 @@ fn owner(app: &App) -> &Owner {
 #[test]
 fn unspecified_text_is_changed_by_user() {
     let mut app = test_app_with_font(Owner::new());
-    let path = ".0.own";
+    let path = ".#0.own";
     assert_eq!(shown_text(&app, path), "");
     press_in(&mut app, path, 'a');
     let old_width = width(&mut app, path);
@@ -2243,7 +2243,7 @@ fn text_is_bound() {
         bound: "a".into(),
         ..Owner::default()
     });
-    let path = ".0.bound";
+    let path = ".#0.bound";
     assert_eq!(shown_text(&app, path), "a");
     // The cursor is at the start of the text that the widget was created with.
     press_in(&mut app, path, 'b');
@@ -2272,7 +2272,7 @@ impl Build for Viewer {
         let text = Text::new()
             .with_editable(!self.is_read_only())
             .with_focusable(true);
-        BuildOutput::new().with_child("text", text.arc())
+        BuildOutput::new().with_child(text.with_key("text").arc())
     }
 }
 
@@ -2291,9 +2291,9 @@ const VIEWED: &str = ".v.text";
 fn viewer_app(viewer: Viewer, css: &str) -> App {
     let other = Text::new().with_text("other").with_focusable(true);
     let window = Window::new("window")
-        .with_child("v", viewer.arc())
+        .with_child(viewer.with_key("v").arc())
         .unwrap()
-        .with_child("z", other.arc())
+        .with_child(other.with_key("z").arc())
         .unwrap();
     test_app_builder(window)
         .with_font(test_font_path())

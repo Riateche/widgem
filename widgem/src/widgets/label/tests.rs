@@ -113,9 +113,14 @@ fn ref_change_of_label_or_input_is_not_data_modified() {
 fn labelled_input_app() -> App {
     let label = WidgetRef::new();
     let window = Window::new("window")
-        .with_child("input", TextInput::new().with_labelled_by(label).arc())
+        .with_child(
+            TextInput::new()
+                .with_labelled_by(label)
+                .with_key("input")
+                .arc(),
+        )
         .unwrap()
-        .with_child("label", Label::new("Name").with_ref(label).arc())
+        .with_child(Label::new("Name").with_ref(label).with_key("label").arc())
         .unwrap();
     test_app_builder(window)
         .with_font(test_font_path())
@@ -140,22 +145,22 @@ fn input_reports_its_label_and_label_is_described_by_its_text() {
     assert_eq!(
         tree,
         "tree root=root\n\
-         root: Window label=\"window\" children=[.input.0, .label.text]\n\
-         .input.0: TextInput labelled_by=[.label.text] value=\"\" bounds=0,0 100x16 \
+         root: Window label=\"window\" children=[.input.#0, .label.text]\n\
+         .input.#0: TextInput labelled_by=[.label.text] value=\"\" bounds=0,0 100x16 \
          actions=[Focus, SetValue, SetTextSelection] selection=+1:0..+1:0 children=[+1]\n\
          +1: TextRun value=\"\" bounds=0,0 100x16\n\
          .label.text: Label value=\"Name\" bounds=0,16 45x24 children=[+2]\n\
          +2: TextRun value=\"Name\" bounds=4,20 37x16\n\
-         focus=.input.0\n"
+         focus=.input.#0\n"
     );
 }
 
 #[test]
 fn plain_label_is_not_reported_as_a_label_of_anything() {
     let window = Window::new("window")
-        .with_child("input", TextInput::new().arc())
+        .with_child(TextInput::new().with_key("input").arc())
         .unwrap()
-        .with_child("label", Label::new("Name").arc())
+        .with_child(Label::new("Name").with_key("label").arc())
         .unwrap();
     let mut app = test_app_with_font(window);
     let tree = accessibility_tree(&mut app, &path("root"));
@@ -189,11 +194,11 @@ impl Build for Form {
             .with_labelled_by(label_ref)
             .with_enabled(!self.is_target_disabled);
         let form = Block::vertical()
-            .with_child("a", TextInput::new().arc())?
-            .with_child("label", label.arc())?
-            .with_child("b", b.arc())?;
+            .with_child(TextInput::new().with_key("a").arc())?
+            .with_child(label.with_key("label").arc())?
+            .with_child(b.with_key("b").arc())?;
         Ok(Window::new("window")
-            .with_child("form", form.arc())?
+            .with_child(form.with_key("form").arc())?
             .arc()
             .into())
     }
@@ -212,12 +217,12 @@ fn change_form(app: &mut App, change: impl FnOnce(&mut Form)) {
 /// Paths of the widgets of a `Form` that have the `:focus` pseudo-class.
 fn with_focus(app: &App) -> Vec<&'static str> {
     let paths = [
-        ".0.form.a",
-        ".0.form.a.0",
-        ".0.form.label",
-        ".0.form.label.text",
-        ".0.form.b",
-        ".0.form.b.0",
+        ".#0.form.a",
+        ".#0.form.a.#0",
+        ".#0.form.label",
+        ".#0.form.label.text",
+        ".#0.form.b",
+        ".#0.form.b.#0",
     ];
     let is_focused = |at: &&str| app.ui().is_focused(id(app, at)).unwrap();
     paths.into_iter().filter(is_focused).collect()
@@ -230,47 +235,47 @@ fn input_value<'a>(app: &'a App, at: &str) -> &'a str {
 #[test]
 fn click_on_label_focuses_input() {
     let mut app = test_app_with_font(Form::new());
-    let window = id(&app, ".0");
+    let window = id(&app, ".#0");
     // Labels cannot receive the focus.
     assert_eq!(app.ui().focusable_widgets(window).count(), 2);
-    assert_eq!(with_focus(&app), [".0.form.a", ".0.form.a.0"]);
+    assert_eq!(with_focus(&app), [".#0.form.a", ".#0.form.a.#0"]);
 
-    click_at(&mut app, &path(".0.form.label"));
-    assert_eq!(with_focus(&app), [".0.form.b", ".0.form.b.0"]);
+    click_at(&mut app, &path(".#0.form.label"));
+    assert_eq!(with_focus(&app), [".#0.form.b", ".#0.form.b.#0"]);
     let key = key_input(KeyCode::Char('x'), ElementState::Pressed);
     app.window_keyboard_input(window, key).unwrap();
-    assert_eq!(input_value(&app, ".0.form.b"), "x");
-    assert_eq!(input_value(&app, ".0.form.a"), "");
+    assert_eq!(input_value(&app, ".#0.form.b"), "x");
+    assert_eq!(input_value(&app, ".#0.form.a"), "");
 }
 
 #[test]
 fn click_on_plain_label_keeps_focus() {
     let mut app = test_app_with_font(Form::new());
     change_form(&mut app, |form| form.is_unlinked = true);
-    click_at(&mut app, &path(".0.form.label"));
-    assert_eq!(with_focus(&app), [".0.form.a", ".0.form.a.0"]);
+    click_at(&mut app, &path(".#0.form.label"));
+    assert_eq!(with_focus(&app), [".#0.form.a", ".#0.form.a.#0"]);
 }
 
 #[test]
 fn click_on_label_of_disabled_input_keeps_focus() {
     let mut app = test_app_with_font(Form::new());
     change_form(&mut app, |form| form.is_target_disabled = true);
-    click_at(&mut app, &path(".0.form.label"));
-    assert_eq!(with_focus(&app), [".0.form.a", ".0.form.a.0"]);
+    click_at(&mut app, &path(".#0.form.label"));
+    assert_eq!(with_focus(&app), [".#0.form.a", ".#0.form.a.#0"]);
 
     // The link works again when the input is enabled.
     change_form(&mut app, |form| form.is_target_disabled = false);
-    click_at(&mut app, &path(".0.form.label"));
-    assert_eq!(with_focus(&app), [".0.form.b", ".0.form.b.0"]);
+    click_at(&mut app, &path(".#0.form.label"));
+    assert_eq!(with_focus(&app), [".#0.form.b", ".#0.form.b.#0"]);
 }
 
 #[test]
 fn rebuild_keeps_the_refs_and_does_nothing_else() {
     let mut app = test_app_with_font(Form::new());
-    let tree = accessibility_tree(&mut app, &path(".0"));
-    assert!(tree.contains(" labelled_by=[.0.form.label.text] "));
+    let tree = accessibility_tree(&mut app, &path(".#0"));
+    assert!(tree.contains(" labelled_by=[.#0.form.label.text] "));
     let label_ref = |app: &App| {
-        let label = app.ui().widget_at::<Label>(&path(".0.form.label"));
+        let label = app.ui().widget_at::<Label>(&path(".#0.form.label"));
         label.unwrap().common().refs()[0]
     };
     let old_ref = label_ref(&app);
@@ -287,7 +292,7 @@ fn rebuild_keeps_the_refs_and_does_nothing_else() {
 
     // The label and the labelled input have the same reference.
     assert_eq!(label_ref(&app), old_ref);
-    let input = app.ui().widget_at::<TextInput>(&path(".0.form.b"));
+    let input = app.ui().widget_at::<TextInput>(&path(".#0.form.b"));
     assert_eq!(
         accessibility(input.unwrap()).labelled_by(),
         [label_ref(&app)]
@@ -296,7 +301,7 @@ fn rebuild_keeps_the_refs_and_does_nothing_else() {
     // again: the label, the inputs and their texts are not.
     assert_eq!(
         builds.take(),
-        [id(&app, "root"), id(&app, ".0"), id(&app, ".0.form")]
+        [id(&app, "root"), id(&app, ".#0"), id(&app, ".#0.form")]
     );
     // Nothing else is done: no widget is added or removed, no handler is called,
     // no style or size is calculated, nothing is arranged again, and assistive
@@ -306,8 +311,8 @@ fn rebuild_keeps_the_refs_and_does_nothing_else() {
     assert_eq!(styles.take(), []);
     assert_eq!(size_hints.take(), []);
     assert_eq!(layouts.take(), []);
-    assert_eq!(accessibility_changes(&mut app, &path(".0")), "");
+    assert_eq!(accessibility_changes(&mut app, &path(".#0")), "");
 
-    click_at(&mut app, &path(".0.form.label"));
-    assert_eq!(with_focus(&app), [".0.form.b", ".0.form.b.0"]);
+    click_at(&mut app, &path(".#0.form.label"));
+    assert_eq!(with_focus(&app), [".#0.form.b", ".#0.form.b.#0"]);
 }

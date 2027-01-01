@@ -22,15 +22,15 @@ use {
 };
 
 /// Path of the window built by `Host`.
-const WINDOW: &str = ".0";
+const WINDOW: &str = ".#0";
 /// Path of the dropdown built by `Host`.
-const DROPDOWN: &str = ".0.dropdown";
-const TEXT: &str = ".0.dropdown.text";
-const ARROW: &str = ".0.dropdown.arrow";
+const DROPDOWN: &str = ".#0.dropdown";
+const TEXT: &str = ".#0.dropdown.text";
+const ARROW: &str = ".#0.dropdown.arrow";
 /// Path of the window of the popup.
-const POPUP: &str = ".0.dropdown.popup.0";
+const POPUP: &str = ".#0.dropdown.popup.#0";
 /// Path of the widget that contains the items of the popup.
-const POPUP_CONTENT: &str = ".0.dropdown.popup.0.scroll_area.0";
+const POPUP_CONTENT: &str = ".#0.dropdown.popup.#0.scroll_area.0";
 
 const RED: u32 = 0xFF0000;
 const GREEN: u32 = 0x00FF00;
@@ -99,7 +99,7 @@ impl Build for Host {
         if let Some(width) = self.width {
             dropdown = dropdown.with_width(width.lpx());
         }
-        let window = Window::new("test").with_child("dropdown", dropdown.arc())?;
+        let window = Window::new("test").with_child(dropdown.with_key("dropdown").arc())?;
         Ok(window.arc().into())
     }
 }
@@ -339,7 +339,7 @@ impl Build for Mixed {
             .with_items([("a".to_owned(), "First letter"), ("m".to_owned(), "Middle")])
             .with_item("b".to_owned(), String::from("Second letter"))
             .with_items(Vec::<(String, String)>::new());
-        let window = Window::new("test").with_child("dropdown", dropdown.arc())?;
+        let window = Window::new("test").with_child(dropdown.with_key("dropdown").arc())?;
         Ok(window.arc().into())
     }
 }
@@ -1182,20 +1182,20 @@ fn dropdown_is_one_accessibility_node() {
     let [root, window, dropdown, focus] = lines.as_slice() else {
         panic!("{tree}");
     };
-    assert_eq!(*root, "tree root=.0");
+    assert_eq!(*root, "tree root=.#0");
     assert!(
-        window.starts_with(".0: Window label=\"test\"")
-            && window.ends_with("children=[.0.dropdown]"),
+        window.starts_with(".#0: Window label=\"test\"")
+            && window.ends_with("children=[.#0.dropdown]"),
         "{window}"
     );
     // The texts and the image have no nodes.
     assert!(
-        dropdown.starts_with(".0.dropdown: ComboBox value=\"Green\" bounds=")
+        dropdown.starts_with(".#0.dropdown: ComboBox value=\"Green\" bounds=")
             && dropdown.ends_with(" expanded=false actions=[Focus, Click]"),
         "{dropdown}"
     );
     // The only widget of the window that can have the keyboard focus.
-    assert_eq!(*focus, "focus=.0.dropdown");
+    assert_eq!(*focus, "focus=.#0.dropdown");
 }
 
 #[test]
@@ -1205,7 +1205,7 @@ fn accessibility_node_follows_value_and_popup() {
     change_host(&mut app, |host| host.value = BLUE);
     let changes = accessibility_changes(&mut app, &path(WINDOW));
     assert!(
-        changes.contains(".0.dropdown: ComboBox value=\"Blue\""),
+        changes.contains(".#0.dropdown: ComboBox value=\"Blue\""),
         "{changes}"
     );
     open(&mut app);

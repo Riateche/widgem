@@ -27,9 +27,9 @@ mod tests;
 /// ```ignore
 /// let group = RadioGroup::new(ctx, bind!(self.color)).with_ref(ctx.new_ref());
 /// BuildOutput::new()
-///     .with_child("red", RadioButton::new(&group, 0xFF0000, "Red").arc())?
-///     .with_child("green", RadioButton::new(&group, 0x00FF00, "Green").arc())?
-///     .with_child("color", group.arc())
+///     .with_child(RadioButton::new(&group, 0xFF0000, "Red").arc())?
+///     .with_child(RadioButton::new(&group, 0x00FF00, "Green").arc())?
+///     .with_child(group.arc())
 /// ```
 ///
 /// `value` is always bound to the widget that builds the group (see `Bind`).

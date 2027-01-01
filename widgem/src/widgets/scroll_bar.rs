@@ -538,10 +538,10 @@ impl Build for ScrollBar {
             .after_mouse_grab_lost(ctx, Self::grip_grab_lost);
 
         BuildOutput::new()
-            .with_child(DECREASE, decrease.arc())?
-            .with_child(PAGER, pager.arc())?
-            .with_child(INCREASE, increase.arc())?
-            .with_child(GRIP, grip.arc())
+            .with_child(decrease.with_key(DECREASE).arc())?
+            .with_child(pager.with_key(PAGER).arc())?
+            .with_child(increase.with_key(INCREASE).arc())?
+            .with_child(grip.with_key(GRIP).arc())
     }
 }
 

@@ -4,7 +4,7 @@ use {
         key::KeyPath,
         test_widgets::{
             Broken, Caption, Clicker, Flaky, Group, IdLog, LifecycleLog, Nest, Panel, Proxy,
-            TestTree, Tracked, UpdateForTests, log_builds, new_tree, test_pixmap,
+            TestTree, Tracked, UpdateForTests, keyed, log_builds, new_tree, test_pixmap,
         },
         tree::Tree,
         ui::Ui,
@@ -24,7 +24,7 @@ fn build(root: impl Widget) -> TestTree {
 fn layout(children: Vec<(&str, WidgetArc)>) -> Block {
     let mut layout = Block::new();
     for (key, widget) in children {
-        layout = layout.with_child(key, widget).unwrap();
+        layout = layout.with_child(keyed(key, widget)).unwrap();
     }
     layout
 }
@@ -89,15 +89,15 @@ fn layout_root_with_children() {
 #[test]
 fn building_sequence_of_one() {
     let tree = build(Proxy::new(text("leaf")));
-    assert_eq!(shape(&tree), ["root Proxy", ".0 Text"]);
-    assert_eq!(text_at(&tree, ".0"), "leaf");
+    assert_eq!(shape(&tree), ["root Proxy", ".#0 Text"]);
+    assert_eq!(text_at(&tree, ".#0"), "leaf");
 }
 
 #[test]
 fn building_sequence_of_two() {
     let tree = build(Proxy::new(Proxy::new(text("leaf")).arc()));
-    assert_eq!(shape(&tree), ["root Proxy", ".0 Proxy", ".0.0 Text"]);
-    assert_eq!(text_at(&tree, ".0.0"), "leaf");
+    assert_eq!(shape(&tree), ["root Proxy", ".#0 Proxy", ".#0.#0 Text"]);
+    assert_eq!(text_at(&tree, ".#0.#0"), "leaf");
 }
 
 #[test]
@@ -106,11 +106,12 @@ fn nested_tree_shape() {
         Proxy::new(
             Window::new("window")
                 .with_child(
-                    "key1",
-                    Proxy::new(layout(vec![("x", text("X")), ("y", text("Y"))]).arc()).arc(),
+                    Proxy::new(layout(vec![("x", text("X")), ("y", text("Y"))]).arc())
+                        .with_key("key1")
+                        .arc(),
                 )
                 .unwrap()
-                .with_child("key2", text("second"))
+                .with_child(keyed("key2", text("second")))
                 .unwrap()
                 .arc(),
         )
@@ -120,16 +121,16 @@ fn nested_tree_shape() {
         shape(&tree),
         [
             "root Proxy",
-            ".0 Proxy",
-            ".0.0 Window",
-            ".0.0.key1 Proxy",
-            ".0.0.key1.0 Block",
-            ".0.0.key1.0.x Text",
-            ".0.0.key1.0.y Text",
-            ".0.0.key2 Text",
+            ".#0 Proxy",
+            ".#0.#0 Window",
+            ".#0.#0.key1 Proxy",
+            ".#0.#0.key1.#0 Block",
+            ".#0.#0.key1.#0.x Text",
+            ".#0.#0.key1.#0.y Text",
+            ".#0.#0.key2 Text",
         ]
     );
-    assert_eq!(text_at(&tree, ".0.0.key1.0.y"), "Y");
+    assert_eq!(text_at(&tree, ".#0.#0.key1.#0.y"), "Y");
 }
 
 #[test]
@@ -141,10 +142,10 @@ fn persistent_containers_keep_their_children() {
     // and each of them also has a separate persistent widget.
     let expected = [
         r#"root Proxy { content: Block { children: { a: Text { text: Specified("A"), is_editable: Unspecified(false), is_multiline: Unspecified(true), wrap: Unspecified(WordOrGlyph), .. }, b: Caption { text: Specified("B"), is_highlighted: Unspecified(false), clicks: 0, .. } }, .. }, .. }"#,
-        r#".0 Block { children: { a: Text { text: Specified("A"), is_editable: Unspecified(false), is_multiline: Unspecified(true), wrap: Unspecified(WordOrGlyph), .. }, b: Caption { text: Specified("B"), is_highlighted: Unspecified(false), clicks: 0, .. } }, .. }"#,
-        r#".0.a Text { text: Specified("A"), is_editable: Unspecified(false), is_multiline: Unspecified(true), wrap: Unspecified(WordOrGlyph), .. }"#,
-        r#".0.b Caption { text: Specified("B"), is_highlighted: Unspecified(false), clicks: 0, .. }"#,
-        r#".0.b.0 Text { text: Specified("B clicks=0 highlighted=false"), is_editable: Unspecified(false), is_multiline: Unspecified(true), wrap: Unspecified(WordOrGlyph), .. }"#,
+        r#".#0 Block { children: { a: Text { text: Specified("A"), is_editable: Unspecified(false), is_multiline: Unspecified(true), wrap: Unspecified(WordOrGlyph), .. }, b: Caption { text: Specified("B"), is_highlighted: Unspecified(false), clicks: 0, .. } }, .. }"#,
+        r#".#0.a Text { text: Specified("A"), is_editable: Unspecified(false), is_multiline: Unspecified(true), wrap: Unspecified(WordOrGlyph), .. }"#,
+        r#".#0.b Caption { text: Specified("B"), is_highlighted: Unspecified(false), clicks: 0, .. }"#,
+        r#".#0.b.#0 Text { text: Specified("B clicks=0 highlighted=false"), is_editable: Unspecified(false), is_multiline: Unspecified(true), wrap: Unspecified(WordOrGlyph), .. }"#,
     ];
     assert_eq!(tree.dump().lines().collect::<Vec<_>>(), expected);
 }
@@ -152,9 +153,9 @@ fn persistent_containers_keep_their_children() {
 #[test]
 fn all_built_widgets_become_children() {
     let group = Group::new([
-        ("b", Caption::new("B").arc()),
-        ("c", text("C")),
-        ("d", Group::empty().arc()),
+        keyed("b", Caption::new("B").arc()),
+        keyed("c", text("C")),
+        keyed("d", Group::empty().arc()),
     ]);
     let mut tree = build(layout(vec![("a", text("A")), ("group", group.arc())]));
     assert_eq!(
@@ -164,7 +165,7 @@ fn all_built_widgets_become_children() {
             ".a Text",
             ".group Group",
             ".group.b Caption",
-            ".group.b.0 Text",
+            ".group.b.#0 Text",
             ".group.c Text",
             ".group.d Group",
         ]
@@ -182,17 +183,21 @@ fn all_built_widgets_become_children() {
 fn built_children_are_reconciled_by_key() {
     let group = |items| Proxy::new(Group::new(items).arc());
     let mut tree = build(group(vec![
-        ("a", text("A")),
-        ("b", Caption::new("B").arc()),
-        ("c", text("C")),
+        keyed("a", text("A")),
+        keyed("b", Caption::new("B").arc()),
+        keyed("c", text("C")),
     ]));
-    let (a, b, b_text) = (id(&tree, ".0.a"), id(&tree, ".0.b"), id(&tree, ".0.b.0"));
+    let (a, b, b_text) = (
+        id(&tree, ".#0.a"),
+        id(&tree, ".#0.b"),
+        id(&tree, ".#0.b.#0"),
+    );
     let root = tree.root();
 
     let new = group(vec![
-        ("d", text("D")),
-        ("b", Caption::new("B2").arc()),
-        ("a", Caption::new("A2").arc()),
+        keyed("d", text("D")),
+        keyed("b", Caption::new("B2").arc()),
+        keyed("a", Caption::new("A2").arc()),
     ]);
     tree.widget_mut(root)
         .unwrap()
@@ -203,20 +208,20 @@ fn built_children_are_reconciled_by_key() {
         shape(&tree),
         [
             "root Proxy",
-            ".0 Group",
-            ".0.a Caption",
-            ".0.a.0 Text",
-            ".0.b Caption",
-            ".0.b.0 Text",
-            ".0.d Text",
+            ".#0 Group",
+            ".#0.a Caption",
+            ".#0.a.#0 Text",
+            ".#0.b Caption",
+            ".#0.b.#0 Text",
+            ".#0.d Text",
         ]
     );
     // "a" has another type and is replaced, "b" is updated, "c" is removed.
     assert!(!tree.contains(a));
-    assert_eq!(id(&tree, ".0.b"), b);
-    assert_eq!(id(&tree, ".0.b.0"), b_text);
+    assert_eq!(id(&tree, ".#0.b"), b);
+    assert_eq!(id(&tree, ".#0.b.#0"), b_text);
     assert_eq!(
-        tree.widget_at::<Text>(&".0.b.0".parse().unwrap())
+        tree.widget_at::<Text>(&".#0.b.#0".parse().unwrap())
             .unwrap()
             .text(),
         "B2 clicks=0 highlighted=false"
@@ -229,19 +234,19 @@ fn unchanged_output_keeps_all_widgets() {
     let mut tree = build(Proxy::new(content()));
     let before = tree.dump();
     let ids = [
-        id(&tree, ".0"),
-        id(&tree, ".0.a"),
-        id(&tree, ".0.b"),
-        id(&tree, ".0.b.0"),
+        id(&tree, ".#0"),
+        id(&tree, ".#0.a"),
+        id(&tree, ".#0.b"),
+        id(&tree, ".#0.b.#0"),
     ];
 
     rebuild_root(&mut tree, content());
     assert_eq!(tree.dump(), before);
     let ids_after = [
-        id(&tree, ".0"),
-        id(&tree, ".0.a"),
-        id(&tree, ".0.b"),
-        id(&tree, ".0.b.0"),
+        id(&tree, ".#0"),
+        id(&tree, ".#0.a"),
+        id(&tree, ".#0.b"),
+        id(&tree, ".#0.b.#0"),
     ];
     assert_eq!(ids_after, ids);
 }
@@ -251,22 +256,22 @@ fn required_property_change_is_propagated() {
     let mut tree = build(Proxy::new(
         layout(vec![("a", Caption::new("old").arc())]).arc(),
     ));
-    let label = id(&tree, ".0.a");
-    let leaf = id(&tree, ".0.a.0");
+    let label = id(&tree, ".#0.a");
+    let leaf = id(&tree, ".#0.a.#0");
 
     rebuild_root(
         &mut tree,
         layout(vec![("a", Caption::new("new").arc())]).arc(),
     );
-    assert_eq!(id(&tree, ".0.a"), label);
-    assert_eq!(id(&tree, ".0.a.0"), leaf);
-    assert_eq!(text_at(&tree, ".0.a.0"), "new clicks=0 highlighted=false");
+    assert_eq!(id(&tree, ".#0.a"), label);
+    assert_eq!(id(&tree, ".#0.a.#0"), leaf);
+    assert_eq!(text_at(&tree, ".#0.a.#0"), "new clicks=0 highlighted=false");
 }
 
 #[test]
 fn child_added() {
     let mut tree = build(Proxy::new(layout(vec![("a", text("A"))]).arc()));
-    let a = id(&tree, ".0.a");
+    let a = id(&tree, ".#0.a");
 
     rebuild_root(
         &mut tree,
@@ -276,13 +281,13 @@ fn child_added() {
         shape(&tree),
         [
             "root Proxy",
-            ".0 Block",
-            ".0.a Text",
-            ".0.b Caption",
-            ".0.b.0 Text"
+            ".#0 Block",
+            ".#0.a Text",
+            ".#0.b Caption",
+            ".#0.b.#0 Text"
         ]
     );
-    assert_eq!(id(&tree, ".0.a"), a);
+    assert_eq!(id(&tree, ".#0.a"), a);
 }
 
 #[test]
@@ -295,10 +300,10 @@ fn child_removed_with_its_subtree() {
         ])
         .arc(),
     ));
-    let a = id(&tree, ".0.a");
-    let b = id(&tree, ".0.b");
-    let b_leaf = id(&tree, ".0.b.0");
-    let c = id(&tree, ".0.c");
+    let a = id(&tree, ".#0.a");
+    let b = id(&tree, ".#0.b");
+    let b_leaf = id(&tree, ".#0.b.#0");
+    let c = id(&tree, ".#0.c");
 
     rebuild_root(
         &mut tree,
@@ -306,10 +311,10 @@ fn child_removed_with_its_subtree() {
     );
     assert_eq!(
         shape(&tree),
-        ["root Proxy", ".0 Block", ".0.a Text", ".0.c Text"]
+        ["root Proxy", ".#0 Block", ".#0.a Text", ".#0.c Text"]
     );
-    assert_eq!(id(&tree, ".0.a"), a);
-    assert_eq!(id(&tree, ".0.c"), c);
+    assert_eq!(id(&tree, ".#0.a"), a);
+    assert_eq!(id(&tree, ".#0.c"), c);
     assert!(!tree.contains(b));
     assert!(!tree.contains(b_leaf));
     assert_eq!(tree.len(), 4);
@@ -322,13 +327,13 @@ fn children_are_ordered_by_key() {
     ));
     let expected = [
         "root Proxy",
-        ".0 Block",
-        ".0.a Text",
-        ".0.b Text",
-        ".0.c Text",
+        ".#0 Block",
+        ".#0.a Text",
+        ".#0.b Text",
+        ".#0.c Text",
     ];
     assert_eq!(shape(&tree), expected);
-    let ids = [id(&tree, ".0.a"), id(&tree, ".0.b"), id(&tree, ".0.c")];
+    let ids = [id(&tree, ".#0.a"), id(&tree, ".#0.b"), id(&tree, ".#0.c")];
 
     // Adding the same children in another order changes nothing.
     rebuild_root(
@@ -337,7 +342,7 @@ fn children_are_ordered_by_key() {
     );
     assert_eq!(shape(&tree), expected);
     assert_eq!(
-        [id(&tree, ".0.a"), id(&tree, ".0.b"), id(&tree, ".0.c")],
+        [id(&tree, ".#0.a"), id(&tree, ".#0.b"), id(&tree, ".#0.c")],
         ids
     );
 }
@@ -347,9 +352,9 @@ fn child_type_changed() {
     let mut tree = build(Proxy::new(
         layout(vec![("a", Caption::new("label").arc()), ("b", text("B"))]).arc(),
     ));
-    let a = id(&tree, ".0.a");
-    let a_leaf = id(&tree, ".0.a.0");
-    let b = id(&tree, ".0.b");
+    let a = id(&tree, ".#0.a");
+    let a_leaf = id(&tree, ".#0.a.#0");
+    let b = id(&tree, ".#0.b");
 
     rebuild_root(
         &mut tree,
@@ -361,27 +366,27 @@ fn child_type_changed() {
     );
     assert_eq!(
         shape(&tree),
-        ["root Proxy", ".0 Block", ".0.a Image", ".0.b Text"]
+        ["root Proxy", ".#0 Block", ".#0.a Image", ".#0.b Text"]
     );
-    assert_ne!(id(&tree, ".0.a"), a);
+    assert_ne!(id(&tree, ".#0.a"), a);
     assert!(!tree.contains(a));
     assert!(!tree.contains(a_leaf));
-    assert_eq!(id(&tree, ".0.b"), b);
+    assert_eq!(id(&tree, ".#0.b"), b);
 }
 
 #[test]
 fn build_output_type_changed() {
     let mut tree = build(Proxy::new(layout(vec![("a", text("A"))]).arc()));
-    let old_output = id(&tree, ".0");
-    let old_child = id(&tree, ".0.a");
+    let old_output = id(&tree, ".#0");
+    let old_child = id(&tree, ".#0.a");
 
     rebuild_root(&mut tree, Caption::new("label").arc());
-    assert_eq!(shape(&tree), ["root Proxy", ".0 Caption", ".0.0 Text"]);
+    assert_eq!(shape(&tree), ["root Proxy", ".#0 Caption", ".#0.#0 Text"]);
     assert!(!tree.contains(old_output));
     assert!(!tree.contains(old_child));
 
     rebuild_root(&mut tree, text("plain"));
-    assert_eq!(shape(&tree), ["root Proxy", ".0 Text"]);
+    assert_eq!(shape(&tree), ["root Proxy", ".#0 Text"]);
     assert_eq!(tree.len(), 2);
 }
 
@@ -390,13 +395,13 @@ fn internal_state_survives_update_of_same_type() {
     let mut tree = build(Proxy::new(
         layout(vec![("a", Caption::new("old").arc())]).arc(),
     ));
-    caption_mut(&mut tree, ".0.a").clicks = 3;
+    caption_mut(&mut tree, ".#0.a").clicks = 3;
 
     rebuild_root(
         &mut tree,
         layout(vec![("a", Caption::new("new").arc())]).arc(),
     );
-    assert_eq!(text_at(&tree, ".0.a.0"), "new clicks=3 highlighted=false");
+    assert_eq!(text_at(&tree, ".#0.a.#0"), "new clicks=3 highlighted=false");
 }
 
 #[test]
@@ -404,14 +409,17 @@ fn internal_state_is_lost_when_type_changes() {
     let mut tree = build(Proxy::new(
         layout(vec![("a", Caption::new("label").arc())]).arc(),
     ));
-    caption_mut(&mut tree, ".0.a").clicks = 3;
+    caption_mut(&mut tree, ".#0.a").clicks = 3;
 
     rebuild_root(&mut tree, layout(vec![("a", text("not a label"))]).arc());
     rebuild_root(
         &mut tree,
         layout(vec![("a", Caption::new("label").arc())]).arc(),
     );
-    assert_eq!(text_at(&tree, ".0.a.0"), "label clicks=0 highlighted=false");
+    assert_eq!(
+        text_at(&tree, ".#0.a.#0"),
+        "label clicks=0 highlighted=false"
+    );
 }
 
 #[test]
@@ -419,35 +427,38 @@ fn internal_state_is_lost_when_key_changes() {
     let mut tree = build(Proxy::new(
         layout(vec![("a", Caption::new("label").arc())]).arc(),
     ));
-    caption_mut(&mut tree, ".0.a").clicks = 3;
+    caption_mut(&mut tree, ".#0.a").clicks = 3;
 
     rebuild_root(
         &mut tree,
         layout(vec![("b", Caption::new("label").arc())]).arc(),
     );
-    assert_eq!(text_at(&tree, ".0.b.0"), "label clicks=0 highlighted=false");
+    assert_eq!(
+        text_at(&tree, ".#0.b.#0"),
+        "label clicks=0 highlighted=false"
+    );
 }
 
 #[test]
 fn unspecified_property_keeps_value_set_by_widget() {
     let mut tree = build(Proxy::new(Caption::new("label").arc()));
-    caption_mut(&mut tree, ".0")
+    caption_mut(&mut tree, ".#0")
         .is_highlighted
         .set_or_emit(true);
 
     rebuild_root(&mut tree, Caption::new("label").arc());
-    assert!(caption_mut(&mut tree, ".0").is_highlighted());
+    assert!(caption_mut(&mut tree, ".#0").is_highlighted());
 
     // The change is built when the label itself is expanded.
-    let label = id(&tree, ".0");
+    let label = id(&tree, ".#0");
     tree.expand(label).unwrap();
-    assert_eq!(text_at(&tree, ".0.0"), "label clicks=0 highlighted=true");
+    assert_eq!(text_at(&tree, ".#0.#0"), "label clicks=0 highlighted=true");
 }
 
 #[test]
 fn specified_property_is_locked_and_reset_when_no_longer_specified() {
     let mut tree = build(Proxy::new(Caption::new("label").arc()));
-    caption_mut(&mut tree, ".0")
+    caption_mut(&mut tree, ".#0")
         .is_highlighted
         .set_or_emit(true);
 
@@ -456,25 +467,25 @@ fn specified_property_is_locked_and_reset_when_no_longer_specified() {
         &mut tree,
         Caption::new("label").with_highlighted(false).arc(),
     );
-    assert_eq!(text_at(&tree, ".0.0"), "label clicks=0 highlighted=false");
-    caption_mut(&mut tree, ".0")
+    assert_eq!(text_at(&tree, ".#0.#0"), "label clicks=0 highlighted=false");
+    caption_mut(&mut tree, ".#0")
         .is_highlighted
         .set_or_emit(true);
-    assert!(!caption_mut(&mut tree, ".0").is_highlighted());
+    assert!(!caption_mut(&mut tree, ".#0").is_highlighted());
 
     rebuild_root(
         &mut tree,
         Caption::new("label").with_highlighted(true).arc(),
     );
-    assert_eq!(text_at(&tree, ".0.0"), "label clicks=0 highlighted=true");
+    assert_eq!(text_at(&tree, ".#0.#0"), "label clicks=0 highlighted=true");
 
     // No longer specified: reset to default and unlocked.
     rebuild_root(&mut tree, Caption::new("label").arc());
-    assert_eq!(text_at(&tree, ".0.0"), "label clicks=0 highlighted=false");
-    caption_mut(&mut tree, ".0")
+    assert_eq!(text_at(&tree, ".#0.#0"), "label clicks=0 highlighted=false");
+    caption_mut(&mut tree, ".#0")
         .is_highlighted
         .set_or_emit(true);
-    assert!(caption_mut(&mut tree, ".0").is_highlighted());
+    assert!(caption_mut(&mut tree, ".#0").is_highlighted());
 }
 
 #[test]
@@ -486,14 +497,14 @@ fn expanding_a_nested_widget_updates_only_its_subtree() {
         ])
         .arc(),
     ));
-    let a = id(&tree, ".0.a");
-    caption_mut(&mut tree, ".0.a").clicks = 1;
-    caption_mut(&mut tree, ".0.b").clicks = 1;
+    let a = id(&tree, ".#0.a");
+    caption_mut(&mut tree, ".#0.a").clicks = 1;
+    caption_mut(&mut tree, ".#0.b").clicks = 1;
 
     tree.expand(a).unwrap();
-    assert_eq!(text_at(&tree, ".0.a.0"), "A clicks=1 highlighted=false");
+    assert_eq!(text_at(&tree, ".#0.a.#0"), "A clicks=1 highlighted=false");
     // "b" was changed too, but it was not built.
-    assert_eq!(text_at(&tree, ".0.b.0"), "B clicks=0 highlighted=false");
+    assert_eq!(text_at(&tree, ".#0.b.#0"), "B clicks=0 highlighted=false");
 }
 
 #[test]
@@ -506,13 +517,13 @@ fn nested_children_are_reconciled_level_by_level() {
         .arc()
     };
     let mut tree = build(Proxy::new(content("old")));
-    let inner = id(&tree, ".0.outer.inner");
-    caption_mut(&mut tree, ".0.outer.inner").clicks = 2;
+    let inner = id(&tree, ".#0.outer.inner");
+    caption_mut(&mut tree, ".#0.outer.inner").clicks = 2;
 
     rebuild_root(&mut tree, content("new"));
-    assert_eq!(id(&tree, ".0.outer.inner"), inner);
+    assert_eq!(id(&tree, ".#0.outer.inner"), inner);
     assert_eq!(
-        text_at(&tree, ".0.outer.inner.0"),
+        text_at(&tree, ".#0.outer.inner.#0"),
         "new clicks=2 highlighted=false"
     );
 }
@@ -532,15 +543,15 @@ fn build_error_leaves_new_widget_without_successor() {
         shape(&tree),
         [
             "root Proxy",
-            ".0 Block",
-            ".0.after Caption",
-            ".0.after.0 Text",
-            ".0.bad Flaky",
-            ".0.ok Caption",
-            ".0.ok.0 Text",
+            ".#0 Block",
+            ".#0.after Caption",
+            ".#0.after.#0 Text",
+            ".#0.bad Flaky",
+            ".#0.ok Caption",
+            ".#0.ok.#0 Text",
         ]
     );
-    assert!(tree.children(id(&tree, ".0.bad")).unwrap().is_empty());
+    assert!(tree.children(id(&tree, ".#0.bad")).unwrap().is_empty());
 }
 
 #[test]
@@ -553,29 +564,29 @@ fn build_error_keeps_previously_derived_widgets() {
         .arc()
     };
     let mut tree = build(Proxy::new(content(Flaky::new("v1"), "old")));
-    assert_eq!(text_at(&tree, ".0.flaky.0.0"), "v1");
-    let flaky = id(&tree, ".0.flaky.0");
-    let leaf = id(&tree, ".0.flaky.0.0");
+    assert_eq!(text_at(&tree, ".#0.flaky.#0.#0"), "v1");
+    let flaky = id(&tree, ".#0.flaky.#0");
+    let leaf = id(&tree, ".#0.flaky.#0.#0");
 
     // The widget itself is updated, but everything below it stays as it was.
     rebuild_root(&mut tree, content(Flaky::failing("v2"), "new"));
-    assert_eq!(id(&tree, ".0.flaky.0"), flaky);
-    assert_eq!(id(&tree, ".0.flaky.0.0"), leaf);
-    let flaky_widget = tree.widget_at::<Flaky>(&path(".0.flaky.0")).unwrap();
+    assert_eq!(id(&tree, ".#0.flaky.#0"), flaky);
+    assert_eq!(id(&tree, ".#0.flaky.#0.#0"), leaf);
+    let flaky_widget = tree.widget_at::<Flaky>(&path(".#0.flaky.#0")).unwrap();
     assert_eq!(flaky_widget.text, "v2");
     assert!(flaky_widget.fail);
-    assert_eq!(text_at(&tree, ".0.flaky.0.0"), "v1");
+    assert_eq!(text_at(&tree, ".#0.flaky.#0.#0"), "v1");
     // The rest of the tree is updated.
     assert_eq!(
-        text_at(&tree, ".0.label.0"),
+        text_at(&tree, ".#0.label.#0"),
         "new clicks=0 highlighted=false"
     );
     assert_eq!(tree.len(), 7);
 
     // Building succeeds again.
     rebuild_root(&mut tree, content(Flaky::new("v3"), "new"));
-    assert_eq!(id(&tree, ".0.flaky.0.0"), leaf);
-    assert_eq!(text_at(&tree, ".0.flaky.0.0"), "v3");
+    assert_eq!(id(&tree, ".#0.flaky.#0.#0"), leaf);
+    assert_eq!(text_at(&tree, ".#0.flaky.#0.#0"), "v3");
 }
 
 #[test]
@@ -585,14 +596,14 @@ fn build_error_of_start_widget_is_tolerated() {
     let flaky = tree.widget_mut(root).unwrap();
     flaky.downcast_mut::<Flaky>().unwrap().fail = true;
     tree.expand(root).unwrap();
-    assert_eq!(shape(&tree), ["root Flaky", ".0 Text"]);
-    assert_eq!(text_at(&tree, ".0"), "v1");
+    assert_eq!(shape(&tree), ["root Flaky", ".#0 Text"]);
+    assert_eq!(text_at(&tree, ".#0"), "v1");
 }
 
 #[test]
 fn duplicate_child_key_in_build_is_a_build_error() {
     let tree = build(Proxy::new(layout(vec![("bad", Broken::new().arc())]).arc()));
-    assert_eq!(shape(&tree), ["root Proxy", ".0 Block", ".0.bad Broken"]);
+    assert_eq!(shape(&tree), ["root Proxy", ".#0 Block", ".#0.bad Broken"]);
 }
 
 #[traced_test]
@@ -609,11 +620,11 @@ fn build_error_is_logged_as_warning() {
         let expected = [
             (
                 r#"failed to build widget: cannot build "v1""#,
-                "path=.0.flaky id=",
+                "path=.#0.flaky id=",
             ),
             (
                 "failed to build widget: duplicate child key a",
-                "path=.0.broken id=",
+                "path=.#0.broken id=",
             ),
         ];
         for (message, path) in expected {
@@ -636,7 +647,7 @@ fn build_error_is_logged_as_warning() {
 #[test]
 fn expand_reports_missing_start_widget() {
     let mut tree = build(Proxy::new(layout(vec![("a", text("A"))]).arc()));
-    let a = id(&tree, ".0.a");
+    let a = id(&tree, ".#0.a");
     rebuild_root(&mut tree, layout(vec![]).arc());
     let error = tree.expand(a).unwrap_err();
     assert_eq!(error.to_string(), format!("widget {a} not found"));
@@ -680,11 +691,11 @@ fn deep_tree_does_not_overflow_stack() {
         shape(&tree),
         [
             "root Nest",
-            ".0 Block",
-            ".0.next Nest",
-            ".0.next.0 Block",
-            ".0.next.0.next Nest",
-            ".0.next.0.next.0 Text",
+            ".#0 Block",
+            ".#0.next Nest",
+            ".#0.next.#0 Block",
+            ".#0.next.#0.next Nest",
+            ".#0.next.#0.next.#0 Text",
         ]
     );
     assert!(!tree.contains(leaf));
@@ -703,7 +714,7 @@ fn panel_tree() -> PanelTree {
     let mut tree = build(Panel::new());
     PanelTree {
         panel: tree.root(),
-        clicker: id(&tree, ".0.clicker"),
+        clicker: id(&tree, ".#0.clicker"),
         builds: log_builds(&mut tree),
         tree,
     }
@@ -718,11 +729,11 @@ fn on_build_reports_built_widgets_in_order() {
     // Every widget is built, in the order of the tree.
     let expected = [
         "root",
-        ".0",
-        ".0.clicker",
-        ".0.clicker.0",
-        ".0.clicker.0.text",
-        ".0.summary",
+        ".#0",
+        ".#0.clicker",
+        ".#0.clicker.#0",
+        ".#0.clicker.#0.text",
+        ".#0.summary",
     ];
     assert_eq!(builds.take(), expected.map(|path| id(&tree, path)));
     assert_eq!(builds.take(), []);
@@ -743,7 +754,7 @@ fn on_build_replaces_previous_hook() {
     let builds = log_builds(&mut s.tree);
     s.tree.expand(s.clicker).unwrap();
     assert_eq!(s.builds.take(), []);
-    assert_eq!(builds.take(), [s.clicker, id(&s.tree, ".0.clicker.0")]);
+    assert_eq!(builds.take(), [s.clicker, id(&s.tree, ".#0.clicker.#0")]);
 }
 
 #[test]
@@ -752,7 +763,7 @@ fn unmodified_successor_is_not_expanded() {
     // The panel builds a layout with new children, so the layout is built again.
     // It builds an equal clicker, so the clicker is not built again.
     s.tree.expand(s.panel).unwrap();
-    assert_eq!(s.builds.take(), [s.panel, id(&s.tree, ".0")]);
+    assert_eq!(s.builds.take(), [s.panel, id(&s.tree, ".#0")]);
 }
 
 #[test]
@@ -760,12 +771,12 @@ fn modified_successor_is_expanded() {
     let mut tree = build(Proxy::new(Caption::new("a").arc()));
     let builds = log_builds(&mut tree);
     let root = tree.root();
-    let label = id(&tree, ".0");
+    let label = id(&tree, ".#0");
 
     rebuild_root(&mut tree, Caption::new("b").arc());
     // The label builds another text, which modifies the persistent text.
-    assert_eq!(builds.take(), [root, label, id(&tree, ".0.0")]);
-    assert_eq!(text_at(&tree, ".0.0"), "b clicks=0 highlighted=false");
+    assert_eq!(builds.take(), [root, label, id(&tree, ".#0.#0")]);
+    assert_eq!(text_at(&tree, ".#0.#0"), "b clicks=0 highlighted=false");
 
     // An equal label does not modify the persistent one.
     rebuild_root(&mut tree, Caption::new("b").arc());
@@ -784,22 +795,22 @@ fn unmodified_child_is_not_expanded() {
     let mut tree = build(Proxy::new(content("b")));
     let builds = log_builds(&mut tree);
     rebuild_root(&mut tree, content("b2"));
-    let expected = ["root", ".0", ".0.b", ".0.b.0"];
+    let expected = ["root", ".#0", ".#0.b", ".#0.b.#0"];
     assert_eq!(builds.take(), expected.map(|path| id(&tree, path)));
-    assert_eq!(text_at(&tree, ".0.b.0"), "b2 clicks=0 highlighted=false");
+    assert_eq!(text_at(&tree, ".#0.b.#0"), "b2 clicks=0 highlighted=false");
 }
 
 #[test]
 fn state_change_is_built_only_when_the_widget_is_expanded() {
     let mut tree = build(Proxy::new(Caption::new("a").arc()));
     let root = tree.root();
-    let label = id(&tree, ".0");
-    caption_mut(&mut tree, ".0").clicks = 5;
+    let label = id(&tree, ".#0");
+    caption_mut(&mut tree, ".#0").clicks = 5;
     // The root builds an equal label, so the label is not expanded.
     tree.expand(root).unwrap();
-    assert_eq!(text_at(&tree, ".0.0"), "a clicks=0 highlighted=false");
+    assert_eq!(text_at(&tree, ".#0.#0"), "a clicks=0 highlighted=false");
     tree.expand(label).unwrap();
-    assert_eq!(text_at(&tree, ".0.0"), "a clicks=5 highlighted=false");
+    assert_eq!(text_at(&tree, ".#0.#0"), "a clicks=5 highlighted=false");
 }
 
 #[test]
@@ -807,7 +818,7 @@ fn widget_that_was_never_built_is_expanded_again() {
     let mut tree = build(Proxy::new(Flaky::failing("a").arc()));
     let builds = log_builds(&mut tree);
     let root = tree.root();
-    let flaky = id(&tree, ".0");
+    let flaky = id(&tree, ".#0");
     // The flaky widget is not modified, but it has not been built successfully yet.
     tree.expand(root).unwrap();
     assert_eq!(builds.take(), [root, flaky]);
@@ -818,12 +829,12 @@ fn expand_many_expands_each_widget_once() {
     let mut tree = build(Proxy::new(Caption::new("a").arc()));
     let builds = log_builds(&mut tree);
     let root = tree.root();
-    let label = id(&tree, ".0");
+    let label = id(&tree, ".#0");
     let proxy = tree.widget_mut(root).unwrap();
     proxy.downcast_mut::<Proxy>().unwrap().content = Caption::new("b").arc();
     // The expansion of the root includes the modified label.
     tree.expand_many([label, root, label, root]).unwrap();
-    assert_eq!(builds.take(), [root, label, id(&tree, ".0.0")]);
+    assert_eq!(builds.take(), [root, label, id(&tree, ".#0.#0")]);
 }
 
 #[test]
@@ -831,7 +842,7 @@ fn expand_many_expands_shallowest_first() {
     let mut s = panel_tree();
     // The expansion of the panel does not include the unmodified clicker.
     s.tree.expand_many([s.clicker, s.panel]).unwrap();
-    let expected = ["root", ".0", ".0.clicker", ".0.clicker.0"];
+    let expected = ["root", ".#0", ".#0.clicker", ".#0.clicker.#0"];
     assert_eq!(s.builds.take(), expected.map(|path| id(&s.tree, path)));
 }
 
@@ -839,7 +850,7 @@ fn expand_many_expands_shallowest_first() {
 fn expand_many_expands_only_specified_subtrees() {
     let mut s = panel_tree();
     s.tree.expand_many([s.clicker]).unwrap();
-    assert_eq!(s.builds.take(), [s.clicker, id(&s.tree, ".0.clicker.0")]);
+    assert_eq!(s.builds.take(), [s.clicker, id(&s.tree, ".#0.clicker.#0")]);
 
     s.tree.expand_many([]).unwrap();
     assert_eq!(s.builds.take(), []);
@@ -856,7 +867,7 @@ fn expand_many_applies_changes() {
         .clicks = 3;
     s.tree.expand_many([s.clicker]).unwrap();
     assert_eq!(
-        text_at(&s.tree, ".0.clicker.0.text"),
+        text_at(&s.tree, ".#0.clicker.#0.text"),
         r#"clicks=3 typed="""#
     );
 }
@@ -869,7 +880,7 @@ fn expand_many_skips_missing_and_removed_widgets() {
     // The expansion of the panel removes the clicker.
     s.tree.expand_many([s.clicker, s.panel]).unwrap();
     assert!(!s.tree.contains(s.clicker));
-    assert_eq!(s.builds.take(), [s.panel, id(&s.tree, ".0")]);
+    assert_eq!(s.builds.take(), [s.panel, id(&s.tree, ".#0")]);
 
     s.tree.expand_many([s.clicker]).unwrap();
     assert_eq!(s.builds.take(), []);
@@ -884,7 +895,7 @@ fn expand_many_reaches_widget_below_failed_build() {
     s.tree.expand_many([s.clicker, s.panel]).unwrap();
     assert_eq!(
         s.builds.take(),
-        [s.panel, s.clicker, id(&s.tree, ".0.clicker.0")]
+        [s.panel, s.clicker, id(&s.tree, ".#0.clicker.#0")]
     );
 }
 
@@ -898,7 +909,7 @@ fn added_is_called_for_each_new_widget() {
         layout(vec![("a", a.arc()), ("b", Tracked::new("b", &log).arc())]).arc(),
     ));
     assert_eq!(log.take(), ["added a", "added b", "added inner"]);
-    assert_eq!(text_at(&tree, ".0.a.0.0"), "inner");
+    assert_eq!(text_at(&tree, ".#0.a.#0.#0"), "inner");
 }
 
 #[test]
@@ -907,7 +918,7 @@ fn update_is_not_reported_as_added_or_removed() {
     let mut tree = build(Proxy::new(
         layout(vec![("a", Tracked::new("a", &log).arc())]).arc(),
     ));
-    let a = id(&tree, ".0.a");
+    let a = id(&tree, ".#0.a");
     log.take();
 
     // The persistent widget is updated from a new built value, which is then discarded.
@@ -915,8 +926,8 @@ fn update_is_not_reported_as_added_or_removed() {
         &mut tree,
         layout(vec![("a", Tracked::new("renamed", &log).arc())]).arc(),
     );
-    assert_eq!(id(&tree, ".0.a"), a);
-    assert_eq!(text_at(&tree, ".0.a.0"), "renamed");
+    assert_eq!(id(&tree, ".#0.a"), a);
+    assert_eq!(text_at(&tree, ".#0.a.#0"), "renamed");
     assert_eq!(log.take(), NO_CALLS);
 
     // An unchanged built value is discarded as well.
@@ -943,7 +954,7 @@ fn removed_is_called_for_removed_child_and_its_subtree() {
     assert_eq!(log.take(), ["removed inner", "removed a"]);
     assert_eq!(
         shape(&tree),
-        ["root Proxy", ".0 Block", ".0.b Tracked", ".0.b.0 Text"]
+        ["root Proxy", ".#0 Block", ".#0.b Tracked", ".#0.b.#0 Text"]
     );
 }
 
@@ -993,13 +1004,84 @@ fn added_and_removed_errors_are_logged_as_warnings() {
         layout(vec![("a", Tracked::new("a", &log).failing().arc())]).arc(),
     ));
     // The widget is added and built anyway.
-    assert_eq!(text_at(&tree, ".0.a.0"), "a");
+    assert_eq!(text_at(&tree, ".#0.a.#0"), "a");
     assert!(logs_contain("`added` handler failed: cannot add \"a\""));
 
     rebuild_root(&mut tree, layout(vec![]).arc());
-    assert_eq!(shape(&tree), ["root Proxy", ".0 Block"]);
+    assert_eq!(shape(&tree), ["root Proxy", ".#0 Block"]);
     assert!(logs_contain(
         "`removed` handler failed: cannot remove \"a\""
     ));
     assert_eq!(log.take(), ["added a", "removed a"]);
+}
+
+#[test]
+fn children_without_key_are_reconciled_by_position() {
+    let group = |items: Vec<WidgetArc>| Proxy::new(Group::new(items).arc());
+    let mut tree = build(group(vec![text("A"), text("B")]));
+    assert_eq!(
+        shape(&tree),
+        ["root Proxy", ".#0 Group", ".#0.#0 Text", ".#0.#1 Text"]
+    );
+    let (a, b) = (id(&tree, ".#0.#0"), id(&tree, ".#0.#1"));
+    let root = tree.root();
+
+    // A child with a key doesn't change the keys of the children without a key.
+    let new = group(vec![text("A2"), keyed("k", text("K")), text("B2")]);
+    tree.widget_mut(root)
+        .unwrap()
+        .update_for_tests(&new)
+        .unwrap();
+    tree.expand(root).unwrap();
+    assert_eq!(
+        shape(&tree),
+        [
+            "root Proxy",
+            ".#0 Group",
+            ".#0.#0 Text",
+            ".#0.#1 Text",
+            ".#0.k Text"
+        ]
+    );
+    assert_eq!(id(&tree, ".#0.#0"), a);
+    assert_eq!(id(&tree, ".#0.#1"), b);
+    assert_eq!(text_at(&tree, ".#0.#0"), "A2");
+    assert_eq!(text_at(&tree, ".#0.#1"), "B2");
+    let k = id(&tree, ".#0.k");
+
+    // A child without a key that is added before the others takes the place
+    // of the first of them; the child with a key keeps its widget.
+    let new = group(vec![text("new"), text("A3"), keyed("k", text("K2"))]);
+    tree.widget_mut(root)
+        .unwrap()
+        .update_for_tests(&new)
+        .unwrap();
+    tree.expand(root).unwrap();
+    assert_eq!(id(&tree, ".#0.#0"), a);
+    assert_eq!(id(&tree, ".#0.#1"), b);
+    assert_eq!(id(&tree, ".#0.k"), k);
+    assert_eq!(text_at(&tree, ".#0.#0"), "new");
+    assert_eq!(text_at(&tree, ".#0.#1"), "A3");
+    assert_eq!(text_at(&tree, ".#0.k"), "K2");
+}
+
+#[test]
+fn new_key_means_new_widget() {
+    let group = |items: Vec<WidgetArc>| Proxy::new(Group::new(items).arc());
+    let mut tree = build(group(vec![keyed("a", text("A")), text("B")]));
+    let (a, b) = (id(&tree, ".#0.a"), id(&tree, ".#0.#0"));
+    let root = tree.root();
+
+    let new = group(vec![keyed("c", text("A")), keyed("b", text("B"))]);
+    tree.widget_mut(root)
+        .unwrap()
+        .update_for_tests(&new)
+        .unwrap();
+    tree.expand(root).unwrap();
+    assert_eq!(
+        shape(&tree),
+        ["root Proxy", ".#0 Group", ".#0.b Text", ".#0.c Text"]
+    );
+    assert!(!tree.contains(a));
+    assert!(!tree.contains(b));
 }

@@ -22,7 +22,7 @@ use {
 };
 
 /// Path of the scroll area built by `Host`.
-const AREA: &str = ".0.area";
+const AREA: &str = ".#0.area";
 
 /// Width of a vertical scroll bar and height of a horizontal one in the built-in theme.
 const BAR: i32 = 14;
@@ -122,15 +122,15 @@ impl Build for Host {
         }
         let mut window = Window::new("test");
         window = if self.is_nested {
-            let inner = Block::new().with_child("area", area.arc())?;
-            let outer = Block::new().with_child("inner", inner.arc())?;
-            window.with_child("outer", outer.arc())?
+            let inner = Block::new().with_child(area.with_key("area").arc())?;
+            let outer = Block::new().with_child(inner.with_key("inner").arc())?;
+            window.with_child(outer.with_key("outer").arc())?
         } else {
-            window.with_child("area", area.arc())?
+            window.with_child(area.with_key("area").arc())?
         };
         if self.has_widget_below {
             let below = Block::new().with_style("height: 100px");
-            window = window.with_child("below", below.arc())?;
+            window = window.with_child(below.with_key("below").arc())?;
         }
         Ok(window.arc().into())
     }
@@ -158,7 +158,7 @@ fn id(app: &App, path: &KeyPath) -> WidgetId {
 }
 
 fn window(app: &App) -> WidgetId {
-    app.ui().find(&path(".0")).unwrap()
+    app.ui().find(&path(".#0")).unwrap()
 }
 
 fn resize(app: &mut App, width: i32, height: i32) {
@@ -1104,7 +1104,9 @@ fn scroll_delta_shows_as_much_as_possible() {
 /// that takes the whole window and shows `content`.
 fn content_app(content: WidgetArc, width: i32, height: i32) -> App {
     let area = ScrollArea::new(content).with_style(EXPANDING);
-    let window = Window::new("test").with_child("area", area.arc()).unwrap();
+    let window = Window::new("test")
+        .with_child(area.with_key("area").arc())
+        .unwrap();
     app_of(Proxy::new(window.arc()), width, height)
 }
 
@@ -1119,7 +1121,7 @@ fn rows(count: i32) -> WidgetArc {
     let mut rows = Block::vertical();
     for row in 0..count {
         let button = Button::new("row").with_style("width: 120px; height: 60px");
-        rows = rows.with_child(row, button.arc()).unwrap();
+        rows = rows.with_child(button.with_key(row).arc()).unwrap();
     }
     rows.arc()
 }
@@ -1190,9 +1192,14 @@ fn widget_that_receives_focus_from_mouse_is_not_shown() {
 fn widget_that_receives_focus_automatically_is_not_shown() {
     // The only widget that can be focused is below the shown part.
     let content = Block::vertical()
-        .with_child("above", Block::new().with_style("height: 300px").arc())
+        .with_child(
+            Block::new()
+                .with_style("height: 300px")
+                .with_key("above")
+                .arc(),
+        )
         .unwrap()
-        .with_child("button", Button::new("button").arc())
+        .with_child(Button::new("button").with_key("button").arc())
         .unwrap();
     let app = content_app(content.arc(), 200, 150);
     let button = id(&app, &part(&CONTENT).child("button"));
@@ -1242,9 +1249,14 @@ fn widget_in_nested_scroll_areas_is_shown() {
     // Its scroll bar leaves enough space for the width of the buttons.
     let inner = ScrollArea::new(rows(10)).with_style("width: 160px; height: 100px");
     let content = Block::vertical()
-        .with_child("above", Block::new().with_style("height: 300px").arc())
+        .with_child(
+            Block::new()
+                .with_style("height: 300px")
+                .with_key("above")
+                .arc(),
+        )
         .unwrap()
-        .with_child("inner", inner.arc())
+        .with_child(inner.with_key("inner").arc())
         .unwrap();
     let mut app = content_app(content.arc(), 200, 150);
     let inner = part(&CONTENT).child("inner");
@@ -1441,11 +1453,11 @@ fn area_in_containers_gets_width_of_vertical_scroll_bar() {
         let geometry = app.ui().geometry(id).unwrap().unwrap();
         (geometry.size.x().to_i32(), geometry.size.y().to_i32())
     };
-    let paths = [".0.outer", ".0.outer.inner", ".0.outer.inner.area"];
+    let paths = [".#0.outer", ".#0.outer.inner", ".#0.outer.inner.area"];
     for path in paths {
         assert_eq!(size(&app, path), (300 + BAR, 200), "{path}");
     }
-    let bar_y = path(".0.outer.inner.area").child(BAR_Y.clone());
+    let bar_y = path(".#0.outer.inner.area").child(BAR_Y.clone());
     let bar_y = app.ui().geometry(id(&app, &bar_y)).unwrap().unwrap();
     assert_eq!(tuple(bar_y.rect()), (300, 0, BAR, 200));
 
@@ -1535,4 +1547,22 @@ fn width_for_height_follows_content_when_hints_of_area_stay() {
     change_host(&mut app, |host| host.content_size = Some((300, 150)));
     assert_eq!(area_size(&app), (300, 200));
     assert_eq!(rect(&app, &BAR_Y), HIDDEN);
+}
+
+#[tracing_test::traced_test]
+#[test]
+fn key_of_content_has_no_effect() {
+    let area = ScrollArea::new(Button::new("content").arc());
+    let children = crate::test_widgets::built_children(&area);
+    assert!(children.contains_key(&ScrollArea::content_key()));
+    assert!(!logs_contain("has no effect"));
+
+    let area = ScrollArea::new(Button::new("content").with_key("other").arc());
+    let children = crate::test_widgets::built_children(&area);
+    let content = children.get(&ScrollArea::content_key()).unwrap();
+    assert!(content.is::<Button>());
+    assert!(!children.contains_key(&Key::from("other")));
+    assert!(logs_contain(
+        "the key of the widget has no effect here ignored=other used=0"
+    ));
 }

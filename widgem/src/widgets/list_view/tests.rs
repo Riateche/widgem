@@ -19,15 +19,15 @@ use {
 };
 
 /// Path of the window built by `Host`.
-const WINDOW: &str = ".0";
+const WINDOW: &str = ".#0";
 /// Path of the list built by `Host`.
-const LIST: &str = ".0.list";
+const LIST: &str = ".#0.list";
 /// Path of the scroll area of the list.
-const AREA: &str = ".0.list.scroll_area";
+const AREA: &str = ".#0.list.scroll_area";
 /// Path of the body of the list.
-const BODY: &str = ".0.list.scroll_area.0";
+const BODY: &str = ".#0.list.scroll_area.0";
 /// Path of the button after the list.
-const AFTER: &str = ".0.z";
+const AFTER: &str = ".#0.z";
 
 const NO_MODIFIERS: ModifiersState = ModifiersState::empty();
 const SHIFT: ModifiersState = ModifiersState::SHIFT;
@@ -179,8 +179,8 @@ impl Build for Host {
             }
         }
         let window = Window::new("test")
-            .with_child("list", list.arc())?
-            .with_child("z", Button::new("After").arc())?;
+            .with_child(list.with_key("list").arc())?
+            .with_child(Button::new("After").with_key("z").arc())?;
         Ok(window.arc().into())
     }
 }
@@ -1090,10 +1090,10 @@ fn accessibility_tree_has_list_box_with_options() {
     else {
         panic!("{tree}");
     };
-    assert_eq!(*root, "tree root=.0");
+    assert_eq!(*root, "tree root=.#0");
     // The list and its scroll area have no nodes; the scroll bars are not shown.
     assert!(
-        window.ends_with(&format!("children=[{BODY}, {AREA}.1, {AREA}.2, .0.z]")),
+        window.ends_with(&format!("children=[{BODY}, {AREA}.1, {AREA}.2, .#0.z]")),
         "{window}"
     );
     assert!(
@@ -1118,7 +1118,7 @@ fn accessibility_tree_has_list_box_with_options() {
     for bar in [bar_x, bar_y] {
         assert!(bar.contains(": ScrollBar bounds="), "{bar}");
     }
-    assert!(after.starts_with(".0.z: Button"), "{after}");
+    assert!(after.starts_with(".#0.z: Button"), "{after}");
     // The focus is on the current item.
     assert_eq!(*focus, format!("focus={BODY}.1"));
 }

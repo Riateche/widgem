@@ -297,7 +297,7 @@ fn sheet(css: &str) -> Arc<StyleSheet> {
 
 /// Creates an application with `image` in a window and the specified stylesheet.
 fn styled_app(image: Image, css: &str) -> App {
-    let window = Window::new("window").with_child("image", image.arc());
+    let window = Window::new("window").with_child(image.with_key("image").arc());
     test_app_builder(window.unwrap())
         .with_theme(Theme::empty())
         .with_style_sheet(sheet(css))
@@ -462,9 +462,9 @@ fn pixmap_is_displayed_if_content_cannot_be_loaded() {
 #[test]
 fn content_is_loaded_once_for_all_images() {
     let window = Window::new("window")
-        .with_child("image", Image::from_style().arc())
+        .with_child(Image::from_style().with_key("image").arc())
         .unwrap()
-        .with_child("other", Image::from_style().arc())
+        .with_child(Image::from_style().with_key("other").arc())
         .unwrap();
     let mut app = test_app_builder(window)
         .with_theme(Theme::empty())

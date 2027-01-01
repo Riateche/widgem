@@ -59,10 +59,10 @@ impl Build for RootWidget {
         let window = Window::new(module_path!())
             .with_default_padding()
             .on_close_requested(ctx, Self::close_requested)
-            .with_child(0, dropdown.arc())?
-            .with_child(1, disabled.arc())?
-            .with_child(2, Button::new("Another widget").arc())?;
-        output = output.with_child("window", window.arc())?;
+            .with_child(dropdown.arc())?
+            .with_child(disabled.arc())?
+            .with_child(Button::new("Another widget").arc())?;
+        output = output.with_child(window.arc())?;
         Ok(output)
     }
 }

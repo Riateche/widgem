@@ -85,7 +85,7 @@ impl Build for MenuAction {
         let text = Text::new()
             .with_text(self.text())
             .with_accessibility_enabled(false);
-        BuildOutput::new().with_child("text", text.arc())
+        BuildOutput::new().with_child(text.with_key("text").arc())
     }
 }
 

@@ -21,11 +21,11 @@ use {
 };
 
 /// Path of the window built by `Host`.
-const WINDOW: &str = ".0";
+const WINDOW: &str = ".#0";
 /// Path of the tab bar built by `Host`.
-const BAR: &str = ".0.bar";
+const BAR: &str = ".#0.bar";
 /// Path of the button that `Host` builds after the tab bar.
-const BUTTON: &str = ".0.button";
+const BUTTON: &str = ".#0.button";
 
 const RED: u32 = 0xFF0000;
 const GREEN: u32 = 0x00FF00;
@@ -140,8 +140,8 @@ impl Build for Host {
             Mode::Bound => bar = bar.bind_current_tab(ctx, bind!(self.value)),
         }
         let window = Window::new("test")
-            .with_child("bar", bar.arc())?
-            .with_child("button", Button::new("Button").arc())?;
+            .with_child(bar.with_key("bar").arc())?
+            .with_child(Button::new("Button").with_key("button").arc())?;
         Ok(window.arc().into())
     }
 }
@@ -694,32 +694,35 @@ fn tab_bar_is_list_of_tabs_for_accessibility() {
     let [root, window, bar, red, green, blue, button, focus] = lines.as_slice() else {
         panic!("{tree}");
     };
-    assert_eq!(*root, "tree root=.0");
-    assert!(window.ends_with("children=[.0.bar, .0.button]"), "{window}");
+    assert_eq!(*root, "tree root=.#0");
     assert!(
-        bar.starts_with(".0.bar: TabList bounds=")
-            && bar.ends_with(" actions=[Focus] children=[.0.bar.0, .0.bar.1, .0.bar.2]"),
+        window.ends_with("children=[.#0.bar, .#0.button]"),
+        "{window}"
+    );
+    assert!(
+        bar.starts_with(".#0.bar: TabList bounds=")
+            && bar.ends_with(" actions=[Focus] children=[.#0.bar.0, .#0.bar.1, .#0.bar.2]"),
         "{bar}"
     );
     assert!(
-        red.starts_with(".0.bar.0: Tab label=\"Red\" bounds=")
+        red.starts_with(".#0.bar.0: Tab label=\"Red\" bounds=")
             && red.ends_with(" selected actions=[Focus, Click]"),
         "{red}"
     );
     assert!(
-        green.starts_with(".0.bar.1: Tab label=\"Green\" bounds=")
+        green.starts_with(".#0.bar.1: Tab label=\"Green\" bounds=")
             && green.ends_with(" selectable actions=[Click]"),
         "{green}"
     );
     assert!(
-        blue.starts_with(".0.bar.2: Tab label=\"Blue\" bounds=")
+        blue.starts_with(".#0.bar.2: Tab label=\"Blue\" bounds=")
             && blue.ends_with(" selectable actions=[Click]"),
         "{blue}"
     );
-    assert!(button.starts_with(".0.button: Button"), "{button}");
+    assert!(button.starts_with(".#0.button: Button"), "{button}");
     // The tab bar has the focus: it's the first widget that can receive it.
     // The focus is reported on the current tab.
-    assert_eq!(*focus, "focus=.0.bar.0");
+    assert_eq!(*focus, "focus=.#0.bar.0");
 }
 
 #[test]
@@ -727,23 +730,23 @@ fn accessibility_focus_is_on_current_tab() {
     let mut app = app_with(Host::default());
     focus(&mut app);
     let tree = accessibility_tree(&mut app, &path(WINDOW));
-    assert!(tree.ends_with("focus=.0.bar.0\n"), "{tree}");
+    assert!(tree.ends_with("focus=.#0.bar.0\n"), "{tree}");
     assert!(key(&mut app, pressed(NamedKey::ArrowRight)));
     let changes = accessibility_changes(&mut app, &path(WINDOW));
     assert!(
-        changes.contains(".0.bar.0: Tab label=\"Red\"") && changes.contains(" selectable "),
+        changes.contains(".#0.bar.0: Tab label=\"Red\"") && changes.contains(" selectable "),
         "{changes}"
     );
     assert!(
-        changes.contains(".0.bar.1: Tab label=\"Green\""),
+        changes.contains(".#0.bar.1: Tab label=\"Green\""),
         "{changes}"
     );
-    assert!(changes.ends_with("focus=.0.bar.1\n"), "{changes}");
+    assert!(changes.ends_with("focus=.#0.bar.1\n"), "{changes}");
 
     let button = id(&app, BUTTON);
     app.set_focus(button, FocusReason::Keyboard).unwrap();
     let changes = accessibility_changes(&mut app, &path(WINDOW));
-    assert!(changes.ends_with("focus=.0.button\n"), "{changes}");
+    assert!(changes.ends_with("focus=.#0.button\n"), "{changes}");
 }
 
 #[test]

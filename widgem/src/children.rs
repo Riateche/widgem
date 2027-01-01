@@ -11,6 +11,7 @@ use {
         fmt::{self, Debug},
         sync::Arc,
     },
+    tracing::warn,
 };
 
 #[cfg(test)]
@@ -25,13 +26,20 @@ struct Inner {
     by_key: BTreeMap<Key, WidgetArc>,
     /// The same widgets in their order.
     ordered: BTreeMap<OrderKey, WidgetArc>,
+    /// Number of the children that were added without a key.
+    auto_count: usize,
 }
 
 /// Child widgets with unique keys.
 ///
+/// The key of a child is the key of the widget (see `Widget::with_key`).
+/// A widget without a key gets an auto key: the number of the widgets
+/// without a key that were added before it (see `Key`).
+///
 /// The children are ordered by their sorting keys (see `Widget::with_sorting_key`),
-/// and the children with the same sorting key are ordered by key; the order
-/// in which they were added does not matter.
+/// and the children with the same sorting key are ordered by key. Auto keys
+/// go before all other keys, so the children without a key are in the order
+/// in which they were added; that order does not matter for the other children.
 ///
 /// This is a plain value stored in a property of a container widget.
 ///
@@ -45,12 +53,46 @@ impl Children {
         Self::default()
     }
 
-    /// Adds a child. Returns an error if a child with this key already exists.
+    /// Adds a child with the key of `widget`, or with the next auto key
+    /// if it has no key. Returns an error if a child with this key already exists.
     ///
     /// The position of the child is decided by the sorting key that `widget` has now.
-    pub fn add(&mut self, key: impl Into<Key>, widget: WidgetArc) -> anyhow::Result<()> {
+    pub fn add(&mut self, widget: WidgetArc) -> anyhow::Result<()> {
+        match widget.common().key() {
+            Some(key) => {
+                let key = key.clone();
+                self.insert(key, widget)
+            }
+            None => {
+                let key = Key::auto(self.0.auto_count);
+                self.insert(key, widget)?;
+                Arc::make_mut(&mut self.0).auto_count += 1;
+                Ok(())
+            }
+        }
+    }
+
+    /// Adds a child with the specified key. Returns an error if a child
+    /// with this key already exists.
+    ///
+    /// This is for a widget that has a fixed place for a widget it was given
+    /// (e.g. the content of `ScrollArea`). The key of `widget` has no effect;
+    /// a warning is logged if it has one.
+    pub(crate) fn add_with_key(
+        &mut self,
+        key: impl Into<Key>,
+        widget: WidgetArc,
+    ) -> anyhow::Result<()> {
+        let key = key.into();
+        if let Some(ignored) = widget.common().key() {
+            warn!(%ignored, used = %key, "the key of the widget has no effect here");
+        }
+        self.insert(key, widget)
+    }
+
+    fn insert(&mut self, key: Key, widget: WidgetArc) -> anyhow::Result<()> {
         let inner = Arc::make_mut(&mut self.0);
-        match inner.by_key.entry(key.into()) {
+        match inner.by_key.entry(key) {
             btree_map::Entry::Occupied(entry) => {
                 bail!("duplicate child key {}", entry.key())
             }

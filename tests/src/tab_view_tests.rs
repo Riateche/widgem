@@ -34,15 +34,15 @@ impl Build for RootWidget {
             return Ok(output);
         }
         let general = Block::vertical()
-            .with_child(0, Label::new("File Name:").arc())?
-            .with_child(1, TextInput::new().arc())?;
+            .with_child(Label::new("File Name:").arc())?
+            .with_child(TextInput::new().arc())?;
         let permissions = Block::vertical()
-            .with_child(0, Checkbox::new("Readable").arc())?
-            .with_child(1, Checkbox::new("Writable").arc())?
-            .with_child(2, Checkbox::new("Executable").arc())?;
+            .with_child(Checkbox::new("Readable").arc())?
+            .with_child(Checkbox::new("Writable").arc())?
+            .with_child(Checkbox::new("Executable").arc())?;
         let applications = Block::vertical()
-            .with_child(0, Label::new("Open with:").arc())?
-            .with_child(1, Button::new("Choose").arc())?;
+            .with_child(Label::new("Open with:").arc())?
+            .with_child(Button::new("Choose").arc())?;
         let tabs = TabView::new()
             .with_item("General", general.arc())
             .with_item("Permissions", permissions.arc())
@@ -55,9 +55,9 @@ impl Build for RootWidget {
         let window = Window::new(module_path!())
             .with_default_padding()
             .on_close_requested(ctx, Self::close_requested)
-            .with_child(0, tabs.arc())?
-            .with_child(1, disabled.arc())?;
-        output = output.with_child("window", window.arc())?;
+            .with_child(tabs.arc())?
+            .with_child(disabled.arc())?;
+        output = output.with_child(window.arc())?;
         Ok(output)
     }
 }

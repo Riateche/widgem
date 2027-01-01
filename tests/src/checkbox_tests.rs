@@ -52,11 +52,11 @@ impl Build for RootWidget {
         let window = Window::new(module_path!())
             .with_default_padding()
             .on_close_requested(ctx, Self::close_requested)
-            .with_child(0, first.arc())?
-            .with_child(1, second.arc())?
-            .with_child(2, disabled.arc())?
-            .with_child(3, disabled_checked.arc())?;
-        output = output.with_child("window", window.arc())?;
+            .with_child(first.arc())?
+            .with_child(second.arc())?
+            .with_child(disabled.arc())?
+            .with_child(disabled_checked.arc())?;
+        output = output.with_child(window.arc())?;
         Ok(output)
     }
 }

@@ -49,48 +49,33 @@ impl Build for Form {
         let window = Window::new(module_path!())
             .with_default_padding()
             .on_close_requested(ctx, Self::close_requested)
+            .with_child(cell(Label::new("User name:").with_ref(user_name), 1, 1).arc())?
             .with_child(
-                0,
-                cell(Label::new("User name:").with_ref(user_name), 1, 1).arc(),
-            )?
-            .with_child(
-                1,
                 TextInput::new()
                     .with_grid_column(2)
                     .with_grid_row(1)
                     .with_labelled_by(user_name)
                     .arc(),
             )?
+            .with_child(cell(Label::new("Scroll bar label:").with_ref(scroll_bar), 1, 2).arc())?
             .with_child(
-                2,
-                cell(Label::new("Scroll bar label:").with_ref(scroll_bar), 1, 2).arc(),
-            )?
-            .with_child(
-                3,
                 ScrollBar::new(Axis::X, 0..=100)?
                     .with_grid_column(2)
                     .with_grid_row(2)
                     .with_labelled_by(scroll_bar)
                     .arc(),
             )?
+            .with_child(cell(Label::new("Multiline label\nSecond line"), 2, 3).arc())?
+            .with_child(cell(Label::new("Long text:").with_ref(long_text), 1, 4).arc())?
             .with_child(
-                4,
-                cell(Label::new("Multiline label\nSecond line"), 2, 3).arc(),
-            )?
-            .with_child(
-                5,
-                cell(Label::new("Long text:").with_ref(long_text), 1, 4).arc(),
-            )?
-            .with_child(
-                6,
                 TextArea::new()
                     .with_grid_column(2)
                     .with_grid_row(4)
                     .with_labelled_by(long_text)
                     .arc(),
             )?
-            .with_child(7, submit.with_grid_column(2).with_grid_row(5).arc())?;
-        output = output.with_child("window", window.arc())?;
+            .with_child(submit.with_grid_column(2).with_grid_row(5).arc())?;
+        output = output.with_child(window.arc())?;
         Ok(output)
     }
 }

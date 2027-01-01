@@ -23,8 +23,8 @@ use {
 #[cfg(test)]
 mod tests;
 
-/// Key of the `Text`: the default key of a single child.
-static TEXT: LazyLock<Key> = LazyLock::new(|| Key::from(0));
+/// Key of the `Text`: the auto key of a single child.
+static TEXT: LazyLock<Key> = LazyLock::new(|| Key::auto(0));
 
 /// A single-line text editor.
 ///

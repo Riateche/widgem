@@ -81,12 +81,12 @@ impl Build for RootWidget {
             .with_focusable(self.focusable)
             .bind_value(ctx, bind!(self.value))?;
         let column = Block::vertical()
-            .with_child(0, scroll_bar.arc())?
-            .with_child(1, Label::new(self.value.to_string()).arc())?;
+            .with_child(scroll_bar.arc())?
+            .with_child(Label::new(self.value.to_string()).arc())?;
         let placeholder = Label::new("placeholder").with_visible(self.placeholder_visible);
         let row = Block::horizontal()
-            .with_child(0, placeholder.arc())?
-            .with_child(1, column.arc())?;
+            .with_child(placeholder.arc())?
+            .with_child(column.arc())?;
 
         let shortcut = KeyCombinations::from_str_portable;
         let window = Window::new(module_path!())
@@ -96,8 +96,8 @@ impl Build for RootWidget {
             .on_shortcut(ctx, shortcut("1; numpad1")?, Self::increase_range)
             .on_shortcut(ctx, shortcut("f")?, Self::toggle_focusable)
             .on_shortcut(ctx, shortcut("t")?, Self::toggle_placeholder)
-            .with_child(0, row.arc())?;
-        output = output.with_child("window", window.arc())?;
+            .with_child(row.arc())?;
+        output = output.with_child(window.arc())?;
         Ok(output)
     }
 }

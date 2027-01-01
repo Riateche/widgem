@@ -107,13 +107,14 @@ impl Checkbox {
 impl Build for Checkbox {
     fn build(&self, _ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
         // The image is specified by the stylesheet.
-        let mut output = BuildOutput::new().with_child("indicator", Image::from_style().arc())?;
+        let mut output =
+            BuildOutput::new().with_child(Image::from_style().with_key("indicator").arc())?;
         if !self.name().is_empty() {
             // The checkbox reports the name itself.
             let text = Text::new()
                 .with_text(self.name())
                 .with_accessibility_enabled(false);
-            output = output.with_child("text", text.arc())?;
+            output = output.with_child(text.with_key("text").arc())?;
         }
         Ok(output)
     }

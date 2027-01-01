@@ -14,7 +14,7 @@ fn main(ctx: &mut Context) -> anyhow::Result<()> {
         TestWindow::new(|| {
             Window::new(module_path!())
                 .with_default_padding()
-                .with_child(0, Button::new("Test").arc())
+                .with_child(Button::new("Test").arc())
         })
     })?;
     let window = ctx.wait_for_window_by_pid()?;

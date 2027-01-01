@@ -93,8 +93,8 @@ impl Probe {
         self
     }
 
-    fn with_child(mut self, key: impl Into<Key>, widget: WidgetArc) -> Self {
-        self.children.add(key, widget).unwrap();
+    fn with_child(mut self, widget: WidgetArc) -> Self {
+        self.children.add(widget).unwrap();
         self
     }
 
@@ -325,7 +325,7 @@ impl Build for Scene {
                     .before_focus_event(ctx, Self::before_a_focus)
                     .after_focus_event(ctx, Self::after_a_focus);
             }
-            window = window.with_child("a", a.arc())?;
+            window = window.with_child(a.with_key("a").arc())?;
         }
         if !self.removed.contains(&"box") {
             let mut layout = Block::new().with_enabled(!self.disabled.contains(&"box"));
@@ -337,30 +337,30 @@ impl Build for Scene {
                 let inner = Probe::new("inner", self);
                 let b = b
                     .with_delegate(self.b_delegate)
-                    .with_child("inner", inner.arc());
-                layout = layout.with_child("b", b.arc())?;
+                    .with_child(inner.with_key("inner").arc());
+                layout = layout.with_child(b.with_key("b").arc())?;
             }
             if let Some(c) = self.probe("c") {
-                layout = layout.with_child("c", c.arc())?;
+                layout = layout.with_child(c.with_key("c").arc())?;
             }
-            window = window.with_child("box", layout.arc())?;
+            window = window.with_child(layout.with_key("box").arc())?;
         }
-        window = window.with_child("label", Text::new().with_text("label").arc())?;
+        window = window.with_child(Text::new().with_text("label").with_key("label").arc())?;
         if !self.removed.contains(&"popup") {
             let mut popup = Window::new("popup");
             popup
                 .common_mut()
                 .set_sorting_key(self.sorting_key("popup"));
             if let Some(p) = self.probe("p") {
-                popup = popup.with_child("p", p.arc())?;
+                popup = popup.with_child(p.with_key("p").arc())?;
             }
             if let Some(q) = self.probe("q") {
-                popup = popup.with_child("q", q.arc())?;
+                popup = popup.with_child(q.with_key("q").arc())?;
             }
-            window = window.with_child("popup", popup.arc())?;
+            window = window.with_child(popup.with_key("popup").arc())?;
         }
         if let Some(z) = self.probe("z") {
-            window = window.with_child("z", z.arc())?;
+            window = window.with_child(z.with_key("z").arc())?;
         }
         Ok(window.arc().into())
     }
@@ -390,16 +390,16 @@ impl Widget for Scene {
     }
 }
 
-const WINDOW: &str = ".0";
-const A: &str = ".0.a";
-const B: &str = ".0.box.b";
-const INNER: &str = ".0.box.b.inner";
-const C: &str = ".0.box.c";
-const LABEL: &str = ".0.label";
-const POPUP: &str = ".0.popup";
-const P: &str = ".0.popup.p";
-const Q: &str = ".0.popup.q";
-const Z: &str = ".0.z";
+const WINDOW: &str = ".#0";
+const A: &str = ".#0.a";
+const B: &str = ".#0.box.b";
+const INNER: &str = ".#0.box.b.inner";
+const C: &str = ".#0.box.c";
+const LABEL: &str = ".#0.label";
+const POPUP: &str = ".#0.popup";
+const P: &str = ".#0.popup.p";
+const Q: &str = ".#0.popup.q";
+const Z: &str = ".#0.z";
 
 fn path(path: &str) -> KeyPath {
     path.parse().unwrap()
@@ -1198,7 +1198,7 @@ fn before_and_after_handlers_receive_focus_events() {
             "after a focus In(Auto)"
         ]
     );
-    let z = fixture.id(".0.z");
+    let z = fixture.id(".#0.z");
     fixture.app.set_focus(z, FocusReason::Mouse).unwrap();
     assert_eq!(
         fixture.log.take(),
@@ -1220,15 +1220,15 @@ fn focus_event_consumed_by_before_handler_is_not_delivered_to_the_widget() {
     let mut fixture = Fixture::new(scene);
     assert_eq!(fixture.log.take(), ["before a focus In(Auto)"]);
     // The focus changes anyway.
-    assert_eq!(fixture.focused().as_deref(), Some(".0.a"));
-    assert_eq!(fixture.with_focus_pseudoclass(), [".0.a"]);
-    let z = fixture.id(".0.z");
+    assert_eq!(fixture.focused().as_deref(), Some(".#0.a"));
+    assert_eq!(fixture.with_focus_pseudoclass(), [".#0.a"]);
+    let z = fixture.id(".#0.z");
     fixture.app.set_focus(z, FocusReason::Mouse).unwrap();
     assert_eq!(
         fixture.log.take(),
         ["before a focus Out", "z focus In(Mouse)"]
     );
-    assert_eq!(fixture.focused().as_deref(), Some(".0.z"));
+    assert_eq!(fixture.focused().as_deref(), Some(".#0.z"));
 }
 
 // Current widget.

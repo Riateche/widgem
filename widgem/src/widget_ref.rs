@@ -52,8 +52,8 @@ impl WidgetRefId {
 ///   ```ignore
 ///   let username_label_ref = ctx.new_ref();
 ///   BuildOutput::new()
-///       .with_child("username_label", Label::new("Username").with_ref(username_label_ref).arc())?
-///       .with_child("username", TextInput::new().with_labelled_by(username_label_ref).arc())
+///       .with_child(Label::new("Username").with_ref(username_label_ref).arc())?
+///       .with_child(TextInput::new().with_labelled_by(username_label_ref).arc())
 ///   ```
 ///
 /// - Send a call to it from an event handler (see `SystemContext::call_widget`):

@@ -36,6 +36,9 @@ mod tests;
 /// A popup window with a column of items that the user chooses from.
 ///
 /// Any widget can be an item (see `with_item`). `MenuAction` is an item with a text.
+/// An item is identified by its key (see `Widget::with_key`); an item without a key
+/// has an auto key (see `Key`), so such items are shown in the order in which
+/// they are added.
 /// A widget that implements `MenuItem` tells the menu what the user does with it;
 /// other widgets are only displayed.
 ///
@@ -140,10 +143,13 @@ impl Menu {
         self
     }
 
-    /// Adds an item after the items with smaller keys.
+    /// Adds an item with the key of `item`, or with the next auto key
+    /// if it has no key (see `Widget::with_key`). The items are ordered like
+    /// the children of a widget (see `Children`): the items without a key
+    /// are in the order in which they were added.
     /// Returns an error if an item with this key already exists.
-    pub fn with_item(mut self, key: impl Into<Key>, item: WidgetArc) -> anyhow::Result<Self> {
-        self.items.add(key, item)?;
+    pub fn with_item(mut self, item: WidgetArc) -> anyhow::Result<Self> {
+        self.items.add(item)?;
         Ok(self)
     }
 
@@ -191,7 +197,7 @@ impl Build for Menu {
             .with_shadow(false)
             .with_mouse_popup(true)
             .on_close_requested(ctx, Self::forward_close_requested())
-            .with_child("scroll_area", scroll_area.arc())?;
+            .with_child(scroll_area.with_key("scroll_area").arc())?;
         if let Some(class) = self.window_class() {
             window = window.with_class(Cow::Owned(class.to_owned()));
         }
@@ -407,18 +413,20 @@ impl MenuContent {
 }
 
 impl Build for MenuContent {
-    /// Returns copies of the items: the current one is marked as current,
+    /// Returns copies of the items with their keys: the current one is marked as current,
     /// and the ones that implement `MenuItem` report to the menu.
     fn build(&self, ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
         let current = self.current();
         let mut output = BuildOutput::new();
-        for (key, item) in self.items.iter() {
+        // In the order of the keys, so that the copies of the items without a key
+        // get the same auto keys as the items.
+        for (key, item) in self.items.iter_by_key() {
             let mut copy = item.clone_box();
             if let Some(menu_item) = copy.as_menu_item_mut() {
                 Self::subscribe(ctx, key, menu_item.as_mut());
             }
             copy.common_mut().set_current(current == Some(key));
-            output = output.with_child(key.clone(), copy.into_arc())?;
+            output = output.with_child(copy.into_arc())?;
         }
         Ok(output)
     }

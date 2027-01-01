@@ -8,7 +8,7 @@ use {
         style::{PseudoClasses, computed::ImageStyle},
         test_widgets::{
             KeyCode, UpdateForTests, accessibility_changes, accessibility_tree, built_children,
-            click_at, key_input, mouse_button, move_mouse_to, test_app, window_of,
+            click_at, key_input, keyed, mouse_button, move_mouse_to, test_app, window_of,
         },
         tree::WidgetId,
         types::{Point, PpxSuffix},
@@ -25,14 +25,14 @@ use {
 };
 
 /// Path of the window built by `Host`.
-const WINDOW: &str = ".0";
+const WINDOW: &str = ".#0";
 /// Paths of the widgets built by `Host`. The radio buttons have the values 1, 2 and 3.
-const BEFORE: &str = ".0.a_before";
-const ONE: &str = ".0.b_one";
-const TWO: &str = ".0.c_two";
-const THREE: &str = ".0.d_three";
-const GROUP: &str = ".0.e_group";
-const AFTER: &str = ".0.f_after";
+const BEFORE: &str = ".#0.a_before";
+const ONE: &str = ".#0.b_one";
+const TWO: &str = ".#0.c_two";
+const THREE: &str = ".#0.d_three";
+const GROUP: &str = ".#0.e_group";
+const AFTER: &str = ".#0.f_after";
 const BUTTONS: [&str; 3] = [ONE, TWO, THREE];
 
 /// How `Host` provides `value` of its radio group.
@@ -131,12 +131,12 @@ impl Build for Host {
             .on_held_down_changed(ctx, Self::held_down_changed)
             .on_checked_change_requested(ctx, Self::check_requested);
         let window = Window::new("test")
-            .with_child("a_before", Button::new("Before").arc())?
-            .with_child("b_one", one.arc())?
-            .with_child("c_two", button(2, "Two").arc())?
-            .with_child("d_three", button(3, "Three").arc())?
-            .with_child("e_group", group.arc())?
-            .with_child("f_after", Button::new("After").arc())?;
+            .with_child(Button::new("Before").with_key("a_before").arc())?
+            .with_child(one.with_key("b_one").arc())?
+            .with_child(button(2, "Two").with_key("c_two").arc())?
+            .with_child(button(3, "Three").with_key("d_three").arc())?
+            .with_child(group.with_key("e_group").arc())?
+            .with_child(Button::new("After").with_key("f_after").arc())?;
         Ok(window.arc().into())
     }
 }
@@ -394,7 +394,7 @@ fn radio_button_has_size_of_indicator_without_name() {
     let app = test_app(initial).unwrap();
     let size = app.ui().geometry(id(&app, ONE)).unwrap().unwrap().size;
     assert_eq!((size.x().to_i32(), size.y().to_i32()), (14, 14));
-    assert!(app.ui().find(&path(".0.b_one.text")).is_none());
+    assert!(app.ui().find(&path(".#0.b_one.text")).is_none());
 }
 
 // Checking with the mouse.
@@ -420,9 +420,9 @@ fn click_checks_button_and_updates_bound_place() {
 #[test]
 fn click_on_any_part_checks() {
     let mut app = test_app(Host::default()).unwrap();
-    click_at(&mut app, &path(".0.c_two.indicator"));
+    click_at(&mut app, &path(".#0.c_two.indicator"));
     assert_eq!(checked(&app), [2]);
-    click_at(&mut app, &path(".0.d_three.text"));
+    click_at(&mut app, &path(".#0.d_three.text"));
     assert_eq!(checked(&app), [3]);
 }
 
@@ -915,26 +915,26 @@ fn line<'a>(tree: &'a str, prefix: &str) -> &'a str {
 fn radio_buttons_report_their_group() {
     let mut app = test_app(Host::with_color(2)).unwrap();
     let tree = accessibility_tree(&mut app, &path(WINDOW));
-    let group = "radio_group=[.0.b_one, .0.c_two, .0.d_three]";
+    let group = "radio_group=[.#0.b_one, .#0.c_two, .#0.d_three]";
     // The text and the image have no nodes.
-    let one = line(&tree, ".0.b_one:");
+    let one = line(&tree, ".#0.b_one:");
     assert!(
-        one.starts_with(".0.b_one: RadioButton label=\"One\" bounds=")
+        one.starts_with(".#0.b_one: RadioButton label=\"One\" bounds=")
             && one.ends_with(&format!(
                 " toggled=False {group} position=1/3 actions=[Focus, Click]"
             )),
         "{one}"
     );
-    let two = line(&tree, ".0.c_two:");
+    let two = line(&tree, ".#0.c_two:");
     assert!(
         two.ends_with(&format!(
             " toggled=True {group} position=2/3 actions=[Focus, Click]"
         )),
         "{two}"
     );
-    let three = line(&tree, ".0.d_three:");
+    let three = line(&tree, ".#0.d_three:");
     assert!(three.contains(" position=3/3 "), "{three}");
-    assert!(!tree.contains(".0.e_group"), "{tree}");
+    assert!(!tree.contains(".#0.e_group"), "{tree}");
     assert!(!tree.contains(".indicator"), "{tree}");
 }
 
@@ -943,16 +943,16 @@ fn group_node_is_inserted_into_the_node_that_contains_the_buttons() {
     let mut app = test_app(Host::default()).unwrap();
     let tree = accessibility_tree(&mut app, &path(WINDOW));
     let lines: Vec<&str> = tree.lines().collect();
-    assert_eq!(lines[0], "tree root=.0");
+    assert_eq!(lines[0], "tree root=.#0");
     // Only the buttons are inside the node of the group.
     assert_eq!(
         lines[1],
-        ".0: Window label=\"test\" children=[.0.a_before, group+1, .0.f_after]"
+        ".#0: Window label=\"test\" children=[.#0.a_before, group+1, .#0.f_after]"
     );
     // The node of the group follows the node that contains it.
     assert_eq!(
         lines[2],
-        "group+1: RadioGroup children=[.0.b_one, .0.c_two, .0.d_three]"
+        "group+1: RadioGroup children=[.#0.b_one, .#0.c_two, .#0.d_three]"
     );
     assert_eq!(lines.len(), 9, "{tree}");
 }
@@ -974,15 +974,15 @@ fn group_node_keeps_its_id() {
     assert!(!changes.contains("RadioGroup"), "{changes}");
     assert!(!changes.contains("radio_group="), "{changes}");
     assert_eq!(
-        line(&changes, ".0:"),
-        ".0: Window label=\"test\" \
-         children=[.0.a_before, .0.b_one, .0.c_two, .0.d_three, .0.f_after]"
+        line(&changes, ".#0:"),
+        ".#0: Window label=\"test\" \
+         children=[.#0.a_before, .#0.b_one, .#0.c_two, .#0.d_three, .#0.f_after]"
     );
     // The group has another node when it gets a node again.
     change_host(&mut app, |host| host.mode = Mode::Bound);
     let changes = accessibility_changes(&mut app, &path(WINDOW));
     assert!(
-        changes.contains("children=[.0.a_before, group+2, .0.f_after]"),
+        changes.contains("children=[.#0.a_before, group+2, .#0.f_after]"),
         "{changes}"
     );
     assert!(changes.contains("group+2: RadioGroup"), "{changes}");
@@ -994,7 +994,7 @@ fn accessibility_node_follows_enabled_state() {
     accessibility_tree(&mut app, &path(WINDOW));
     change_host(&mut app, |host| host.disabled = Some(2));
     let changes = accessibility_changes(&mut app, &path(WINDOW));
-    let two = line(&changes, ".0.c_two:");
+    let two = line(&changes, ".#0.c_two:");
     // A disabled button is still a part of the group.
     assert!(
         two.contains(" disabled ") && two.contains(" position=2/3"),
@@ -1169,45 +1169,44 @@ impl Build for Groups {
         let b2 = RadioButton::new(&b, 2, "B2").arc();
         let a3 = RadioButton::new(&a, 3, "A3").arc();
         let panel = |block: Block| Panel::new(block.arc()).arc();
+        let block = |children: Vec<(&str, WidgetArc)>| -> anyhow::Result<Block> {
+            let mut block = Block::new();
+            for (key, child) in children {
+                block = block.with_child(keyed(key, child))?;
+            }
+            Ok(block)
+        };
         let mut window = Window::new("test")
-            .with_child("x", a.arc())?
-            .with_child("y", b.arc())?;
+            .with_child(a.with_key("x").arc())?
+            .with_child(b.with_key("y").arc())?;
         match self.arrangement {
             Arrangement::Separate => {
-                let first = Block::new().with_child("a1", a1)?.with_child("a2", a2)?;
-                let second = Block::new().with_child("b1", b1)?.with_child("b2", b2)?;
+                let first = block(vec![("a1", a1), ("a2", a2)])?;
+                let second = block(vec![("b1", b1), ("b2", b2)])?;
                 window = window
-                    .with_child("p", panel(first))?
-                    .with_child("q", panel(second))?;
+                    .with_child(keyed("p", panel(first)))?
+                    .with_child(keyed("q", panel(second)))?;
             }
             Arrangement::Together => {
-                let block = Block::new()
-                    .with_child("a1", a1)?
-                    .with_child("a2", a2)?
-                    .with_child("b1", b1)?
-                    .with_child("b2", b2)?;
-                window = window.with_child("p", panel(block))?;
+                let block = block(vec![("a1", a1), ("a2", a2), ("b1", b1), ("b2", b2)])?;
+                window = window.with_child(keyed("p", panel(block)))?;
             }
             Arrangement::Interleaved => {
-                let block = Block::new()
-                    .with_child("c1", a1)?
-                    .with_child("c2", b1)?
-                    .with_child("c3", a2)?
-                    .with_child("c4", b2)?;
-                window = window.with_child("p", panel(block))?;
+                let block = block(vec![("c1", a1), ("c2", b1), ("c3", a2), ("c4", b2)])?;
+                window = window.with_child(keyed("p", panel(block)))?;
             }
             Arrangement::Scattered => {
                 window = window
-                    .with_child("a1", a1)?
-                    .with_child("p", panel(Block::new().with_child("a2", a2)?))?
-                    .with_child("q", panel(Block::new().with_child("b1", b1)?))?;
+                    .with_child(keyed("a1", a1))?
+                    .with_child(keyed("p", panel(block(vec![("a2", a2)])?)))?
+                    .with_child(keyed("q", panel(block(vec![("b1", b1)])?)))?;
             }
             Arrangement::Blocked => {
-                let first = Block::new().with_child("a1", a1)?.with_child("a2", a2)?;
-                let second = Block::new().with_child("a3", a3)?.with_child("b1", b1)?;
+                let first = block(vec![("a1", a1), ("a2", a2)])?;
+                let second = block(vec![("a3", a3), ("b1", b1)])?;
                 window = window
-                    .with_child("p", panel(first))?
-                    .with_child("q", panel(second))?;
+                    .with_child(keyed("p", panel(first)))?
+                    .with_child(keyed("q", panel(second)))?;
             }
         }
         Ok(window.arc().into())
@@ -1227,27 +1226,27 @@ fn groups_tree(arrangement: Arrangement) -> String {
 fn each_group_has_a_node_in_its_own_container() {
     let tree = groups_tree(Arrangement::Separate);
     assert_eq!(
-        line(&tree, ".0:"),
-        ".0: Window label=\"test\" children=[.0.p, .0.q]"
+        line(&tree, ".#0:"),
+        ".#0: Window label=\"test\" children=[.#0.p, .#0.q]"
     );
-    let p = line(&tree, ".0.p:");
+    let p = line(&tree, ".#0.p:");
     assert!(
-        p.starts_with(".0.p: Group ") && p.ends_with(" children=[group+1]"),
+        p.starts_with(".#0.p: Group ") && p.ends_with(" children=[group+1]"),
         "{p}"
     );
-    let q = line(&tree, ".0.q:");
+    let q = line(&tree, ".#0.q:");
     assert!(q.ends_with(" children=[group+2]"), "{q}");
     assert_eq!(
         line(&tree, "group+1:"),
-        "group+1: RadioGroup children=[.0.p.0.a1, .0.p.0.a2]"
+        "group+1: RadioGroup children=[.#0.p.#0.a1, .#0.p.#0.a2]"
     );
     assert_eq!(
         line(&tree, "group+2:"),
-        "group+2: RadioGroup children=[.0.q.0.b1, .0.q.0.b2]"
+        "group+2: RadioGroup children=[.#0.q.#0.b1, .#0.q.#0.b2]"
     );
-    let b2 = line(&tree, ".0.q.0.b2:");
+    let b2 = line(&tree, ".#0.q.#0.b2:");
     assert!(
-        b2.contains(" radio_group=[.0.q.0.b1, .0.q.0.b2] position=2/2 "),
+        b2.contains(" radio_group=[.#0.q.#0.b1, .#0.q.#0.b2] position=2/2 "),
         "{b2}"
     );
 }
@@ -1255,37 +1254,37 @@ fn each_group_has_a_node_in_its_own_container() {
 #[test]
 fn groups_in_one_container_have_nodes_around_their_buttons() {
     let tree = groups_tree(Arrangement::Together);
-    let p = line(&tree, ".0.p:");
+    let p = line(&tree, ".#0.p:");
     assert!(p.ends_with(" children=[group+1, group+2]"), "{p}");
     assert_eq!(
         line(&tree, "group+1:"),
-        "group+1: RadioGroup children=[.0.p.0.a1, .0.p.0.a2]"
+        "group+1: RadioGroup children=[.#0.p.#0.a1, .#0.p.#0.a2]"
     );
     assert_eq!(
         line(&tree, "group+2:"),
-        "group+2: RadioGroup children=[.0.p.0.b1, .0.p.0.b2]"
+        "group+2: RadioGroup children=[.#0.p.#0.b1, .#0.p.#0.b2]"
     );
 }
 
 #[test]
 fn group_has_no_node_if_another_radio_button_is_between_its_buttons() {
     let tree = groups_tree(Arrangement::Interleaved);
-    let p = line(&tree, ".0.p:");
+    let p = line(&tree, ".#0.p:");
     // The buttons of each group have a button of the other group between them.
     assert!(!tree.contains("RadioGroup"), "{tree}");
     assert!(
-        p.ends_with(" children=[.0.p.0.c1, .0.p.0.c2, .0.p.0.c3, .0.p.0.c4]"),
+        p.ends_with(" children=[.#0.p.#0.c1, .#0.p.#0.c2, .#0.p.#0.c3, .#0.p.#0.c4]"),
         "{p}"
     );
     // The buttons still know their groups.
-    let a2 = line(&tree, ".0.p.0.c3:");
+    let a2 = line(&tree, ".#0.p.#0.c3:");
     assert!(
-        a2.contains(" radio_group=[.0.p.0.c1, .0.p.0.c3] position=2/2 "),
+        a2.contains(" radio_group=[.#0.p.#0.c1, .#0.p.#0.c3] position=2/2 "),
         "{a2}"
     );
-    let b1 = line(&tree, ".0.p.0.c2:");
+    let b1 = line(&tree, ".#0.p.#0.c2:");
     assert!(
-        b1.contains(" radio_group=[.0.p.0.c2, .0.p.0.c4] position=1/2 "),
+        b1.contains(" radio_group=[.#0.p.#0.c2, .#0.p.#0.c4] position=1/2 "),
         "{b1}"
     );
 }
@@ -1296,22 +1295,22 @@ fn group_has_no_node_if_a_node_with_another_radio_button_is_in_the_way() {
     // A node around the buttons of `a` would be around both panels,
     // and the second one has a button of `b`.
     assert_eq!(
-        line(&tree, ".0:"),
-        ".0: Window label=\"test\" children=[.0.p, .0.q]"
+        line(&tree, ".#0:"),
+        ".#0: Window label=\"test\" children=[.#0.p, .#0.q]"
     );
-    let p = line(&tree, ".0.p:");
-    assert!(p.ends_with(" children=[.0.p.0.a1, .0.p.0.a2]"), "{p}");
-    let a3 = line(&tree, ".0.q.0.a3:");
+    let p = line(&tree, ".#0.p:");
+    assert!(p.ends_with(" children=[.#0.p.#0.a1, .#0.p.#0.a2]"), "{p}");
+    let a3 = line(&tree, ".#0.q.#0.a3:");
     assert!(
-        a3.contains(" radio_group=[.0.p.0.a1, .0.p.0.a2, .0.q.0.a3] position=3/3 "),
+        a3.contains(" radio_group=[.#0.p.#0.a1, .#0.p.#0.a2, .#0.q.#0.a3] position=3/3 "),
         "{a3}"
     );
     // The group `b` has a node around its only button.
-    let q = line(&tree, ".0.q:");
-    assert!(q.ends_with(" children=[.0.q.0.a3, group+1]"), "{q}");
+    let q = line(&tree, ".#0.q:");
+    assert!(q.ends_with(" children=[.#0.q.#0.a3, group+1]"), "{q}");
     assert_eq!(
         line(&tree, "group+1:"),
-        "group+1: RadioGroup children=[.0.q.0.b1]"
+        "group+1: RadioGroup children=[.#0.q.#0.b1]"
     );
     assert_eq!(tree.matches("RadioGroup").count(), 1, "{tree}");
 }
@@ -1321,30 +1320,30 @@ fn group_node_is_in_the_closest_container_of_all_buttons() {
     let tree = groups_tree(Arrangement::Scattered);
     // The node of `a` is around its button and the panel with its other button.
     assert_eq!(
-        line(&tree, ".0:"),
-        ".0: Window label=\"test\" children=[group+1, .0.q]"
+        line(&tree, ".#0:"),
+        ".#0: Window label=\"test\" children=[group+1, .#0.q]"
     );
     assert_eq!(
         line(&tree, "group+1:"),
-        "group+1: RadioGroup children=[.0.a1, .0.p]"
+        "group+1: RadioGroup children=[.#0.a1, .#0.p]"
     );
-    let p = line(&tree, ".0.p:");
-    assert!(p.ends_with(" children=[.0.p.0.a2]"), "{p}");
-    let a2 = line(&tree, ".0.p.0.a2:");
+    let p = line(&tree, ".#0.p:");
+    assert!(p.ends_with(" children=[.#0.p.#0.a2]"), "{p}");
+    let a2 = line(&tree, ".#0.p.#0.a2:");
     assert!(
-        a2.contains(" radio_group=[.0.a1, .0.p.0.a2] position=2/2 "),
+        a2.contains(" radio_group=[.#0.a1, .#0.p.#0.a2] position=2/2 "),
         "{a2}"
     );
     // A group of one button has a node too.
-    let q = line(&tree, ".0.q:");
+    let q = line(&tree, ".#0.q:");
     assert!(q.ends_with(" children=[group+2]"), "{q}");
     assert_eq!(
         line(&tree, "group+2:"),
-        "group+2: RadioGroup children=[.0.q.0.b1]"
+        "group+2: RadioGroup children=[.#0.q.#0.b1]"
     );
-    let b1 = line(&tree, ".0.q.0.b1:");
+    let b1 = line(&tree, ".#0.q.#0.b1:");
     assert!(
-        b1.contains(" radio_group=[.0.q.0.b1] position=1/1 "),
+        b1.contains(" radio_group=[.#0.q.#0.b1] position=1/1 "),
         "{b1}"
     );
 }

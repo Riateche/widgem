@@ -51,11 +51,12 @@ impl Build for RootWidget {
         if self.with_placeholder {
             window = window
                 .with_grid_auto_flow(GridAutoFlow::Column)
-                .with_child(0, Label::new("Placeholder").arc())?;
+                .with_child(Label::new("Placeholder").arc())?;
         }
         let input = TextInput::new().bind_value(ctx, bind!(self.text));
-        window = window.with_child(1, input.arc())?;
-        output = output.with_child("window", window.arc())?;
+        // The key keeps the input with its state when the placeholder is added or removed.
+        window = window.with_child(input.with_key("input").arc())?;
+        output = output.with_child(window.arc())?;
         Ok(output)
     }
 }

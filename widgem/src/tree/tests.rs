@@ -5,7 +5,7 @@ use {
         style::{Style, WidgetWithStyle},
         test_widgets::{
             Caption, Group, LifecycleLog, Proxy, TestTree, Tracked, UpdateForTests, built_children,
-            log_events, log_lifecycle, new_tree, test_pixmap,
+            keyed, log_events, log_lifecycle, new_tree, test_pixmap,
         },
         widgets::{Block, Image, Text, Window},
     },
@@ -46,7 +46,7 @@ fn child_ids(tree: &Tree, id: WidgetId) -> Vec<WidgetId> {
 fn reconcile_window_children(s: &mut Sample, items: Vec<(&str, WidgetArc)>) -> Vec<WidgetId> {
     let mut window = Window::new("window");
     for (key, widget) in items {
-        window = window.with_child(key, widget).unwrap();
+        window = window.with_child(keyed(key, widget)).unwrap();
     }
     let persistent = s.tree.widget_mut(s.window).unwrap();
     persistent.update_for_tests(&window).unwrap();
@@ -123,7 +123,7 @@ fn structure() {
     let tree = &s.tree;
     assert_eq!(tree.len(), 7);
     assert_eq!(child_ids(tree, s.root), [s.window]);
-    assert_eq!(child_keys(tree, s.root), ["0"]);
+    assert_eq!(child_keys(tree, s.root), ["#0"]);
     assert_eq!(tree.parent(s.window).unwrap(), Some(s.root));
     assert_eq!(child_keys(tree, s.window), ["form", "title"]);
     assert_eq!(tree.parent(s.form).unwrap(), Some(s.window));
@@ -142,11 +142,11 @@ fn find_and_path_of_round_trip() {
     let s = sample();
     let cases = [
         ("root", s.root),
-        (".0", s.window),
-        (".0.title", s.title),
-        (".0.form", s.form),
-        (".0.form.0", s.form_layout),
-        (".0.form.0.name", s.name),
+        (".#0", s.window),
+        (".#0.title", s.title),
+        (".#0.form", s.form),
+        (".#0.form.#0", s.form_layout),
+        (".#0.form.#0.name", s.name),
     ];
     for (text, id) in cases {
         assert_eq!(s.tree.find(&path(text)), Some(id), "{text}");
@@ -159,10 +159,10 @@ fn find_missing() {
     let s = sample();
     for text in [
         ".title",
-        ".0.0",
-        ".0.missing",
-        ".0.title.0",
-        ".0.form.0.name.x",
+        ".#0.0",
+        ".#0.missing",
+        ".#0.title.0",
+        ".#0.form.#0.name.x",
     ] {
         assert_eq!(s.tree.find(&path(text)), None, "{text}");
     }
@@ -171,16 +171,16 @@ fn find_missing() {
 #[test]
 fn widget_at() {
     let s = sample();
-    let name = s.tree.widget_at::<Text>(&path(".0.form.0.name")).unwrap();
+    let name = s.tree.widget_at::<Text>(&path(".#0.form.#0.name")).unwrap();
     assert_eq!(name.text(), "name");
 
-    let error = s.tree.widget_at::<Text>(&path(".0.nope")).unwrap_err();
-    assert_eq!(error.to_string(), "no widget at .0.nope");
+    let error = s.tree.widget_at::<Text>(&path(".#0.nope")).unwrap_err();
+    assert_eq!(error.to_string(), "no widget at .#0.nope");
 
-    let error = s.tree.widget_at::<Image>(&path(".0.title")).unwrap_err();
+    let error = s.tree.widget_at::<Image>(&path(".#0.title")).unwrap_err();
     assert_eq!(
         error.to_string(),
-        r#"widget at .0.title is not widgem::widgets::image::Image: Text { text: Specified("title"), is_editable: Unspecified(false), is_multiline: Unspecified(true), wrap: Unspecified(WordOrGlyph), .. }"#
+        r#"widget at .#0.title is not widgem::widgets::image::Image: Text { text: Specified("title"), is_editable: Unspecified(false), is_multiline: Unspecified(true), wrap: Unspecified(WordOrGlyph), .. }"#
     );
 }
 
@@ -213,12 +213,12 @@ fn dump() {
         lines,
         [
             "root Caption",
-            ".0 Window",
-            ".0.form Caption",
-            ".0.form.0 Block",
-            ".0.form.0.icon Image",
-            ".0.form.0.name Text",
-            ".0.title Text",
+            ".#0 Window",
+            ".#0.form Caption",
+            ".#0.form.#0 Block",
+            ".#0.form.#0.icon Image",
+            ".#0.form.#0.name Text",
+            ".#0.title Text",
         ]
     );
 }
@@ -231,7 +231,7 @@ fn dump_shows_widget_debug() {
     assert_eq!(
         tree.dump(),
         "root Caption { text: Specified(\"root\"), is_highlighted: Unspecified(false), clicks: 0, .. }\n\
-         .0 Image { pixmap: Specified(Some(Pixmap(Pixmap { data: \"...\", width: 1, height: 1 }))), is_prescaled: Unspecified(false), .. }\n"
+         .#0 Image { pixmap: Specified(Some(Pixmap(Pixmap { data: \"...\", width: 1, height: 1 }))), is_prescaled: Unspecified(false), .. }\n"
     );
 }
 
@@ -256,8 +256,8 @@ fn remove_subtree_of_child() {
     assert!(!s.tree.contains(s.form_layout));
     assert!(!s.tree.contains(s.name));
     assert_eq!(child_keys(&s.tree, s.window), ["title"]);
-    assert_eq!(s.tree.find(&path(".0.form")), None);
-    assert_eq!(s.tree.find(&path(".0.title")), Some(s.title));
+    assert_eq!(s.tree.find(&path(".#0.form")), None);
+    assert_eq!(s.tree.find(&path(".#0.title")), Some(s.title));
 }
 
 #[test]
@@ -309,13 +309,13 @@ fn child_and_key() {
     assert_eq!(tree.child(s.window, &Key::from("missing")).unwrap(), None);
     assert_eq!(tree.child(s.form, &Key::from("title")).unwrap(), None);
     assert_eq!(
-        tree.child(s.form, &Key::from(0)).unwrap(),
+        tree.child(s.form, &Key::auto(0)).unwrap(),
         Some(s.form_layout)
     );
 
     assert_eq!(tree.key(s.title).unwrap(), Some(&Key::from("title")));
     assert_eq!(tree.key(s.root).unwrap(), None);
-    assert_eq!(tree.key(s.window).unwrap(), Some(&Key::from(0)));
+    assert_eq!(tree.key(s.window).unwrap(), Some(&Key::auto(0)));
 }
 
 #[test]
@@ -331,7 +331,7 @@ fn built_children_are_kept_added_and_removed() {
     assert_eq!(child_keys(&s.tree, s.window), ["form", "new"]);
     assert_eq!(child_ids(&s.tree, s.window), ids);
     // The widget is not modified: it still contains its children.
-    let window = s.tree.widget_at::<Window>(&path(".0")).unwrap();
+    let window = s.tree.widget_at::<Window>(&path(".#0")).unwrap();
     assert_eq!(built_children(window).len(), 2);
 
     // "form" is updated and keeps its id and its subtree.
@@ -339,14 +339,14 @@ fn built_children_are_kept_added_and_removed() {
         s.tree.child(s.window, &Key::from("form")).unwrap(),
         Some(s.form)
     );
-    let form = s.tree.widget_at::<Caption>(&path(".0.form")).unwrap();
+    let form = s.tree.widget_at::<Caption>(&path(".#0.form")).unwrap();
     assert_eq!(form.text(), "form 2");
-    assert_eq!(s.tree.find(&path(".0.form.0.name")), Some(s.name));
+    assert_eq!(s.tree.find(&path(".#0.form.#0.name")), Some(s.name));
 
     // "new" is added.
-    let new = s.tree.find(&path(".0.new")).unwrap();
+    let new = s.tree.find(&path(".#0.new")).unwrap();
     assert_eq!(text(&s.tree, new), "new");
-    assert_eq!(s.tree.path_of(new).unwrap().to_string(), ".0.new");
+    assert_eq!(s.tree.path_of(new).unwrap().to_string(), ".#0.new");
     assert_eq!(s.tree.depth(new).unwrap(), 2);
     assert_eq!(s.tree.parent(new).unwrap(), Some(s.window));
     assert_eq!(child_ids(&s.tree, s.window), [s.form, new]);
@@ -369,17 +369,17 @@ fn built_child_of_another_type_is_replaced() {
     );
     assert_eq!(child_ids(&s.tree, s.window), ids);
     assert_eq!(child_keys(&s.tree, s.window), ["form", "title"]);
-    assert_eq!(s.tree.find(&path(".0.title")), Some(s.title));
+    assert_eq!(s.tree.find(&path(".#0.title")), Some(s.title));
     assert_eq!(text(&s.tree, s.title), "title 2");
 
     // The old "form" is deleted with its subtree; the new one takes its place.
-    let form = s.tree.find(&path(".0.form")).unwrap();
+    let form = s.tree.find(&path(".#0.form")).unwrap();
     assert_ne!(form, s.form);
     assert!(!s.tree.contains(s.form));
     assert!(!s.tree.contains(s.form_layout));
     assert!(!s.tree.contains(s.name));
     assert_eq!(text(&s.tree, form), "not a label");
-    assert_eq!(s.tree.path_of(form).unwrap().to_string(), ".0.form");
+    assert_eq!(s.tree.path_of(form).unwrap().to_string(), ".#0.form");
     assert_eq!(s.tree.depth(form).unwrap(), 2);
     assert_eq!(s.tree.parent(form).unwrap(), Some(s.window));
     assert_eq!(s.tree.len(), 4);
@@ -404,10 +404,10 @@ fn reconcile_built_updates_widget_of_same_type() {
         .unwrap();
     assert_eq!(id, s.form_layout);
     assert_eq!(child_ids(&s.tree, s.form), [s.form_layout]);
-    let layout = s.tree.widget_at::<Block>(&path(".0.form.0")).unwrap();
+    let layout = s.tree.widget_at::<Block>(&path(".#0.form.#0")).unwrap();
     assert!(AsRef::<Style>::as_ref(layout).has_class("row"));
     // The subtree is intact.
-    assert_eq!(s.tree.find(&path(".0.form.0.name")), Some(s.name));
+    assert_eq!(s.tree.find(&path(".#0.form.#0.name")), Some(s.name));
     assert_eq!(s.tree.len(), 7);
 }
 
@@ -420,8 +420,8 @@ fn reconcile_built_replaces_widget_of_another_type() {
         .unwrap();
     assert_ne!(id, s.form_layout);
     assert_eq!(child_ids(&s.tree, s.form), [id]);
-    assert_eq!(s.tree.find(&path(".0.form.0")), Some(id));
-    assert_eq!(s.tree.path_of(id).unwrap().to_string(), ".0.form.0");
+    assert_eq!(s.tree.find(&path(".#0.form.#0")), Some(id));
+    assert_eq!(s.tree.path_of(id).unwrap().to_string(), ".#0.form.#0");
     assert_eq!(s.tree.depth(id).unwrap(), 3);
     assert_eq!(text(&s.tree, id), "plain");
     assert!(!s.tree.contains(s.form_layout));
@@ -437,7 +437,7 @@ fn reconcile_built_adds_missing_child() {
         .reconcile_built(root, &Text::new().with_text("leaf").arc())
         .unwrap();
     assert_eq!(child_ids(&tree, root), [id]);
-    assert_eq!(tree.key(id).unwrap(), Some(&Key::from(0)));
+    assert_eq!(tree.key(id).unwrap(), Some(&Key::auto(0)));
     assert_eq!(text(&tree, id), "leaf");
     assert_eq!(tree.len(), 2);
 }
@@ -451,7 +451,7 @@ fn reconcile_output(
 ) -> Vec<WidgetId> {
     let mut output = BuildOutput::new();
     for (key, widget) in items {
-        output = output.with_child(key, widget).unwrap();
+        output = output.with_child(keyed(key, widget)).unwrap();
     }
     let children = tree.reconcile_built_output(parent, &output).unwrap();
     children.values().copied().collect()
@@ -615,7 +615,7 @@ fn node() {
     );
     assert_eq!(node.id(), s.window);
     assert_eq!(node.child(&Key::from("title")), Some(s.title));
-    assert_eq!(node.key(), Some(&Key::from(0)));
+    assert_eq!(node.key(), Some(&Key::auto(0)));
     assert_eq!(s.tree.node(s.root).unwrap().key(), None);
     assert_eq!(s.tree.node(s.root).unwrap().parent(), None);
 }
@@ -706,7 +706,7 @@ fn on_lifecycle_reports_added_and_removed_widgets() {
         .unwrap();
     assert_eq!(actions.take(), [(extra, LifecycleAction::Added)]);
 
-    let icon = s.tree.find(&path(".0.form.0.icon")).unwrap();
+    let icon = s.tree.find(&path(".#0.form.#0.icon")).unwrap();
     s.tree.remove_subtree(s.form).unwrap();
     assert_eq!(
         actions.take(),
@@ -812,7 +812,7 @@ fn unrestricted_text_size_requires_text_widget() {
         format!("widget {missing} not found")
     );
     // The tree has no fonts.
-    let text = tree.find(&".0".parse().unwrap()).unwrap();
+    let text = tree.find(&".#0".parse().unwrap()).unwrap();
     assert_eq!(
         tree.unrestricted_text_size(text, None)
             .unwrap_err()
@@ -1067,9 +1067,9 @@ fn children_are_ordered_by_sorting_key_then_key() {
         .collect();
     assert_eq!(iterated, expected);
     // The key of a widget is enough to find it.
-    assert_eq!(s.tree.find(&path(".0.a")), Some(ids[4]));
+    assert_eq!(s.tree.find(&path(".#0.a")), Some(ids[4]));
     assert_eq!(node.child(&Key::from("c")), Some(ids[2]));
-    assert_eq!(s.tree.path_of(ids[4]).unwrap(), path(".0.a"));
+    assert_eq!(s.tree.path_of(ids[4]).unwrap(), path(".#0.a"));
 
     let dump = s.tree.dump();
     let paths: Vec<&str> = dump
@@ -1078,7 +1078,7 @@ fn children_are_ordered_by_sorting_key_then_key() {
         .collect();
     assert_eq!(
         paths,
-        ["root", ".0", ".0.b", ".0.e", ".0.c", ".0.d", ".0.a"]
+        ["root", ".#0", ".#0.b", ".#0.e", ".#0.c", ".#0.d", ".#0.a"]
     );
 }
 
@@ -1096,7 +1096,7 @@ fn change_of_sorting_key_moves_the_widget() {
     // The widgets are the same, with everything they contain.
     assert_eq!(ids, [s.title, s.form]);
     assert_eq!(child_keys(&s.tree, s.window), ["title", "form"]);
-    assert_eq!(s.tree.find(&path(".0.form.0.name")), Some(s.name));
+    assert_eq!(s.tree.find(&path(".#0.form.#0.name")), Some(s.name));
     assert_eq!(s.tree.len(), 7);
     let form = s.tree.widget(s.form).unwrap();
     assert_eq!(form.common().sorting_key(), Some(&Key::from(1)));
@@ -1136,7 +1136,7 @@ fn change_of_sorting_key_moves_the_widget() {
         ],
     );
     assert_eq!(ids, [s.form, s.title]);
-    assert_eq!(s.tree.find(&path(".0.form.0.name")), Some(s.name));
+    assert_eq!(s.tree.find(&path(".#0.form.#0.name")), Some(s.name));
     assert_eq!(s.tree.len(), 7);
 }
 
@@ -1198,9 +1198,19 @@ fn widgets_inside_removed_widget_are_removed_in_their_order() {
     let mut tree = new_tree(Block::new().boxed());
     let root = tree.root();
     let block = Block::new()
-        .with_child("a", Tracked::new("a", &log).with_sorting_key(2).arc())
+        .with_child(
+            Tracked::new("a", &log)
+                .with_sorting_key(2)
+                .with_key("a")
+                .arc(),
+        )
         .unwrap()
-        .with_child("b", Tracked::new("b", &log).with_sorting_key(1).arc())
+        .with_child(
+            Tracked::new("b", &log)
+                .with_sorting_key(1)
+                .with_key("b")
+                .arc(),
+        )
         .unwrap();
     let block = tree.reconcile_built(root, &block.arc()).unwrap();
     tree.expand(block).unwrap();
@@ -1221,7 +1231,7 @@ fn order_path_is_the_position_in_the_window() {
         tree.order_path(s.name).unwrap(),
         order_path(vec![
             (None, Key::from("form")),
-            (None, Key::from(0)),
+            (None, Key::auto(0)),
             (None, Key::from("name")),
         ])
     );
@@ -1246,7 +1256,7 @@ fn order_path_is_the_position_in_the_window() {
         tree.order_path(s.name).unwrap(),
         order_path(vec![
             (Some(Key::from(1)), Key::from("form")),
-            (None, Key::from(0)),
+            (None, Key::auto(0)),
             (None, Key::from("name")),
         ])
     );
@@ -1277,9 +1287,9 @@ fn moved_widgets_are_recorded() {
             text.arc()
         };
         let output = BuildOutput::new()
-            .with_child("a", text(a))
+            .with_child(keyed("a", text(a)))
             .unwrap()
-            .with_child("b", text(b))
+            .with_child(keyed("b", text(b)))
             .unwrap();
         let children = tree.reconcile_built(&mut system, window, &output).unwrap();
         children.values().copied().collect()

@@ -16,13 +16,13 @@ use {
 };
 
 /// Path of the window built by `Host`.
-const WINDOW: &str = ".0";
+const WINDOW: &str = ".#0";
 /// Path of the tab view built by `Host`.
-const VIEW: &str = ".0.view";
-const BAR: &str = ".0.view.bar";
-const PANE: &str = ".0.view.pane";
+const VIEW: &str = ".#0.view";
+const BAR: &str = ".#0.view.bar";
+const PANE: &str = ".#0.view.pane";
 /// Path of the button that `Host` builds after the tab view.
-const AFTER: &str = ".0.z";
+const AFTER: &str = ".#0.z";
 
 const RED: u32 = 0xFF0000;
 const GREEN: u32 = 0x00FF00;
@@ -134,8 +134,8 @@ impl Build for Host {
             Mode::Bound => view = view.bind_current_tab(ctx, bind!(self.value)),
         }
         let window = Window::new("test")
-            .with_child("view", view.arc())?
-            .with_child("z", Button::new("After").arc())?;
+            .with_child(view.with_key("view").arc())?
+            .with_child(Button::new("After").with_key("z").arc())?;
         Ok(window.arc().into())
     }
 }
@@ -439,7 +439,9 @@ fn page_keeps_its_state_while_it_is_hidden() {
     let view = TabView::new()
         .with_item("First", Checkbox::new("Option").arc())
         .with_item("Second", Button::new("Button").arc());
-    let window = Window::new("test").with_child("view", view.arc()).unwrap();
+    let window = Window::new("test")
+        .with_child(view.with_key("view").arc())
+        .unwrap();
     let mut app = test_app_with_font(window);
     let option = path(".view.pane.0.content");
     let is_checked = |app: &App| {
@@ -747,16 +749,16 @@ fn accessibility_tree_has_tabs_and_current_page() {
     let [root, window, bar, red, green, blue, page, after, focus] = lines.as_slice() else {
         panic!("{tree}");
     };
-    assert_eq!(*root, "tree root=.0");
+    assert_eq!(*root, "tree root=.#0");
     // The tab view, the pane and the blocks of the pages have no nodes,
     // and the hidden pages are not in the tree.
     assert!(
-        window.ends_with("children=[.0.view.bar, .0.view.pane.1.content, .0.z]"),
+        window.ends_with("children=[.#0.view.bar, .#0.view.pane.1.content, .#0.z]"),
         "{window}"
     );
     assert!(
-        bar.starts_with(".0.view.bar: TabList bounds=")
-            && bar.ends_with(" children=[.0.view.bar.0, .0.view.bar.1, .0.view.bar.2]"),
+        bar.starts_with(".#0.view.bar: TabList bounds=")
+            && bar.ends_with(" children=[.#0.view.bar.0, .#0.view.bar.1, .#0.view.bar.2]"),
         "{bar}"
     );
     assert!(
@@ -772,9 +774,32 @@ fn accessibility_tree_has_tabs_and_current_page() {
         "{blue}"
     );
     assert!(
-        page.starts_with(".0.view.pane.1.content: Button label=\"Green\""),
+        page.starts_with(".#0.view.pane.1.content: Button label=\"Green\""),
         "{page}"
     );
-    assert!(after.starts_with(".0.z: Button label=\"After\""), "{after}");
-    assert_eq!(*focus, "focus=.0.view.bar.1");
+    assert!(
+        after.starts_with(".#0.z: Button label=\"After\""),
+        "{after}"
+    );
+    assert_eq!(*focus, "focus=.#0.view.bar.1");
+}
+
+#[tracing_test::traced_test]
+#[test]
+fn key_of_content_has_no_effect() {
+    let view = TabView::new()
+        .with_item("A", Text::new().with_text("a").arc())
+        .with_item("B", Text::new().with_text("b").with_key("other").arc());
+    let children = built_children(&view);
+    let pane = children.get(&"pane".into()).unwrap();
+    let pages = built_children(pane.downcast_ref::<Block>().unwrap());
+    assert_eq!(pages.len(), 2);
+    for (_, page) in &pages {
+        let contents = built_children(page.downcast_ref::<Block>().unwrap());
+        let keys: Vec<String> = contents.keys().map(ToString::to_string).collect();
+        assert_eq!(keys, ["content"]);
+    }
+    assert!(logs_contain(
+        "the key of the widget has no effect here ignored=other used=content"
+    ));
 }

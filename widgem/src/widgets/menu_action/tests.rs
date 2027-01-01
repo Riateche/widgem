@@ -19,7 +19,7 @@ use {
 };
 
 /// Path of the item built by `Host`.
-const ITEM: &str = ".0.item";
+const ITEM: &str = ".#0.item";
 
 /// Builds a window with a `MenuAction` and lists the events that it has emitted.
 #[derive(Debug, Clone, Default, Widget)]
@@ -61,9 +61,9 @@ impl Build for Host {
             .with_enabled(!self.disabled);
         let mut window = Window::new("test");
         if self.with_button {
-            window = window.with_child("button", Button::new("first").arc())?;
+            window = window.with_child(Button::new("first").with_key("button").arc())?;
         }
-        Ok(window.with_child("item", item.arc())?.arc().into())
+        Ok(window.with_child(item.with_key("item").arc())?.arc().into())
     }
 }
 
@@ -142,7 +142,7 @@ fn item_shows_text() {
     assert_eq!(keys, ["text"]);
 
     let app = test_app(Host::default()).unwrap();
-    let text = app.ui().widget_at::<Text>(&path(".0.item.text")).unwrap();
+    let text = app.ui().widget_at::<Text>(&path(".#0.item.text")).unwrap();
     assert_eq!(text.text(), "Open");
 }
 
@@ -160,7 +160,7 @@ fn item_is_menu_item() {
 #[test]
 fn item_has_focus() {
     let app = test_app(Host::default()).unwrap();
-    let window = id(&app, ".0");
+    let window = id(&app, ".#0");
     assert_eq!(app.ui().focused_widget(window), Some(id(&app, ITEM)));
 }
 
@@ -249,7 +249,7 @@ fn other_keys_and_releases_are_not_consumed() {
 #[test]
 fn keys_of_window_go_to_item() {
     let mut app = test_app(Host::default()).unwrap();
-    let window = id(&app, ".0");
+    let window = id(&app, ".#0");
     app.window_keyboard_input(window, pressed(NamedKey::Enter))
         .unwrap();
     assert_eq!(reports(&mut app), ["triggered"]);
@@ -258,7 +258,7 @@ fn keys_of_window_go_to_item() {
 #[test]
 fn inactive_window_requests_closing() {
     let mut app = test_app(Host::default()).unwrap();
-    let window = id(&app, ".0");
+    let window = id(&app, ".#0");
     app.window_focus_changed(window, true).unwrap();
     assert!(reports(&mut app).is_empty());
     app.window_focus_changed(window, false).unwrap();
@@ -278,8 +278,11 @@ fn item_focused_by_user_requests_current() {
         FocusReason::Accessibility,
     ] {
         let mut app = test_app(host(false)).unwrap();
-        let window = id(&app, ".0");
-        assert_eq!(app.ui().focused_widget(window), Some(id(&app, ".0.button")));
+        let window = id(&app, ".#0");
+        assert_eq!(
+            app.ui().focused_widget(window),
+            Some(id(&app, ".#0.button"))
+        );
         app.set_focus(id(&app, ITEM), reason).unwrap();
         assert_eq!(app.ui().focused_widget(window), Some(id(&app, ITEM)));
         assert_eq!(reports(&mut app), ["current"], "{reason:?}");
@@ -295,11 +298,11 @@ fn current_item_focused_by_user_requests_nothing() {
     let mut app = test_app(host).unwrap();
     // The focus follows the current item.
     change(&mut app, |host| host.current = true);
-    let window = id(&app, ".0");
+    let window = id(&app, ".#0");
     assert_eq!(app.ui().focused_widget(window), Some(id(&app, ITEM)));
     assert!(reports(&mut app).is_empty());
 
-    app.set_focus(id(&app, ".0.button"), FocusReason::Mouse)
+    app.set_focus(id(&app, ".#0.button"), FocusReason::Mouse)
         .unwrap();
     app.set_focus(id(&app, ITEM), FocusReason::Accessibility)
         .unwrap();
@@ -312,7 +315,7 @@ fn item_focused_by_system_does_not_request_current() {
     // The first widget of a window receives the focus.
     let mut app = test_app(Host::default()).unwrap();
     assert_eq!(
-        app.ui().focused_widget(id(&app, ".0")),
+        app.ui().focused_widget(id(&app, ".#0")),
         Some(id(&app, ITEM))
     );
     assert!(reports(&mut app).is_empty());
@@ -354,7 +357,7 @@ fn item_does_not_consume_pointer_movements() {
     move_to_item(&mut app);
     // The window receives them as well.
     assert!(app.ui().is_hovered(id(&app, ITEM)).unwrap());
-    assert!(app.ui().is_hovered(id(&app, ".0")).unwrap());
+    assert!(app.ui().is_hovered(id(&app, ".#0")).unwrap());
 }
 
 #[test]
@@ -396,7 +399,7 @@ fn disabled_item_ignores_input() {
         ..Host::default()
     };
     let mut app = test_app(host).unwrap();
-    let window = id(&app, ".0");
+    let window = id(&app, ".#0");
     assert_eq!(app.ui().focused_widget(window), None);
     move_to_item(&mut app);
     mouse(&mut app, ElementState::Pressed, MouseButton::Left);
@@ -426,30 +429,30 @@ fn accessibility_action(
 #[test]
 fn item_is_one_accessibility_node() {
     let mut app = test_app(Host::default()).unwrap();
-    let tree = accessibility_tree(&mut app, &path(".0"));
+    let tree = accessibility_tree(&mut app, &path(".#0"));
     let lines: Vec<&str> = tree.lines().collect();
     let [root, window, item, focus] = lines.as_slice() else {
         panic!("{tree}");
     };
-    assert_eq!(*root, "tree root=.0");
-    assert!(window.ends_with("children=[.0.item]"), "{window}");
+    assert_eq!(*root, "tree root=.#0");
+    assert!(window.ends_with("children=[.#0.item]"), "{window}");
     // The text has no node.
     assert!(
-        item.starts_with(".0.item: MenuItem label=\"Open\" bounds=")
+        item.starts_with(".#0.item: MenuItem label=\"Open\" bounds=")
             && item.ends_with(" selectable actions=[Focus, Click, Select, RemoveFromSelection]"),
         "{item}"
     );
-    assert_eq!(*focus, "focus=.0.item");
+    assert_eq!(*focus, "focus=.#0.item");
 }
 
 #[test]
 fn accessibility_node_follows_enabled_state() {
     let mut app = test_app(Host::default()).unwrap();
-    accessibility_tree(&mut app, &path(".0"));
+    accessibility_tree(&mut app, &path(".#0"));
     change(&mut app, |host| host.disabled = true);
-    let changes = accessibility_changes(&mut app, &path(".0"));
+    let changes = accessibility_changes(&mut app, &path(".#0"));
     assert!(
-        changes.contains(".0.item: MenuItem label=\"Open\"") && changes.contains(" disabled "),
+        changes.contains(".#0.item: MenuItem label=\"Open\"") && changes.contains(" disabled "),
         "{changes}"
     );
 }
@@ -457,7 +460,7 @@ fn accessibility_node_follows_enabled_state() {
 #[test]
 fn accessibility_click_triggers_current_item() {
     let mut app = current_app();
-    accessibility_tree(&mut app, &path(".0"));
+    accessibility_tree(&mut app, &path(".#0"));
     accessibility_action(&mut app, accesskit::Action::Click, None);
     assert_eq!(reports(&mut app), ["triggered"]);
 }
@@ -465,7 +468,7 @@ fn accessibility_click_triggers_current_item() {
 #[test]
 fn accessibility_click_triggers_item_that_is_not_current() {
     let mut app = test_app(Host::default()).unwrap();
-    accessibility_tree(&mut app, &path(".0"));
+    accessibility_tree(&mut app, &path(".#0"));
     accessibility_action(&mut app, accesskit::Action::Click, None);
     assert_eq!(reports(&mut app), ["triggered"]);
 }
@@ -473,20 +476,20 @@ fn accessibility_click_triggers_item_that_is_not_current() {
 #[test]
 fn accessibility_node_is_selected_while_item_is_current() {
     let mut app = test_app(Host::default()).unwrap();
-    let tree = accessibility_tree(&mut app, &path(".0"));
+    let tree = accessibility_tree(&mut app, &path(".#0"));
     assert!(tree.contains(" selectable "), "{tree}");
     change(&mut app, |host| host.current = true);
-    let changes = accessibility_changes(&mut app, &path(".0"));
+    let changes = accessibility_changes(&mut app, &path(".#0"));
     assert!(changes.contains(" selected "), "{changes}");
     change(&mut app, |host| host.current = false);
-    let changes = accessibility_changes(&mut app, &path(".0"));
+    let changes = accessibility_changes(&mut app, &path(".#0"));
     assert!(changes.contains(" selectable "), "{changes}");
 }
 
 #[test]
 fn accessibility_select_requests_current() {
     let mut app = test_app(Host::default()).unwrap();
-    accessibility_tree(&mut app, &path(".0"));
+    accessibility_tree(&mut app, &path(".#0"));
     accessibility_action(&mut app, accesskit::Action::Select, None);
     assert_eq!(reports(&mut app), ["current"]);
     // The current item is already selected.
@@ -498,7 +501,7 @@ fn accessibility_select_requests_current() {
 #[test]
 fn accessibility_deselect_is_ignored() {
     let mut app = current_app();
-    accessibility_tree(&mut app, &path(".0"));
+    accessibility_tree(&mut app, &path(".#0"));
     accessibility_action(&mut app, accesskit::Action::RemoveFromSelection, None);
     assert!(reports(&mut app).is_empty());
 }
@@ -507,7 +510,7 @@ fn accessibility_deselect_is_ignored() {
 #[test]
 fn accessibility_action_that_is_not_a_click_is_rejected() {
     let mut app = test_app(Host::default()).unwrap();
-    accessibility_tree(&mut app, &path(".0"));
+    accessibility_tree(&mut app, &path(".#0"));
     accessibility_action(&mut app, accesskit::Action::Expand, None);
     assert!(logs_contain("unsupported action of a menu item: Expand"));
     let data = accesskit::ActionData::Value("text".into());

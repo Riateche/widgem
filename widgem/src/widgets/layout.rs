@@ -53,9 +53,23 @@ impl Block {
         Self::new().with_class("vertical")
     }
 
-    /// Adds a child. Returns an error if a child with this key already exists.
-    pub fn with_child(mut self, key: impl Into<Key>, widget: WidgetArc) -> anyhow::Result<Self> {
-        self.children.add(key, widget)?;
+    /// Adds a child with the key of `widget`, or with the next auto key
+    /// if it has no key (see `Widget::with_key`).
+    /// Returns an error if a child with this key already exists.
+    pub fn with_child(mut self, widget: WidgetArc) -> anyhow::Result<Self> {
+        self.children.add(widget)?;
+        Ok(self)
+    }
+
+    /// Adds a child with the specified key. Returns an error if a child
+    /// with this key already exists. The key of `widget` has no effect
+    /// (see `Children::add_with_key`).
+    pub(crate) fn with_child_at(
+        mut self,
+        key: impl Into<Key>,
+        widget: WidgetArc,
+    ) -> anyhow::Result<Self> {
+        self.children.add_with_key(key, widget)?;
         Ok(self)
     }
 }

@@ -58,17 +58,17 @@ impl Build for Host {
             notes = notes.with_wrap(Wrap::None);
         }
         Ok(Window::new("window")
-            .with_child("notes", notes.arc())?
-            .with_child("other", TextArea::new().arc())?
+            .with_child(notes.with_key("notes").arc())?
+            .with_child(TextArea::new().with_key("other").arc())?
             .arc()
             .into())
     }
 }
 
-const NOTES: &str = ".0.notes";
-const OTHER: &str = ".0.other";
+const NOTES: &str = ".#0.notes";
+const OTHER: &str = ".#0.other";
 /// Path of the `Text` of a text area relative to the area.
-const TEXT: &str = ".0.0";
+const TEXT: &str = ".#0.0";
 
 fn path(path: &str) -> KeyPath {
     path.parse().unwrap()
@@ -127,8 +127,8 @@ fn update_takes_specified_value_and_retains_unspecified_one() {
 fn builds_editable_multiline_text() {
     let area = TextArea::new().with_value("a\nb");
     let children = built_children(&area);
-    assert_eq!(children.keys().collect::<Vec<_>>(), [&Key::from(0)]);
-    let scroll = children.get(&Key::from(0)).unwrap();
+    assert_eq!(children.keys().collect::<Vec<_>>(), [&Key::auto(0)]);
+    let scroll = children.get(&Key::auto(0)).unwrap();
     let scroll = scroll.downcast_ref::<ScrollArea>().unwrap();
     // The text is wrapped at the width of the scroll area.
     assert!(!scroll.allow_expand_x());
@@ -150,21 +150,21 @@ fn tree_shape() {
     let paths: Vec<_> = dump
         .lines()
         .map(|line| line.split(" {").next().unwrap())
-        .filter(|line| !line.contains(".0.2."))
+        .filter(|line| !line.contains(".#0.2."))
         .collect();
     assert_eq!(
         paths,
         [
             "root Host",
-            ".0 Window",
-            ".0.notes TextArea",
-            ".0.notes.0 ScrollArea",
-            ".0.notes.0.0 Text",
-            ".0.notes.0.2 ScrollBar",
-            ".0.other TextArea",
-            ".0.other.0 ScrollArea",
-            ".0.other.0.0 Text",
-            ".0.other.0.2 ScrollBar",
+            ".#0 Window",
+            ".#0.notes TextArea",
+            ".#0.notes.#0 ScrollArea",
+            ".#0.notes.#0.0 Text",
+            ".#0.notes.#0.2 ScrollBar",
+            ".#0.other TextArea",
+            ".#0.other.#0 ScrollArea",
+            ".#0.other.#0.0 Text",
+            ".#0.other.#0.2 ScrollBar",
         ]
     );
 }
@@ -210,7 +210,7 @@ fn unspecified_value_is_kept_by_area() {
 #[test]
 fn tab_moves_focus_to_next_widget() {
     let mut app = test_app_with_font(Host::new());
-    let window = app.ui().find(&path(".0")).unwrap();
+    let window = app.ui().find(&path(".#0")).unwrap();
     let focused = |app: &App| {
         let focused = app.ui().focused_widget(window).unwrap();
         app.ui().path_of(focused).unwrap().to_string()
@@ -234,7 +234,7 @@ fn tab_moves_focus_to_next_widget() {
 /// with an empty `TextArea` at `.a` that has a padding.
 fn padded_app() -> App {
     let window = Window::new("window")
-        .with_child("a", TextArea::new().arc())
+        .with_child(TextArea::new().with_key("a").arc())
         .unwrap();
     test_app_builder(window)
         .with_font(test_font_path())
@@ -262,12 +262,12 @@ fn node_of_text_has_bounds_of_widget() {
     assert_eq!(
         tree,
         "tree root=root\n\
-         root: Window label=\"window\" children=[.a.0.0, .a.0.2]\n\
-         .a.0.0: MultilineTextInput value=\"\" bounds=0,0 100x24 \
+         root: Window label=\"window\" children=[.a.#0.0, .a.#0.2]\n\
+         .a.#0.0: MultilineTextInput value=\"\" bounds=0,0 100x24 \
          actions=[Focus, SetValue, SetTextSelection] selection=+1:0..+1:0 children=[+1]\n\
          +1: TextRun value=\"\" bounds=4,4 1x16\n\
-         .a.0.2: ScrollBar bounds=4,4 0x0 actions=[SetValue]\n\
-         focus=.a.0.0\n"
+         .a.#0.2: ScrollBar bounds=4,4 0x0 actions=[SetValue]\n\
+         focus=.a.#0.0\n"
     );
 }
 
@@ -275,7 +275,7 @@ fn node_of_text_has_bounds_of_widget() {
 
 /// Vertical scroll position of the scroll area of the text area at the path.
 fn scroll_y(app: &App, at: &str) -> i32 {
-    let scroll = path(&format!("{at}.0"));
+    let scroll = path(&format!("{at}.#0"));
     app.ui()
         .widget_at::<ScrollArea>(&scroll)
         .unwrap()
@@ -302,7 +302,7 @@ fn type_lines(app: &mut App, at: &str, count: usize) {
 /// A positive distance moves the text down.
 fn wheel(app: &mut App, at: &str, distance: f64) {
     move_mouse_to(app, &path(at));
-    let window = app.ui().find(&path(".0")).unwrap();
+    let window = app.ui().find(&path(".#0")).unwrap();
     let delta = MouseScrollDelta::PixelDelta(PhysicalPosition::new(0.0, distance));
     app.mouse_wheel(window, DeviceId::dummy(), delta, TouchPhase::Moved)
         .unwrap();
@@ -311,7 +311,7 @@ fn wheel(app: &mut App, at: &str, distance: f64) {
 #[test]
 fn text_takes_the_whole_scroll_area() {
     let app = test_app_with_font(Host::new());
-    let scroll = app.ui().find(&path(&format!("{NOTES}.0"))).unwrap();
+    let scroll = app.ui().find(&path(&format!("{NOTES}.#0"))).unwrap();
     let geometry = app.ui().geometry(scroll).unwrap().unwrap();
     // The area is 130 wide, with a border of 1. The paddings are inside the text.
     assert_eq!(geometry.origin, Point::new(1.ppx(), 1.ppx()));
@@ -387,23 +387,28 @@ fn part_chosen_by_user_is_shown_until_text_is_used() {
 fn area_in_scroll_area_is_scrolled_to_cursor_by_both() {
     // The text area is below the part of the outer scroll area that is shown.
     let content = Block::vertical()
-        .with_child("above", Block::new().with_style("height: 300px").arc())
+        .with_child(
+            Block::new()
+                .with_style("height: 300px")
+                .with_key("above")
+                .arc(),
+        )
         .unwrap()
-        .with_child("notes", TextArea::new().arc())
+        .with_child(TextArea::new().with_key("notes").arc())
         .unwrap();
     let outer = ScrollArea::new(content.arc())
         .with_style("size-policy-x: expanding; size-policy-y: expanding");
     let window = Window::new("window")
-        .with_child("outer", outer.arc())
+        .with_child(outer.with_key("outer").arc())
         .unwrap();
     let mut app = test_app_with_font(Proxy::new(window.arc()));
-    let window = app.ui().find(&path(".0")).unwrap();
+    let window = app.ui().find(&path(".#0")).unwrap();
     let size = Size::new(200.ppx(), 150.ppx());
     app.resized(window, Some(size)).unwrap();
     app.process_events().unwrap();
 
-    const OUTER: &str = ".0.outer";
-    const INNER: &str = ".0.outer.0.notes";
+    const OUTER: &str = ".#0.outer";
+    const INNER: &str = ".#0.outer.0.notes";
     let outer_scroll = |app: &App| {
         let outer = app.ui().widget_at::<ScrollArea>(&path(OUTER));
         outer.unwrap().scroll_y()
@@ -429,7 +434,7 @@ fn size_of(app: &App, at: &str) -> Size {
 }
 
 fn scroll_x(app: &App, at: &str) -> i32 {
-    let scroll = app.ui().widget_at::<ScrollArea>(&path(&format!("{at}.0")));
+    let scroll = app.ui().widget_at::<ScrollArea>(&path(&format!("{at}.#0")));
     scroll.unwrap().scroll_x()
 }
 
@@ -439,7 +444,7 @@ fn wrap_is_passed_to_text() {
     let area = TextArea::new().with_wrap(Wrap::None);
     assert_eq!(area.wrap(), Wrap::None);
     let children = built_children(&area);
-    let scroll = children.get(&Key::from(0)).unwrap();
+    let scroll = children.get(&Key::auto(0)).unwrap();
     let scroll = scroll.downcast_ref::<ScrollArea>().unwrap();
     // The text can be wider than the scroll area.
     assert!(scroll.allow_expand_x());

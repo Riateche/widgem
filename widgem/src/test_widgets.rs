@@ -4,7 +4,7 @@ use {
     crate::{
         app::{App, AppBuilder},
         build_context::BuildContext,
-        build_output::{BuildOutput, SINGLE_CHILD_KEY},
+        build_output::BuildOutput,
         children::Children,
         event::{Event, EventEmitter, EventQueueSender, QueuedCall, event_queue},
         input::{
@@ -363,9 +363,9 @@ pub(crate) fn built_children(widget: &dyn Widget) -> Children {
 /// Returns the widget of an output of `build` that was created from a single widget.
 pub(crate) fn single_built(output: &BuildOutput) -> anyhow::Result<WidgetArc> {
     let children = output.children();
-    let widget = children.get(&SINGLE_CHILD_KEY);
+    let widget = children.iter().next();
     match widget {
-        Some(widget) if children.len() == 1 => Ok(widget.clone()),
+        Some((_, widget)) if children.len() == 1 => Ok(widget.clone()),
         _ => bail!("expected a single built widget, got {output:?}"),
     }
 }
@@ -591,9 +591,9 @@ impl TestTree {
         new_widget: &WidgetArc,
     ) -> anyhow::Result<WidgetId> {
         let output = BuildOutput::from(new_widget.clone());
+        let key = output.children().keys().next().cloned();
         let children = self.ui.reconcile_built(&mut self.system, parent, &output)?;
-        children
-            .get(&SINGLE_CHILD_KEY)
+        key.and_then(|key| children.get(&key))
             .copied()
             .context("no child for the built widget")
     }
@@ -739,6 +739,13 @@ impl Widget for Proxy {
     }
 }
 
+/// Returns a copy of a built widget with the specified key (see `Widget::with_key`).
+pub(crate) fn keyed(key: impl Into<Key>, widget: WidgetArc) -> WidgetArc {
+    let mut copy = widget.clone_box();
+    copy.common_mut().set_key(Some(key.into()));
+    copy.into_arc()
+}
+
 /// Builds the widgets stored in `content` with their keys.
 ///
 /// Tests change `content` of a persistent `Group` to simulate
@@ -760,10 +767,10 @@ impl Group {
     }
 
     /// Creates a widget that builds the specified widgets. The keys must be unique.
-    pub(crate) fn new<K: Into<Key>>(content: impl IntoIterator<Item = (K, WidgetArc)>) -> Self {
+    pub(crate) fn new(content: impl IntoIterator<Item = WidgetArc>) -> Self {
         let mut children = Children::new();
-        for (key, widget) in content {
-            children.add(key, widget).unwrap();
+        for widget in content {
+            children.add(widget).unwrap();
         }
         Self {
             content: children,
@@ -845,7 +852,7 @@ impl Build for Nest {
             return Ok(Text::new().with_text("leaf").arc().into());
         };
         Ok(Block::new()
-            .with_child("next", Nest::new(next_depth).arc())?
+            .with_child(Nest::new(next_depth).with_key("next").arc())?
             .arc()
             .into())
     }
@@ -861,8 +868,8 @@ pub(crate) struct Broken {
 impl Build for Broken {
     fn build(&self, _ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
         Ok(Block::new()
-            .with_child("a", Text::new().with_text("first").arc())?
-            .with_child("a", Text::new().with_text("second").arc())?
+            .with_child(Text::new().with_text("first").with_key("a").arc())?
+            .with_child(Text::new().with_text("second").with_key("a").arc())?
             .arc()
             .into())
     }
@@ -986,7 +993,7 @@ impl WidgetWithKeyEvents for Clicker {
 impl Build for Clicker {
     fn build(&self, ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
         let text = Text::new().with_text(format!("clicks={} typed={:?}", self.clicks, self.typed));
-        let mut layout = Block::new().with_child("text", text.arc())?;
+        let mut layout = Block::new().with_child(text.with_key("text").arc())?;
         if self.clicks < self.max_clicks() {
             layout = layout.after_mouse_input(ctx, Self::mouse_input);
         }
@@ -1034,10 +1041,10 @@ impl Build for Panel {
             bail!("panel failed");
         }
         let summary = Text::new().with_text(format!("clicker clicks={}", self.clicker_clicks));
-        let mut layout = Block::vertical().with_child("summary", summary.arc())?;
+        let mut layout = Block::vertical().with_child(summary.with_key("summary").arc())?;
         if !self.clicker_hidden {
             let clicker = Clicker::new(10).on_clicked(ctx, Self::clicker_clicked);
-            layout = layout.with_child("clicker", clicker.arc())?;
+            layout = layout.with_child(clicker.with_key("clicker").arc())?;
         }
         Ok(layout.arc().into())
     }

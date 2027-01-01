@@ -825,3 +825,88 @@ fn option_parse_errors() {
         r#"invalid key "Some(1, 2)": expected ')', got ','"#
     );
 }
+
+#[test]
+fn auto_key_bytes() {
+    assert_eq!(Key::auto(0).as_bytes(), [TAG_AUTO, TAG_INT, INT_ZERO]);
+    assert_eq!(
+        Key::auto(4).as_bytes(),
+        [TAG_AUTO, TAG_INT, INT_ZERO + 1, 4]
+    );
+}
+
+#[test]
+fn auto_key_ordering() {
+    assert!(Key::auto(0) < Key::auto(1));
+    assert!(Key::auto(2) < Key::auto(10));
+    assert!(Key::auto(255) < Key::auto(256));
+    // Auto keys go before the keys of any other type.
+    let others = [
+        key(i128::MIN),
+        key(0),
+        key(f64::NEG_INFINITY),
+        key('\0'),
+        key(""),
+        key(()),
+        key([0u8; 0]),
+        key([0i32; 0]),
+        key(None::<i32>),
+    ];
+    for other in others {
+        assert!(Key::auto(usize::MAX) < other, "{other:?}");
+    }
+}
+
+#[test]
+fn auto_key_is_different_from_other_keys() {
+    assert_ne!(Key::auto(1), key(1));
+    assert_ne!(Key::auto(1), key("#1"));
+    assert!(Key::auto(1).is_auto());
+    assert!(!key(1).is_auto());
+    assert!(!key("#1").is_auto());
+    assert!(!key((1,)).is_auto());
+}
+
+#[test]
+fn auto_key_text() {
+    assert_eq!(Key::auto(4).to_string(), "#4");
+    assert_eq!(Key::auto(0).to_string(), "#0");
+    assert_eq!(format!("{:?}", Key::auto(4)), "Key(0x0C108104, #4)");
+    assert_eq!(parse_key("#4"), Key::auto(4));
+    assert_eq!(parse_key("#0"), Key::auto(0));
+    assert_eq!(parse_key("#123456"), Key::auto(123456));
+    // A string that looks like an auto key is displayed with quotes.
+    assert_eq!(key("#4").to_string(), "\"#4\"");
+    assert_eq!(parse_key("\"#4\""), key("#4"));
+}
+
+#[test]
+fn auto_key_parse_errors() {
+    for text in [
+        "#",
+        "#x",
+        "#-1",
+        "#+1",
+        "#1.5",
+        "# 1",
+        "#1 ",
+        "#99999999999999999999999999999999999999999",
+        "(#1, 2)",
+        "[#1]",
+        "Some(#1)",
+        "##1",
+    ] {
+        assert!(text.parse::<Key>().is_err(), "{text:?}");
+    }
+}
+
+#[test]
+fn auto_keys_in_paths() {
+    let path = KeyPath::root()
+        .child(Key::auto(0))
+        .child("a")
+        .child(Key::auto(12));
+    assert_eq!(path.to_string(), ".#0.a.#12");
+    assert_eq!(parse(".#0.a.#12"), path);
+    assert!(KeyPath::root().child(Key::auto(5)) < KeyPath::root().child(0));
+}

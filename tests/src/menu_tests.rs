@@ -52,7 +52,7 @@ impl Build for MenuButton {
             None => "Open menu".into(),
         };
         let button = Button::new(text).on_triggered(ctx, Self::on_triggered);
-        let mut output = BuildOutput::new().with_child(0, button.arc())?;
+        let mut output = BuildOutput::new().with_child(button.arc())?;
         if let Some(position) = self.menu_position {
             let action = |text: &str, number: u32| {
                 MenuAction::new(text).on_triggered(ctx, move |this: &mut Self, _| {
@@ -61,11 +61,11 @@ impl Build for MenuButton {
                 })
             };
             let menu = Menu::new(position)
-                .with_item(1, action("Item 1", 1).arc())?
-                .with_item(2, action("Item 2", 2).arc())?
-                .with_item(3, action("Long item 3", 3).arc())?
+                .with_item(action("Item 1", 1).arc())?
+                .with_item(action("Item 2", 2).arc())?
+                .with_item(action("Long item 3", 3).arc())?
                 .on_close_requested(ctx, Self::close_menu);
-            output = output.with_child(1, menu.arc())?;
+            output = output.with_child(menu.arc())?;
         }
         Ok(output)
     }
@@ -77,7 +77,7 @@ fn main(ctx: &mut Context) -> anyhow::Result<()> {
         TestWindow::new(|| {
             Window::new(module_path!())
                 .with_default_padding()
-                .with_child(0, MenuButton::new().arc())
+                .with_child(MenuButton::new().arc())
         })
     })?;
     let main_window = ctx.wait_for_window_by_pid()?;

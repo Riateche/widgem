@@ -30,11 +30,11 @@ use {
 };
 
 /// Path of the button built by `Host`.
-const BUTTON: &str = ".0.button";
+const BUTTON: &str = ".#0.button";
 /// Path of the icon of the button built by `Host`.
-const ICON: &str = ".0.button.icon";
+const ICON: &str = ".#0.button.icon";
 /// Path of the text of the button built by `Host`.
-const TEXT: &str = ".0.button.text";
+const TEXT: &str = ".#0.button.text";
 
 /// An icon. All calls return clones of the same pixmap.
 fn ok_icon() -> Pixmap {
@@ -69,7 +69,10 @@ impl Build for Host {
         let window = Window::new("test");
         if self.wrapped {
             let wrapper = Wrapper::default().on_triggered(ctx, Self::button_triggered);
-            return Ok(window.with_child("button", wrapper.arc())?.arc().into());
+            return Ok(window
+                .with_child(wrapper.with_key("button").arc())?
+                .arc()
+                .into());
         }
         let mut button = Button::new("OK")
             .with_icon(ok_icon())
@@ -86,7 +89,10 @@ impl Build for Host {
         if !self.ignore_button {
             button = button.on_triggered(ctx, Self::button_triggered);
         }
-        Ok(window.with_child("button", button.arc())?.arc().into())
+        Ok(window
+            .with_child(button.with_key("button").arc())?
+            .arc()
+            .into())
     }
 }
 
@@ -395,7 +401,7 @@ fn size_without_text(css: &str) -> (i32, i32) {
     let button = Button::new("OK").with_text_visible(false).with_class("a");
     let icon = br#"<svg xmlns="http://www.w3.org/2000/svg" width="4" height="6"/>"#;
     let origin = ResourceOrigin::bundle([("icon.svg", &icon[..])]);
-    let window = Window::new("window").with_child("button", button.arc());
+    let window = Window::new("window").with_child(button.with_key("button").arc());
     let app = test_app_builder(window.unwrap())
         .with_theme(Theme::empty())
         .with_style_sheet(Arc::new(
@@ -433,7 +439,7 @@ fn tree_shape() {
         button_lines,
         [
             concat!(
-                ".0.button Button { text: Specified(\"OK\"), is_text_visible: Unspecified(true), ",
+                ".#0.button Button { text: Specified(\"OK\"), is_text_visible: Unspecified(true), ",
                 "icon: Specified(Some(Pixmap(Pixmap { data: \"...\", width: 1, height: 1 }))), ",
                 "auto_repeat: Unspecified(false), trigger_on_press: Unspecified(false), ",
                 "is_mouse_leave_sensitive: Unspecified(true), ",
@@ -441,8 +447,8 @@ fn tree_shape() {
                 "was_pressed_but_moved_out: false }, ",
                 "repeat_timer: None, .. }",
             ),
-            ".0.button.icon Image { pixmap: Specified(Some(Pixmap(Pixmap { data: \"...\", width: 1, height: 1 }))), is_prescaled: Unspecified(false), .. }",
-            ".0.button.text Text { text: Specified(\"OK\"), is_editable: Unspecified(false), is_multiline: Unspecified(true), wrap: Unspecified(WordOrGlyph), .. }",
+            ".#0.button.icon Image { pixmap: Specified(Some(Pixmap(Pixmap { data: \"...\", width: 1, height: 1 }))), is_prescaled: Unspecified(false), .. }",
+            ".#0.button.text Text { text: Specified(\"OK\"), is_editable: Unspecified(false), is_multiline: Unspecified(true), wrap: Unspecified(WordOrGlyph), .. }",
         ]
     );
 }
@@ -765,19 +771,19 @@ fn wrapper_forwards_triggered() {
     let (host, wrapper) = (id(&app, "root"), id(&app, BUTTON));
     assert_eq!(
         app.ui()
-            .widget_at::<Button>(&path(".0.button.0"))
+            .widget_at::<Button>(&path(".#0.button.#0"))
             .unwrap()
             .text(),
         "wrapped"
     );
     let events = log_events(app.ui_mut());
 
-    click_at(&mut app, &path(".0.button.0"));
+    click_at(&mut app, &path(".#0.button.#0"));
     assert_eq!(events.take(), [wrapper, host]);
     assert_eq!(triggered_count(&app), 1);
 
     app.keyboard_input(
-        &path(".0.button.0"),
+        &path(".#0.button.#0"),
         key(KeyCode::Enter, ElementState::Pressed),
     )
     .unwrap();
@@ -1044,7 +1050,7 @@ fn is_hovered_while_pointer_is_over_it() {
     move_to_button(&mut app);
     assert!(is_hovered(&app, BUTTON));
     // The button consumes the movement, so the pointer doesn't enter the window.
-    assert!(!is_hovered(&app, ".0"));
+    assert!(!is_hovered(&app, ".#0"));
     move_out(&mut app);
     assert!(!is_hovered(&app, BUTTON));
 
@@ -1137,38 +1143,39 @@ fn accessibility_action(
 #[test]
 fn button_is_one_accessibility_node() {
     let mut app = test_app(Host::default()).unwrap();
-    let tree = accessibility_tree(&mut app, &path(".0"));
+    let tree = accessibility_tree(&mut app, &path(".#0"));
     let lines: Vec<&str> = tree.lines().collect();
     let [root, window, button, focus] = lines.as_slice() else {
         panic!("{tree}");
     };
-    assert_eq!(*root, "tree root=.0");
+    assert_eq!(*root, "tree root=.#0");
     assert!(
-        window.starts_with(".0: Window label=\"test\"") && window.ends_with("children=[.0.button]"),
+        window.starts_with(".#0: Window label=\"test\"")
+            && window.ends_with("children=[.#0.button]"),
         "{window}"
     );
     // The text and the icon have no nodes.
     assert!(
-        button.starts_with(".0.button: Button label=\"OK\" bounds=")
+        button.starts_with(".#0.button: Button label=\"OK\" bounds=")
             && button.ends_with(" actions=[Focus, Click]"),
         "{button}"
     );
-    assert_eq!(*focus, "focus=.0.button");
+    assert_eq!(*focus, "focus=.#0.button");
 }
 
 #[test]
 fn accessibility_node_follows_text_and_enabled_state() {
     let mut app = test_app(Host::default()).unwrap();
-    accessibility_tree(&mut app, &path(".0"));
+    accessibility_tree(&mut app, &path(".#0"));
     let root = app.ui().root();
     let host = app.ui_mut().widget_mut(root).unwrap();
     host.downcast_mut::<Host>().unwrap().disabled = true;
     let (ui, system) = app.ui_and_system_mut();
     ui.expand(system, root).unwrap();
     app.process_events().unwrap();
-    let changes = accessibility_changes(&mut app, &path(".0"));
+    let changes = accessibility_changes(&mut app, &path(".#0"));
     assert!(
-        changes.contains(".0.button: Button label=\"OK\"") && changes.contains(" disabled "),
+        changes.contains(".#0.button: Button label=\"OK\"") && changes.contains(" disabled "),
         "{changes}"
     );
 }
@@ -1176,7 +1183,7 @@ fn accessibility_node_follows_text_and_enabled_state() {
 #[test]
 fn accessibility_click_triggers() {
     let mut app = test_app(Host::default()).unwrap();
-    accessibility_tree(&mut app, &path(".0"));
+    accessibility_tree(&mut app, &path(".#0"));
     accessibility_action(&mut app, accesskit::Action::Click, None);
     assert_eq!(triggered_count(&app), 1);
 }
@@ -1185,7 +1192,7 @@ fn accessibility_click_triggers() {
 #[test]
 fn accessibility_action_that_is_not_a_click_is_rejected() {
     let mut app = test_app(Host::default()).unwrap();
-    accessibility_tree(&mut app, &path(".0"));
+    accessibility_tree(&mut app, &path(".#0"));
     accessibility_action(&mut app, accesskit::Action::Expand, None);
     assert!(logs_contain("unsupported action of a button: Expand"));
     let data = accesskit::ActionData::Value("text".into());
@@ -1201,7 +1208,7 @@ fn accessibility_click_does_not_trigger_disabled_button() {
         ..Host::default()
     };
     let mut app = test_app(host).unwrap();
-    accessibility_tree(&mut app, &path(".0"));
+    accessibility_tree(&mut app, &path(".#0"));
     accessibility_action(&mut app, accesskit::Action::Click, None);
     assert_eq!(triggered_count(&app), 0);
 }

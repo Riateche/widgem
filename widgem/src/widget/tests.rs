@@ -1013,3 +1013,46 @@ fn common_update_reports_change_of_sorting_key_as_data_modification() {
     );
     assert_eq!(widget.common().sorting_key(), Some(&Key::from(1)));
 }
+
+#[test]
+fn widget_has_no_key_by_default() {
+    assert_eq!(WidgetCommon::default().key(), None);
+    assert_eq!(Block::new().common().key(), None);
+}
+
+#[test]
+fn with_key_sets_the_key() {
+    let widget = Block::new().with_key("b");
+    assert_eq!(widget.common().key(), Some(&Key::from("b")));
+    let widget = widget.with_key((1, 2));
+    assert_eq!(widget.common().key(), Some(&Key::from((1, 2))));
+    // The sorting key is another thing.
+    assert_eq!(widget.common().sorting_key(), None);
+    // A copy has the same key.
+    let mut copy = widget.arc().clone_box();
+    assert_eq!(copy.common().key(), Some(&Key::from((1, 2))));
+    copy.common_mut().set_key(None);
+    assert_eq!(copy.common().key(), None);
+}
+
+#[test]
+fn common_update_keeps_the_key() {
+    let mut common = WidgetCommon::default();
+    common.set_key(Some(Key::from("a")));
+    let mut new = WidgetCommon::default();
+    new.set_key(Some(Key::from("b")));
+    assert_eq!(common.update(&new), UpdateFlags::empty());
+    assert_eq!(common.key(), Some(&Key::from("a")));
+    assert_eq!(
+        common.update(&WidgetCommon::default()),
+        UpdateFlags::empty()
+    );
+    assert_eq!(common.key(), Some(&Key::from("a")));
+
+    let mut widget = Block::new().with_key("a").boxed();
+    assert_eq!(
+        widget.update_for_tests(&Block::new().with_key("b")),
+        Ok(UpdateFlags::empty())
+    );
+    assert_eq!(widget.common().key(), Some(&Key::from("a")));
+}

@@ -3,7 +3,7 @@
 use crate::{
     app::App,
     style::WidgetWithStyle,
-    test_widgets::{test_app_builder, test_font_path},
+    test_widgets::{keyed, test_app_builder, test_font_path},
     tree::WidgetId,
     types::{PpxSuffix, Rect, Size},
     widget::{Widget, WidgetArc},
@@ -27,7 +27,7 @@ fn app(root: impl Widget, css: &str) -> App {
 fn window(children: Vec<(&'static str, WidgetArc)>) -> Window {
     let mut window = Window::new("window");
     for (key, child) in children {
-        window = window.with_child(key, child).unwrap();
+        window = window.with_child(keyed(key, child)).unwrap();
     }
     window
 }
@@ -35,7 +35,7 @@ fn window(children: Vec<(&'static str, WidgetArc)>) -> Window {
 fn layout(children: Vec<(&'static str, WidgetArc)>) -> Block {
     let mut layout = Block::new();
     for (key, child) in children {
-        layout = layout.with_child(key, child).unwrap();
+        layout = layout.with_child(keyed(key, child)).unwrap();
     }
     layout
 }
@@ -201,7 +201,7 @@ fn text_input() {
             "\
             root 0,0 130x{height}\n\
             .i 0,0 130x{height}\n\
-            .i.0 4,4 122x{LINE}\n",
+            .i.#0 4,4 122x{LINE}\n",
             height = LINE + 8
         )
     );
@@ -216,13 +216,13 @@ fn text_input_with_long_value_keeps_its_width() {
         window(vec![("i", TextInput::new().with_value(value).arc())]),
         "",
     );
-    let text = width(&app, ".i.0");
+    let text = width(&app, ".i.#0");
     assert!(text > 130, "{text}");
     assert_eq!(width(&app, ".i"), 130);
     // The text is not wrapped. The part of it that is inside the padding
     // and the border is shown: the input has the focus, so it's the start of the text,
     // where the cursor is.
-    let geometry = app.ui().geometry(id(&app, ".i.0")).unwrap().unwrap();
+    let geometry = app.ui().geometry(id(&app, ".i.#0")).unwrap().unwrap();
     assert_eq!(
         geometry.clip,
         Rect::from_xywh(4.ppx(), 4.ppx(), 122.ppx(), LINE.ppx())
@@ -243,7 +243,7 @@ fn text_input_follows_font_size() {
         "\
         root 0,0 200x38\n\
         .i 0,0 200x38\n\
-        .i.0 4,4 192x30\n"
+        .i.#0 4,4 192x30\n"
     );
 }
 
@@ -289,11 +289,11 @@ fn form() {
             .f 10,10 {form_size}\n\
             .f.\"1\" 0,0 {label}x{LINE}\n\
             .f.\"2\" {field_x},0 130x26\n\
-            .f.\"2\".0 4,4 122x{LINE}\n\
+            .f.\"2\".#0 4,4 122x{LINE}\n\
             .f.\"3\" {field_x},33 {multiline}x36\n\
             .f.\"4\" 0,76 {short_label}x{LINE}\n\
             .f.\"5\" {field_x},76 130x26\n\
-            .f.\"5\".0 4,4 122x{LINE}\n\
+            .f.\"5\".#0 4,4 122x{LINE}\n\
             .f.\"6\" {field_x},109 {button_width}x28\n\
             .f.\"6\".icon 0,0 0x0 (not shown)\n\
             .f.\"6\".text 5,5 {button_text}x{LINE}\n",
@@ -330,7 +330,7 @@ fn form_shrinks_gaps_and_inputs() {
             .f 0,0 {form_size}\n\
             .f.\"1\" 0,0 {label}x{LINE}\n\
             .f.\"2\" {field_x},0 26x{height}\n\
-            .f.\"2\".0 4,1 18x{LINE}\n",
+            .f.\"2\".#0 4,1 18x{LINE}\n",
             form_size = format!("{}x{}", label + 27, LINE + 2),
             field_x = label + 1,
             height = LINE + 2,
@@ -343,9 +343,9 @@ fn horizontal_and_vertical_blocks() {
     let cell = || Block::new().with_class("cell").arc();
     let block = |block: Block| {
         block
-            .with_child("1", cell())
+            .with_child(keyed("1", cell()))
             .unwrap()
-            .with_child("2", cell())
+            .with_child(keyed("2", cell()))
             .unwrap()
             .arc()
     };
@@ -380,7 +380,7 @@ fn row_with_collapsed_borders() {
     let row = |count: i32| {
         let mut row = Block::horizontal().with_class("row");
         for key in 1..=count {
-            row = row.with_child(key, cell()).unwrap();
+            row = row.with_child(keyed(key, cell())).unwrap();
         }
         row.arc()
     };
@@ -419,9 +419,9 @@ fn collapsed_borders_use_sides_between_cells() {
     let cells = |block: Block| {
         block
             .with_class("cells")
-            .with_child(1, cell())
+            .with_child(cell())
             .unwrap()
-            .with_child(2, cell())
+            .with_child(cell())
             .unwrap()
             .arc()
     };
@@ -437,8 +437,8 @@ fn collapsed_borders_use_sides_between_cells() {
         "\
         root 0,0 58x20\n\
         .c 0,0 58x20\n\
-        .c.1 0,0 30x20\n\
-        .c.2 28,0 30x20\n"
+        .c.#0 0,0 30x20\n\
+        .c.#1 28,0 30x20\n"
     );
     // The cells of a column overlap by the width of the top border.
     let app = self::app(window(vec![("c", cells(Block::vertical()))]), css);
@@ -447,8 +447,8 @@ fn collapsed_borders_use_sides_between_cells() {
         "\
         root 0,0 30x37\n\
         .c 0,0 30x37\n\
-        .c.1 0,0 30x20\n\
-        .c.2 0,17 30x20\n"
+        .c.#0 0,0 30x20\n\
+        .c.#1 0,17 30x20\n"
     );
 }
 

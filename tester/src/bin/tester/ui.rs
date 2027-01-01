@@ -223,8 +223,8 @@ impl TesterUi {
 /// Creates a block that arranges `widgets` in a single row, in this order.
 fn row(widgets: impl IntoIterator<Item = WidgetArc>) -> anyhow::Result<Block> {
     let mut block = Block::horizontal();
-    for (index, widget) in widgets.into_iter().enumerate() {
-        block = block.with_child(index, widget)?;
+    for widget in widgets {
+        block = block.with_child(widget)?;
     }
     Ok(block)
 }
@@ -446,7 +446,7 @@ impl Build for TesterUi {
         let snapshot_area = ScrollArea::new(
             Block::new()
                 .with_style("background: #55c080; padding: 2px")
-                .with_child(0, snapshot_view.arc())?
+                .with_child(snapshot_view.arc())?
                 .arc(),
         )
         .with_height(SNAPSHOT_AREA_HEIGHT.lpx())
@@ -478,10 +478,10 @@ impl Build for TesterUi {
         let mut window = Window::new("widgem snapshot review")
             .with_default_padding()
             .on_close_requested(ctx, Self::close_requested);
-        for (index, item) in items.into_iter().enumerate() {
-            window = window.with_child(index, item)?;
+        for item in items {
+            window = window.with_child(item)?;
         }
-        output = output.with_child("window", window.arc())?;
+        output = output.with_child(window.arc())?;
         Ok(output)
     }
 }

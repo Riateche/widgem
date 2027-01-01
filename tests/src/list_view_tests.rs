@@ -70,16 +70,16 @@ impl Build for RootWidget {
             .with_selection(vec![1])
             .with_enabled(false);
         let lists = Block::horizontal()
-            .with_child(0, fruits.arc())?
-            .with_child(1, cities.arc())?
-            .with_child(2, disabled.arc())?;
+            .with_child(fruits.arc())?
+            .with_child(cities.arc())?
+            .with_child(disabled.arc())?;
         let selected = format!("Selected cities: {}", self.cities.len());
         let window = Window::new(module_path!())
             .with_default_padding()
             .on_close_requested(ctx, Self::close_requested)
-            .with_child(0, lists.arc())?
-            .with_child(1, Button::new(selected).arc())?;
-        output = output.with_child("window", window.arc())?;
+            .with_child(lists.arc())?
+            .with_child(Button::new(selected).arc())?;
+        output = output.with_child(window.arc())?;
         Ok(output)
     }
 }

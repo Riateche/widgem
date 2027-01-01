@@ -259,7 +259,7 @@ impl<T: ItemValue> Build for ListView<T> {
         if let Some(current) = self.current_item() {
             body = body.with_current_item(current.clone());
         }
-        BuildOutput::new().with_child(SCROLL_AREA_KEY, ScrollArea::new(body.arc()).arc())
+        BuildOutput::new().with_child(ScrollArea::new(body.arc()).with_key(SCROLL_AREA_KEY).arc())
     }
 }
 
@@ -529,7 +529,7 @@ impl<T: ItemValue> Build for ListBody<T> {
                         Ok(())
                     },
                 );
-            output = output.with_child(index, widget.arc())?;
+            output = output.with_child(widget.with_key(index).arc())?;
         }
         Ok(output)
     }

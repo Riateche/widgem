@@ -142,7 +142,7 @@ impl Node {
 ///
 /// Every widget has keyed children: the widgets returned by its `build` function.
 /// They are ordered by sorting key (see `Widget::with_sorting_key`) and then by key.
-/// A single returned widget has the key `0` (see `BuildOutput`).
+/// A returned widget without a key has an auto key (see `BuildOutput`).
 ///
 /// The widgets are stored in a flat map, and no operation is recursive,
 /// so the depth of the tree is not limited by the size of the call stack.

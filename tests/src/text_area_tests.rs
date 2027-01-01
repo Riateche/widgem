@@ -15,7 +15,7 @@ fn main(ctx: &mut Context) -> anyhow::Result<()> {
             let text_area = TextArea::new().with_value("Hello world!\nBye world!");
             Window::new(module_path!())
                 .with_default_padding()
-                .with_child(0, text_area.arc())
+                .with_child(text_area.arc())
         })
     })?;
     let window = ctx.wait_for_window_by_pid()?;

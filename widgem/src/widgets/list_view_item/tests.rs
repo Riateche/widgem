@@ -18,11 +18,11 @@ use {
 };
 
 /// Path of the window built by `Host`.
-const WINDOW: &str = ".0";
+const WINDOW: &str = ".#0";
 /// Path of the item built by `Host`.
-const ITEM: &str = ".0.item";
+const ITEM: &str = ".#0.item";
 /// Path of the text of the item built by `Host`.
-const TEXT: &str = ".0.item.text";
+const TEXT: &str = ".#0.item.text";
 
 /// Builds a window with an item and remembers its `selection_requested` events.
 #[derive(Debug, Clone, Widget)]
@@ -67,7 +67,7 @@ impl Build for Host {
             .with_current(self.current)
             .with_enabled(!self.disabled)
             .on_selection_requested(ctx, Self::selection_requested);
-        let window = Window::new("test").with_child("item", item.arc())?;
+        let window = Window::new("test").with_child(item.with_key("item").arc())?;
         Ok(window.arc().into())
     }
 }
@@ -195,17 +195,17 @@ fn item_is_one_accessibility_node() {
     let [root, window, item, focus] = lines.as_slice() else {
         panic!("{tree}");
     };
-    assert_eq!(*root, "tree root=.0");
-    assert!(window.ends_with("children=[.0.item]"), "{window}");
+    assert_eq!(*root, "tree root=.#0");
+    assert!(window.ends_with("children=[.#0.item]"), "{window}");
     // The text has no node.
     assert!(
-        item.starts_with(".0.item: ListBoxOption label=\"Apple\" bounds=")
+        item.starts_with(".#0.item: ListBoxOption label=\"Apple\" bounds=")
             && item.ends_with(
                 " selectable actions=[Click, Select, AddToSelection, RemoveFromSelection]"
             ),
         "{item}"
     );
-    assert_eq!(*focus, "focus=.0");
+    assert_eq!(*focus, "focus=.#0");
 }
 
 #[test]
@@ -218,7 +218,7 @@ fn accessibility_node_follows_item() {
     change_host(&mut app, |host| host.text = "Pear");
     let changes = accessibility_changes(&mut app, &path(WINDOW));
     assert!(
-        changes.contains(".0.item: ListBoxOption label=\"Pear\""),
+        changes.contains(".#0.item: ListBoxOption label=\"Pear\""),
         "{changes}"
     );
     change_host(&mut app, |host| host.disabled = true);

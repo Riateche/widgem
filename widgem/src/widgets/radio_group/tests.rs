@@ -45,7 +45,7 @@ impl Build for Root {
             bind!(self.color)
         };
         let group = RadioGroup::new(ctx, bind).with_ref(ctx.new_ref());
-        BuildOutput::new().with_child("group", group.arc())
+        BuildOutput::new().with_child(group.with_key("group").arc())
     }
 }
 

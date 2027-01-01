@@ -40,7 +40,7 @@ impl Build for TestWindow {
         let mut output = BuildOutput::new();
         if !self.closed {
             let window = (self.build_window)()?.on_close_requested(ctx, Self::close_requested);
-            output = output.with_child("window", window.arc())?;
+            output = output.with_child(window.arc())?;
         }
         Ok(output)
     }

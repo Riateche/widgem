@@ -9,7 +9,6 @@ use {
         children::Children,
         event::{Event, EventEmitter, Handler},
         input::{KeyboardInput, MouseEvents, WidgetWithMouseEvents},
-        key::Key,
         property::Property,
         shortcut::KeyCombinations,
         style::{
@@ -821,9 +820,11 @@ impl Window {
         }
     }
 
-    /// Adds a child. Returns an error if a child with this key already exists.
-    pub fn with_child(mut self, key: impl Into<Key>, widget: WidgetArc) -> anyhow::Result<Self> {
-        self.children.add(key, widget)?;
+    /// Adds a child with the key of `widget`, or with the next auto key
+    /// if it has no key (see `Widget::with_key`).
+    /// Returns an error if a child with this key already exists.
+    pub fn with_child(mut self, widget: WidgetArc) -> anyhow::Result<Self> {
+        self.children.add(widget)?;
         Ok(self)
     }
 

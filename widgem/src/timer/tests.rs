@@ -415,9 +415,11 @@ impl Build for Host {
     fn build(&self, _ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
         let output = BuildOutput::new();
         match self.child {
-            Child::Ticker => output.with_child("child", Ticker::new("first").arc()),
-            Child::RenamedTicker => output.with_child("child", Ticker::new("second").arc()),
-            Child::Text => output.with_child("child", Text::new().with_text("text").arc()),
+            Child::Ticker => output.with_child(Ticker::new("first").with_key("child").arc()),
+            Child::RenamedTicker => {
+                output.with_child(Ticker::new("second").with_key("child").arc())
+            }
+            Child::Text => output.with_child(Text::new().with_text("text").with_key("child").arc()),
             Child::Nothing => Ok(output),
         }
     }
@@ -464,7 +466,7 @@ fn ticker(app: &App) -> &Ticker {
 
 /// The text that the `Ticker` shows.
 fn shown(app: &App) -> &str {
-    let path = path(".child.0");
+    let path = path(".child.#0");
     app.ui().widget_at::<Text>(&path).unwrap().text()
 }
 
@@ -519,7 +521,7 @@ fn add_timer_calls_callback_once_and_rebuilds() {
     advance_time(&mut app, ms(1));
     assert_eq!(ticker(&app).ticks, 1);
     // The text it shows has changed, so the text is built as well.
-    let text = app.ui().find(&path(".child.0")).unwrap();
+    let text = app.ui().find(&path(".child.#0")).unwrap();
     assert_eq!(builds.take(), [id, text]);
     assert_eq!(shown(&app), "first ticks=1");
 

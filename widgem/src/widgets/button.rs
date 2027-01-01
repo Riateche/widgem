@@ -151,13 +151,13 @@ impl Build for Button {
             Some(icon) => Image::new(icon.clone()),
             None => Image::from_style(),
         };
-        let mut output = BuildOutput::new().with_child("icon", icon.arc())?;
+        let mut output = BuildOutput::new().with_child(icon.with_key("icon").arc())?;
         if self.is_text_visible() {
             // The button reports the text itself.
             let text = Text::new()
                 .with_text(self.text())
                 .with_accessibility_enabled(false);
-            output = output.with_child("text", text.arc())?;
+            output = output.with_child(text.with_key("text").arc())?;
         }
         Ok(output)
     }

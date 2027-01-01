@@ -60,8 +60,8 @@ impl Build for MyApp {
         };
         Ok(Window::new(title)
             .with_child(
-                "form",
                 MyForm::new()
+                    .with_key("form")
                     .on_submitted(ctx, Self::form_submitted)
                     .on_dark_theme_requested(ctx, Self::dark_theme_requested)
                     .arc(),
@@ -132,30 +132,36 @@ impl Build for MyForm {
     fn build(&self, ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
         let mut layout = Block::vertical()
             .with_child(
-                "name",
-                TextInput::new().bind_value(ctx, bind!(self.name)).arc(),
+                TextInput::new()
+                    .with_key("name")
+                    .bind_value(ctx, bind!(self.name))
+                    .arc(),
             )?
-            .with_child("comment", TextInput::new().arc())?
+            .with_child(TextInput::new().with_key("comment").arc())?
             .with_child(
-                "submit",
                 Button::new("Submit")
+                    .with_key("submit")
                     .on_triggered(ctx, Self::submit_triggered)
                     .before_keyboard_input(ctx, Self::submit_keyboard_input)
                     .arc(),
             )?
             .with_child(
-                "status",
                 Text::new()
+                    .with_key("status")
                     .with_text(format!("Submitted {} times", self.submit_count))
                     .arc(),
             )?;
         if !self.name.is_empty() {
-            let greeting = Text::new().with_text(format!("Hello, {}!", self.name));
-            layout = layout.with_child("greeting", greeting.arc())?;
+            let greeting = Text::new()
+                .with_key("greeting")
+                .with_text(format!("Hello, {}!", self.name));
+            layout = layout.with_child(greeting.arc())?;
         }
         if self.submit_count > 0 {
-            let reset = Button::new("Reset").on_triggered(ctx, Self::reset_triggered);
-            layout = layout.with_child("reset", reset.arc())?;
+            let reset = Button::new("Reset")
+                .with_key("reset")
+                .on_triggered(ctx, Self::reset_triggered);
+            layout = layout.with_child(reset.arc())?;
         }
         Ok(layout.arc().into())
     }

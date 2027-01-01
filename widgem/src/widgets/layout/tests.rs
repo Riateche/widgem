@@ -40,9 +40,9 @@ fn horizontal_and_vertical_add_classes() {
 #[test]
 fn builders() {
     let layout = Block::new()
-        .with_child("b", Text::new().with_text("text").arc())
+        .with_child(Text::new().with_text("text").with_key("b").arc())
         .unwrap()
-        .with_child("a", Image::new(test_pixmap()).arc())
+        .with_child(Image::new(test_pixmap()).with_key("a").arc())
         .unwrap();
     // Ordered by key, not by insertion.
     assert_eq!(keys(&built_children(&layout)), ["a", "b"]);
@@ -52,10 +52,10 @@ fn builders() {
 fn nested_children_are_plain_values() {
     let layout = Block::new()
         .with_child(
-            "outer",
             Block::new()
-                .with_child("inner", Text::new().with_text("text").arc())
+                .with_child(Text::new().with_text("text").with_key("inner").arc())
                 .unwrap()
+                .with_key("outer")
                 .arc(),
         )
         .unwrap();
@@ -68,16 +68,16 @@ fn nested_children_are_plain_values() {
 #[test]
 fn update_replaces_children() {
     let mut layout = Block::new()
-        .with_child("a", Text::new().with_text("old a").arc())
+        .with_child(Text::new().with_text("old a").with_key("a").arc())
         .unwrap()
-        .with_child("b", Text::new().with_text("old b").arc())
+        .with_child(Text::new().with_text("old b").with_key("b").arc())
         .unwrap();
     layout
         .update_for_tests(
             &Block::new()
-                .with_child("c", Text::new().with_text("new c").arc())
+                .with_child(Text::new().with_text("new c").with_key("c").arc())
                 .unwrap()
-                .with_child("a", Image::new(test_pixmap()).arc())
+                .with_child(Image::new(test_pixmap()).with_key("a").arc())
                 .unwrap(),
         )
         .unwrap();
@@ -92,7 +92,7 @@ fn update_replaces_children() {
 #[test]
 fn update_rejects_other_type() {
     let mut layout = Block::new()
-        .with_child("a", Text::new().with_text("text").arc())
+        .with_child(Text::new().with_text("text").with_key("a").arc())
         .unwrap();
     assert_eq!(
         layout.update_for_tests(&Text::new().with_text("other")),
@@ -104,7 +104,7 @@ fn update_rejects_other_type() {
 #[test]
 fn children_returns_shared_copy() {
     let widget = Block::new()
-        .with_child("a", Text::new().with_text("a").arc())
+        .with_child(Text::new().with_text("a").with_key("a").arc())
         .unwrap();
     let first = built_children(&widget);
     let second = built_children(&widget);
@@ -119,7 +119,7 @@ fn children_returns_shared_copy() {
 #[test]
 fn clone_box_copies_children() {
     let layout = Block::horizontal()
-        .with_child("a", Text::new().with_text("text").arc())
+        .with_child(Text::new().with_text("text").with_key("a").arc())
         .unwrap();
     let copy = layout.clone_box();
     let copy = copy.downcast_ref::<Block>().unwrap();
@@ -130,9 +130,9 @@ fn clone_box_copies_children() {
 #[test]
 fn with_child_rejects_duplicate_key() {
     let error = Block::new()
-        .with_child("a", Text::new().with_text("first").arc())
+        .with_child(Text::new().with_text("first").with_key("a").arc())
         .unwrap()
-        .with_child("a", Text::new().with_text("second").arc())
+        .with_child(Text::new().with_text("second").with_key("a").arc())
         .unwrap_err();
     assert_eq!(error.to_string(), "duplicate child key a");
 }
@@ -199,7 +199,7 @@ fn has_no_key_events() {
 fn update_reports_new_children_as_modification() {
     let with_child = || {
         Block::new()
-            .with_child("a", Text::new().with_text("a").arc())
+            .with_child(Text::new().with_text("a").with_key("a").arc())
             .unwrap()
     };
     let mut layout = Block::new();

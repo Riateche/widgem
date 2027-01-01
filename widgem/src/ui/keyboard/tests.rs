@@ -6,7 +6,7 @@ use {
         children::Children,
         event::Event,
         input::{KeyEvents, KeyboardInput, WidgetWithKeyEvents},
-        key::{Key, KeyPath},
+        key::KeyPath,
         test_widgets::{KeyCode, key_input, log_builds, test_app},
         tree::WidgetId,
         widget::{Build, TypeMismatch, UpdateFlags, Widget, WidgetArc, WidgetBox, WidgetCommon},
@@ -78,8 +78,8 @@ impl Probe {
         self
     }
 
-    fn with_child(mut self, key: impl Into<Key>, widget: WidgetArc) -> Self {
-        self.children.add(key, widget).unwrap();
+    fn with_child(mut self, widget: WidgetArc) -> Self {
+        self.children.add(widget).unwrap();
         self
     }
 }
@@ -285,18 +285,18 @@ impl Build for Scene {
         let leaf = leaf.with_enabled(self.disabled != Some("leaf"));
         let inner = inner.with_enabled(self.disabled != Some("inner"));
         let host = host.with_enabled(self.disabled != Some("host"));
-        let inner = inner.with_child("leaf", leaf.arc());
+        let inner = inner.with_child(leaf.with_key("leaf").arc());
         let host = host
-            .with_child("inner", inner.arc())
-            .with_child("label", Block::new().arc());
+            .with_child(inner.with_key("inner").arc())
+            .with_child(Block::new().with_key("label").arc());
         Ok(host.arc().into())
     }
 }
 
-const HOST: &str = ".0";
-const INNER: &str = ".0.inner";
-const LEAF: &str = ".0.inner.leaf";
-const LABEL: &str = ".0.label";
+const HOST: &str = ".#0";
+const INNER: &str = ".#0.inner";
+const LEAF: &str = ".#0.inner.leaf";
+const LABEL: &str = ".#0.label";
 
 struct Fixture {
     app: App,
@@ -556,9 +556,9 @@ fn delegate_that_is_not_a_descendant_is_ignored_with_warning() {
         "key event delegate `.inner.missing` is not a descendant of the widget id={host}"
     )));
     // A path is relative to the widget, not to the root.
-    press_with_bad_delegate(".0.inner");
+    press_with_bad_delegate(".#0.inner");
     assert!(logs_contain(&format!(
-        "key event delegate `.0.inner` is not a descendant of the widget id={host}"
+        "key event delegate `.#0.inner` is not a descendant of the widget id={host}"
     )));
 }
 

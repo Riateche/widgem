@@ -23,6 +23,8 @@ const KEY_QUOTE_ESCAPE: char = '\\';
 // can be a beginning of another one (otherwise the next item would take part
 // in the comparison of unequal items).
 //
+// - Auto key: `TAG_AUTO` followed by the representation of the position (an integer).
+//   It is never an item of a tuple, an array or an option.
 // - Integer: a header byte and `n` bytes (`0..=16`), using the smallest possible `n`.
 //   Non-negative: the header is `INT_ZERO + n`, followed by the value in big endian.
 //   Negative: `n` is chosen for `!value`, the header is `INT_ZERO - 1 - n`,
@@ -41,6 +43,8 @@ const TERMINATOR: u8 = 0x00;
 const ESCAPE: u8 = 0x01;
 /// Follows `TAG_ARRAY` in a byte array. Less than any other tag.
 const TAG_BYTES: u8 = 0x08;
+/// Begins an auto key. Less than the tag of any other key.
+const TAG_AUTO: u8 = 0x0C;
 const TAG_INT: u8 = 0x10;
 const TAG_FLOAT: u8 = 0x20;
 const TAG_CHAR: u8 = 0x30;
@@ -63,6 +67,8 @@ const FLOAT_NAN: u64 = u64::MAX;
 
 /// Begins the text form of a byte array.
 const BYTES_PREFIX: &str = "0x";
+/// Begins the text form of an auto key.
+const AUTO_PREFIX: char = '#';
 /// Text form of `None`.
 const NONE_TEXT: &str = "None";
 /// Begins the text form of `Some`.
@@ -80,7 +86,14 @@ const SOME_SUFFIX: char = ')';
 /// - arrays, slices and `Vec`s of a supported type;
 /// - `Option` of a supported type.
 ///
-/// Keys are ordered by type first, in the order of the list above, then by value:
+/// A child that is added to a collection of children without a key
+/// (see `Widget::with_key`) gets an *auto key*: the number of the children
+/// without a key that were added before it. An auto key cannot be created
+/// from a value.
+///
+/// Keys are ordered by type first: auto keys, then the types in the order
+/// of the list above. Then they are ordered by value:
+/// - Auto keys are ordered by their number.
 /// - Integers are ordered by value. The integer type doesn't matter: `1u8` and `1i64`
 ///   are the same key.
 /// - Floats are ordered by value. The exact float type (`f32` or `f64`)
@@ -100,7 +113,8 @@ const SOME_SUFFIX: char = ')';
 ///
 /// The text form (`Display` and `FromStr`) looks like the `Debug` output of
 /// the original value: `42`, `1.5`, `'a'`, `"some text"`, `(1, "a b")`, `[1, 2]`,
-/// `None`, `Some(1)`, with two exceptions:
+/// `None`, `Some(1)`, with these exceptions:
+/// - An auto key is displayed as `#` and its number: `#4`.
 /// - Arrays of bytes are displayed in hex: `0x01AB`.
 /// - Strings are displayed without quotes if they contain only ASCII letters,
 ///   digits, `-` and `_` and cannot be confused with a number, an array of bytes
@@ -117,6 +131,22 @@ impl Key {
     /// of two keys as byte strings gives the order of the keys.
     pub fn as_bytes(&self) -> &[u8] {
         &self.0
+    }
+
+    /// Creates the auto key of the child that was added without a key
+    /// after `position` other children without a key.
+    ///
+    /// This function is intentionally private. Users are expected to specify keys
+    /// that do not clash with auto keys.
+    pub(crate) fn auto(position: usize) -> Self {
+        let mut out = Encoder(vec![TAG_AUTO]);
+        position.encode(&mut out);
+        Self(out.0.into())
+    }
+
+    /// Whether this is an auto key: the key of a child that was added without a key.
+    pub fn is_auto(&self) -> bool {
+        self.0.first() == Some(&TAG_AUTO)
     }
 }
 
@@ -153,6 +183,17 @@ impl FromStr for Key {
     type Err = anyhow::Error;
 
     fn from_str(text: &str) -> Result<Self, Self::Err> {
+        // An auto key cannot be an item of another key, so it's not known to the parser.
+        if let Some(position) = text.strip_prefix(AUTO_PREFIX) {
+            ensure!(
+                !position.is_empty() && position.bytes().all(|byte| byte.is_ascii_digit()),
+                "invalid key {text:?}: expected a number after {AUTO_PREFIX:?}"
+            );
+            let position = position
+                .parse()
+                .with_context(|| format!("invalid key {text:?}"))?;
+            return Ok(Self::auto(position));
+        }
         let mut parser = Parser { rest: text };
         let mut out = Encoder(Vec::new());
         parser
@@ -449,6 +490,10 @@ fn fmt_items(bytes: &mut &[u8], f: &mut fmt::Formatter<'_>) -> Result<usize, fmt
 /// Writes the text form of the key at the beginning of `bytes` and removes it from `bytes`.
 fn fmt_key(bytes: &mut &[u8], f: &mut fmt::Formatter<'_>) -> fmt::Result {
     match take_byte(bytes)? {
+        TAG_AUTO => {
+            write!(f, "{AUTO_PREFIX}")?;
+            fmt_key(bytes, f)
+        }
         TAG_INT => {
             let header = take_byte(bytes)?;
             if header >= INT_ZERO {

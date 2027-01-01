@@ -8,7 +8,7 @@ use {
         build_output::BuildOutput,
         event::Event,
         input::{KeyEvents, WidgetWithKeyEvents},
-        key::KeyPath,
+        key::{Key, KeyPath},
         property::{ObservableProperty, Property},
         style::Style,
         widget::{Build, Widget, WidgetCommon},
@@ -126,8 +126,10 @@ impl TextArea {
 
     /// Path of the `Text` relative to the widget.
     fn text_path() -> KeyPath {
-        // The scroll area has the default key of a single child.
-        KeyPath::root().child(0).child(ScrollArea::content_key())
+        // The scroll area has the auto key of a single child.
+        KeyPath::root()
+            .child(Key::auto(0))
+            .child(ScrollArea::content_key())
     }
 }
 

@@ -35,10 +35,10 @@ fn new_expands_root() {
     let root = Proxy::new(
         Window::new("window")
             .with_child(
-                "content",
                 Block::new()
-                    .with_child("label", Caption::new("hello").arc())
+                    .with_child(Caption::new("hello").with_key("label").arc())
                     .unwrap()
+                    .with_key("content")
                     .arc(),
             )
             .unwrap()
@@ -47,7 +47,7 @@ fn new_expands_root() {
     let app = test_app(root).unwrap();
     let tree = app.ui();
     assert_eq!(tree.len(), 5);
-    let path = ".0.content.label.0".parse().unwrap();
+    let path = ".#0.content.label.#0".parse().unwrap();
     assert_eq!(
         tree.widget_at::<Text>(&path).unwrap().text(),
         "hello clicks=0 highlighted=false"
@@ -127,7 +127,7 @@ fn panel_app() -> PanelApp {
     PanelApp {
         sender,
         panel: app.ui().root(),
-        clicker: app.ui().find(&path(".0.clicker")).unwrap(),
+        clicker: app.ui().find(&path(".#0.clicker")).unwrap(),
         builds: log_builds(app.ui_mut()),
         events: log_events(app.ui_mut()),
         app,
@@ -137,16 +137,16 @@ fn panel_app() -> PanelApp {
 #[test]
 fn mouse_input_calls_handler_and_rebuilds() {
     let mut app = test_app(Clicker::new(10)).unwrap();
-    assert_eq!(text(&app, ".0.text"), r#"clicks=0 typed="""#);
-    click(&mut app, ".0");
-    assert_eq!(text(&app, ".0.text"), r#"clicks=1 typed="""#);
-    click(&mut app, ".0");
-    assert_eq!(text(&app, ".0.text"), r#"clicks=2 typed="""#);
+    assert_eq!(text(&app, ".#0.text"), r#"clicks=0 typed="""#);
+    click(&mut app, ".#0");
+    assert_eq!(text(&app, ".#0.text"), r#"clicks=1 typed="""#);
+    click(&mut app, ".#0");
+    assert_eq!(text(&app, ".#0.text"), r#"clicks=2 typed="""#);
 
     // The handler ignores button releases.
     let release = mouse_input_event(ElementState::Released);
-    deliver_mouse_input(&mut app, &path(".0"), release).unwrap();
-    assert_eq!(text(&app, ".0.text"), r#"clicks=2 typed="""#);
+    deliver_mouse_input(&mut app, &path(".#0"), release).unwrap();
+    assert_eq!(text(&app, ".#0.text"), r#"clicks=2 typed="""#);
 }
 
 #[test]
@@ -155,17 +155,17 @@ fn keyboard_input_calls_handler_and_rebuilds() {
     press(&mut app, "root", KeyCode::Char('h'));
     press(&mut app, "root", KeyCode::Char('i'));
     press(&mut app, "root", KeyCode::Space);
-    assert_eq!(text(&app, ".0.text"), r#"clicks=0 typed="hi ""#);
+    assert_eq!(text(&app, ".#0.text"), r#"clicks=0 typed="hi ""#);
     press(&mut app, "root", KeyCode::Backspace);
-    assert_eq!(text(&app, ".0.text"), r#"clicks=0 typed="hi""#);
+    assert_eq!(text(&app, ".#0.text"), r#"clicks=0 typed="hi""#);
 }
 
 #[test]
 fn input_keeps_persistent_widgets() {
     let mut app = test_app(Clicker::new(10)).unwrap();
-    let ids = |app: &App| ["root", ".0", ".0.text"].map(|at| app.ui().find(&path(at)).unwrap());
+    let ids = |app: &App| ["root", ".#0", ".#0.text"].map(|at| app.ui().find(&path(at)).unwrap());
     let before = ids(&app);
-    click(&mut app, ".0");
+    click(&mut app, ".#0");
     assert_eq!(ids(&app), before);
     assert_eq!(app.ui().len(), 3);
 }
@@ -174,12 +174,12 @@ fn input_keeps_persistent_widgets() {
 fn handler_is_not_called_after_it_is_no_longer_registered() {
     let mut app = test_app(Clicker::new(2)).unwrap();
     let events = log_events(app.ui_mut());
-    click(&mut app, ".0");
-    click(&mut app, ".0");
-    assert_eq!(text(&app, ".0.text"), r#"clicks=2 typed="""#);
+    click(&mut app, ".#0");
+    click(&mut app, ".#0");
+    assert_eq!(text(&app, ".#0.text"), r#"clicks=2 typed="""#);
     assert_eq!(events.take().len(), 2);
     // The last build has not registered the mouse handler.
-    let layout = app.ui().widget_at::<Block>(&path(".0")).unwrap();
+    let layout = app.ui().widget_at::<Block>(&path(".#0")).unwrap();
     assert_eq!(
         layout
             .as_widget_with_mouse_events()
@@ -190,8 +190,8 @@ fn handler_is_not_called_after_it_is_no_longer_registered() {
         (0, 0)
     );
 
-    click(&mut app, ".0");
-    assert_eq!(text(&app, ".0.text"), r#"clicks=2 typed="""#);
+    click(&mut app, ".#0");
+    assert_eq!(text(&app, ".#0.text"), r#"clicks=2 typed="""#);
     assert_eq!(events.take(), []);
 }
 
@@ -199,37 +199,37 @@ fn handler_is_not_called_after_it_is_no_longer_registered() {
 fn input_without_handler_changes_nothing() {
     let mut s = panel_app();
     let before = s.app.ui().dump();
-    click(&mut s.app, ".0.summary");
-    click(&mut s.app, ".0");
+    click(&mut s.app, ".#0.summary");
+    click(&mut s.app, ".#0");
     assert_eq!(s.app.ui().dump(), before);
     assert_eq!(s.events.take(), []);
     // Only the widgets that have received the input are built.
-    assert_eq!(s.builds.take(), ids(&s.app, [".0.summary", ".0"]));
+    assert_eq!(s.builds.take(), ids(&s.app, [".#0.summary", ".#0"]));
 }
 
 #[test]
 fn event_emitted_by_handler_is_processed() {
     let mut s = panel_app();
-    assert_eq!(text(&s.app, ".0.summary"), "clicker clicks=0");
+    assert_eq!(text(&s.app, ".#0.summary"), "clicker clicks=0");
     // The clicker handles the click and emits `clicked`, which is handled by the panel.
-    click(&mut s.app, ".0.clicker.0");
+    click(&mut s.app, ".#0.clicker.#0");
     assert_eq!(s.events.take(), [s.clicker, s.panel]);
-    assert_eq!(text(&s.app, ".0.clicker.0.text"), r#"clicks=1 typed="""#);
-    assert_eq!(text(&s.app, ".0.summary"), "clicker clicks=1");
+    assert_eq!(text(&s.app, ".#0.clicker.#0.text"), r#"clicks=1 typed="""#);
+    assert_eq!(text(&s.app, ".#0.summary"), "clicker clicks=1");
 }
 
 #[test]
 fn widgets_that_handled_events_are_built_once() {
     let mut s = panel_app();
-    click(&mut s.app, ".0.clicker.0");
+    click(&mut s.app, ".#0.clicker.#0");
     // The panel builds an equal clicker, so the clicker is built separately.
     let expected = [
         "root",
-        ".0",
-        ".0.summary",
-        ".0.clicker",
-        ".0.clicker.0",
-        ".0.clicker.0.text",
+        ".#0",
+        ".#0.summary",
+        ".#0.clicker",
+        ".#0.clicker.#0",
+        ".#0.clicker.#0.text",
     ];
     assert_eq!(s.builds.take(), ids(&s.app, expected));
 }
@@ -238,38 +238,38 @@ fn widgets_that_handled_events_are_built_once() {
 fn only_changed_subtree_is_built() {
     let mut s = panel_app();
     // Only the clicker handles its keyboard input.
-    press(&mut s.app, ".0.clicker", KeyCode::Char('a'));
-    assert_eq!(text(&s.app, ".0.clicker.0.text"), r#"clicks=0 typed="a""#);
+    press(&mut s.app, ".#0.clicker", KeyCode::Char('a'));
+    assert_eq!(text(&s.app, ".#0.clicker.#0.text"), r#"clicks=0 typed="a""#);
     // No event is emitted.
     assert_eq!(s.events.take(), []);
-    let expected = [".0.clicker", ".0.clicker.0", ".0.clicker.0.text"];
+    let expected = [".#0.clicker", ".#0.clicker.#0", ".#0.clicker.#0.text"];
     assert_eq!(s.builds.take(), ids(&s.app, expected));
 }
 
 #[test]
 fn handler_can_remove_and_restore_widgets() {
     let mut s = panel_app();
-    press(&mut s.app, ".0.clicker", KeyCode::Char('a'));
-    let clicker_paths = [".0.clicker", ".0.clicker.0", ".0.clicker.0.text"];
+    press(&mut s.app, ".#0.clicker", KeyCode::Char('a'));
+    let clicker_paths = [".#0.clicker", ".#0.clicker.#0", ".#0.clicker.#0.text"];
     assert_eq!(s.builds.take(), ids(&s.app, clicker_paths));
 
     press(&mut s.app, "root", KeyCode::Space);
     assert_eq!(s.app.ui().len(), 3);
     assert!(!s.app.ui().contains(s.clicker));
-    assert_eq!(s.builds.take(), ids(&s.app, ["root", ".0"]));
+    assert_eq!(s.builds.take(), ids(&s.app, ["root", ".#0"]));
 
     // The new clicker has no state of the old one.
     press(&mut s.app, "root", KeyCode::Space);
     assert_eq!(s.app.ui().len(), 6);
-    assert_eq!(text(&s.app, ".0.clicker.0.text"), r#"clicks=0 typed="""#);
-    let new_clicker = s.app.ui().find(&path(".0.clicker")).unwrap();
+    assert_eq!(text(&s.app, ".#0.clicker.#0.text"), r#"clicks=0 typed="""#);
+    let new_clicker = s.app.ui().find(&path(".#0.clicker")).unwrap();
     assert_ne!(new_clicker, s.clicker);
     let expected = [
         "root",
-        ".0",
-        ".0.clicker",
-        ".0.clicker.0",
-        ".0.clicker.0.text",
+        ".#0",
+        ".#0.clicker",
+        ".#0.clicker.#0",
+        ".#0.clicker.#0.text",
     ];
     assert_eq!(s.builds.take(), ids(&s.app, expected));
 }
@@ -316,26 +316,26 @@ fn failed_handler_is_logged_and_widget_is_rebuilt() {
         "`keyboard_input` handler failed: Enter is not supported"
     ));
     // The clicker whose callback failed is built.
-    assert_eq!(builds.take(), [root, ids(&app, [".0"])[0]]);
-    assert_eq!(text(&app, ".0.text"), r#"clicks=0 typed="""#);
+    assert_eq!(builds.take(), [root, ids(&app, [".#0"])[0]]);
+    assert_eq!(text(&app, ".#0.text"), r#"clicks=0 typed="""#);
     press(&mut app, "root", KeyCode::Char('a'));
-    assert_eq!(text(&app, ".0.text"), r#"clicks=0 typed="a""#);
+    assert_eq!(text(&app, ".#0.text"), r#"clicks=0 typed="a""#);
 }
 
 #[test]
 fn input_at_unknown_path_is_an_error() {
     let mut app = test_app(Clicker::new(10)).unwrap();
-    let error = deliver_mouse_input(&mut app, &path(".0.missing"), mouse_down()).unwrap_err();
-    assert_eq!(error.to_string(), "no widget at .0.missing");
+    let error = deliver_mouse_input(&mut app, &path(".#0.missing"), mouse_down()).unwrap_err();
+    assert_eq!(error.to_string(), "no widget at .#0.missing");
     let input = key_input(KeyCode::Space, ElementState::Pressed);
-    let error = app.keyboard_input(&path(".0.0"), input).unwrap_err();
-    assert_eq!(error.to_string(), "no widget at .0.0");
+    let error = app.keyboard_input(&path(".#0.#0"), input).unwrap_err();
+    assert_eq!(error.to_string(), "no widget at .#0.#0");
 }
 
 #[test]
 fn input_on_widget_without_events_is_an_error() {
     let layout = Block::new()
-        .with_child("a", Text::new().with_text("a").arc())
+        .with_child(Text::new().with_text("a").with_key("a").arc())
         .unwrap();
     let mut app = test_app(Proxy::new(layout.arc())).unwrap();
     let key = key_input(KeyCode::Space, ElementState::Pressed);
@@ -353,8 +353,8 @@ fn input_on_widget_without_events_is_an_error() {
     );
 
     // A `Text` has both, but it doesn't consume keys unless it's editable.
-    deliver_mouse_input(&mut app, &path(".0.a"), mouse_down()).unwrap();
-    assert!(!app.keyboard_input(&path(".0.a"), key).unwrap());
+    deliver_mouse_input(&mut app, &path(".#0.a"), mouse_down()).unwrap();
+    assert!(!app.keyboard_input(&path(".#0.a"), key).unwrap());
 }
 
 fn text_width(app: &App) -> Option<i32> {
@@ -607,10 +607,10 @@ impl Build for Closable {
         let mut layout = Block::new();
         if !self.closed {
             let window = Window::new("main").on_close_requested(ctx, Self::close_requested);
-            layout = layout.with_child("main", window.arc())?;
+            layout = layout.with_child(window.with_key("main").arc())?;
         }
         if self.with_extra() {
-            layout = layout.with_child("extra", Window::new("extra").arc())?;
+            layout = layout.with_child(Window::new("extra").with_key("extra").arc())?;
         }
         Ok(layout.arc().into())
     }
@@ -630,7 +630,7 @@ fn request_close(app: &mut App, at: &str) {
 fn exit_requested_by_handler() {
     let mut app = test_app(Closable::new(false, Some(7))).unwrap();
     assert_eq!(app.exit_status(), None);
-    request_close(&mut app, ".0.main");
+    request_close(&mut app, ".#0.main");
     assert_eq!(app.exit_status(), Some(7));
     assert_eq!(app.system().exit_status(), Some(7));
     // The window is still there.
@@ -642,7 +642,7 @@ fn exit_after_last_window_closes() {
     let mut app = test_app(Closable::new(false, None)).unwrap();
     assert_eq!(window_count(&app), 1);
     assert_eq!(app.exit_status(), None);
-    request_close(&mut app, ".0.main");
+    request_close(&mut app, ".#0.main");
     assert_eq!(window_count(&app), 0);
     assert_eq!(app.exit_status(), Some(0));
     assert_eq!(app.system().exit_status(), None);
@@ -654,7 +654,7 @@ fn exit_after_last_window_closes_can_be_turned_off() {
         .with_exit_after_last_window_closes(false)
         .build()
         .unwrap();
-    request_close(&mut app, ".0.main");
+    request_close(&mut app, ".#0.main");
     assert_eq!(window_count(&app), 0);
     assert_eq!(app.exit_status(), None);
 
@@ -666,7 +666,7 @@ fn exit_after_last_window_closes_can_be_turned_off() {
 fn no_exit_while_another_window_exists() {
     let mut app = test_app(Closable::new(true, None)).unwrap();
     assert_eq!(window_count(&app), 2);
-    request_close(&mut app, ".0.main");
+    request_close(&mut app, ".#0.main");
     assert_eq!(window_count(&app), 1);
     assert_eq!(app.exit_status(), None);
 }
@@ -674,7 +674,7 @@ fn no_exit_while_another_window_exists() {
 #[test]
 fn close_request_without_handler_quits() {
     let mut app = test_app(Closable::new(true, None)).unwrap();
-    request_close(&mut app, ".0.extra");
+    request_close(&mut app, ".#0.extra");
     // The windows are not removed: the application is going to quit.
     assert_eq!(window_count(&app), 2);
     assert_eq!(app.exit_status(), Some(0));
@@ -687,12 +687,12 @@ fn quit_on_window_close_can_be_turned_off() {
         .with_quit_on_window_close(false)
         .build()
         .unwrap();
-    request_close(&mut app, ".0.extra");
+    request_close(&mut app, ".#0.extra");
     assert_eq!(window_count(&app), 2);
     assert_eq!(app.exit_status(), None);
 
     // A window that has a handler works in the same way with either setting.
-    request_close(&mut app, ".0.main");
+    request_close(&mut app, ".#0.main");
     assert_eq!(window_count(&app), 1);
     assert_eq!(app.exit_status(), None);
 }
@@ -701,7 +701,7 @@ fn quit_on_window_close_can_be_turned_off() {
 fn removing_window_does_not_quit_because_of_quit_on_window_close() {
     let mut app = test_app(Closable::new(true, None)).unwrap();
     // The handler of the window removes it.
-    request_close(&mut app, ".0.main");
+    request_close(&mut app, ".#0.main");
     assert_eq!(window_count(&app), 1);
     assert_eq!(app.exit_status(), None);
 }
@@ -713,7 +713,7 @@ fn hidden_window_is_not_shown() {
         .unwrap()
         .build()
         .unwrap();
-    let [main, extra, layout] = ids(&app, [".0.main", ".0.extra", ".0"]);
+    let [main, extra, layout] = ids(&app, [".#0.main", ".#0.extra", ".#0"]);
     assert!(app.is_window_shown(main));
     assert!(app.is_window_shown(extra));
     // Only a `Window` has an OS window.
@@ -744,7 +744,7 @@ fn no_exit_without_windows() {
 #[test]
 fn close_can_only_be_requested_for_window() {
     let mut app = test_app(Closable::new(false, None)).unwrap();
-    let [layout] = ids(&app, [".0"]);
+    let [layout] = ids(&app, [".#0"]);
     let error = app.close_requested(layout).unwrap_err();
     assert_eq!(
         error.to_string(),
@@ -767,16 +767,16 @@ fn queue_with_waker_is_handled_by_process_events() {
         .build_with_sender(sender.clone(), receiver)
         .unwrap();
     let builds = log_builds(app.ui_mut());
-    let [root, layout] = ids(&app, ["root", ".0"]);
+    let [root, layout] = ids(&app, ["root", ".#0"]);
     assert_eq!(wakes.load(Ordering::SeqCst), 0);
 
     // An event emitted while the application handles input is handled right away.
-    request_close(&mut app, ".0.main");
+    request_close(&mut app, ".#0.main");
     assert_eq!(wakes.load(Ordering::SeqCst), 1);
     // The layout no longer contains the window.
     assert_eq!(builds.take(), [root, layout]);
     assert_eq!(window_count(&app), 0);
-    assert!(app.ui().find(&path(".0.main")).is_none());
+    assert!(app.ui().find(&path(".#0.main")).is_none());
     assert_eq!(app.exit_status(), Some(0));
 
     // A call added from another thread waits in the queue until the application
@@ -802,7 +802,7 @@ fn builder_sets_scale_of_windows() {
         .with_scale(1.5)
         .build()
         .unwrap();
-    for at in [".0.main", ".0.extra"] {
+    for at in [".#0.main", ".#0.extra"] {
         let window = app.ui().widget_at::<Window>(&path(at)).unwrap();
         assert_eq!(window.scale(), 1.5);
     }
@@ -877,8 +877,8 @@ impl Build for Observer {
     fn build(&self, ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
         let button = Button::new("b").on_triggered(ctx, Self::triggered);
         BuildOutput::new()
-            .with_child("a", Block::new().with_class("a").arc())?
-            .with_child("b", button.arc())
+            .with_child(Block::new().with_class("a").with_key("a").arc())?
+            .with_child(button.with_key("b").arc())
     }
 }
 
@@ -891,7 +891,7 @@ const OBSERVER_CSS: &str = "
 /// Creates an application with an `Observer` (`.0.o`) in a window.
 fn observer_app() -> App {
     let window = Window::new("window")
-        .with_child("o", Observer::new().arc())
+        .with_child(Observer::new().with_key("o").arc())
         .unwrap();
     test_app_builder(Proxy::new(window.arc()))
         .with_theme(Theme::empty())
@@ -912,7 +912,7 @@ fn take_seen(app: &mut App, at: &str) -> Vec<Seen> {
 /// What an event of the `Observer` at `.0.o` is expected to tell
 /// while the position of its window on the desktop is not known.
 fn expected_seen(app: &App, event: &'static str, font_size: f32) -> Seen {
-    let [observer, a] = ids(app, [".0.o", ".0.o.a"]);
+    let [observer, a] = ids(app, [".#0.o", ".#0.o.a"]);
     let geometry = |id| *app.ui().geometry(id).unwrap().unwrap();
     let rect_in_window = app.ui().rect_in_window(observer).unwrap().unwrap();
     Seen {
@@ -929,26 +929,26 @@ fn expected_seen(app: &App, event: &'static str, font_size: f32) -> Seen {
 #[test]
 fn events_give_style_and_geometry() {
     let mut app = observer_app();
-    let [a] = ids(&app, [".0.o.a"]);
+    let [a] = ids(&app, [".#0.o.a"]);
     let size = app.ui().geometry(a).unwrap().unwrap().size;
     assert_eq!((size.x().to_i32(), size.y().to_i32()), (30, 10));
 
     // An input event.
-    click(&mut app, ".0.o");
+    click(&mut app, ".#0.o");
     assert_eq!(
-        take_seen(&mut app, ".0.o"),
+        take_seen(&mut app, ".#0.o"),
         [expected_seen(&app, "mouse_input", 20.0)]
     );
     // An emitted event.
-    click_at(&mut app, &path(".0.o.b"));
+    click_at(&mut app, &path(".#0.o.b"));
     assert_eq!(
-        take_seen(&mut app, ".0.o"),
+        take_seen(&mut app, ".#0.o"),
         [expected_seen(&app, "triggered", 20.0)]
     );
     // A timer.
     advance_time(&mut app, Duration::from_secs(2));
     assert_eq!(
-        take_seen(&mut app, ".0.o"),
+        take_seen(&mut app, ".#0.o"),
         [expected_seen(&app, "tick", 20.0)]
     );
 }
@@ -964,8 +964,8 @@ fn events_give_current_style_and_geometry() {
     let after = expected_seen(&app, "mouse_input", 25.0);
     assert_ne!(before, after);
 
-    click(&mut app, ".0.o");
-    assert_eq!(take_seen(&mut app, ".0.o"), [after]);
+    click(&mut app, ".#0.o");
+    assert_eq!(take_seen(&mut app, ".#0.o"), [after]);
 }
 
 #[test]
@@ -976,7 +976,7 @@ fn widget_outside_window_has_style_but_no_geometry() {
         .unwrap()
         .build()
         .unwrap();
-    click(&mut app, ".0");
+    click(&mut app, ".#0");
     let seen = Seen {
         event: "mouse_input",
         font_size: Some(20.0),
@@ -986,7 +986,7 @@ fn widget_outside_window_has_style_but_no_geometry() {
         pos_on_desktop: None,
         window_rect_on_desktop: None,
     };
-    assert_eq!(take_seen(&mut app, ".0"), [seen]);
+    assert_eq!(take_seen(&mut app, ".#0"), [seen]);
 }
 
 fn point(x: i32, y: i32) -> Point {
@@ -1000,14 +1000,17 @@ fn events_give_positions_in_window_and_on_desktop() {
         .add_css("Window { padding: 3px 7px }")
         .unwrap();
     app.process_events().unwrap();
-    let [window] = ids(&app, [".0"]);
+    let [window] = ids(&app, [".#0"]);
     let window_size = app.ui().geometry(window).unwrap().unwrap().size;
 
     // The position of the window is not known.
     let unplaced = expected_seen(&app, "mouse_input", 20.0);
     assert_eq!(unplaced.pos_in_window, Some(point(7, 3)));
-    click(&mut app, ".0.o");
-    assert_eq!(take_seen(&mut app, ".0.o"), std::slice::from_ref(&unplaced));
+    click(&mut app, ".#0.o");
+    assert_eq!(
+        take_seen(&mut app, ".#0.o"),
+        std::slice::from_ref(&unplaced)
+    );
 
     app.window_moved(window, Some(point(100, 200))).unwrap();
     let placed = |event| Seen {
@@ -1017,36 +1020,36 @@ fn events_give_positions_in_window_and_on_desktop() {
         ..unplaced.clone()
     };
     // An input event.
-    click(&mut app, ".0.o");
-    assert_eq!(take_seen(&mut app, ".0.o"), [placed("mouse_input")]);
+    click(&mut app, ".#0.o");
+    assert_eq!(take_seen(&mut app, ".#0.o"), [placed("mouse_input")]);
     // An emitted event.
-    click_at(&mut app, &path(".0.o.b"));
-    assert_eq!(take_seen(&mut app, ".0.o"), [placed("triggered")]);
+    click_at(&mut app, &path(".#0.o.b"));
+    assert_eq!(take_seen(&mut app, ".#0.o"), [placed("triggered")]);
     // Timers: one for each press.
     advance_time(&mut app, Duration::from_secs(2));
     assert_eq!(
-        take_seen(&mut app, ".0.o"),
+        take_seen(&mut app, ".#0.o"),
         [placed("tick"), placed("tick")]
     );
 
     // The window is where the OS has put it last.
     app.window_moved(window, Some(point(-10, 20))).unwrap();
-    click(&mut app, ".0.o");
-    let seen = take_seen(&mut app, ".0.o");
+    click(&mut app, ".#0.o");
+    let seen = take_seen(&mut app, ".#0.o");
     assert_eq!(seen[0].pos_on_desktop, Some(point(-3, 23)));
 
     app.window_moved(window, None).unwrap();
-    click(&mut app, ".0.o");
-    assert_eq!(take_seen(&mut app, ".0.o"), [unplaced]);
+    click(&mut app, ".#0.o");
+    assert_eq!(take_seen(&mut app, ".#0.o"), [unplaced]);
 }
 
 #[test]
 fn window_moved_sets_position_of_window() {
     let mut app = observer_app();
-    let [window, observer] = ids(&app, [".0", ".0.o"]);
+    let [window, observer] = ids(&app, [".#0", ".#0.o"]);
     let inner_position = |app: &App| {
         app.ui()
-            .widget_at::<Window>(&path(".0"))
+            .widget_at::<Window>(&path(".#0"))
             .unwrap()
             .inner_position()
     };
@@ -1067,7 +1070,7 @@ fn window_moved_sets_position_of_window() {
 #[test]
 fn cursor_position_on_desktop_follows_pointer() {
     let mut app = observer_app();
-    let [window] = ids(&app, [".0"]);
+    let [window] = ids(&app, [".#0"]);
     let device = DeviceId::dummy();
     assert_eq!(app.system().cursor_pos_on_desktop(), None);
 
@@ -1164,7 +1167,7 @@ impl Build for Gauge {
         if self.fail() && ctx.geometry().is_some() {
             anyhow::bail!("gauge is broken");
         }
-        BuildOutput::new().with_child("c", content.arc())
+        BuildOutput::new().with_child(content.with_key("c").arc())
     }
 }
 
@@ -1175,7 +1178,9 @@ const GAUGE_CSS: &str = "
 
 /// Creates an application with a `Gauge` (`.0.g`) in a window.
 fn gauge_app(gauge: Gauge) -> App {
-    let window = Window::new("window").with_child("g", gauge.arc()).unwrap();
+    let window = Window::new("window")
+        .with_child(gauge.with_key("g").arc())
+        .unwrap();
     test_app_builder(Proxy::new(window.arc()))
         .with_theme(Theme::empty())
         .with_css(GAUGE_CSS)
@@ -1186,12 +1191,12 @@ fn gauge_app(gauge: Gauge) -> App {
 
 /// What the `Gauge` has read in `build` since the previous call.
 fn take_gauge(app: &App) -> Vec<String> {
-    let gauge = app.ui().widget_at::<Gauge>(&path(".0.g")).unwrap();
+    let gauge = app.ui().widget_at::<Gauge>(&path(".#0.g")).unwrap();
     mem::take(&mut *gauge.seen.lock().unwrap())
 }
 
 fn resize_gauge_window(app: &mut App, width: i32, height: i32) {
-    let [window] = ids(app, [".0"]);
+    let [window] = ids(app, [".#0"]);
     let size = Size::new(width.ppx(), height.ppx());
     app.resized(window, Some(size)).unwrap();
 }
@@ -1238,7 +1243,7 @@ fn widget_that_does_not_read_geometry_is_not_built_again() {
 #[test]
 fn only_widget_that_reads_geometry_is_built_again() {
     let mut app = gauge_app(Gauge::new(Reads::Size));
-    let [gauge] = ids(&app, [".0.g"]);
+    let [gauge] = ids(&app, [".#0.g"]);
     let builds = log_builds(app.ui_mut());
     resize_gauge_window(&mut app, 50, 40);
     assert_eq!(builds.take(), [gauge]);
@@ -1276,7 +1281,7 @@ fn widget_is_built_again_when_what_it_has_read_changes() {
 fn widget_is_built_again_when_window_scale_changes_its_size() {
     let mut app = gauge_app(Gauge::new(Reads::Size));
     take_gauge(&app);
-    let [window] = ids(&app, [".0"]);
+    let [window] = ids(&app, [".#0"]);
     app.scale_factor_changed(window, 2.0).unwrap();
     assert_eq!(take_gauge(&app), ["60x20"]);
 }
@@ -1288,12 +1293,12 @@ fn failed_build_is_not_repeated_until_geometry_changes() {
     assert_eq!(take_gauge(&app), ["none", "30x10"]);
     assert!(logs_contain("gauge is broken"));
     // The widget keeps what it has built before.
-    assert!(app.ui().find(&path(".0.g.c")).is_some());
+    assert!(app.ui().find(&path(".#0.g.c")).is_some());
 
     app.process_events().unwrap();
     assert_eq!(take_gauge(&app), [] as [&str; 0]);
 
-    let _ = app.resized(ids(&app, [".0"])[0], Some(Size::new(50.ppx(), 40.ppx())));
+    let _ = app.resized(ids(&app, [".#0"])[0], Some(Size::new(50.ppx(), 40.ppx())));
     assert_eq!(take_gauge(&app), ["50x40"]);
 }
 
@@ -1329,7 +1334,7 @@ fn builder_sets_auto_repeat_timing() {
 fn window_size_hints_follow_content() {
     let root = Proxy::new(
         Window::new("window")
-            .with_child("content", Block::new().arc())
+            .with_child(Block::new().with_key("content").arc())
             .unwrap()
             .arc(),
     );
@@ -1341,7 +1346,7 @@ fn window_size_hints_follow_content() {
         .unwrap()
         .build()
         .unwrap();
-    let [window] = ids(&app, [".0"]);
+    let [window] = ids(&app, [".#0"]);
     assert_eq!(
         app.window_size_hints(window),
         Some(WindowSizeHints {
@@ -1390,13 +1395,15 @@ impl Build for Loader {
     fn build(&self, ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
         BuildOutput::new()
             .with_child(
-                "clicker",
-                Clicker::new(10).on_clicked(ctx, Self::start).arc(),
+                Clicker::new(10)
+                    .on_clicked(ctx, Self::start)
+                    .with_key("clicker")
+                    .arc(),
             )?
             .with_child(
-                "text",
                 Text::new()
                     .with_text(format!("loaded={:?}", self.loaded))
+                    .with_key("text")
                     .arc(),
             )
     }
@@ -1406,7 +1413,7 @@ impl Build for Loader {
 fn handler_registered_in_handler_receives_event_from_another_thread() {
     let mut app = test_app(Loader::new()).unwrap();
     assert_eq!(text(&app, ".text"), "loaded=None");
-    click(&mut app, ".clicker.0");
+    click(&mut app, ".clicker.#0");
 
     let loader = app.ui().widget_at::<Loader>(&KeyPath::root()).unwrap();
     let thread = loader.thread.lock().unwrap().take().unwrap();

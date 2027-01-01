@@ -17,7 +17,7 @@ use {
 fn text_items() -> anyhow::Result<Block> {
     let mut column = Block::vertical();
     for i in 0..20 {
-        column = column.with_child(i, Label::new(format!("text item {i}")).arc())?;
+        column = column.with_child(Label::new(format!("text item {i}")).arc())?;
     }
     Ok(column)
 }
@@ -68,8 +68,8 @@ impl Build for RootWidget {
                 KeyCombinations::from_str_portable("R")?,
                 Self::toggle_resizable,
             )
-            .with_child(0, scroll_area.arc())?;
-        output = output.with_child("window", window.arc())?;
+            .with_child(scroll_area.arc())?;
+        output = output.with_child(window.arc())?;
         Ok(output)
     }
 }
@@ -141,9 +141,9 @@ fn layout(ctx: &mut Context) -> anyhow::Result<()> {
         TestWindow::new(|| {
             Window::new(module_path!())
                 .with_default_padding()
-                .with_child(0, Label::new("before").arc())?
-                .with_child(1, ScrollArea::new(text_items()?.arc()).arc())?
-                .with_child(2, Label::new("after").arc())
+                .with_child(Label::new("before").arc())?
+                .with_child(ScrollArea::new(text_items()?.arc()).arc())?
+                .with_child(Label::new("after").arc())
         })
     })?;
 

@@ -72,6 +72,8 @@ impl<T: ItemValue> PartialEq for TabViewItem<T> {
 /// to see its page.
 ///
 /// Each item has a value of type `T`, a title and a content: the widget of its page.
+/// The key of the content (see `Widget::with_key`) has no effect: the content
+/// is always built with the same key in its page. A warning is logged if it has a key.
 /// The items are shown in the order in which they are added. `T` is `usize`
 /// by default, and the value of an item added with `with_item` or `with_items`
 /// is its index. Use `with_data_item` or `with_data_items` for items with other values.
@@ -194,11 +196,11 @@ impl<T: ItemValue> Build for TabView<T> {
             let page = Block::new()
                 .with_class(PAGE_CLASS)
                 .with_visible(current == Some(index))
-                .with_child(CONTENT_KEY, item.content.clone())?;
-            pane = pane.with_child(index, page.arc())?;
+                .with_child_at(CONTENT_KEY, item.content.clone())?;
+            pane = pane.with_child(page.with_key(index).arc())?;
         }
         BuildOutput::new()
-            .with_child("bar", bar.arc())?
-            .with_child("pane", pane.arc())
+            .with_child(bar.with_key("bar").arc())?
+            .with_child(pane.with_key("pane").arc())
     }
 }

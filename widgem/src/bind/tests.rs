@@ -34,16 +34,28 @@ impl Build for Form {
     fn build(&self, ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
         let input = TextInput::new;
         let mut layout = Block::vertical()
-            .with_child("name", input().bind_value(ctx, bind!(self.name)).arc())?
-            // Another view of the same value.
-            .with_child("same", input().bind_value(ctx, bind!(self.name)).arc())?
             .with_child(
-                "city",
-                input().bind_value(ctx, bind!(self.address.city)).arc(),
+                input()
+                    .bind_value(ctx, bind!(self.name))
+                    .with_key("name")
+                    .arc(),
+            )?
+            // Another view of the same value.
+            .with_child(
+                input()
+                    .bind_value(ctx, bind!(self.name))
+                    .with_key("same")
+                    .arc(),
+            )?
+            .with_child(
+                input()
+                    .bind_value(ctx, bind!(self.address.city))
+                    .with_key("city")
+                    .arc(),
             )?;
         for index in 0..self.items.len() {
             let item = input().bind_value(ctx, bind!(self.items[index]));
-            layout = layout.with_child(index, item.arc())?;
+            layout = layout.with_child(item.with_key(index).arc())?;
         }
         Ok(layout.arc().into())
     }
@@ -75,16 +87,16 @@ fn binding_works_in_both_directions() {
         name: "a".into(),
         ..Form::default()
     });
-    assert_eq!(value(&app, ".0.name"), "a");
+    assert_eq!(value(&app, ".#0.name"), "a");
     // The cursor is at the start of the text that the input was created with.
-    press(&mut app, ".0.name", 'b');
+    press(&mut app, ".#0.name", 'b');
     assert_eq!(form(&app).name, "ba");
-    assert_eq!(value(&app, ".0.name"), "ba");
-    assert_eq!(value(&app, ".0.same"), "ba");
+    assert_eq!(value(&app, ".#0.name"), "ba");
+    assert_eq!(value(&app, ".#0.same"), "ba");
     // The cursor is at the end of the text that has replaced the text of the input.
-    press(&mut app, ".0.same", 'c');
+    press(&mut app, ".#0.same", 'c');
     assert_eq!(form(&app).name, "bac");
-    assert_eq!(value(&app, ".0.name"), "bac");
+    assert_eq!(value(&app, ".#0.name"), "bac");
 }
 
 #[test]
@@ -93,8 +105,8 @@ fn place_can_be_nested() {
         items: vec!["x".into(), "y".into()],
         ..Form::default()
     });
-    press(&mut app, ".0.city", 'a');
-    press(&mut app, ".0.1", 'b');
+    press(&mut app, ".#0.city", 'a');
+    press(&mut app, ".#0.1", 'b');
     let form = form(&app);
     assert_eq!(form.address.city, "a");
     assert_eq!(form.items, ["x", "by"]);
@@ -132,12 +144,14 @@ impl Build for Tabs {
     fn build(&self, ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
         let bar = || TabBar::new().with_tabs(["A", "B", "C"]);
         let mut layout = Block::vertical().with_child(
-            "tab",
-            bar().bind_current_tab(ctx, bind_some!(self.tab)).arc(),
+            bar()
+                .bind_current_tab(ctx, bind_some!(self.tab))
+                .with_key("tab")
+                .arc(),
         )?;
         for index in 0..self.tabs.len() {
             let item = bar().bind_current_tab(ctx, bind_some!(self.tabs[index]));
-            layout = layout.with_child(index, item.arc())?;
+            layout = layout.with_child(item.with_key(index).arc())?;
         }
         Ok(layout.arc().into())
     }
@@ -161,16 +175,16 @@ fn optional_property_is_bound_to_place_with_value() {
         ..Tabs::default()
     });
     // The property always has a value.
-    assert_eq!(current_tab(&app, ".0.tab"), Some(1));
-    assert_eq!(current_tab(&app, ".0.0"), Some(0));
-    assert_eq!(current_tab(&app, ".0.1"), Some(2));
+    assert_eq!(current_tab(&app, ".#0.tab"), Some(1));
+    assert_eq!(current_tab(&app, ".#0.0"), Some(0));
+    assert_eq!(current_tab(&app, ".#0.1"), Some(2));
 
-    press_named(&mut app, ".0.tab", NamedKey::ArrowRight);
+    press_named(&mut app, ".#0.tab", NamedKey::ArrowRight);
     let tabs = app.ui().widget_at::<Tabs>(&path("root")).unwrap();
     assert_eq!(tabs.tab, 2);
-    assert_eq!(current_tab(&app, ".0.tab"), Some(2));
+    assert_eq!(current_tab(&app, ".#0.tab"), Some(2));
 
-    press_named(&mut app, ".0.1", NamedKey::Home);
+    press_named(&mut app, ".#0.1", NamedKey::Home);
     let tabs = app.ui().widget_at::<Tabs>(&path("root")).unwrap();
     assert_eq!(tabs.tabs, [0, 0]);
     assert_eq!(tabs.tab, 2);

@@ -8,7 +8,7 @@ use {
         key::KeyPath,
         property::Property,
         system::SystemContext,
-        test_widgets::{Proxy, log_builds, log_events, log_lifecycle, test_app_with_font},
+        test_widgets::{Proxy, keyed, log_builds, log_events, log_lifecycle, test_app_with_font},
         widget::{Build, Widget, WidgetArc, WidgetCommon},
         widget_ref::{DynWidgetRef, WidgetRef},
         widgets::Block,
@@ -78,8 +78,8 @@ impl Build for Pair {
         let built = ctx.new_ref();
         let buddy = if self.is_stored { self.stored } else { built };
         BuildOutput::new()
-            .with_child("buddy", Buddy::new().with_ref(buddy).arc())?
-            .with_child("caller", Caller::new().with_buddy(buddy).arc())
+            .with_child(Buddy::new().with_ref(buddy).with_key("buddy").arc())?
+            .with_child(Caller::new().with_buddy(buddy).with_key("caller").arc())
     }
 }
 
@@ -94,7 +94,7 @@ fn id(app: &App, at: &str) -> WidgetId {
 fn layout(children: Vec<(&'static str, WidgetArc)>) -> Block {
     let mut layout = Block::new();
     for (key, child) in children {
-        layout = layout.with_child(key, child).unwrap();
+        layout = layout.with_child(keyed(key, child)).unwrap();
     }
     layout
 }
@@ -116,7 +116,7 @@ fn set_content(app: &mut App, content: impl Widget) {
 
 /// Builds the `Pair` at `.0` again.
 fn rebuild_pair(app: &mut App, change: impl FnOnce(&mut Pair)) {
-    let pair = id(app, ".0");
+    let pair = id(app, ".#0");
     let widget = app.ui_mut().widget_mut(pair).unwrap();
     change(widget.downcast_mut().unwrap());
     let (ui, system) = app.ui_and_system_mut();
@@ -166,10 +166,10 @@ fn attached_refs_are_found_and_forgotten() {
         ("plain", Buddy::new().arc()),
         ("other", Caller::new().with_dyn_ref(b).arc()),
     ]));
-    assert_eq!(attached(&app, ".0.buddy"), [a.id(), b.id()]);
-    assert_eq!(attached(&app, ".0.plain"), []);
-    assert_eq!(widgets_of(&app, a), [".0.buddy"]);
-    assert_eq!(widgets_of(&app, b), [".0.buddy", ".0.other"]);
+    assert_eq!(attached(&app, ".#0.buddy"), [a.id(), b.id()]);
+    assert_eq!(attached(&app, ".#0.plain"), []);
+    assert_eq!(widgets_of(&app, a), [".#0.buddy"]);
+    assert_eq!(widgets_of(&app, b), [".#0.buddy", ".#0.other"]);
     assert_eq!(widgets_of(&app, DynWidgetRef::new()), [""; 0]);
     assert_eq!(app.ui().refs.sizes(), (2, 2));
 
@@ -179,7 +179,7 @@ fn attached_refs_are_found_and_forgotten() {
         &mut app,
         layout(vec![("buddy", buddy().arc()), ("other", other)]),
     );
-    assert_eq!(widgets_of(&app, b), [".0.buddy"]);
+    assert_eq!(widgets_of(&app, b), [".#0.buddy"]);
     assert_eq!(app.ui().refs.sizes(), (1, 2));
 
     set_content(&mut app, layout(vec![]));
@@ -190,23 +190,23 @@ fn attached_refs_are_found_and_forgotten() {
 #[test]
 fn ref_created_in_build_is_stable_and_its_users_are_not_modified() {
     let mut app = app(Pair::new());
-    let buddy = caller_ref(&app, ".0.caller");
-    assert_eq!(attached(&app, ".0.buddy"), [buddy.id()]);
+    let buddy = caller_ref(&app, ".#0.caller");
+    assert_eq!(attached(&app, ".#0.buddy"), [buddy.id()]);
 
     let builds = log_builds(app.ui_mut());
     let lifecycle = log_lifecycle(app.ui_mut());
     for _ in 0..2 {
         rebuild_pair(&mut app, |_| {});
-        assert_eq!(caller_ref(&app, ".0.caller"), buddy);
-        assert_eq!(attached(&app, ".0.buddy"), [buddy.id()]);
+        assert_eq!(caller_ref(&app, ".#0.caller"), buddy);
+        assert_eq!(attached(&app, ".#0.buddy"), [buddy.id()]);
         // The widgets that have received the reference are not built again.
-        assert_eq!(builds.take(), [id(&app, ".0")]);
+        assert_eq!(builds.take(), [id(&app, ".#0")]);
         assert_eq!(lifecycle.take(), []);
     }
     // Their built values are equal to the widgets, so they are not modified at all.
     for (at, built) in [
-        (".0.buddy", Buddy::new().with_ref(buddy).arc()),
-        (".0.caller", Caller::new().with_buddy(buddy).arc()),
+        (".#0.buddy", Buddy::new().with_ref(buddy).arc()),
+        (".#0.caller", Caller::new().with_buddy(buddy).arc()),
     ] {
         let id = id(&app, at);
         let (ui, system) = app.ui_and_system_mut();
@@ -217,38 +217,38 @@ fn ref_created_in_build_is_stable_and_its_users_are_not_modified() {
 
     call(&mut app, buddy, 7);
     app.process_events().unwrap();
-    assert_eq!(received(&app, ".0.buddy"), [7]);
+    assert_eq!(received(&app, ".#0.buddy"), [7]);
 }
 
 #[test]
 fn another_ref_modifies_the_widgets_that_receive_it() {
     let mut app = app(Pair::new());
-    let built = caller_ref(&app, ".0.caller");
+    let built = caller_ref(&app, ".#0.caller");
     let builds = log_builds(app.ui_mut());
     rebuild_pair(&mut app, |pair| pair.is_stored = true);
-    let stored = caller_ref(&app, ".0.caller");
+    let stored = caller_ref(&app, ".#0.caller");
     assert_ne!(stored, built);
-    assert_eq!(attached(&app, ".0.buddy"), [stored.id()]);
+    assert_eq!(attached(&app, ".#0.buddy"), [stored.id()]);
     assert_eq!(widgets_of(&app, built), [""; 0]);
     assert_eq!(app.ui().refs.sizes(), (1, 1));
     // The widget that has the reference as a property is built again, so it can
     // pass the reference on. The widget that the reference is attached to is not.
-    assert_eq!(builds.take(), [id(&app, ".0"), id(&app, ".0.caller")]);
+    assert_eq!(builds.take(), [id(&app, ".#0"), id(&app, ".#0.caller")]);
 }
 
 #[test]
 fn ref_kept_in_hidden_field_is_stable() {
     let mut app = app(Pair::new());
     rebuild_pair(&mut app, |pair| pair.is_stored = true);
-    let stored = caller_ref(&app, ".0.caller");
+    let stored = caller_ref(&app, ".#0.caller");
     rebuild_pair(&mut app, |_| {});
-    assert_eq!(caller_ref(&app, ".0.caller"), stored);
-    assert_eq!(attached(&app, ".0.buddy"), [stored.id()]);
+    assert_eq!(caller_ref(&app, ".#0.caller"), stored);
+    assert_eq!(attached(&app, ".#0.buddy"), [stored.id()]);
 
     // A new built value of the widget has another reference, and it's not taken.
     set_content(&mut app, Pair::new());
     rebuild_pair(&mut app, |pair| assert!(pair.is_stored));
-    assert_eq!(caller_ref(&app, ".0.caller").id(), stored.id());
+    assert_eq!(caller_ref(&app, ".#0.caller").id(), stored.id());
 }
 
 // Calls.
@@ -264,16 +264,16 @@ fn call_is_queued_and_made_on_the_widget_of_the_ref() {
     call(&mut app, buddy, 1);
     call(&mut app, buddy, 2);
     // Nothing is called until the events are handled.
-    assert_eq!(received(&app, ".0.buddy"), [0; 0]);
+    assert_eq!(received(&app, ".#0.buddy"), [0; 0]);
     assert_eq!(events.take(), []);
 
     app.process_events().unwrap();
-    assert_eq!(received(&app, ".0.buddy"), [1, 2]);
-    assert_eq!(received(&app, ".0.a"), [0; 0]);
-    let id = id(&app, ".0.buddy");
+    assert_eq!(received(&app, ".#0.buddy"), [1, 2]);
+    assert_eq!(received(&app, ".#0.a"), [0; 0]);
+    let id = id(&app, ".#0.buddy");
     assert_eq!(events.take(), [id, id]);
     // The event is an event of the widget that is called.
-    let widget = app.ui().widget_at::<Buddy>(&path(".0.buddy")).unwrap();
+    let widget = app.ui().widget_at::<Buddy>(&path(".#0.buddy")).unwrap();
     assert_eq!(widget.called_as, [id, id]);
 }
 
@@ -284,7 +284,7 @@ fn failed_call_is_logged() {
     let mut app = app(Buddy::new().with_ref(buddy));
     call(&mut app, buddy, 0);
     app.process_events().unwrap();
-    assert_eq!(received(&app, ".0"), [0; 0]);
+    assert_eq!(received(&app, ".#0"), [0; 0]);
     assert!(logs_contain("widget call failed: zero is not accepted"));
 }
 
@@ -319,11 +319,11 @@ fn call_of_ref_with_two_widgets_is_made_on_the_first() {
         ("first", Buddy::new().with_ref(buddy).arc()),
         ("second", Buddy::new().with_ref(buddy).arc()),
     ]));
-    assert!(id(&app, ".0.first") < id(&app, ".0.second"));
+    assert!(id(&app, ".#0.first") < id(&app, ".#0.second"));
     call(&mut app, buddy, 3);
     app.process_events().unwrap();
-    assert_eq!(received(&app, ".0.first"), [3]);
-    assert_eq!(received(&app, ".0.second"), [0; 0]);
+    assert_eq!(received(&app, ".#0.first"), [3]);
+    assert_eq!(received(&app, ".#0.second"), [0; 0]);
     assert!(logs_contain(
         "widget reference is attached to multiple widgets"
     ));
@@ -368,6 +368,6 @@ fn dyn_call_is_made_on_a_widget_of_any_type() {
         "way",
     );
     app.process_events().unwrap();
-    assert_eq!(received(&app, ".0.buddy"), [5]);
+    assert_eq!(received(&app, ".#0.buddy"), [5]);
     assert!(logs_contain("widget call failed: no way"));
 }
