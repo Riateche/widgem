@@ -62,7 +62,7 @@ impl Host {
 
 impl Build for Host {
     fn build(&self, ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
-        let item = ListViewItem::new(self.text)
+        let item = ListItem::new(7_u32, self.text)
             .with_selected(self.selected)
             .with_current(self.current)
             .with_enabled(!self.disabled)
@@ -95,8 +95,8 @@ fn change_host(app: &mut App, change: impl FnOnce(&mut Host)) {
     app.process_events().unwrap();
 }
 
-fn item(app: &App) -> &ListViewItem {
-    app.ui().widget_at::<ListViewItem>(&path(ITEM)).unwrap()
+fn item(app: &App) -> &ListItem<u32> {
+    app.ui().widget_at::<ListItem<u32>>(&path(ITEM)).unwrap()
 }
 
 /// Requests an accessibility action for the node of the item.
@@ -117,7 +117,8 @@ fn accessibility_action(
 
 #[test]
 fn item_builds_text_in_single_line() {
-    let item = ListViewItem::new("Apple");
+    let item = ListItem::new(7, "Apple");
+    assert_eq!(*item.data(), 7);
     assert_eq!(item.text(), "Apple");
     assert!(!item.is_selected());
     let children = built_children(&item);
@@ -134,6 +135,7 @@ fn shown_text_follows_text() {
     let mut app = test_app_with_font(Host::default());
     change_host(&mut app, |host| host.text = "Pear");
     assert_eq!(item(&app).text(), "Pear");
+    assert_eq!(*item(&app).data(), 7);
     let text = app.ui().widget_at::<Text>(&path(TEXT)).unwrap();
     assert_eq!(text.text(), "Pear");
 }
@@ -165,7 +167,7 @@ fn item_is_made_current_by_its_parent() {
 
 #[test]
 fn item_ignores_mouse_and_keys_and_cannot_receive_focus() {
-    assert!(!ListViewItem::new("Apple").is_focusable());
+    assert!(!ListItem::new(7, "Apple").is_focusable());
     let mut app = test_app_with_font(Host {
         current: true,
         ..Host::default()

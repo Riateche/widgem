@@ -87,6 +87,12 @@ struct Host {
     mode: Mode,
     multi: bool,
     disabled: bool,
+    /// Indexes of the items that are disabled.
+    disabled_items: Vec<usize>,
+    /// Whether the item with index `n` has the key `kn`.
+    keyed: bool,
+    /// Whether the items have sorting keys that put them in the reverse order.
+    reversed: bool,
     /// Height of the list, in logical pixels. The list has its preferred height if `None`.
     height: Option<i32>,
     current: Option<u32>,
@@ -104,6 +110,9 @@ impl Default for Host {
             mode: Mode::Unspecified,
             multi: false,
             disabled: false,
+            disabled_items: Vec::new(),
+            keyed: false,
+            reversed: false,
             height: None,
             current: None,
             selection: Vec::new(),
@@ -151,9 +160,19 @@ impl Host {
 
 impl Build for Host {
     fn build(&self, ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
-        let items = (0..self.count).map(|index| (value(index), text(index)));
+        let items = (0..self.count).map(|index| {
+            let mut item = ListItem::new(value(index), text(index))
+                .with_enabled(!self.disabled_items.contains(&index));
+            if self.keyed {
+                item = item.with_key(format!("k{index}"));
+            }
+            if self.reversed {
+                item = item.with_sorting_key(self.count - index);
+            }
+            item
+        });
         let mut list = ListView::new()
-            .with_items(items)
+            .with_items(items)?
             .with_multi_selection(self.multi)
             .with_enabled(!self.disabled)
             .on_item_activated(ctx, Self::log("activated"))
@@ -193,8 +212,9 @@ fn id(app: &App, at: &str) -> WidgetId {
     app.ui().find(&path(at)).unwrap()
 }
 
+/// Path of the item with this index in a list whose items have auto keys.
 fn item_path(index: usize) -> String {
-    format!("{BODY}.{index}")
+    format!("{BODY}.#{index}")
 }
 
 fn app_with(host: Host) -> App {
@@ -234,15 +254,24 @@ fn list(app: &App) -> &ListView<u32> {
     app.ui().widget_at::<ListView<u32>>(&path(LIST)).unwrap()
 }
 
-fn item(app: &App, index: usize) -> &ListViewItem {
-    let path = path(&item_path(index));
-    app.ui().widget_at::<ListViewItem>(&path).unwrap()
+fn item_at_path<'a>(app: &'a App, at: &str) -> &'a ListItem<u32> {
+    app.ui().widget_at::<ListItem<u32>>(&path(at)).unwrap()
+}
+
+fn item(app: &App, index: usize) -> &ListItem<u32> {
+    item_at_path(app, &item_path(index))
+}
+
+/// The keys of the items that the body of the list has built, in their order.
+fn item_keys(app: &App) -> Vec<String> {
+    let body = app.ui().node(id(app, BODY)).unwrap();
+    body.children().keys().map(|key| key.to_string()).collect()
 }
 
 /// Index of the current item and the indexes of the selected items, as the items
 /// show them. Checks that the list reports the same.
 fn shown(app: &App) -> (Option<usize>, Vec<usize>) {
-    let count = list(app).items().len();
+    let count = list(app).items().count();
     let is_current = |index: &usize| item(app, *index).common().is_current();
     let current: Vec<usize> = (0..count).filter(is_current).collect();
     assert!(current.len() <= 1, "{current:?}");
@@ -293,7 +322,7 @@ fn click(app: &mut App, index: usize, modifiers: ModifiersState) {
 
 /// Clicks in the list below its last item.
 fn click_below_items(app: &mut App, modifiers: ModifiersState) {
-    let count = list(app).items().len();
+    let count = list(app).items().count();
     let last = rect(app, &item_path(count - 1));
     let pos = Point::new(last.left() + 5.ppx(), last.bottom() + 5.ppx());
     assert!(rect(app, BODY).contains(pos));
@@ -334,16 +363,17 @@ fn accessibility_action(app: &mut App, at: &str, action: accesskit::Action) {
 #[test]
 fn setters_add_items_in_order() {
     let list = ListView::new()
-        .with_item(7, "Seven")
-        .with_items([(3, "Three"), (5, "Five")])
-        .with_item(1, String::from("One"));
+        .with_item(ListItem::new(7, "Seven"))
+        .unwrap()
+        .with_items([ListItem::new(3, "Three"), ListItem::new(5, "Five")])
+        .unwrap()
+        .with_item(ListItem::new(1, String::from("One")))
+        .unwrap();
     let items: Vec<(i32, &str)> = list
         .items()
-        .iter()
         .map(|item| (*item.data(), item.text()))
         .collect();
     assert_eq!(items, [(7, "Seven"), (3, "Three"), (5, "Five"), (1, "One")]);
-    assert_eq!(list.items()[0], ListItem::new(7, "Seven"));
     assert!(!list.is_multi_selection());
     assert_eq!(list.current_item(), None);
     assert!(list.selection().is_empty());
@@ -353,7 +383,11 @@ fn setters_add_items_in_order() {
 
 #[test]
 fn current_and_selection_are_found_by_value() {
-    let list = || ListView::new().with_items([("a", "A"), ("b", "B"), ("c", "C"), ("b", "B2")]);
+    let list = || {
+        let items = [("a", "A"), ("b", "B"), ("c", "C"), ("b", "B2")];
+        let items = items.map(|(data, text)| ListItem::new(data, text));
+        ListView::new().with_items(items).unwrap()
+    };
     assert_eq!(list().with_current_item("c").current_index(), Some(2));
     // The first of the items with the same value is current; all of them are selected.
     assert_eq!(list().with_current_item("b").current_index(), Some(1));
@@ -375,11 +409,90 @@ fn current_and_selection_are_found_by_value() {
 }
 
 #[test]
+fn items_with_same_key_are_rejected() {
+    let list = ListView::new()
+        .with_item(ListItem::new(1, "One").with_key("a"))
+        .unwrap();
+    let error = list
+        .clone()
+        .with_item(ListItem::new(2, "Two").with_key("a"))
+        .unwrap_err();
+    assert_eq!(error.to_string(), "duplicate child key a");
+    let items = [ListItem::new(2, "Two"), ListItem::new(3, "Three")];
+    let items = items.map(|item| item.with_key("b"));
+    assert!(list.with_items(items).is_err());
+}
+
+#[test]
+fn items_keep_their_keys() {
+    let mut app = app_with(Host {
+        keyed: true,
+        ..Host::default()
+    });
+    assert_eq!(item_keys(&app), ["k0", "k1", "k2", "k3", "k4"]);
+    let item = |app: &App, index: usize| item_at_path(app, &format!("{BODY}.k{index}")).clone();
+    assert_eq!(item(&app, 2).text(), text(2));
+    // The list finds the items by their keys.
+    let third = path(&format!("{BODY}.k2"));
+    move_mouse_to(&mut app, &third);
+    mouse_button(&mut app, &third, ElementState::Pressed, MouseButton::Left);
+    release(&mut app);
+    assert!(item(&app, 2).is_selected() && item(&app, 2).common().is_current());
+    assert!(key(&mut app, NamedKey::ArrowDown, NO_MODIFIERS));
+    assert!(item(&app, 3).is_selected() && item(&app, 3).common().is_current());
+    assert!(
+        app.ui()
+            .is_focused(id(&app, &format!("{BODY}.k3")))
+            .unwrap()
+    );
+    assert_eq!(list(&app).current_index(), Some(3));
+    accessibility_tree(&mut app, &path(WINDOW));
+    accessibility_action(&mut app, &format!("{BODY}.k0"), accesskit::Action::Select);
+    assert_eq!(list(&app).selected_indexes(), [0]);
+    // The other items keep their keys when an item is removed.
+    change_host(&mut app, |host| host.count = 3);
+    assert_eq!(item_keys(&app), ["k0", "k1", "k2"]);
+}
+
+#[test]
+fn items_are_ordered_by_their_sorting_keys() {
+    let mut app = app_with(Host {
+        reversed: true,
+        multi: true,
+        ..Host::default()
+    });
+    // The keys follow the order in which the items were added.
+    assert_eq!(item_keys(&app), ["#4", "#3", "#2", "#1", "#0"]);
+    let texts: Vec<&str> = list(&app).items().map(|item| item.text()).collect();
+    assert_eq!(texts, ["Cranberry", "Cherry", "Banana", "Apricot", "Apple"]);
+    assert!(item(&app, 4).common().sorting_key().is_some());
+    assert!(rect(&app, &item_path(4)).top() < rect(&app, &item_path(0)).top());
+    // The keys and the indexes follow the order in which the items are shown.
+    assert!(key(&mut app, NamedKey::ArrowDown, NO_MODIFIERS));
+    assert_eq!(list(&app).current_item(), Some(&value(4)));
+    assert_eq!(list(&app).current_index(), Some(0));
+    assert!(item(&app, 4).common().is_current());
+    assert!(key(&mut app, NamedKey::ArrowDown, SHIFT));
+    assert_eq!(list(&app).selection(), &[value(4), value(3)]);
+    assert_eq!(list(&app).selected_indexes(), [0, 1]);
+    // So does the mouse: the item with the value 0 is the last one.
+    click(&mut app, 0, SHIFT);
+    assert_eq!(list(&app).selected_indexes(), [0, 1, 2, 3, 4]);
+    assert_eq!(list(&app).current_index(), Some(4));
+    assert!(key(&mut app, NamedKey::Home, NO_MODIFIERS));
+    assert_eq!(list(&app).selection(), &[value(4)]);
+    // The items are moved when the sorting keys change.
+    let first = id(&app, &item_path(0));
+    change_host(&mut app, |host| host.reversed = false);
+    assert_eq!(item_keys(&app), ["#0", "#1", "#2", "#3", "#4"]);
+    assert_eq!(id(&app, &item_path(0)), first);
+    assert_eq!(shown(&app), (Some(4), vec![4]));
+}
+
+#[test]
 fn list_builds_item_for_each_item_in_scroll_area() {
     let app = app_with(Host::default());
-    let body = app.ui().node(id(&app, BODY)).unwrap();
-    let keys: Vec<String> = body.children().keys().map(|key| key.to_string()).collect();
-    assert_eq!(keys, ["0", "1", "2", "3", "4"]);
+    assert_eq!(item_keys(&app), ["#0", "#1", "#2", "#3", "#4"]);
     for index in 0..5 {
         assert_eq!(item(&app, index).text(), text(index));
     }
@@ -766,6 +879,187 @@ fn disabled_list_ignores_user() {
     assert_ne!(app.ui().focused_widget(window), Some(id(&app, BODY)));
 }
 
+// Disabled items.
+
+fn host_with_disabled_items(multi: bool) -> Host {
+    Host {
+        multi,
+        disabled_items: vec![0, 2],
+        ..Host::default()
+    }
+}
+
+#[test]
+fn disabled_items_are_disabled_widgets() {
+    let mut app = app_with(host_with_disabled_items(false));
+    let enabled: Vec<bool> = (0..5)
+        .map(|index| app.ui().is_enabled(id(&app, &item_path(index))).unwrap())
+        .collect();
+    assert_eq!(enabled, [false, true, false, true, true]);
+    change_host(&mut app, |host| host.disabled_items = vec![1]);
+    let enabled: Vec<bool> = (0..5)
+        .map(|index| app.ui().is_enabled(id(&app, &item_path(index))).unwrap())
+        .collect();
+    assert_eq!(enabled, [true, false, true, true, true]);
+    click(&mut app, 1, NO_MODIFIERS);
+    assert_eq!(shown(&app), (None, vec![]));
+    click(&mut app, 0, NO_MODIFIERS);
+    assert_eq!(shown(&app), (Some(0), vec![0]));
+}
+
+#[test]
+fn mouse_does_nothing_on_disabled_item() {
+    let mut app = app_with(host_with_disabled_items(true));
+    click(&mut app, 2, NO_MODIFIERS);
+    click(&mut app, 2, NO_MODIFIERS);
+    click(&mut app, 0, ctrl());
+    click(&mut app, 0, SHIFT);
+    assert_eq!(shown(&app), (None, vec![]));
+    assert!(take_log(&mut app).is_empty());
+    // The selection is not cleared either.
+    click(&mut app, 1, NO_MODIFIERS);
+    click(&mut app, 2, NO_MODIFIERS);
+    assert_eq!(shown(&app), (Some(1), vec![1]));
+    // The pointer doesn't select the items after a press on a disabled item.
+    press(&mut app, 2, NO_MODIFIERS);
+    drag_to(&mut app, 4);
+    release(&mut app);
+    assert_eq!(shown(&app), (Some(1), vec![1]));
+}
+
+#[test]
+fn ranges_leave_disabled_items_out() {
+    let mut app = app_with(host_with_disabled_items(true));
+    click(&mut app, 1, NO_MODIFIERS);
+    click(&mut app, 4, SHIFT);
+    assert_eq!(shown(&app), (Some(4), vec![1, 3, 4]));
+    assert_eq!(list(&app).selection(), &[value(1), value(3), value(4)]);
+
+    click(&mut app, 4, NO_MODIFIERS);
+    assert!(key(&mut app, NamedKey::Home, SHIFT));
+    assert_eq!(shown(&app), (Some(1), vec![1, 3, 4]));
+
+    // Nothing changes while the pointer is over a disabled item.
+    press(&mut app, 1, NO_MODIFIERS);
+    drag_to(&mut app, 2);
+    assert_eq!(shown(&app), (Some(1), vec![1]));
+    drag_to(&mut app, 3);
+    assert_eq!(shown(&app), (Some(3), vec![1, 3]));
+    drag_to(&mut app, 0);
+    assert_eq!(shown(&app), (Some(3), vec![1, 3]));
+    release(&mut app);
+
+    let select_all = shortcut_press(&standard_shortcuts().select_all);
+    assert!(app.keyboard_input(&path(BODY), select_all).unwrap());
+    assert_eq!(shown(&app), (Some(3), vec![1, 3, 4]));
+}
+
+#[test]
+fn keys_skip_disabled_items() {
+    let mut app = app_with(host_with_disabled_items(false));
+    assert!(key(&mut app, NamedKey::ArrowDown, NO_MODIFIERS));
+    assert_eq!(shown(&app), (Some(1), vec![1]));
+    assert!(key(&mut app, NamedKey::ArrowDown, NO_MODIFIERS));
+    assert_eq!(shown(&app), (Some(3), vec![3]));
+    assert!(key(&mut app, NamedKey::ArrowUp, NO_MODIFIERS));
+    assert_eq!(shown(&app), (Some(1), vec![1]));
+    // The keys are consumed when there is nowhere to move.
+    assert!(key(&mut app, NamedKey::ArrowUp, NO_MODIFIERS));
+    assert_eq!(shown(&app), (Some(1), vec![1]));
+    assert!(key(&mut app, NamedKey::End, NO_MODIFIERS));
+    assert_eq!(shown(&app), (Some(4), vec![4]));
+    assert!(key(&mut app, NamedKey::Home, NO_MODIFIERS));
+    assert_eq!(shown(&app), (Some(1), vec![1]));
+    assert!(key(&mut app, NamedKey::PageDown, ctrl()));
+    assert_eq!(shown(&app), (Some(4), vec![1]));
+    assert!(key(&mut app, NamedKey::PageUp, ctrl()));
+    assert_eq!(shown(&app), (Some(1), vec![1]));
+}
+
+#[test]
+fn typed_text_skips_disabled_items() {
+    let mut app = app_with(host_with_disabled_items(false));
+    assert!(type_char(&mut app, 'a'));
+    assert_eq!(shown(&app), (Some(1), vec![1]));
+    advance_time(&mut app, RESET_INTERVAL + Duration::from_millis(1));
+    assert!(type_char(&mut app, 'b'));
+    assert_eq!(shown(&app), (Some(1), vec![1]));
+}
+
+#[test]
+fn focus_from_tab_key_makes_first_enabled_item_current() {
+    let mut app = app_with(host_with_disabled_items(false));
+    let (body, after) = (id(&app, BODY), id(&app, AFTER));
+    app.set_focus(after, FocusReason::Request).unwrap();
+    app.set_focus(body, FocusReason::Keyboard).unwrap();
+    assert_eq!(shown(&app), (Some(1), vec![]));
+
+    let mut app = app_with(Host {
+        disabled_items: vec![0, 1],
+        count: 2,
+        ..Host::default()
+    });
+    let (body, after) = (id(&app, BODY), id(&app, AFTER));
+    app.set_focus(after, FocusReason::Request).unwrap();
+    app.set_focus(body, FocusReason::Keyboard).unwrap();
+    assert_eq!(shown(&app), (None, vec![]));
+    assert!(key(&mut app, NamedKey::ArrowDown, NO_MODIFIERS));
+    assert_eq!(shown(&app), (None, vec![]));
+}
+
+#[test]
+fn disabled_item_chosen_by_owner_is_shown_but_user_cannot_act_on_it() {
+    let mut app = app_with(Host {
+        mode: Mode::Bound,
+        multi: true,
+        current: Some(value(2)),
+        selection: vec![value(2), value(3)],
+        ..host_with_disabled_items(true)
+    });
+    assert_eq!(shown(&app), (Some(2), vec![2, 3]));
+    // The list keeps the focus itself: a disabled item doesn't receive the keys.
+    let window = id(&app, WINDOW);
+    assert_eq!(app.ui().focused_widget(window), Some(id(&app, BODY)));
+    assert!(!app.ui().is_focused(id(&app, &item_path(2))).unwrap());
+    assert!(!key(&mut app, NamedKey::Space, NO_MODIFIERS));
+    assert!(!key(&mut app, NamedKey::Space, ctrl()));
+    assert!(!key(&mut app, NamedKey::Enter, NO_MODIFIERS));
+    assert_eq!(shown(&app), (Some(2), vec![2, 3]));
+    assert!(take_log(&mut app).is_empty());
+    // It stays selected when other items are added to the selection.
+    click(&mut app, 4, ctrl());
+    assert_eq!(shown(&app), (Some(4), vec![2, 3, 4]));
+    // The keys move from it through the window, as the user sees them.
+    change_host(&mut app, |host| host.current = Some(value(2)));
+    let down = KeyboardInput::named(NamedKey::ArrowDown, ElementState::Pressed);
+    app.window_keyboard_input(window, down).unwrap();
+    assert_eq!(shown(&app), (Some(3), vec![3]));
+    assert!(app.ui().is_focused(id(&app, &item_path(3))).unwrap());
+}
+
+#[test]
+fn accessibility_actions_do_nothing_on_disabled_item() {
+    let mut app = app_with(host_with_disabled_items(true));
+    let tree = accessibility_tree(&mut app, &path(WINDOW));
+    let disabled: Vec<bool> = (0..5)
+        .map(|index| {
+            let start = format!("{}: ListBoxOption", item_path(index));
+            let line = tree.lines().find(|line| line.starts_with(&start)).unwrap();
+            line.contains(" disabled ")
+        })
+        .collect();
+    assert_eq!(disabled, [true, false, true, false, false], "{tree}");
+    for action in [
+        accesskit::Action::Click,
+        accesskit::Action::Select,
+        accesskit::Action::AddToSelection,
+    ] {
+        accessibility_action(&mut app, &item_path(2), action);
+    }
+    assert_eq!(shown(&app), (None, vec![]));
+    assert!(take_log(&mut app).is_empty());
+}
+
 // Keyboard.
 
 #[test]
@@ -1098,20 +1392,20 @@ fn accessibility_tree_has_list_box_with_options() {
     );
     assert!(
         body.starts_with(&format!("{BODY}: ListBox bounds="))
-            && body.ends_with(&format!(" actions=[Focus] children=[{BODY}.0, {BODY}.1]"))
+            && body.ends_with(&format!(" actions=[Focus] children=[{BODY}.#0, {BODY}.#1]"))
             && !body.contains("multiselectable"),
         "{body}"
     );
     // The current item takes the focus for the list.
     let actions = "Click, Select, AddToSelection, RemoveFromSelection]";
     assert!(
-        first.starts_with(&format!("{BODY}.0: ListBoxOption label=\"Apple\" bounds="))
+        first.starts_with(&format!("{BODY}.#0: ListBoxOption label=\"Apple\" bounds="))
             && first.ends_with(&format!(" selectable actions=[{actions}")),
         "{first}"
     );
     assert!(
         second.starts_with(&format!(
-            "{BODY}.1: ListBoxOption label=\"Apricot\" bounds="
+            "{BODY}.#1: ListBoxOption label=\"Apricot\" bounds="
         )) && second.ends_with(&format!(" selected actions=[Focus, {actions}")),
         "{second}"
     );
@@ -1120,7 +1414,7 @@ fn accessibility_tree_has_list_box_with_options() {
     }
     assert!(after.starts_with(".#0.z: Button"), "{after}");
     // The focus is on the current item.
-    assert_eq!(*focus, format!("focus={BODY}.1"));
+    assert_eq!(*focus, format!("focus={BODY}.#1"));
 }
 
 #[test]
@@ -1133,14 +1427,20 @@ fn accessibility_tree_follows_list() {
     key(&mut app, NamedKey::ArrowDown, NO_MODIFIERS);
     let changes = accessibility_changes(&mut app, &path(WINDOW));
     assert!(
-        changes.contains(&format!("{BODY}.0: ListBoxOption label=\"Apple\""))
+        changes.contains(&format!("{BODY}.#0: ListBoxOption label=\"Apple\""))
             && changes.contains(" selected actions="),
         "{changes}"
     );
-    assert!(changes.ends_with(&format!("focus={BODY}.0\n")), "{changes}");
+    assert!(
+        changes.ends_with(&format!("focus={BODY}.#0\n")),
+        "{changes}"
+    );
     key(&mut app, NamedKey::ArrowDown, ctrl());
     let changes = accessibility_changes(&mut app, &path(WINDOW));
-    assert!(changes.ends_with(&format!("focus={BODY}.1\n")), "{changes}");
+    assert!(
+        changes.ends_with(&format!("focus={BODY}.#1\n")),
+        "{changes}"
+    );
 }
 
 #[test]

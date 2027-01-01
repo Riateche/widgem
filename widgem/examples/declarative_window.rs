@@ -23,7 +23,7 @@ use {
         types::{Axis, Point, PpxSuffix},
         widget::{Build, Widget, WidgetCommon},
         widgets::{
-            Block, Button, Checkbox, Dropdown, Image, Label, ListView, Menu, MenuAction,
+            Block, Button, Checkbox, Dropdown, Image, Label, ListItem, ListView, Menu, MenuAction,
             RadioButton, RadioGroup, ScrollArea, ScrollBar, TabView, Text, TextArea, TextInput,
             Window,
         },
@@ -236,8 +236,8 @@ impl Build for Root {
                 ListView::new()
                     .with_items(
                         ["Cheese", "Ham", "Mushrooms", "Olives", "Onion", "Tomato"]
-                            .map(|topping| (topping, topping)),
-                    )
+                            .map(|topping| ListItem::new(topping, topping)),
+                    )?
                     .with_multi_selection(true)
                     .bind_selection(ctx, bind!(self.toppings))
                     .arc(),

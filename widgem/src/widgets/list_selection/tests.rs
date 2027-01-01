@@ -105,6 +105,64 @@ fn motion_without_current_item_starts_at_end_it_moves_from() {
 // Mouse.
 
 #[test]
+fn available_target_is_target_when_all_items_are_available() {
+    for (motion, current) in [
+        (Motion::Previous, Some(2)),
+        (Motion::Next, Some(4)),
+        (Motion::First, Some(2)),
+        (Motion::Last, None),
+        (Motion::PageUp(2), Some(3)),
+        (Motion::PageDown(9), Some(1)),
+    ] {
+        assert_eq!(
+            motion.available_target(current, 5, |_| true),
+            motion.target(current, 5),
+            "{motion:?}"
+        );
+    }
+    assert_eq!(Motion::Next.available_target(None, 0, |_| true), None);
+}
+
+#[test]
+fn available_target_skips_unavailable_items() {
+    // Items 0, 2, 3 and 6 are not available.
+    let is_available = |index: usize| [1, 4, 5].contains(&index);
+    let target = |motion: Motion, current| motion.available_target(current, 7, is_available);
+    assert_eq!(target(Motion::Next, Some(1)), Some(4));
+    assert_eq!(target(Motion::Previous, Some(4)), Some(1));
+    assert_eq!(target(Motion::First, Some(4)), Some(1));
+    assert_eq!(target(Motion::Last, Some(1)), Some(5));
+    assert_eq!(target(Motion::Next, None), Some(1));
+    assert_eq!(target(Motion::Previous, None), Some(5));
+    assert_eq!(target(Motion::PageUp(2), None), Some(1));
+    // The item further in the direction of the motion is preferred.
+    assert_eq!(target(Motion::PageDown(2), Some(1)), Some(4));
+    assert_eq!(target(Motion::PageUp(2), Some(5)), Some(1));
+    // Otherwise it's the closest item before the target.
+    assert_eq!(target(Motion::PageDown(5), Some(1)), Some(5));
+    assert_eq!(target(Motion::PageUp(5), Some(5)), Some(1));
+    // An unavailable current item can be left.
+    assert_eq!(target(Motion::Next, Some(2)), Some(4));
+    assert_eq!(target(Motion::Previous, Some(2)), Some(1));
+}
+
+#[test]
+fn available_target_is_none_when_nothing_is_available_in_direction() {
+    let is_available = |index: usize| [1, 4].contains(&index);
+    let target = |motion: Motion, current| motion.available_target(current, 6, is_available);
+    assert_eq!(target(Motion::Next, Some(4)), None);
+    assert_eq!(target(Motion::PageDown(3), Some(4)), None);
+    assert_eq!(target(Motion::Previous, Some(1)), None);
+    assert_eq!(target(Motion::PageUp(3), Some(1)), None);
+    assert_eq!(target(Motion::Previous, Some(0)), None);
+    assert_eq!(target(Motion::Next, Some(5)), None);
+    for motion in [Motion::Next, Motion::Previous, Motion::First, Motion::Last] {
+        assert_eq!(motion.available_target(Some(1), 3, |_| false), None);
+        assert_eq!(motion.available_target(None, 3, |_| false), None);
+    }
+}
+
+#[test]
 fn press_selects_only_pressed_item() {
     for is_multi in [false, true] {
         let selection = after(is_multi, &[press(1, NONE), press(3, NONE)]);

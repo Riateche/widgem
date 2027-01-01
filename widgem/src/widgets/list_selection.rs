@@ -96,6 +96,38 @@ impl Motion {
             Self::PageDown(step) => min(current.saturating_add(step), last),
         })
     }
+
+    /// Like `target`, but the current item only becomes an item for which
+    /// `is_available` returns `true` (e.g. one that is not disabled).
+    ///
+    /// If the target is not available, it's the closest available item
+    /// further in the direction of the motion, or else the closest one between
+    /// the target and the current item. `None` if there is no such item:
+    /// the current item stays.
+    pub(super) fn available_target(
+        self,
+        current: Option<usize>,
+        count: usize,
+        is_available: impl Fn(usize) -> bool,
+    ) -> Option<usize> {
+        let target = self.target(current, count)?;
+        let current = current.filter(|current| *current < count);
+        let is_available = |index: &usize| is_available(*index);
+        match self {
+            Self::Next | Self::First | Self::PageDown(_) => {
+                (target..count).find(is_available).or_else(|| {
+                    let start = current.map_or(0, |current| current + 1);
+                    (start..target).rev().find(is_available)
+                })
+            }
+            Self::Previous | Self::Last | Self::PageUp(_) => {
+                (0..=target).rev().find(is_available).or_else(|| {
+                    let end = current.unwrap_or(count);
+                    (target + 1..end).find(is_available)
+                })
+            }
+        }
+    }
 }
 
 /// The current item and the selected items of a list, as indexes of the items.

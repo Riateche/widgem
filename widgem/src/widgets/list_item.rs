@@ -11,7 +11,7 @@ use {
         property::Property,
         style::Style,
         widget::{Build, Widget, WidgetCommon},
-        widgets::Text,
+        widgets::{ItemValue, Text},
     },
     anyhow::bail,
     cosmic_text::Wrap,
@@ -22,7 +22,7 @@ use {
 mod tests;
 
 /// What an assistive technology asks to do with an item of a `ListView`
-/// (see `ListViewItem::on_selection_requested`).
+/// (see `ListItem::on_selection_requested`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ItemSelectionRequest {
     /// Make the item current and the only selected one.
@@ -34,12 +34,34 @@ pub enum ItemSelectionRequest {
     Remove,
 }
 
-/// An item of a `ListView`: a line of text that can be selected.
+/// An item of a `ListView`: a value and a line of text that can be selected.
 ///
-/// It's built by `ListView`, which decides which items are selected and which one
-/// is current, and handles the mouse over the items. The item doesn't change itself.
+/// Items are created by the owner of the list and added to it
+/// with `ListView::with_item`:
+///
+/// ```ignore
+/// ListItem::new(Fruit::Apple, "Apple")
+/// ```
+///
+/// `data` is the value that identifies the item in `ListView::current_item`
+/// and `ListView::selection`.
+///
+/// The list shows a copy of the item and keeps what was set for it:
+///
+/// - The key (see `Widget::with_key`) identifies the item among the items
+///   of the list, so an item with a key keeps its state when the items change.
+///   An item without a key gets an auto key.
+/// - The sorting key (see `Widget::with_sorting_key`) changes the position
+///   of the item in the list.
+/// - The user cannot make a disabled item (see `Widget::with_enabled`) current
+///   or select it (see `ListView`).
+///
+/// The list decides which items are selected and which one is current,
+/// and handles the mouse over the items: it sets `is_selected`, whether the item
+/// is current (see `Widget::with_current`) and adds its own handler
+/// of `selection_requested`. The item doesn't change itself.
 /// A selected item has the `:selected` pseudo-class, and the current item has
-/// the `:current` pseudo-class (see `Widget::with_current`).
+/// the `:current` pseudo-class.
 ///
 /// Builds a `Text` with the text in a single line.
 ///
@@ -53,11 +75,15 @@ pub enum ItemSelectionRequest {
 /// `selection_requested` is emitted.
 #[derive(Debug, Clone, Widget)]
 #[derive_extensions(WidgetWithItemStyle, WidgetWithBackground, WidgetWithLayoutStyle)]
-pub struct ListViewItem {
+pub struct ListItem<T: ItemValue> {
+    /// The value of the item.
+    #[property(required)]
+    data: Property<T>,
     /// The displayed text. It's also the label of the item for assistive technologies.
     #[property(required)]
     text: Property<String>,
-    /// Whether the item is selected. Default is `false`.
+    /// Whether the item is selected. Default is `false`. In a `ListView`,
+    /// it's set by the list.
     #[pseudoclass(selected)]
     is_selected: Property<bool>,
     /// Emitted when an assistive technology asks to select or to deselect the item.
@@ -76,7 +102,7 @@ pub struct ListViewItem {
     common: WidgetCommon,
 }
 
-impl Build for ListViewItem {
+impl<T: ItemValue> Build for ListItem<T> {
     fn build(&self, _ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
         // The item reports the text itself.
         let text = Text::new()
@@ -88,14 +114,14 @@ impl Build for ListViewItem {
     }
 }
 
-impl WidgetWithKeyEvents for ListViewItem {
+impl<T: ItemValue> WidgetWithKeyEvents for ListItem<T> {
     /// The item only receives the keyboard events as the delegate of its list.
     fn is_focusable_by_default(&self) -> bool {
         false
     }
 }
 
-impl WidgetWithAccessibility for ListViewItem {
+impl<T: ItemValue> WidgetWithAccessibility for ListItem<T> {
     /// Returns a node with the role of an option of a list box, the text as its label
     /// and whether it's selected.
     fn accessibility_nodes(

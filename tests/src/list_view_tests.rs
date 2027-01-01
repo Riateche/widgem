@@ -7,7 +7,7 @@ use {
         style::{WidgetWithItemStyle, WidgetWithLayoutStyle},
         types::LpxSuffix,
         widget::{Build, Widget, WidgetCommon},
-        widgets::{Block, Button, ListView, Window},
+        widgets::{Block, Button, ListItem, ListView, Window},
     },
     widgem_tester::{Context, Key},
 };
@@ -33,6 +33,14 @@ const CITIES: [&str; 16] = [
     "Warsaw",
 ];
 
+/// Returns an item for each of the texts. The value of an item is its index.
+fn items<const N: usize>(texts: [&'static str; N]) -> impl Iterator<Item = ListItem<usize>> {
+    texts
+        .into_iter()
+        .enumerate()
+        .map(|(index, text)| ListItem::new(index, text))
+}
+
 /// Builds a window with list views, until the user requests to close the window.
 #[derive(Debug, Clone, Default, Widget)]
 struct RootWidget {
@@ -55,9 +63,9 @@ impl Build for RootWidget {
         if self.closed {
             return Ok(output);
         }
-        let fruits = ListView::new().with_items(FRUITS.into_iter().enumerate());
+        let fruits = ListView::new().with_items(items(FRUITS))?;
         let cities = ListView::new()
-            .with_items(CITIES.into_iter().enumerate())
+            .with_items(items(CITIES))?
             .with_multi_selection(true)
             // The list shows only a part of its items. The width leaves space
             // for the vertical scroll bar.
@@ -65,7 +73,7 @@ impl Build for RootWidget {
             .with_height(190.lpx())
             .bind_selection(ctx, bind!(self.cities));
         let disabled = ListView::new()
-            .with_items(FRUITS.into_iter().enumerate())
+            .with_items(items(FRUITS))?
             .with_current_item(1)
             .with_selection(vec![1])
             .with_enabled(false);

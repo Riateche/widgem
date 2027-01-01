@@ -327,35 +327,39 @@ ListBody:min {
     padding: 0;
 }
 /* The border is the focus frame of the current item. */
-ListViewItem {
+ListItem {
     padding: 0 3px;
     border: 1px solid transparent;
     line-height: 1.154;
     size-policy-x: expanding;
 }
-ListViewItem:min {
+ListItem:min {
     padding: 0 1px;
 }
 /* Adjacent selected items look like one area. The selection is lighter
    while the list doesn't have the focus. */
-ListViewItem:selected {
+ListItem:selected {
     border-color: var(--unfocused-selection-background);
     background: var(--unfocused-selection-background);
     color: var(--selection-foreground);
 }
-Window:active ListBody:focus ListViewItem:selected {
+Window:active ListBody:focus ListItem:selected {
     border-color: var(--selection-background);
     background: var(--selection-background);
 }
-ListViewItem:selected:disabled {
+ListItem:disabled {
+    color: var(--disabled-foreground);
+}
+ListItem:selected:disabled {
     border-color: #919191;
     background: #919191;
+    color: var(--selection-foreground);
 }
-Window:active ListViewItem:focus {
+Window:active ListItem:focus {
     border-color: #2b7db1;
     border-radius: 1px;
 }
-Window:active ListBody:focus ListViewItem:selected:focus {
+Window:active ListBody:focus ListItem:selected:focus {
     background: linear-gradient(#3191cc 0%, #2f8ac2 100%);
 }
 

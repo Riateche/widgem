@@ -6,6 +6,7 @@ use {
         },
         build_context::BuildContext,
         build_output::BuildOutput,
+        children::Children,
         event::{Event, EventEmitter, WidgetGeometry},
         input::{
             FocusEvent, FocusReason, KeyEvents, KeyboardInput, MouseEvents, MouseGrabLostEvent,
@@ -16,9 +17,9 @@ use {
         shortcut::{Modifiers, standard_shortcuts},
         style::Style,
         types::{PhysicalPixels, Point},
-        widget::{Build, Widget, WidgetCommon},
+        widget::{Build, TypeMismatch, UpdateFlags, Widget, WidgetArc, WidgetCommon},
         widgets::{
-            ItemSelectionRequest, ItemValue, ListViewItem, ScrollArea,
+            ItemSelectionRequest, ItemValue, ListItem, ScrollArea,
             list_selection::{ListSelection, Motion, SelectionAction, SelectionModifiers},
             press::is_space_key,
             type_ahead::{TypeAhead, typed_text},
@@ -26,7 +27,7 @@ use {
     },
     anyhow::bail,
     derive_more::Debug,
-    std::{cmp::max, time::Instant},
+    std::{cmp::max, collections::BTreeMap, time::Instant},
     winit::{
         event::{ElementState, MouseButton},
         keyboard::{self, NamedKey},
@@ -39,50 +40,47 @@ mod tests;
 /// The key of the `ScrollArea` of a `ListView`.
 const SCROLL_AREA_KEY: &str = "scroll_area";
 
-/// An item of a `ListView`: a value and the text that is displayed for it.
-#[derive(Debug, Clone, PartialEq)]
-pub struct ListItem<T: ItemValue> {
-    data: T,
-    text: String,
+/// Returns the items of a list with their keys, in the order in which they are shown.
+fn list_items<T: ItemValue>(items: &Children) -> impl Iterator<Item = (&Key, &ListItem<T>)> {
+    // The list only has items of this type.
+    items
+        .iter()
+        .filter_map(|(key, item)| Some((key, item.downcast_ref::<ListItem<T>>()?)))
 }
 
-impl<T: ItemValue> ListItem<T> {
-    /// Creates an item. `data` is the value that identifies the item
-    /// in `ListView::current_item` and `ListView::selection`.
-    pub fn new(data: T, text: impl Into<String>) -> Self {
-        Self {
-            data,
-            text: text.into(),
-        }
-    }
-
-    /// The value of the item.
-    pub fn data(&self) -> &T {
-        &self.data
-    }
-
-    /// The displayed text.
-    pub fn text(&self) -> &str {
-        &self.text
-    }
+/// Whether the user can make the item current and select it:
+/// it's not explicitly disabled.
+fn is_available(item: &WidgetArc) -> bool {
+    item.common().is_enabled()
 }
 
 /// A list of text items that the user selects from. The items are in a column
 /// that is scrolled when it doesn't fit.
 ///
-/// Each item has a value of type `T` and a text. The items are not widgets
-/// of the caller: the list builds a `ListViewItem` for each of them, in the order
-/// in which they are added. The values should be different: items with the same value
-/// are selected together, and only the first of them can be current.
+/// Each item is a `ListItem`: it has a value of type `T` and a text. The values
+/// should be different: items with the same value are selected together,
+/// and only the first of them can be current.
 ///
 /// ```ignore
 /// ListView::new()
-///     .with_item(Fruit::Apple, "Apple")
-///     .with_item(Fruit::Pear, "Pear")
+///     .with_item(ListItem::new(Fruit::Apple, "Apple"))?
+///     .with_item(ListItem::new(Fruit::Pear, "Pear").with_enabled(false))?
 ///     .with_multi_selection(true)
 ///     .bind_selection(ctx, bind!(self.fruits))
 ///     .arc()
 /// ```
+///
+/// The items are ordered like the children of a widget (see `Children`):
+/// in the order in which they are added, unless sorting keys are used
+/// (see `Widget::with_sorting_key`). An item is identified by its key
+/// (see `Widget::with_key`); an item without a key has an auto key (see `Key`).
+/// Give the items keys if the items change over time.
+///
+/// The user cannot make an explicitly disabled item (see `Widget::with_enabled`)
+/// current, select it or activate it: the mouse does nothing on it, the keys
+/// and the typed text skip it, and it's left out when a range of items
+/// or all items are selected. The owner of the list can still make it current
+/// and select it with `current_item` and `selection`, and the user can deselect it.
 ///
 /// `current_item` is the value of the current item: the one that the keys act on.
 /// No item is current if it's `None` or if no item has this value.
@@ -96,7 +94,7 @@ impl<T: ItemValue> ListItem<T> {
 /// of type `T` with `bind_some!`.
 ///
 /// Builds a `ScrollArea` (key `scroll_area`) with a body that contains
-/// a `ListViewItem` for each item; its key is the index of the item. The current item
+/// a copy of each item with the same key and the same sorting key. The current item
 /// has the `:current` pseudo-class and the selected items have the `:selected`
 /// pseudo-class. The body is a `ListBody` for stylesheets. It can receive
 /// the keyboard focus, and the current item has the `:focus` pseudo-class while it has it.
@@ -124,6 +122,7 @@ impl<T: ItemValue> ListItem<T> {
 /// - Up, Down, Home, End, Page Up and Page Down move the current item and make it
 ///   the only selected item. They stop at the ends of the list. Without a current item,
 ///   Up and End go to the last item and the other keys go to the first one.
+///   Disabled items are skipped.
 /// - With Ctrl, they only move the current item. With Shift, if multiple items
 ///   can be selected, they select the items from the anchor to the new current item.
 /// - Space selects the current item; the other items stay selected if multiple items
@@ -133,14 +132,14 @@ impl<T: ItemValue> ListItem<T> {
 /// - Typing text moves to the next item whose text starts with it, ignoring the case,
 ///   as the Down key would. Typing more text without a pause narrows the search.
 /// - When the list receives the focus from the Tab key and no item is current,
-///   the first item becomes current.
+///   the first item that is not disabled becomes current.
 ///
 /// The list is scrolled to the current item when the user changes it,
 /// but not when the owner of the list changes `current_item`.
 ///
 /// Assistive technologies see a list box with an option for each item, know which
 /// options are selected, and can select and deselect each of them
-/// (see `ListViewItem`). The focus is reported on the current item.
+/// (see `ListItem`). The focus is reported on the current item.
 ///
 /// Dragging doesn't scroll the list, and there is no way to select the items
 /// in a rectangle. In the default theme, the preferred size of the list
@@ -149,14 +148,14 @@ impl<T: ItemValue> ListItem<T> {
 /// (for example, with `WidgetWithItemStyle::with_height`) to limit it.
 #[derive(Debug, Clone, Widget)]
 #[derive_extensions(WidgetWithItemStyle, WidgetWithBackground, WidgetWithLayoutStyle)]
+#[custom_update(Self::update_fields)]
 pub struct ListView<T: ItemValue> {
     /// The value of the current item. Default is `None`: no item is current.
     current_item: ObservableProperty<Option<T>>,
     /// The values of the selected items. Empty by default.
     selection: ObservableProperty<Vec<T>>,
-    /// The items, in the order in which they are shown.
-    #[property(skip_builder)]
-    items: Property<Vec<ListItem<T>>>,
+    /// The items (each of them is a `ListItem<T>`) with their keys.
+    items: Children,
     /// Whether multiple items can be selected. Default is `false`.
     is_multi_selection: Property<bool>,
     /// Emitted with the value of an item when the user double-clicks it or presses
@@ -199,36 +198,75 @@ fn selected_indexes<'a, T: ItemValue>(
 }
 
 impl<T: ItemValue> ListView<T> {
-    /// Adds an item after the items that the list already has. `data` is the value
-    /// that identifies the item in `current_item` and `selection`.
-    pub fn with_item(self, data: T, text: impl Into<String>) -> Self {
-        self.with_items([(data, text)])
+    /// Adds an item with the key of `item`, or with the next auto key
+    /// if it has no key (see `Widget::with_key`). The item goes after the items
+    /// that the list already has, unless sorting keys are used
+    /// (see `Widget::with_sorting_key`).
+    /// Returns an error if an item with this key already exists.
+    pub fn with_item(mut self, item: ListItem<T>) -> anyhow::Result<Self> {
+        self.items.add(item.arc())?;
+        Ok(self)
     }
 
-    /// Adds items after the items that the list already has, in the order
-    /// of the iterator. See `with_item`.
-    pub fn with_items<S: Into<String>>(mut self, items: impl IntoIterator<Item = (T, S)>) -> Self {
-        let mut all = self.items.get().clone();
-        let items = items.into_iter();
-        all.extend(items.map(|(data, text)| ListItem::new(data, text)));
-        self.items.specify(all);
-        self
+    /// Adds items: each of them is added like `with_item` does, in the order
+    /// of the iterator.
+    /// Returns an error if an item with the key of one of them already exists.
+    pub fn with_items(
+        mut self,
+        items: impl IntoIterator<Item = ListItem<T>>,
+    ) -> anyhow::Result<Self> {
+        for item in items {
+            self.items.add(item.arc())?;
+        }
+        Ok(self)
     }
 
-    /// Index of the current item: the first item that has the value of `current_item`.
-    /// `None` if there is no such item.
+    /// The items, in the order in which they are shown.
+    pub fn items(&self) -> impl Iterator<Item = &ListItem<T>> {
+        list_items(&self.items).map(|(_, item)| item)
+    }
+
+    fn values(&self) -> impl Iterator<Item = &T> {
+        self.items().map(ListItem::data)
+    }
+
+    /// Index of the current item among `items`: the first item that has the value
+    /// of `current_item`. `None` if there is no such item.
     pub fn current_index(&self) -> Option<usize> {
-        current_index(self.items().iter().map(ListItem::data), self.current_item())
+        current_index(self.values(), self.current_item())
     }
 
-    /// Indexes of the selected items, in ascending order: the items whose values
-    /// are in `selection`, or the first of them if only one item can be selected.
+    /// Indexes of the selected items among `items`, in ascending order: the items
+    /// whose values are in `selection`, or the first of them if only one item
+    /// can be selected.
     pub fn selected_indexes(&self) -> Vec<usize> {
-        selected_indexes(
-            self.items().iter().map(ListItem::data),
-            self.selection(),
-            self.is_multi_selection(),
-        )
+        selected_indexes(self.values(), self.selection(), self.is_multi_selection())
+    }
+
+    /// Implementation of `Widget::update`.
+    fn update_fields(
+        &mut self,
+        new: &dyn Widget,
+        _event: Event<'_, ()>,
+    ) -> Result<UpdateFlags, TypeMismatch> {
+        let Self {
+            current_item,
+            selection,
+            items,
+            is_multi_selection,
+            item_activated,
+            style,
+            common,
+        } = new.downcast_ref::<Self>().ok_or(TypeMismatch)?;
+        let mut flags = UpdateFlags::default();
+        flags |= self.current_item.update(current_item);
+        flags |= self.selection.update(selection);
+        flags |= self.items.update(items);
+        flags |= self.is_multi_selection.update(is_multi_selection);
+        flags |= self.item_activated.update(item_activated);
+        flags |= self.style.update(style);
+        flags |= self.common.update(common);
+        Ok(flags)
     }
 
     /// Handles what the user has done: changes `current_item` and `selection`
@@ -250,7 +288,7 @@ impl<T: ItemValue> Build for ListView<T> {
         let page_height = scroll_area.map_or(0, |size| size.y().to_i32());
         // The body always asks before it changes something.
         let mut body = ListBody::new()
-            .with_items(self.items().clone())
+            .with_items(self.items.clone())
             .with_selection(self.selection().clone())
             .with_multi_selection(self.is_multi_selection())
             .with_page_height(page_height)
@@ -351,8 +389,10 @@ fn key_command(input: &KeyboardInput) -> Option<KeyCommand> {
 /// and asks the list to change the current item and the selection.
 #[derive(Debug, Clone, Widget)]
 #[derive_extensions(WidgetWithItemStyle, WidgetWithBackground, WidgetWithLayoutStyle)]
+#[custom_update(Self::update_fields)]
 struct ListBody<T: ItemValue> {
-    items: Property<Vec<ListItem<T>>>,
+    /// The items (each of them is a `ListItem<T>`) with their keys.
+    items: Children,
     current_item: Property<Option<T>>,
     selection: Property<Vec<T>>,
     is_multi_selection: Property<bool>,
@@ -391,17 +431,20 @@ struct ListBody<T: ItemValue> {
 }
 
 /// Returns the index of the item of a list with this geometry that contains
-/// the vertical position `y`. The items are as wide as the list.
+/// the vertical position `y`. `keys` are the keys of the items, in the order
+/// in which they are shown. The items are as wide as the list.
 ///
 /// If no item contains it and `closest` is `true`, it's the first item for a position
 /// above the items and the last one for a position below them.
-fn item_at(
+fn item_at<'a>(
     geometry: WidgetGeometry<'_>,
-    count: usize,
+    keys: impl Iterator<Item = &'a Key>,
     y: PhysicalPixels,
     closest: bool,
 ) -> Option<usize> {
-    let rects = (0..count).filter_map(|index| Some((index, geometry.child_rect(&index.into())?)));
+    let rects = keys
+        .enumerate()
+        .filter_map(|(index, key)| Some((index, geometry.child_rect(key)?)));
     let mut last = None;
     for (index, rect) in rects {
         if y < rect.top() {
@@ -421,13 +464,86 @@ fn item_at(
 }
 
 impl<T: ItemValue> ListBody<T> {
+    fn with_items(mut self, items: Children) -> Self {
+        self.items = items;
+        self
+    }
+
+    /// Implementation of `Widget::update`. The anchor, the typed text and whether
+    /// the pointer selects the items are kept.
+    fn update_fields(
+        &mut self,
+        new: &dyn Widget,
+        _event: Event<'_, ()>,
+    ) -> Result<UpdateFlags, TypeMismatch> {
+        let Self {
+            items,
+            current_item,
+            selection,
+            is_multi_selection,
+            page_height,
+            change_requested,
+            item_activated,
+            anchor: _,
+            type_ahead: _,
+            is_dragging: _,
+            mouse_events,
+            key_events,
+            style,
+            accessibility,
+            common,
+        } = new.downcast_ref::<Self>().ok_or(TypeMismatch)?;
+        let mut flags = UpdateFlags::default();
+        flags |= self.items.update(items);
+        flags |= self.current_item.update(current_item);
+        flags |= self.selection.update(selection);
+        flags |= self.is_multi_selection.update(is_multi_selection);
+        flags |= self.page_height.update(page_height);
+        flags |= self.change_requested.update(change_requested);
+        flags |= self.item_activated.update(item_activated);
+        flags |= self.mouse_events.update(mouse_events);
+        flags |= self.key_events.update(key_events);
+        flags |= self.style.update(style);
+        flags |= self.accessibility.update(accessibility);
+        flags |= self.common.update(common);
+        Ok(flags)
+    }
+
+    /// The values of the items, in the order in which the items are shown.
+    /// The indexes of the items are their positions in this order.
     fn values(&self) -> impl Iterator<Item = &T> {
-        self.items().iter().map(ListItem::data)
+        list_items(&self.items).map(|(_, item)| item.data())
     }
 
     /// Index of the first item that has this value.
     fn index_of(&self, value: Option<&T>) -> Option<usize> {
         current_index(self.values(), value)
+    }
+
+    /// The key of the item with this index.
+    fn key_at(&self, index: usize) -> Option<&Key> {
+        self.items.keys().nth(index)
+    }
+
+    /// The value of the item with this index.
+    fn value_at(&self, index: usize) -> Option<&T> {
+        self.values().nth(index)
+    }
+
+    /// Whether there is an item with this index that the user can make current
+    /// and select (see `is_available`).
+    fn is_available(&self, index: usize) -> bool {
+        self.items
+            .iter()
+            .nth(index)
+            .is_some_and(|(_, item)| is_available(item))
+    }
+
+    /// Index of the current item, unless the user cannot act on it
+    /// (see `is_available`).
+    fn available_current(&self) -> Option<usize> {
+        let current = self.index_of(self.current_item())?;
+        self.is_available(current).then_some(current)
     }
 
     /// The current item, the selected items and the anchor, as indexes of the items.
@@ -443,13 +559,17 @@ impl<T: ItemValue> ListBody<T> {
     /// Does what the user asks for: remembers the anchor and, if the current item
     /// or the selection changes, asks the list to change them and to show
     /// the new current item (`event` is the event that is being handled).
+    ///
+    /// The items that the user cannot select (see `is_available`) are not added
+    /// to the selection. The caller makes sure that the action doesn't make
+    /// such an item current.
     fn perform<E>(&mut self, action: SelectionAction, event: &mut Event<'_, E>) {
         let old = self.state();
         let mut new = old.clone();
         new.apply(action, self.is_multi_selection());
-        let items = self.items.get();
-        let value = |index: usize| items.get(index).map(|item| item.data.clone());
-        self.anchor = new.anchor.and_then(value);
+        new.selected
+            .retain(|index| old.selected.contains(index) || self.is_available(*index));
+        self.anchor = new.anchor.and_then(|index| self.value_at(index).cloned());
         if new.current == old.current && new.selected == old.selected {
             return;
         }
@@ -457,11 +577,12 @@ impl<T: ItemValue> ListBody<T> {
             let geometry = event.geometry();
             let rect = new
                 .current
-                .and_then(|index| geometry?.child_rect(&index.into()));
+                .and_then(|index| geometry?.child_rect(self.key_at(index)?));
             if let Some(rect) = rect {
                 event.system().scroll_to_rect(rect);
             }
         }
+        let value = |index: usize| self.value_at(index).cloned();
         let change = ListChange {
             current: new.current.and_then(value),
             selection: new.selected.iter().copied().filter_map(value).collect(),
@@ -474,7 +595,7 @@ impl<T: ItemValue> ListBody<T> {
     /// at the edge stays shown.
     fn page_step(&self, geometry: Option<WidgetGeometry<'_>>) -> usize {
         let index = self.index_of(self.current_item()).unwrap_or(0);
-        let item = geometry.and_then(|geometry| geometry.child_size(&index.into()));
+        let item = geometry.and_then(|geometry| geometry.child_size(self.key_at(index)?));
         let item_height = item.map_or(0, |size| size.y().to_i32());
         if item_height <= 0 {
             return 1;
@@ -485,14 +606,14 @@ impl<T: ItemValue> ListBody<T> {
 
     /// Makes the item whose text starts with what the user has typed current
     /// and selected, if there is one (see `TypeAhead::search`).
-    /// `text` is what has been typed now.
+    /// `text` is what has been typed now. Only the items that the user can
+    /// make current are searched (see `is_available`).
     fn search<E>(&mut self, text: &str, now: Instant, event: &mut Event<'_, E>) {
-        let items = self.items.get();
-        let texts: Vec<Option<&str>> = items.iter().map(|item| Some(item.text())).collect();
-        let current = current_index(
-            items.iter().map(ListItem::data),
-            self.current_item.get().as_ref(),
-        );
+        let items = self.items.clone();
+        let texts: Vec<Option<&str>> = list_items::<T>(&items)
+            .map(|(_, item)| item.common().is_enabled().then_some(item.text()))
+            .collect();
+        let current = self.index_of(self.current_item());
         let Some(index) = self.type_ahead.search(text, now, &texts, current) else {
             return;
         };
@@ -503,8 +624,14 @@ impl<T: ItemValue> ListBody<T> {
         self.perform(action, event);
     }
 
-    /// Handles a request of an assistive technology for the item with this index.
-    fn selection_requested(&mut self, index: usize, mut event: Event<'_, ItemSelectionRequest>) {
+    /// Handles a request of an assistive technology for the item with this key.
+    fn selection_requested(&mut self, key: &Key, mut event: Event<'_, ItemSelectionRequest>) {
+        let Some(index) = self.items.keys().position(|item| item == key) else {
+            return;
+        };
+        if !self.is_available(index) {
+            return;
+        }
         let action = match *event.data() {
             ItemSelectionRequest::Replace => SelectionAction::Replace { index },
             ItemSelectionRequest::Add => SelectionAction::Add { index },
@@ -515,21 +642,32 @@ impl<T: ItemValue> ListBody<T> {
 }
 
 impl<T: ItemValue> Build for ListBody<T> {
+    /// Returns copies of the items with their keys and sorting keys: they show
+    /// whether they are selected and current, and report to the list.
     fn build(&self, ctx: &mut BuildContext<'_>) -> anyhow::Result<BuildOutput> {
         let state = self.state();
+        let indexes: BTreeMap<&Key, usize> = self.items.keys().zip(0..).collect();
         let mut output = BuildOutput::new();
-        for (index, item) in self.items().iter().enumerate() {
-            let widget = ListViewItem::new(item.text())
-                .with_selected(state.selected.contains(&index))
-                .with_current(state.current == Some(index))
+        // In the order in which the items were added, so that the copies
+        // get the same auto keys and the same order as the items.
+        for (key, item) in self.items.iter_in_insertion_order() {
+            let (Some(index), Some(item)) = (indexes.get(key), item.downcast_ref::<ListItem<T>>())
+            else {
+                bail!("unexpected item of a list: {item:?}");
+            };
+            let key = key.clone();
+            let widget = item
+                .clone()
+                .with_selected(state.selected.contains(index))
+                .with_current(state.current == Some(*index))
                 .on_selection_requested(
                     ctx,
                     move |this: &mut Self, event: Event<'_, ItemSelectionRequest>| {
-                        this.selection_requested(index, event);
+                        this.selection_requested(&key, event);
                         Ok(())
                     },
                 );
-            output = output.with_child(widget.with_key(index).arc())?;
+            output = output.with_child(widget.arc())?;
         }
         Ok(output)
     }
@@ -539,6 +677,7 @@ impl<T: ItemValue> WidgetWithKeyEvents for ListBody<T> {
     fn keyboard_input(&mut self, mut event: Event<'_, KeyboardInput>) -> anyhow::Result<bool> {
         let input = event.data().clone();
         let current = self.index_of(self.current_item());
+        let available_current = self.available_current();
         let Some(command) = key_command(&input) else {
             if is_space_key(&input) {
                 return Ok(false);
@@ -560,13 +699,16 @@ impl<T: ItemValue> WidgetWithKeyEvents for ListBody<T> {
                     MotionKey::PageUp => Motion::PageUp(self.page_step(event.geometry())),
                     MotionKey::PageDown => Motion::PageDown(self.page_step(event.geometry())),
                 };
-                if let Some(index) = motion.target(current, self.items().len()) {
+                let count = self.items.len();
+                let target =
+                    motion.available_target(current, count, |index| self.is_available(index));
+                if let Some(index) = target {
                     self.perform(SelectionAction::Move { index, modifiers }, &mut event);
                 }
                 Ok(true)
             }
             KeyCommand::SelectCurrent { toggle } => {
-                if current.is_none() {
+                if available_current.is_none() {
                     return Ok(false);
                 }
                 self.perform(SelectionAction::SelectCurrent { toggle }, &mut event);
@@ -576,34 +718,43 @@ impl<T: ItemValue> WidgetWithKeyEvents for ListBody<T> {
                 if !self.is_multi_selection() {
                     return Ok(false);
                 }
-                let count = self.items().len();
+                let count = self.items.len();
                 self.perform(SelectionAction::SelectAll { count }, &mut event);
                 Ok(true)
             }
             KeyCommand::Activate => {
-                let Some(item) = current.and_then(|index| self.items().get(index)) else {
+                let value = available_current.and_then(|index| self.value_at(index));
+                let Some(value) = value.cloned() else {
                     return Ok(false);
                 };
-                self.item_activated.emit(item.data.clone());
+                self.item_activated.emit(value);
                 Ok(true)
             }
         }
     }
 
-    /// Makes the first item current when the Tab key gives the focus to a list
-    /// without a current item, so that the user sees where the focus is.
+    /// Makes the first item that is not disabled current when the Tab key gives
+    /// the focus to a list without a current item, so that the user sees
+    /// where the focus is.
     fn focus_event(&mut self, mut event: Event<'_, FocusEvent>) -> anyhow::Result<()> {
-        if *event.data() == FocusEvent::In(FocusReason::Keyboard) && !self.items().is_empty() {
-            self.perform(SelectionAction::MakeCurrent { index: 0 }, &mut event);
+        if *event.data() != FocusEvent::In(FocusReason::Keyboard) {
+            return Ok(());
+        }
+        let first = (0..self.items.len()).find(|index| self.is_available(*index));
+        if let Some(index) = first {
+            self.perform(SelectionAction::MakeCurrent { index }, &mut event);
         }
         Ok(())
     }
 
     /// The current item: it has the `:focus` pseudo-class while the list
     /// has the focus, and assistive technologies see the focus on it.
+    ///
+    /// A disabled item is not a delegate: it wouldn't receive the keys,
+    /// so the list keeps the focus itself.
     fn key_event_delegate(&self) -> Option<KeyPath> {
-        let index = self.index_of(self.current_item())?;
-        Some(KeyPath::root().child(index))
+        let key = self.key_at(self.available_current()?)?;
+        Some(KeyPath::root().child(key))
     }
 }
 
@@ -623,34 +774,38 @@ impl<T: ItemValue> WidgetWithMouseEvents for ListBody<T> {
         let Some(modifiers) = selection_modifiers(input.modifiers().into()) else {
             return Ok(true);
         };
-        let count = self.items().len();
         let index = event
             .geometry()
-            .and_then(|geometry| item_at(geometry, count, input.pos().y(), false));
+            .and_then(|geometry| item_at(geometry, self.items.keys(), input.pos().y(), false));
         let Some(index) = index else {
             self.perform(SelectionAction::PressOutside { modifiers }, &mut event);
             return Ok(true);
         };
+        if !self.is_available(index) {
+            return Ok(true);
+        }
         self.perform(SelectionAction::Press { index, modifiers }, &mut event);
         self.is_dragging = !modifiers.toggle;
         if input.num_clicks() == 2 && modifiers.is_empty() {
-            self.item_activated.emit(self.items()[index].data.clone());
+            if let Some(value) = self.value_at(index).cloned() {
+                self.item_activated.emit(value);
+            }
         }
         Ok(true)
     }
 
     /// Selects the items up to the pointer while the button is held down.
+    /// Nothing changes while the pointer is over a disabled item.
     fn mouse_move(&mut self, mut event: Event<'_, MouseMoveEvent>) -> anyhow::Result<bool> {
         if !self.is_dragging {
             return Ok(false);
         }
         let pos: Point = event.data().pos();
-        let count = self.items().len();
         let index = event
             .geometry()
-            .and_then(|geometry| item_at(geometry, count, pos.y(), true));
+            .and_then(|geometry| item_at(geometry, self.items.keys(), pos.y(), true));
         if let Some(index) = index {
-            if Some(index) != self.index_of(self.current_item()) {
+            if Some(index) != self.index_of(self.current_item()) && self.is_available(index) {
                 self.perform(SelectionAction::Drag { index }, &mut event);
             }
         }
