@@ -121,8 +121,14 @@ fn main(ctx: &mut Context) -> anyhow::Result<()> {
     ctx.input_key_combination(&[ctrl, Key::DownArrow])?;
     ctx.input_key_combination(&[ctrl, Key::DownArrow])?;
     window.snapshot("current item moved with ctrl and down arrow")?;
-    ctx.input_key_combination(&[ctrl, Key::Space])?;
-    window.snapshot("item added with ctrl and space")?;
+    // Cmd+Space is taken by the OS on macOS. The Space key alone also adds
+    // the current item to the selection.
+    if cfg!(target_os = "macos") {
+        ctx.input_key(Key::Space)?;
+    } else {
+        ctx.input_key_combination(&[ctrl, Key::Space])?;
+    }
+    window.snapshot("current item added to selection")?;
     ctx.input_key(Key::End)?;
     window.snapshot("scrolled to last item with end key")?;
 

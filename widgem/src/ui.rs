@@ -637,6 +637,8 @@ impl Ui {
     /// dragged over another window that accepts it (see `Window::with_mouse_popup`),
     /// the movement is dispatched to that window instead, at the position that the pointer
     /// has in it. When the pointer leaves that window, it's handled as in `cursor_left`.
+    /// This window still remembers where the pointer is, so its widgets that the pointer
+    /// has left receive `mouse_leave` (the mouse grabber receives it when the grab ends).
     /// The drag has to move the pointer by more than a few pixels first,
     /// so a click doesn't count. It requires the positions of both windows on the desktop
     /// to be known (see `Window::inner_position`).

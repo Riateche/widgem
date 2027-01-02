@@ -1249,7 +1249,8 @@ fn drag_over_mouse_popup_is_dispatched_to_it() {
         fixture.move_to(210, 10),
         ["n enter 10,10", "n move 10,10 inside"]
     );
-    assert_eq!(fixture.hovered(), [".#0", ".#0.c", ".#0.w", ".#0.w.n"]);
+    // The main window knows that the pointer is outside it.
+    assert_eq!(fixture.hovered(), [".#0.c", ".#0.w", ".#0.w.n"]);
     assert_eq!(fixture.move_to(215, 12), ["n move 15,12 inside"]);
     // The grab of the main window goes on.
     assert_eq!(fixture.grabber(), grabber);
@@ -1277,17 +1278,22 @@ fn release_over_mouse_popup_is_dispatched_to_it_and_ends_grab() {
     fixture.move_to(10, 60);
     fixture.press();
     fixture.move_to(210, 10);
-    // The popup has not seen the press. The main window still has the pointer
-    // where it was before it entered the popup, so `c` is not left.
+    // The popup has not seen the press. The main window knows where the pointer is
+    // while it's over the popup, so `c` is left when the grab ends: the OS may not
+    // report another movement.
     assert_eq!(
         fixture.release(),
-        ["c grab lost", "n input Released Left 10,10 inside clicks=0"]
+        [
+            "c grab lost",
+            "c leave",
+            "n input Released Left 10,10 inside clicks=0"
+        ]
     );
     assert_eq!(fixture.grabber(), None);
     assert!(fixture.app.ui().mouse.cross_window_drag.is_none());
-    assert_eq!(fixture.hovered(), [".#0", ".#0.c", ".#0.w", ".#0.w.n"]);
+    assert_eq!(fixture.hovered(), [".#0.w", ".#0.w.n"]);
     // The main window doesn't have pressed buttons: the next movement is its own.
-    assert_eq!(fixture.move_to(212, 10), ["c leave"]);
+    assert_eq!(fixture.move_to(212, 10), Vec::<String>::new());
     assert_eq!(fixture.hovered(), [".#0", ".#0.w", ".#0.w.n"]);
 }
 
@@ -1306,7 +1312,11 @@ fn release_of_one_of_two_buttons_over_mouse_popup_keeps_grab() {
     assert!(fixture.app.ui().mouse.cross_window_drag.is_some());
     assert_eq!(
         fixture.release(),
-        ["c grab lost", "n input Released Left 10,10 inside clicks=0"]
+        [
+            "c grab lost",
+            "c leave",
+            "n input Released Left 10,10 inside clicks=0"
+        ]
     );
     assert!(fixture.app.ui().mouse.cross_window_drag.is_none());
 }

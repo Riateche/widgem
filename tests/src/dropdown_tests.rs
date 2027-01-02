@@ -116,16 +116,22 @@ fn main(ctx: &mut Context) -> anyhow::Result<()> {
     wait_for_popup_closed(ctx, &window)?;
     window.snapshot("third item chosen with click")?;
 
-    // The keys change the value while the popup is closed.
-    #[cfg(not(target_os = "macos"))]
-    {
-        ctx.input_key(Key::DownArrow)?;
-        window.snapshot("last item chosen with down key")?;
-    }
+    // The keys change the value while the popup is closed. On macOS the Down key
+    // opens the popup instead, so the End key is used there.
+    let next_item_key = if cfg!(target_os = "macos") {
+        Key::End
+    } else {
+        Key::DownArrow
+    };
+    ctx.input_key(next_item_key)?;
+    window.snapshot("last item chosen with key")?;
     ctx.input_text("f")?;
     window.snapshot("first item chosen by typing")?;
 
-    // The keys of the popup.
+    // The keys of the popup. The pointer is moved out of the place of the popup:
+    // otherwise the item under it would become current, except on macOS,
+    // where a new window doesn't receive mouse events until the mouse is moved.
+    window.mouse_move(40, 200)?;
     ctx.input_key(Key::Space)?;
     let popup = wait_for_popup(ctx, &window)?;
     popup.snapshot("popup opened with space")?;

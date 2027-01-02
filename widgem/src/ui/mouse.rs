@@ -415,6 +415,17 @@ impl Mouse {
                 self.cursor_left(cx, old_popup)?;
             }
         }
+        if popup.is_some() {
+            // The widgets of `window` don't receive the movement, but the window
+            // remembers where the pointer is, so that the widgets that it has left
+            // are notified now or when the grab ends. The OS may not report
+            // another movement after the drag (e.g. on Windows).
+            let state = self.state_mut(cx.tree, window)?;
+            if state.cursor_position != Some(pos) {
+                state.cursor_position = Some(pos);
+                state.dispatch_leaves(cx);
+            }
+        }
         let (target, pos) = popup.unwrap_or((window, pos));
         let state = self.state_mut(cx.tree, target)?;
         if state.cursor_position != Some(pos) {
